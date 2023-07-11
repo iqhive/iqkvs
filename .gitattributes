@@ -1,0 +1,11 @@
+* text=auto eol=lf
+
+*.go            text diff=golang
+*.md            text
+*.json          text
+*.yml           text
+*.yaml          text
+LICENSE         text
+
+# Fuzz corpora are data, not source.
+**/testdata/fuzz/**                 binary
