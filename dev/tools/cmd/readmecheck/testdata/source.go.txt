@@ -1,0 +1,10 @@
+package main
+
+import "fmt"
+
+// snippet:begin body
+func main() {
+	fmt.Println("hello")
+}
+
+// snippet:end body

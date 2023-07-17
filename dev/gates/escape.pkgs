@@ -1,0 +1,4 @@
+# Foundation packages checked with the locked compiler.
+github.com/iqhive/iqkvs
+github.com/iqhive/iqkvs/internal/clock
+github.com/iqhive/iqkvs/internal/unsafeutil

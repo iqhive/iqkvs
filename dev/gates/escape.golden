@@ -1,0 +1,24 @@
+# Heap escapes on watched paths, recorded by dev/tools/cmd/escapediff.
+#
+# A "+" line in the CI diff is a value that now reaches the heap and did not
+# before: on these paths that is an allocation, and an allocation on a path
+# designated zero-allocation blocks a release unconditionally.
+#
+# Entries here are expected escapes. Constructors that return pointers escape by
+# definition, as do the closures behind goroutines, and the copying string
+# conversions allocate because copying is what they do. A deferred closure that
+# releases something takes what it captures to the heap with it, which is what a
+# "moved to heap" line on a local means; that is the price of the release
+# happening on the panicking path as well, and it is paid per call on the path
+# that defers, never on a read. The unsafe build has no such lines, which is
+# precisely what it buys.
+#
+# Watched packages are listed in dev/gates/escape.pkgs.
+# Regenerate with: go run ./dev/tools/cmd/escapediff --update
+internal/clock/clock.go: &Coarse{...} escapes to heap
+internal/clock/clock.go: &Fake{} escapes to heap
+internal/clock/clock.go: System{} escapes to heap
+internal/clock/clock.go: func literal escapes to heap
+internal/unsafeutil/convert_safe.go: ([]byte)(s) escapes to heap
+internal/unsafeutil/convert_safe.go: []byte{} escapes to heap
+internal/unsafeutil/convert_safe.go: string(b) escapes to heap
