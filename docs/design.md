@@ -1,20 +1,25 @@
-# Store design sketch
+# Portable store contracts
 
-The initial question is whether a small storage interface can support both
-in-process maps and remote services without hiding important differences.
-The root package currently reserves the module name; the contracts still need
-implementation and tests.
+The core interfaces separate ordinary reads and writes from optional operations.
+A successful constructor must meet the guarantees its caller requested. Unknown
+backend behavior must remain distinguishable from supported behavior.
 
-## Questions for the first implementation
+## Values and errors
 
-- How should callers distinguish missing keys, cancellation and bad input?
-- Which operations belong in the minimum interface?
-- How can a constructor explain that a requested guarantee is unavailable?
-- Who owns returned buffers and the resources used by an open store?
+Callers must be able to distinguish absence, invalid input, cancellation and
+backend failure. Returned data must have an explicit lifetime; a backend buffer
+must not silently become invalid after the next read.
 
-Start with explicit configuration and a small dependency surface. Add optional
-operations only when an implementation can demonstrate their semantics.
-A benchmark target describes a question to measure, not a result.
+## Configuration boundary
+
+Configuration belongs to the application. A library constructor should not
+choose credentials or logging policy on the caller's behalf. Backend clients
+belong in separate modules so a basic consumer does not acquire every SDK.
+
+## Enumeration
+
+Iteration must release resources on completion and on early termination.
+Ownership and error propagation matter more than choosing one iteration syntax.
 
 ## Conformance criteria
 
