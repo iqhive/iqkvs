@@ -2,3 +2,4 @@
 github.com/iqhive/iqkvs
 github.com/iqhive/iqkvs/internal/clock
 github.com/iqhive/iqkvs/internal/unsafeutil
+github.com/iqhive/iqkvs/internal/hash
