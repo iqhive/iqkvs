@@ -1,0 +1,563 @@
+# Exported API of ., recorded by dev/tools/cmd/apisnapshot.
+#
+# A diff here is an API change. Before v1 that is allowed and expected; the
+# point is that it is visible in review rather than discovered downstream.
+# Documentation is excluded on purpose: a comment change is not an API change.
+#
+# Regenerate with: go run ./dev/tools/cmd/apisnapshot --update --pkg . --out dev/gates/api.txt
+const ApproximateExpiration
+const AtomicityUnknown Atomicity
+const Bytewise
+const CapAtomicBatch
+const CapBatch
+const CapBinaryKey
+const CapBytes
+const CapClear
+const CapConditional
+const CapConsistentScan
+const CapCounter
+const CapEmptyKey
+const CapExactBytes
+const CapExactLen
+const CapExists
+const CapFlush
+const CapLen
+const CapOrderedScan
+const CapPersistent
+const CapScan
+const CapSnapshot
+const CapSwap
+const CapTTL Capability
+const CapValueCAS
+const CapVersion
+const CapView
+const CapWatch
+const CapWatchPrev
+const CapWatchValues
+const ConsistencyUnknown Consistency
+const CounterEncodingNative
+const CounterEncodingNone CounterEncoding
+const CustomOrder
+const DecimalASCII
+const DefaultTxnMaxAttempts = 8
+const DefaultWatchBuffer = 1024
+const DurabilityUnknown Durability
+const EmulatedStrong
+const EmulatedWeak
+const EventDelete
+const EventEvict
+const EventExpire
+const EventLagged
+const EventPut EventType
+const EventReset
+const EventResyncRequired
+const Eventual
+const ExpirationMissing ExpirationState
+const ExpirationPersistent
+const ExpirationScheduled
+const ExpirationUnsupported ExpirationModel
+const Forward ScanDirection
+const Fsynced
+const KindCapacity
+const KindClosed
+const KindConflict
+const KindCorrupt
+const KindInternal
+const KindInvalid
+const KindNotAvailable
+const KindTimeout
+const KindUnknown ErrorKind
+const KindUnsupported
+const Linearizable
+const LogicallyEnforced
+const MaxPortableKeyBytes = 250
+const MayEvict
+const MultiKey
+const MultiKeyScoped
+const Native
+const NativeCoarse
+const NativeExact
+const NoEviction
+const OSBuffered
+const OpBytes
+const OpClear
+const OpClose
+const OpCompareAndDelete
+const OpCompareAndSwap
+const OpCreate
+const OpDelete
+const OpDeleteMany
+const OpExists
+const OpExpiration
+const OpFlush
+const OpGet
+const OpGetAndTouch
+const OpGetMany
+const OpIncrement
+const OpLen
+const OpLoadImage
+const OpOpen
+const OpPersist
+const OpPing
+const OpReplace
+const OpSaveImage
+const OpScan
+const OpSet
+const OpSetMany
+const OpSwap
+const OpTouch
+const OpTxn
+const OpUnknown Operation
+const OpWatch
+const OrderingUnknown Ordering
+const ProcessLinearizable
+const ProcessLocal
+const ProfileCache
+const ProfileCoordinationKV
+const ProfileDurableKV
+const ProfileUnknown Profile
+const ProfileVolatileKV
+const Replicated
+const RetentionBackendConfigured
+const RetentionUnknown Retention
+const RetryBackoff
+const RetryImmediate
+const RetryNever RetryClass
+const RetryUnsafe
+const Reverse
+const Sequential
+const Serializable
+const SingleKey
+const SnapshotRead
+const TxnNone TxnIsolation
+const Unknown
+const Unordered
+const Unsupported SupportLevel
+const Volatile
+const WatchBestEffort
+const WatchCompleteWhileConnected
+const WatchResumable
+const WatchRevisioned
+const WatchUnsupported WatchTier
+field BatchError.Err error
+field BatchError.Indexes []int
+field BatchError.Partial bool
+field Descriptor.Atomicity Atomicity
+field Descriptor.Capabilities Capability
+field Descriptor.Consistency Consistency
+field Descriptor.CounterEncoding CounterEncoding
+field Descriptor.Driver string
+field Descriptor.Durability Durability
+field Descriptor.Expiration ExpirationModel
+field Descriptor.Implementation string
+field Descriptor.Limits Limits
+field Descriptor.Notes []string
+field Descriptor.Ordering Ordering
+field Descriptor.Probed bool
+field Descriptor.Profile Profile
+field Descriptor.Retention Retention
+field Descriptor.Revision string
+field Descriptor.Scan ScanDescriptor
+field Descriptor.Support map[Capability]SupportLevel
+field Descriptor.TTL TTLDescriptor
+field Descriptor.TxnIsolation TxnIsolation
+field Descriptor.Watch WatchDescriptor
+field Event.Compacted bool
+field Event.Dropped uint64
+field Event.Key string
+field Event.Prev []byte
+field Event.Time time.Time
+field Event.Type EventType
+field Event.Value []byte
+field Event.Version Version
+field ExpirationInfo.ExpiresAt time.Time
+field ExpirationInfo.Precision time.Duration
+field ExpirationInfo.Remaining time.Duration
+field ExpirationInfo.State ExpirationState
+field GetResult.Err error
+field GetResult.Found bool
+field GetResult.Key string
+field GetResult.Value []byte
+field Limits.ConfigDependent bool
+field Limits.MaxBatchBytes int
+field Limits.MaxBatchOps int
+field Limits.MaxEntries int64
+field Limits.MaxKeyBytes int
+field Limits.MaxTxnOps int
+field Limits.MaxValueBytes int
+field OpError.Ambiguous bool
+field OpError.Driver string
+field OpError.Err error
+field OpError.Kind ErrorKind
+field OpError.Operation Operation
+field OpError.Retry RetryClass
+field Rebuild.Add map[Capability]SupportLevel
+field Rebuild.Downgrade map[Capability]SupportLevel
+field Rebuild.Drop Capability
+field Rebuild.Limits func(Limits) Limits
+field Rebuild.Mutate func(*Descriptor)
+field Rebuild.Wrapper string
+field Requirements.AllowEmulatedWeak Capability
+field Requirements.Capabilities Capability
+field Requirements.MaxKeyBytes int
+field Requirements.MaxValueBytes int
+field Requirements.MinAtomicity Atomicity
+field Requirements.MinConsistency Consistency
+field Requirements.MinDurability Durability
+field Requirements.MinSupport SupportLevel
+field Requirements.NoEviction bool
+field Requirements.Strict bool
+field ScanDescriptor.MayDuplicate bool
+field ScanDescriptor.MayMiss bool
+field ScanDescriptor.Ordered bool
+field ScanDescriptor.Resumable bool
+field ScanDescriptor.ServerSide bool
+field ScanDescriptor.Snapshot bool
+field ScanEntry.ExpiresAt time.Time
+field ScanEntry.Key string
+field ScanEntry.Value []byte
+field ScanEntry.Version Version
+field ScanOptions.BatchSize int
+field ScanOptions.Consistent bool
+field ScanOptions.Cursor string
+field ScanOptions.Dedup bool
+field ScanOptions.Direction ScanDirection
+field ScanOptions.End string
+field ScanOptions.Limit int
+field ScanOptions.Prefix string
+field ScanOptions.Start string
+field ScanOptions.Unbounded bool
+field ScanOptions.Values bool
+field SetItem.Key string
+field SetItem.TTL time.Duration
+field SetItem.Value []byte
+field Stats.ArenaBytes int64
+field Stats.ArenaWaste int64
+field Stats.BatchKeys uint64
+field Stats.Batches uint64
+field Stats.Compactions uint64
+field Stats.Deletes uint64
+field Stats.Entries int64
+field Stats.EventsDelivered uint64
+field Stats.EventsDropped uint64
+field Stats.Evicted uint64
+field Stats.Expired uint64
+field Stats.ExpiryBacklog int64
+field Stats.GCPointersPerEntry float64
+field Stats.GetP50 time.Duration
+field Stats.GetP99 time.Duration
+field Stats.GetP999 time.Duration
+field Stats.Gets uint64
+field Stats.Hits uint64
+field Stats.IndexBytes int64
+field Stats.KeyBytes int64
+field Stats.Misses uint64
+field Stats.ObservedReadWriteRatio float64
+field Stats.OverflowBuckets uint64
+field Stats.OverlayEntries uint64
+field Stats.OverlayHits uint64
+field Stats.PayloadPublications uint64
+field Stats.PeakRebuildBytes int64
+field Stats.PointerFreeValues bool
+field Stats.ProbeLengthSum uint64
+field Stats.Publications uint64
+field Stats.ReadAccounting bool
+field Stats.RebuildNanosMax uint64
+field Stats.RebuildNanosTotal uint64
+field Stats.Rejected uint64
+field Stats.Resizes uint64
+field Stats.Sampled bool
+field Stats.SetP50 time.Duration
+field Stats.SetP99 time.Duration
+field Stats.Sets uint64
+field Stats.ShardLockContentions uint64
+field Stats.StructuralPublications uint64
+field Stats.SupersededRetainedNanosMax uint64
+field Stats.SupersededTablesLive int64
+field Stats.SweepReclaimed uint64
+field Stats.SweepRuns uint64
+field Stats.Tombstones uint64
+field Stats.ValueBytes int64
+field Stats.Watchers int64
+field TTLDescriptor.Max time.Duration
+field TTLDescriptor.Min time.Duration
+field TTLDescriptor.Resolution time.Duration
+field TxnOptions.MaxAttempts int
+field Version.Driver string
+field Version.Token []byte
+field VersionedValue.ExpiresAt time.Time
+field VersionedValue.Value []byte
+field VersionedValue.Version Version
+field WatchDescriptor.PrevBearing bool
+field WatchDescriptor.SubjectToCompaction bool
+field WatchDescriptor.Tier WatchTier
+field WatchDescriptor.ValueBearing bool
+field WatchOptions.Buffer int
+field WatchOptions.FromVersion Version
+field WatchOptions.Keys []string
+field WatchOptions.Prefix string
+field WatchOptions.PrevValue bool
+field WatchOptions.WithValues bool
+field WriteOptions.PreserveTTL bool
+field WriteOptions.TTL time.Duration
+func (*BatchError) Error() (string)
+func (*BatchError) Unwrap() (error)
+func (*OpError) Error() (string)
+func (*OpError) Unwrap() (error)
+func (Atomicity) String() (string)
+func (Capability) Has(want Capability) (bool)
+func (Capability) HasAny(want Capability) (bool)
+func (Capability) String() (string)
+func (Consistency) String() (string)
+func (CounterEncoding) String() (string)
+func (Descriptor) Clone() (Descriptor)
+func (Descriptor) String() (string)
+func (Descriptor) SupportFor(c Capability) (SupportLevel)
+func (Durability) String() (string)
+func (ErrorKind) String() (string)
+func (EventType) String() (string)
+func (ExpirationModel) String() (string)
+func (ExpirationState) String() (string)
+func (FeatureSet) AppendReader() (AppendReader, bool)
+func (FeatureSet) AtomicBatcher() (AtomicBatcher, bool)
+func (FeatureSet) BatchReader() (BatchReader, bool)
+func (FeatureSet) BatchWriter() (BatchWriter, bool)
+func (FeatureSet) Capabilities() (Capability)
+func (FeatureSet) Clearer() (Clearer, bool)
+func (FeatureSet) CompareAndSwapper() (CompareAndSwapper, bool)
+func (FeatureSet) ConditionalWriter() (ConditionalWriter, bool)
+func (FeatureSet) Counter() (Counter, bool)
+func (FeatureSet) Exister() (Exister, bool)
+func (FeatureSet) ExpirationReader() (ExpirationReader, bool)
+func (FeatureSet) Flusher() (Flusher, bool)
+func (FeatureSet) GetToucher() (GetToucher, bool)
+func (FeatureSet) Imager() (Imager, bool)
+func (FeatureSet) ImmutableReader() (ImmutableReader, bool)
+func (FeatureSet) IteratorScanner() (IteratorScanner, bool)
+func (FeatureSet) ManagedStore() (ManagedStore, bool)
+func (FeatureSet) NumericVersion() (NumericVersion, bool)
+func (FeatureSet) Persister() (Persister, bool)
+func (FeatureSet) Pinger() (Pinger, bool)
+func (FeatureSet) PrefixCounter() (PrefixCounter, bool)
+func (FeatureSet) PrefixDeleter() (PrefixDeleter, bool)
+func (FeatureSet) Scanner() (Scanner, bool)
+func (FeatureSet) Sizer() (Sizer, bool)
+func (FeatureSet) Statser() (Statser, bool)
+func (FeatureSet) StringWriter() (StringWriter, bool)
+func (FeatureSet) Swapper() (Swapper, bool)
+func (FeatureSet) TTLWriter() (TTLWriter, bool)
+func (FeatureSet) Toucher() (Toucher, bool)
+func (FeatureSet) Transactor() (Transactor, bool)
+func (FeatureSet) ValueCompareAndSwapper() (ValueCompareAndSwapper, bool)
+func (FeatureSet) VersionedReader() (VersionedReader, bool)
+func (FeatureSet) Viewer() (Viewer, bool)
+func (FeatureSet) Watcher() (Watcher, bool)
+func (Operation) String() (string)
+func (Ordering) String() (string)
+func (Profile) String() (string)
+func (Retention) String() (string)
+func (RetryClass) String() (string)
+func (ScanDirection) String() (string)
+func (ScanOptions) Validate() (error)
+func (Stats) HitRatio() (float64)
+func (SupportLevel) AtLeast(minLevel SupportLevel) (bool)
+func (SupportLevel) String() (string)
+func (TxnIsolation) String() (string)
+func (Version) Equal(other Version) (bool)
+func (Version) IsZero() (bool)
+func (Version) String() (string)
+func (WatchTier) String() (string)
+func Caps(store Store) (Capability)
+func CheckDescriptorConsistency(store Store) (error)
+func Close(store Store) (error)
+func Collect(seq PairVisitor[ScanEntry, error], limit int) ([]ScanEntry, error)
+func CollectKeys(seq PairVisitor[string, error], limit int) ([]string, error)
+func FeaturesOf(store Store) (FeatureSet)
+func GetErr(ctx context.Context, store Store, key string) ([]byte, error)
+func GetMap(ctx context.Context, store Store, keys []string) (map[string][]byte, error)
+func GetOr(ctx context.Context, store Store, key string, fallback []byte) ([]byte, error)
+func GetOrSet(ctx context.Context, store Store, key string, fallback []byte) ([]byte, error)
+func Inspect(store Store) (Descriptor)
+func IntersectDescriptors(descriptors ...Descriptor) (Descriptor)
+func IsAmbiguous(err error) (bool)
+func IsRetryable(err error) (bool)
+func KeyScanError(err error) (PairVisitor[string, error])
+func RebuildDescriptor(inner Store, r Rebuild) (Descriptor)
+func Require(store Store, req Requirements) (error)
+func ScanError(err error) (PairVisitor[ScanEntry, error])
+func SeqIter(ctx context.Context, it Iterator) (PairVisitor[ScanEntry, error])
+func Update(ctx context.Context, store Store, key string, fn func(current []byte, found bool) ([]byte, error), o TxnOptions) (error)
+func ValidatePortableKey(key string) (error)
+func ValidateTTL(ttl time.Duration) (error)
+func WatchChan(ctx context.Context, seq PairVisitor[Event, error], buffer int) (<-chan Event, func() error)
+func WatchStreamOf(ctx context.Context, seq PairVisitor[Event, error], buffer int) (WatchStream)
+func WeakerConsistency(a, b Consistency) (Consistency)
+func WeakerDurability(a, b Durability) (Durability)
+func WeakerSupport(a, b SupportLevel) (SupportLevel)
+method AppendReader.Append(ctx context.Context, key string, dst []byte) (out []byte, found bool, err error)
+method AtomicBatcher.AtomicDeleteMany(ctx context.Context, keys []string) error
+method AtomicBatcher.AtomicSetMany(ctx context.Context, items []SetItem) error
+method BatchReader.GetMany(ctx context.Context, keys []string, dst []GetResult) ([]GetResult, error)
+method BatchWriter.DeleteMany(ctx context.Context, keys []string) error
+method BatchWriter.SetMany(ctx context.Context, items []SetItem) error
+method Clearer.Clear(ctx context.Context) error
+method CompareAndSwapper.CompareAndDelete(ctx context.Context, key string, expected Version) (deleted bool, err error)
+method CompareAndSwapper.CompareAndSwap(ctx context.Context, key string, expected Version, replacement []byte, o WriteOptions) (swapped bool, next Version, err error)
+method ConditionalWriter.Create(ctx context.Context, key string, value []byte, o WriteOptions) (created bool, err error)
+method ConditionalWriter.Replace(ctx context.Context, key string, value []byte, o WriteOptions) (replaced bool, err error)
+method Counter.Increment(ctx context.Context, key string, delta int64, ttl time.Duration) (int64, error)
+method Deleter.Delete(ctx context.Context, key string) error
+method Exister.Exists(ctx context.Context, key string) (bool, error)
+method ExpirationReader.Expiration(ctx context.Context, key string) (ExpirationInfo, error)
+method FeatureProvider.Features() FeatureSet
+method Flusher.Flush(ctx context.Context) error
+method GetToucher.GetAndTouch(ctx context.Context, key string, ttl time.Duration) (value []byte, found bool, err error)
+method Imager.LoadImage(ctx context.Context, r io.Reader) error
+method Imager.SaveImage(ctx context.Context, w io.Writer) error
+method ImmutableReader.GetString(ctx context.Context, key string) (value string, found bool, err error)
+method Inspector.Descriptor() Descriptor
+method Iterator.Close() error
+method Iterator.Err() error
+method Iterator.Key() string
+method Iterator.Next(ctx context.Context) bool
+method Iterator.Value() []byte
+method Iterator.Version() Version
+method IteratorScanner.NewIterator(ctx context.Context, o ScanOptions) (Iterator, error)
+method ManagedStore.Close() error
+method ManagedStore.Store (embedded)
+method NumericVersion.Revision(ctx context.Context, key string) (revision uint64, found bool, err error)
+method Persister.Persist(ctx context.Context, key string) (found bool, err error)
+method Pinger.Ping(ctx context.Context) error
+method PrefixCounter.LenPrefix(ctx context.Context, prefix string) (int64, error)
+method PrefixDeleter.DeletePrefix(ctx context.Context, prefix string) error
+method Reader.Get(ctx context.Context, key string) (value []byte, found bool, err error)
+method Scanner.Keys(ctx context.Context, o ScanOptions) PairVisitor[string, error]
+method Scanner.Scan(ctx context.Context, o ScanOptions) PairVisitor[ScanEntry, error]
+method Sizer.Bytes(ctx context.Context) (int64, error)
+method Sizer.Len(ctx context.Context) (int64, error)
+method Statser.Stats() Stats
+method Store.Deleter (embedded)
+method Store.Reader (embedded)
+method Store.Writer (embedded)
+method StringWriter.SetString(ctx context.Context, key, value string) error
+method Swapper.Swap(ctx context.Context, key string, value []byte, o WriteOptions) (prev []byte, found bool, err error)
+method TTLWriter.SetTTL(ctx context.Context, key string, value []byte, ttl time.Duration) error
+method Toucher.Touch(ctx context.Context, key string, ttl time.Duration) (found bool, err error)
+method Transactor.Txn(ctx context.Context, fn func(Tx) error) error
+method Tx.Delete(key string) error
+method Tx.Get(key string) (value []byte, found bool, err error)
+method Tx.Set(key string, value []byte, o WriteOptions) error
+method Unwrapper.Unwrap() Store
+method ValueCompareAndSwapper.CompareAndSwapValue(ctx context.Context, key string, old, replacement []byte, o WriteOptions) (swapped bool, err error)
+method VersionedReader.GetVersioned(ctx context.Context, key string) (VersionedValue, bool, error)
+method Viewer.View(ctx context.Context, key string, fn func(value []byte) error) (found bool, err error)
+method WatchStream.Close() error
+method WatchStream.Err() error
+method WatchStream.Events() <-chan Event
+method Watcher.Watch(ctx context.Context, o WatchOptions) PairVisitor[Event, error]
+method Writer.Set(ctx context.Context, key string, value []byte) error
+type AppendReader interface
+type AtomicBatcher interface
+type Atomicity uint8
+type BatchError struct
+type BatchReader interface
+type BatchWriter interface
+type Capability uint64
+type Clearer interface
+type CompareAndSwapper interface
+type ConditionalWriter interface
+type Consistency uint8
+type Counter interface
+type CounterEncoding uint8
+type Deleter interface
+type Descriptor struct
+type Durability uint8
+type ErrorKind uint8
+type Event struct
+type EventType uint8
+type Exister interface
+type ExpirationInfo struct
+type ExpirationModel uint8
+type ExpirationReader interface
+type ExpirationState uint8
+type FeatureProvider interface
+type FeatureSet struct
+type Flusher interface
+type GetResult struct
+type GetToucher interface
+type Imager interface
+type ImmutableReader interface
+type Inspector interface
+type Iterator interface
+type IteratorScanner interface
+type Limits struct
+type ManagedStore interface
+type NumericVersion interface
+type OpError struct
+type Operation uint8
+type Ordering uint8
+type PairVisitor[K, V any] func(func(K, V) bool)
+type Persister interface
+type Pinger interface
+type PrefixCounter interface
+type PrefixDeleter interface
+type Profile uint8
+type Reader interface
+type Rebuild struct
+type Requirements struct
+type Retention uint8
+type RetryClass uint8
+type ScanDescriptor struct
+type ScanDirection uint8
+type ScanEntry struct
+type ScanOptions struct
+type Scanner interface
+type SetItem struct
+type Sizer interface
+type Stats struct
+type Statser interface
+type Store interface
+type StringWriter interface
+type SupportLevel uint8
+type Swapper interface
+type TTLDescriptor struct
+type TTLWriter interface
+type Toucher interface
+type Transactor interface
+type Tx interface
+type TxnIsolation uint8
+type TxnOptions struct
+type Unwrapper interface
+type ValueCompareAndSwapper interface
+type ValueVisitor[V any] func(func(V) bool)
+type Version struct
+type VersionedReader interface
+type VersionedValue struct
+type Viewer interface
+type WatchDescriptor struct
+type WatchOptions struct
+type WatchStream interface
+type WatchTier uint8
+type Watcher interface
+type WriteOptions struct
+type Writer interface
+var ErrBatchTooLarge
+var ErrCapacity
+var ErrClosed
+var ErrConflict
+var ErrCorrupt
+var ErrInvalidArgument
+var ErrInvalidKey
+var ErrInvalidTTL
+var ErrInvalidVersion
+var ErrKeyTooLarge
+var ErrNotAnInteger
+var ErrNotFound
+var ErrOverflow
+var ErrPartial
+var ErrRequirementsNotMet
+var ErrSkipUpdate
+var ErrTimeout
+var ErrUnavailable
+var ErrUnsupported
+var ErrValueTooLarge
