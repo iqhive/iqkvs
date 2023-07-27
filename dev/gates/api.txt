@@ -401,6 +401,8 @@ method BatchReader.GetMany(ctx context.Context, keys []string, dst []GetResult) 
 method BatchWriter.DeleteMany(ctx context.Context, keys []string) error
 method BatchWriter.SetMany(ctx context.Context, items []SetItem) error
 method Clearer.Clear(ctx context.Context) error
+method Codec.Decode(src []byte) (T, error)
+method Codec.Encode(dst []byte, v T) ([]byte, error)
 method CompareAndSwapper.CompareAndDelete(ctx context.Context, key string, expected Version) (deleted bool, err error)
 method CompareAndSwapper.CompareAndSwap(ctx context.Context, key string, expected Version, replacement []byte, o WriteOptions) (swapped bool, next Version, err error)
 method ConditionalWriter.Create(ctx context.Context, key string, value []byte, o WriteOptions) (created bool, err error)
@@ -412,6 +414,7 @@ method ExpirationReader.Expiration(ctx context.Context, key string) (ExpirationI
 method FeatureProvider.Features() FeatureSet
 method Flusher.Flush(ctx context.Context) error
 method GetToucher.GetAndTouch(ctx context.Context, key string, ttl time.Duration) (value []byte, found bool, err error)
+method IdentityCodec.Identity() bool
 method Imager.LoadImage(ctx context.Context, r io.Reader) error
 method Imager.SaveImage(ctx context.Context, w io.Writer) error
 method ImmutableReader.GetString(ctx context.Context, key string) (value string, found bool, err error)
@@ -464,6 +467,7 @@ type BatchReader interface
 type BatchWriter interface
 type Capability uint64
 type Clearer interface
+type Codec interface[T any]
 type CompareAndSwapper interface
 type ConditionalWriter interface
 type Consistency uint8
@@ -485,6 +489,7 @@ type FeatureSet struct
 type Flusher interface
 type GetResult struct
 type GetToucher interface
+type IdentityCodec interface
 type Imager interface
 type ImmutableReader interface
 type Inspector interface

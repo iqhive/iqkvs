@@ -16,7 +16,7 @@
 //
 //	go run ./dev/tools/cmd/apisnapshot --update            # rewrite the snapshot
 //	go run ./dev/tools/cmd/apisnapshot --check             # fail on any difference
-//	go run ./dev/tools/cmd/apisnapshot --pkg ./path/to/package ...   # snapshot another package
+//	go run ./dev/tools/cmd/apisnapshot --pkg ./codec ...   # snapshot another package
 package main
 
 import (

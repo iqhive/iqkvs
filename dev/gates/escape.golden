@@ -18,6 +18,27 @@
 capability.go: "strings: illegal use of non-zero Builder copied by value" escapes to heap
 capability.go: "support(" + ~R0 + ")" escapes to heap
 capability.go: []capabilityEntry{...} escapes to heap
+codec/codec.go: "a " + unsupported.Type.String() + " cannot be written as JSON" escapes to heap
+codec/codec.go: "expected 8 bytes, got " + ~R0 escapes to heap
+codec/codec.go: "the method " + method.Type.String() + " has for writing itself failed" escapes to heap
+codec/codec.go: &errors.errorString{...} escapes to heap
+codec/codec.go: &quiet{...} escapes to heap
+codec/codec.go: []byte{} escapes to heap
+codec/codec.go: binaryCodec[int64]{} escapes to heap
+codec/codec.go: binaryCodec[uint64]{} escapes to heap
+codec/codec.go: boolCodec{} escapes to heap
+codec/codec.go: bytesCodec{} escapes to heap
+codec/codec.go: float64Codec{} escapes to heap
+codec/codec.go: int64Codec{} escapes to heap
+codec/codec.go: kind.Error() + ": " + what escapes to heap
+codec/codec.go: moved to heap: method
+codec/codec.go: moved to heap: mismatch
+codec/codec.go: moved to heap: syntax
+codec/codec.go: moved to heap: unsupported
+codec/codec.go: moved to heap: unwritable
+codec/codec.go: string(src) escapes to heap
+codec/codec.go: stringCodec{} escapes to heap
+codec/codec.go: what escapes to heap
 descriptor.go: "atomicity(" + ~R0 + ")" escapes to heap
 descriptor.go: "consistency(" + ~R0 + ")" escapes to heap
 descriptor.go: "counter-encoding(" + ~R0 + ")" escapes to heap
