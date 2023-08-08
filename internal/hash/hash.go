@@ -1,4 +1,4 @@
-// Package hash supplies hash functions for in-process key tables.
+// Package hash supplies the hash functions the memory engines use.
 //
 // The hash sits on the hot path of every lookup, so its cost matters. Its
 // quality matters just as much and less obviously: a weak hash lengthens probe

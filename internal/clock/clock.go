@@ -1,4 +1,4 @@
-// Package clock supplies time sources for storage operations.
+// Package clock supplies time to the memory engines.
 //
 // Expiry has to be enforced exactly, but a lookup that takes a few nanoseconds
 // cannot afford to read the wall clock. Three ideas from criterion 2
