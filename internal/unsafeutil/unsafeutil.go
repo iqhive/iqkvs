@@ -3,6 +3,15 @@
 //
 // # Why confinement
 //
+// Zero-copy conversion between strings and byte slices is the most tempting use
+// of unsafe in a storage library and the easiest place for a memory-safety bug
+// to hide behind a benchmark win. Confining it to one package makes the whole
+// of the project's unsafe surface reviewable in a single sitting, and lets the
+// rule be enforced mechanically rather than remembered: dev/tools/cmd/unsafecheck
+// walks every file in the repository, including build-tagged ones that a
+// tag-filtered analysis would skip, and rejects an import of "unsafe" anywhere
+// else, along with //go:linkname and the reflect header types.
+//
 // Every exported function here states the invariant its safety depends on. If
 // you cannot state the invariant, the function does not belong here.
 //
