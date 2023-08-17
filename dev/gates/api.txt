@@ -21,13 +21,17 @@ const CapExactBytes
 const CapExactLen
 const CapExists
 const CapFlush
+const CapImage
 const CapLen
 const CapOrderedScan
 const CapPersistent
+const CapPrefixDelete
+const CapPrefixLen
 const CapScan
 const CapSnapshot
 const CapSwap
 const CapTTL Capability
+const CapTxn
 const CapValueCAS
 const CapVersion
 const CapView
@@ -352,6 +356,7 @@ func (FeatureSet) ValueCompareAndSwapper() (ValueCompareAndSwapper, bool)
 func (FeatureSet) VersionedReader() (VersionedReader, bool)
 func (FeatureSet) Viewer() (Viewer, bool)
 func (FeatureSet) Watcher() (Watcher, bool)
+func (FeatureSet) Without(drop Capability) (FeatureSet)
 func (Operation) String() (string)
 func (Ordering) String() (string)
 func (Profile) String() (string)
@@ -381,6 +386,7 @@ func Inspect(store Store) (Descriptor)
 func IntersectDescriptors(descriptors ...Descriptor) (Descriptor)
 func IsAmbiguous(err error) (bool)
 func IsRetryable(err error) (bool)
+func IterSeq(seq PairVisitor[ScanEntry, error]) (Iterator)
 func KeyScanError(err error) (PairVisitor[string, error])
 func RebuildDescriptor(inner Store, r Rebuild) (Descriptor)
 func Require(store Store, req Requirements) (error)

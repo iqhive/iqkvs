@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/iqhive/iqkvs/internal/sequtil"
 )
 
 // EventType says what happened to a key.
@@ -103,19 +105,27 @@ func WatchChan(ctx context.Context, seq PairVisitor[Event, error], buffer int) (
 		defer close(done)
 		defer close(ch)
 
-		seq(func(event Event, e error) bool {
+		advance, finish := sequtil.Pull2(seq)
+		defer finish()
+		for {
+			event, e, available := advance()
+			if !available {
+				break
+			}
+
 			if e != nil {
 				err = e
-				return false
+				return
 			}
 			select {
 			case ch <- event:
-				return true
 			case <-ctx.Done():
 				err = ctx.Err()
-				return false
+				return
 			}
-		})
+
+		}
+		finish()
 
 	}()
 

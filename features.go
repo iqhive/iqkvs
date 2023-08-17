@@ -229,6 +229,56 @@ func (f FeatureSet) PrefixCounter() (PrefixCounter, bool) {
 // ManagedStore returns the store's Close, if it owns resources.
 func (f FeatureSet) ManagedStore() (ManagedStore, bool) { return f.managed, f.managed != nil }
 
+// Without returns a copy of the set with the interfaces for the given
+// capabilities removed.
+//
+// It is the companion to [Rebuild.Drop]: a wrapper that drops a capability from
+// its descriptor must drop it from its feature set too, or the two views
+// disagree and a caller who consults the feature set is told the capability is
+// present after the descriptor said it was gone.
+//
+// Removing an interface here does not stop a direct type assertion from finding
+// the method. A wrapper that drops a capability must also make the
+// corresponding method return [ErrUnsupported], so that all three views agree
+// with each other and with what actually happens.
+func (f FeatureSet) Without(drop Capability) FeatureSet {
+	if drop == 0 {
+		return f
+	}
+	out := f
+	clear := func(bit Capability, fields ...func()) {
+		if drop&bit == 0 {
+			return
+		}
+		for _, fn := range fields {
+			fn()
+		}
+	}
+	clear(CapTTL, func() { out.ttlWriter = nil }, func() { out.toucher = nil },
+		func() { out.persister = nil }, func() { out.getToucher = nil },
+		func() { out.expirationReader = nil })
+	clear(CapExists, func() { out.exister = nil })
+	clear(CapBatch, func() { out.batchReader = nil }, func() { out.batchWriter = nil })
+	clear(CapAtomicBatch, func() { out.atomicBatcher = nil })
+	clear(CapConditional, func() { out.conditional = nil })
+	clear(CapVersion, func() { out.versionedReader = nil }, func() { out.cas = nil },
+		func() { out.numericVersion = nil })
+	clear(CapValueCAS, func() { out.valueCAS = nil })
+	clear(CapCounter, func() { out.counter = nil })
+	clear(CapSwap, func() { out.swapper = nil })
+	clear(CapScan, func() { out.scanner = nil }, func() { out.iteratorScanner = nil })
+	clear(CapWatch, func() { out.watcher = nil })
+	clear(CapLen|CapBytes, func() { out.sizer = nil })
+	clear(CapClear, func() { out.clearer = nil })
+	clear(CapFlush, func() { out.flusher = nil })
+	clear(CapTxn, func() { out.transactor = nil })
+	clear(CapView, func() { out.viewer = nil })
+	clear(CapImage, func() { out.imager = nil })
+	clear(CapPrefixDelete, func() { out.prefixDeleter = nil })
+	clear(CapPrefixLen, func() { out.prefixCounter = nil })
+	return out
+}
+
 // Capabilities returns the capability bits implied by the interfaces present.
 //
 // It is what the conformance suite compares against the descriptor. A
@@ -259,7 +309,11 @@ func (f FeatureSet) Capabilities() Capability {
 	set(f.sizer != nil, CapLen|CapBytes)
 	set(f.clearer != nil, CapClear)
 	set(f.flusher != nil, CapFlush)
+	set(f.transactor != nil, CapTxn)
 	set(f.viewer != nil, CapView)
+	set(f.imager != nil, CapImage)
+	set(f.prefixDeleter != nil, CapPrefixDelete)
+	set(f.prefixCounter != nil, CapPrefixLen)
 	return c
 }
 
@@ -269,7 +323,8 @@ func (f FeatureSet) Capabilities() Capability {
 // set can confirm or deny them.
 const interfaceImpliedCapabilities = CapTTL | CapExists | CapBatch | CapAtomicBatch |
 	CapConditional | CapVersion | CapValueCAS | CapCounter | CapSwap | CapScan |
-	CapWatch | CapLen | CapBytes | CapClear | CapFlush | CapView
+	CapWatch | CapLen | CapBytes | CapClear | CapFlush | CapTxn | CapView |
+	CapImage | CapPrefixDelete | CapPrefixLen
 
 // CheckDescriptorConsistency reports whether a store's descriptor agrees with
 // the interfaces it actually implements.

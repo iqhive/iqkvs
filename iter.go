@@ -3,6 +3,8 @@ package iqkvs
 import (
 	"context"
 	"time"
+
+	"github.com/iqhive/iqkvs/internal/sequtil"
 )
 
 // ScanEntry is one entry of an enumeration.
@@ -45,6 +47,62 @@ func SeqIter(ctx context.Context, it Iterator) PairVisitor[ScanEntry, error] {
 	}
 }
 
+// IterSeq adapts a sequence to an [Iterator].
+//
+// It pulls from the sequence, so the iterator must be closed even if the
+// enumeration is not run to completion; otherwise the goroutine driving the
+// sequence is left parked forever.
+func IterSeq(seq PairVisitor[ScanEntry, error]) Iterator {
+	next, stop := sequtil.Pull2(seq)
+	return &seqIterator{next: next, stop: stop}
+}
+
+type seqIterator struct {
+	next   func() (ScanEntry, error, bool)
+	stop   func()
+	cur    ScanEntry
+	err    error
+	closed bool
+}
+
+// Next advances to the next entry.
+func (s *seqIterator) Next(context.Context) bool {
+	if s.closed || s.err != nil {
+		return false
+	}
+	entry, err, ok := s.next()
+	if !ok {
+		return false
+	}
+	if err != nil {
+		s.err = err
+		return false
+	}
+	s.cur = entry
+	return true
+}
+
+// Key returns the current key.
+func (s *seqIterator) Key() string { return s.cur.Key }
+
+// Value returns the current value.
+func (s *seqIterator) Value() []byte { return s.cur.Value }
+
+// Version returns the current entry's version.
+func (s *seqIterator) Version() Version { return s.cur.Version }
+
+// Err returns the error that ended the enumeration, if any.
+func (s *seqIterator) Err() error { return s.err }
+
+// Close stops pulling from the sequence, releasing the goroutine behind it.
+func (s *seqIterator) Close() error {
+	if !s.closed {
+		s.closed = true
+		s.stop()
+	}
+	return nil
+}
+
 // Collect gathers up to limit entries from a sequence.
 //
 // It takes its own limit rather than trusting the sequence to be bounded,
@@ -61,16 +119,26 @@ func Collect(seq PairVisitor[ScanEntry, error], limit int) ([]ScanEntry, error) 
 	}
 	out := make([]ScanEntry, 0, capacity)
 
-	var scanErr error
-	seq(func(entry ScanEntry, err error) bool {
+	advance, finish := sequtil.Pull2(seq)
+	defer finish()
+	for {
+		entry, err, available := advance()
+		if !available {
+			break
+		}
+
 		if err != nil {
-			scanErr = err
-			return false
+			return out, err
 		}
 		out = append(out, entry)
-		return len(out) < limit
-	})
-	return out, scanErr
+		if len(out) >= limit {
+			break
+		}
+
+	}
+	finish()
+
+	return out, nil
 }
 
 // CollectKeys gathers up to limit keys from a key sequence.
@@ -85,16 +153,26 @@ func CollectKeys(seq PairVisitor[string, error], limit int) ([]string, error) {
 	}
 	out := make([]string, 0, capacity)
 
-	var scanErr error
-	seq(func(key string, err error) bool {
+	advance2, finish2 := sequtil.Pull2(seq)
+	defer finish2()
+	for {
+		key, err, available2 := advance2()
+		if !available2 {
+			break
+		}
+
 		if err != nil {
-			scanErr = err
-			return false
+			return out, err
 		}
 		out = append(out, key)
-		return len(out) < limit
-	})
-	return out, scanErr
+		if len(out) >= limit {
+			break
+		}
+
+	}
+	finish2()
+
+	return out, nil
 }
 
 // scanError returns a sequence that yields nothing but the given error. Stores

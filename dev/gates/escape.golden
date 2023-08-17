@@ -83,17 +83,22 @@ internal/clock/clock.go: &Fake{} escapes to heap
 internal/clock/clock.go: System{} escapes to heap
 internal/clock/clock.go: func literal escapes to heap
 internal/maputil/maputil.go: make(go.shape.map[github.com/iqhive/iqkvs.Capability]github.com/iqhive/iqkvs.SupportLevel, len(maputil.source)) escapes to heap
+internal/sequtil/sequtil.go: func literal escapes to heap
+internal/sequtil/sequtil.go: moved to heap: sequtil.exited
+internal/sequtil/sequtil.go: moved to heap: sequtil.failure
+internal/sequtil/sequtil.go: moved to heap: sequtil.panicked
+internal/sequtil/sequtil.go: moved to heap: sequtil.started
+internal/sequtil/sequtil.go: moved to heap: sequtil.stopped
 internal/unsafeutil/convert_safe.go: ([]byte)(s) escapes to heap
 internal/unsafeutil/convert_safe.go: []byte{} escapes to heap
 internal/unsafeutil/convert_safe.go: string(b) escapes to heap
 iqkvs.go: "expiration-state(" + ~R0 + ")" escapes to heap
 iter.go: &OpError{...} escapes to heap
+iter.go: &seqIterator{...} escapes to heap
 iter.go: &wrappedError{...} escapes to heap
 iter.go: func literal escapes to heap
 iter.go: make([]ScanEntry, 0, capacity) escapes to heap
 iter.go: make([]string, 0, capacity) escapes to heap
-iter.go: moved to heap: out
-iter.go: moved to heap: scanErr
 options.go: &OpError{...} escapes to heap
 options.go: &wrappedError{...} escapes to heap
 rebuild.go: "iqkvs: " + r.Wrapper + " adds " + Capability.String(c) + " as " + ~R0 + "; a wrapper's own implementation is emulation, never native" escapes to heap

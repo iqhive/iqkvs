@@ -49,6 +49,8 @@ const (
 	CapWatchPrev
 	// CapSnapshot means a point-in-time view can be taken and read from.
 	CapSnapshot
+	// CapImage means the contents can be written out and read back.
+	CapImage
 	// CapLen means the number of entries can be reported.
 	CapLen
 	// CapExactLen means that number is exact rather than an estimate.
@@ -62,14 +64,23 @@ const (
 	// CapFlush means writes can be forced to the durability the descriptor
 	// declares.
 	CapFlush
+	// CapTxn means several operations can be grouped with declared isolation.
+	CapTxn
 	// CapView means a value can be examined without copying it.
 	CapView
 	// CapPersistent means data outlives the process.
 	CapPersistent
+	_ // Reserved property bit.
 	// CapEmptyKey means the empty string is a valid key.
 	CapEmptyKey
 	// CapBinaryKey means keys may contain arbitrary bytes.
 	CapBinaryKey
+	// CapPrefixDelete means every key under a prefix can be removed in one
+	// operation, rather than by enumerating and deleting.
+	CapPrefixDelete
+	// CapPrefixLen means entries under a prefix can be counted without
+	// enumerating them.
+	CapPrefixLen
 )
 
 // capabilityEntry pairs a capability with its name.
@@ -102,16 +113,20 @@ func capabilityEntries() []capabilityEntry {
 		{CapWatchValues, "watch_values"},
 		{CapWatchPrev, "watch_prev"},
 		{CapSnapshot, "snapshot"},
+		{CapImage, "image"},
 		{CapLen, "len"},
 		{CapExactLen, "exact_len"},
 		{CapBytes, "bytes"},
 		{CapExactBytes, "exact_bytes"},
 		{CapClear, "clear"},
 		{CapFlush, "flush"},
+		{CapTxn, "txn"},
 		{CapView, "view"},
 		{CapPersistent, "persistent"},
 		{CapEmptyKey, "empty_key"},
 		{CapBinaryKey, "binary_key"},
+		{CapPrefixDelete, "prefix_delete"},
+		{CapPrefixLen, "prefix_len"},
 	}
 }
 

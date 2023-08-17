@@ -1,0 +1,219 @@
+// Package kvtest is the conformance, model and fuzzing toolkit for iqkvs
+// stores.
+//
+// Anyone implementing a store, in this repository or outside it, uses this
+// package to prove that the implementation honours the portable contract. The
+// conformance suite exercises exactly the capabilities a store advertises, the
+// reference model provides an independent oracle for differential testing, and
+// the fuzzing helpers drive both against the same operation stream.
+//
+// # Why this is not a separate module
+//
+// The design's layout places kvtest in its own module. It is a package
+// of the root module instead, for a reason that only becomes visible when the
+// tests are written: the root module's own packages must use it, and a nested
+// module cannot be required by its parent without creating a cycle and breaking
+// the rule that the root's module graph is a single line.
+//
+// Nothing is lost by the change. This package imports only the standard
+// library, so a driver author who depends on it acquires no third-party code,
+// which was the point of separating it. The checker that consumes recorded
+// histories with a third-party linearizability checker lives in the
+// development module, which is never released.
+//
+// See the module and registry layout and the fuzzing programme.
+package kvtest
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/iqhive/iqkvs"
+)
+
+// Factory creates a store for one test. The store is closed by the suite.
+//
+// Each call must return a store with no contents: a suite that shared state
+// between its own cases would report failures in whichever ran second.
+type Factory func(tb testing.TB) iqkvs.Store
+
+// Options configure a conformance run.
+type Options struct {
+	// Clock controls time, so that expiry cases are immediate and exact. A
+	// store whose clock cannot be injected leaves this nil and the suite waits
+	// for real time instead, bounded by the contract.
+	Clock ClockControl
+
+	// Contract overrides what the suite expects. Leave it nil to derive the
+	// contract from the store's descriptor, which is almost always right.
+	Contract *Contract
+
+	// AllowDeclaredUnsupported permits a store to implement a method, declare
+	// the capability unsupported, and return an unsupported error from it.
+	//
+	// It exists for two legitimate cases: a fake configured to withhold a
+	// capability, and a wrapper that must satisfy an interface it forwards
+	// conditionally. Without the option, implementing a method and refusing to
+	// perform it is a defect, because a caller who checked the type assertion
+	// has been misled.
+	AllowDeclaredUnsupported bool
+
+	// AllowImmediateEviction permits a store to lose a value the moment it is
+	// written, as a discarding store legitimately does.
+	AllowImmediateEviction bool
+
+	// Seed makes randomised cases reproducible.
+	Seed uint64
+}
+
+// Option configures a conformance run.
+type Option func(*Options)
+
+// WithClock supplies a controllable clock.
+func WithClock(c ClockControl) Option { return func(o *Options) { o.Clock = c } }
+
+// WithContract overrides the derived contract.
+func WithContract(c Contract) Option { return func(o *Options) { o.Contract = &c } }
+
+// AllowDeclaredUnsupported permits methods that exist and refuse to work,
+// provided the descriptor says so.
+func AllowDeclaredUnsupported() Option {
+	return func(o *Options) { o.AllowDeclaredUnsupported = true }
+}
+
+// AllowImmediateEviction permits a store to discard writes at once.
+func AllowImmediateEviction() Option {
+	return func(o *Options) { o.AllowImmediateEviction = true }
+}
+
+// WithSeed makes randomised cases reproducible.
+func WithSeed(seed uint64) Option { return func(o *Options) { o.Seed = seed } }
+
+// Conformance runs the portable contract against a store.
+//
+// It tests exactly what the store advertises. A capability the store does not
+// claim is skipped, and a capability it claims must work: the suite fails a
+// store that advertises an operation and then returns an unsupported error,
+// because advertising something you cannot do is worse than not advertising it.
+//
+// Before any behaviour is checked, the suite verifies that the store's several
+// descriptions of itself agree. A store whose descriptor and method set
+// disagree cannot be meaningfully tested against either.
+func Conformance(t *testing.T, factory Factory, opts ...Option) {
+	t.Helper()
+
+	o := Options{Seed: 1}
+	for _, fn := range opts {
+		fn(&o)
+	}
+
+	// One store, used only to read the store's own description of itself.
+	probe := factory(t)
+	desc := iqkvs.Inspect(probe)
+	contract := ContractOf(desc)
+	if o.Contract != nil {
+		contract = *o.Contract
+	}
+	features := iqkvs.FeaturesOf(probe)
+	closeStore(t, probe)
+
+	s := &suite{factory: factory, opts: o, contract: contract, desc: desc, features: features}
+
+	t.Run("Descriptor", s.testDescriptor)
+	t.Run("Core", s.testCore)
+	t.Run("Context", s.testContext)
+
+	s.run(t, "TTL", iqkvs.CapTTL, s.testTTL)
+	s.run(t, "Exists", iqkvs.CapExists, s.testExists)
+	s.run(t, "Conditional", iqkvs.CapConditional, s.testConditional)
+	s.run(t, "Version", iqkvs.CapVersion, s.testVersion)
+	s.run(t, "ValueCAS", iqkvs.CapValueCAS, s.testValueCAS)
+	s.run(t, "Counter", iqkvs.CapCounter, s.testCounter)
+	s.run(t, "Swap", iqkvs.CapSwap, s.testSwap)
+	s.run(t, "Batch", iqkvs.CapBatch, s.testBatch)
+	s.run(t, "AtomicBatch", iqkvs.CapAtomicBatch, s.testAtomicBatch)
+	s.run(t, "Scan", iqkvs.CapScan, s.testScan)
+	s.run(t, "Watch", iqkvs.CapWatch, s.testWatch)
+	s.run(t, "Size", iqkvs.CapLen, s.testSize)
+	s.run(t, "Clear", iqkvs.CapClear, s.testClear)
+	s.run(t, "View", iqkvs.CapView, s.testView)
+	s.run(t, "Txn", iqkvs.CapTxn, s.testTxn)
+	s.run(t, "Image", iqkvs.CapImage, s.testImage)
+
+	t.Run("Ownership", s.testOwnership)
+	t.Run("Close", s.testClose)
+}
+
+// suite carries what every case needs.
+type suite struct {
+	factory  Factory
+	opts     Options
+	contract Contract
+	desc     iqkvs.Descriptor
+	features iqkvs.FeatureSet
+}
+
+// run executes a capability's cases when the store advertises it, and asserts
+// that the store's three answers about that capability agree.
+func (s *suite) run(t *testing.T, name string, cap iqkvs.Capability, fn func(*testing.T)) {
+	t.Helper()
+
+	declared := s.desc.Capabilities.Has(cap)
+	implemented := s.features.Capabilities().Has(cap)
+
+	switch {
+	case declared && !implemented:
+		t.Run(name, func(t *testing.T) {
+			t.Fatalf("the descriptor advertises %v but the store implements no method for it", cap)
+		})
+		return
+	case !declared && implemented && !s.opts.AllowDeclaredUnsupported:
+		t.Run(name, func(t *testing.T) {
+			t.Fatalf("the store implements %v but the descriptor does not advertise it; "+
+				"a caller checking the capability would take a slower path forever", cap)
+		})
+		return
+	case !declared:
+		return
+	}
+	t.Run(name, fn)
+}
+
+// store creates a store for one case and arranges for it to be closed.
+func (s *suite) store(t *testing.T) iqkvs.Store {
+	t.Helper()
+	st := s.factory(t)
+	t.Cleanup(func() { closeStore(t, st) })
+	return st
+}
+
+func closeStore(t testing.TB, st iqkvs.Store) {
+	t.Helper()
+	if err := iqkvs.Close(st); err != nil {
+		t.Errorf("closing the store: %v", err)
+	}
+}
+
+// advance moves time forward, using the injected clock when there is one and
+// real time otherwise.
+func (s *suite) advance(t *testing.T, d time.Duration) {
+	t.Helper()
+	if s.opts.Clock != nil {
+		s.opts.Clock.Advance(d)
+		return
+	}
+	if d > s.contract.MaxTTLWait {
+		t.Skipf("this store has no controllable clock and the case needs %v of real time", d)
+	}
+	time.Sleep(d)
+}
+
+// unsupported reports whether an error is an unsupported one that the options
+// permit.
+func (s *suite) unsupported(err error) bool {
+	return s.opts.AllowDeclaredUnsupported && errors.Is(err, iqkvs.ErrUnsupported)
+}
+
+func ctxOf(t *testing.T) context.Context { return testContext(t) }
