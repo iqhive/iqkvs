@@ -38,7 +38,7 @@ func descriptorWith(caps iqkvs.Capability, level iqkvs.SupportLevel) iqkvs.Descr
 	}
 	for _, bit := range []iqkvs.Capability{
 		iqkvs.CapTTL, iqkvs.CapExists, iqkvs.CapCounter, iqkvs.CapScan,
-		iqkvs.CapWatch, iqkvs.CapBatch, iqkvs.CapView,
+		iqkvs.CapWatch, iqkvs.CapTxn, iqkvs.CapBatch, iqkvs.CapView,
 	} {
 		if caps&bit != 0 {
 			d.Support[bit] = level

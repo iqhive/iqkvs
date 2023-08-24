@@ -25,26 +25,32 @@ func hashers() map[string]hash.Hasher {
 // the store silently loses data.
 func TestStringAndBytesAgree(t *testing.T) {
 	for name, h := range hashers() {
-		t.Run(name, func(t *testing.T) {
-			for _, s := range []string{"", "a", "hello", "\x00\xff", string(make([]byte, 1024))} {
-				if h.String(s) != h.Bytes([]byte(s)) {
-					t.Errorf("String and Bytes disagree on %q", s)
+		h := h
+		{
+			t.Run(name, func(t *testing.T) {
+				for _, s := range []string{"", "a", "hello", "\x00\xff", string(make([]byte, 1024))} {
+					if h.String(s) != h.Bytes([]byte(s)) {
+						t.Errorf("String and Bytes disagree on %q", s)
+					}
 				}
-			}
-		})
+			})
+		}
 	}
 }
 
 func TestHashingIsDeterministicWithinAnInstance(t *testing.T) {
 	for name, h := range hashers() {
-		t.Run(name, func(t *testing.T) {
-			first := h.String("stable")
-			for rangeIndex := 0; rangeIndex < 100; rangeIndex++ {
-				if h.String("stable") != first {
-					t.Fatal("the same key hashed differently within one instance")
+		h := h
+		{
+			t.Run(name, func(t *testing.T) {
+				first := h.String("stable")
+				for rangeIndex := 0; rangeIndex < 100; rangeIndex++ {
+					if h.String("stable") != first {
+						t.Fatal("the same key hashed differently within one instance")
+					}
 				}
-			}
-		})
+			})
+		}
 	}
 }
 
@@ -88,35 +94,41 @@ func TestDistributionIsNotClustered(t *testing.T) {
 		keys    = 200_000
 	)
 	for name, h := range hashers() {
-		t.Run(name, func(t *testing.T) {
-			for _, shape := range []struct {
-				name string
-				key  func(int) string
-			}{
-				{"sequential", strconv.Itoa},
-				{"common prefix", func(i int) string { return "user:session:token:" + strconv.Itoa(i) }},
-				{"low entropy", func(i int) string { return fmt.Sprintf("%08d", i) }},
-			} {
-				t.Run(shape.name, func(t *testing.T) {
-					counts := make([]int, buckets)
-					for i := 0; i < keys; i++ {
-						counts[hash.Shard(h.String(shape.key(i)), buckets)]++
+		h := h
+		{
+			t.Run(name, func(t *testing.T) {
+				for _, shape := range []struct {
+					name string
+					key  func(int) string
+				}{
+					{"sequential", strconv.Itoa},
+					{"common prefix", func(i int) string { return "user:session:token:" + strconv.Itoa(i) }},
+					{"low entropy", func(i int) string { return fmt.Sprintf("%08d", i) }},
+				} {
+					shape := shape
+					{
+						t.Run(shape.name, func(t *testing.T) {
+							counts := make([]int, buckets)
+							for i := 0; i < keys; i++ {
+								counts[hash.Shard(h.String(shape.key(i)), buckets)]++
+							}
+							expected := float64(keys) / buckets
+							chi := 0.0
+							for _, c := range counts {
+								d := float64(c) - expected
+								chi += d * d / expected
+							}
+							// For 255 degrees of freedom the 99.9th percentile is
+							// around 330. A hash that clusters produces a statistic far
+							// above that; a suspiciously uniform one falls far below.
+							if chi > 400 || chi < 150 {
+								t.Errorf("chi-squared %.1f over %d buckets suggests a distribution problem", chi, buckets)
+							}
+						})
 					}
-					expected := float64(keys) / buckets
-					chi := 0.0
-					for _, c := range counts {
-						d := float64(c) - expected
-						chi += d * d / expected
-					}
-					// For 255 degrees of freedom the 99.9th percentile is
-					// around 330. A hash that clusters produces a statistic far
-					// above that; a suspiciously uniform one falls far below.
-					if chi > 400 || chi < 150 {
-						t.Errorf("chi-squared %.1f over %d buckets suggests a distribution problem", chi, buckets)
-					}
-				})
-			}
-		})
+				}
+			})
+		}
 	}
 }
 
