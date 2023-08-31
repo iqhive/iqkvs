@@ -179,18 +179,14 @@ func IntersectDescriptors(descriptors ...Descriptor) Descriptor {
 			Resumable:    out.Scan.Resumable && d.Scan.Resumable,
 			ServerSide:   out.Scan.ServerSide && d.Scan.ServerSide,
 		}
-		watchTier := out.Watch.Tier
-		if d.Watch.Tier < watchTier {
-			watchTier = d.Watch.Tier
-		}
 		out.Watch = WatchDescriptor{
-			Tier:                watchTier,
+			Tier:                min(out.Watch.Tier, d.Watch.Tier),
 			ValueBearing:        out.Watch.ValueBearing && d.Watch.ValueBearing,
 			PrevBearing:         out.Watch.PrevBearing && d.Watch.PrevBearing,
 			SubjectToCompaction: out.Watch.SubjectToCompaction || d.Watch.SubjectToCompaction,
 		}
-		if d.TxnIsolation < out.TxnIsolation {
-			out.TxnIsolation = d.TxnIsolation
+		if out.TxnIsolation != d.TxnIsolation {
+			out.TxnIsolation = min(out.TxnIsolation, d.TxnIsolation)
 		}
 	}
 
@@ -220,10 +216,7 @@ func smallestPositive(a, b int) int {
 	case b == 0:
 		return a
 	default:
-		if a < b {
-			return a
-		}
-		return b
+		return min(a, b)
 	}
 }
 
@@ -234,10 +227,7 @@ func smallestPositive64(a, b int64) int64 {
 	case b == 0:
 		return a
 	default:
-		if a < b {
-			return a
-		}
-		return b
+		return min(a, b)
 	}
 }
 

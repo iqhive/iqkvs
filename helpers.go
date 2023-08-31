@@ -197,11 +197,7 @@ var ErrSkipUpdate = errors.New("iqkvs: update skipped")
 // sleepWithJitter waits a short, randomised time that grows with the attempt
 // number, and returns early if the context ends.
 func sleepWithJitter(ctx context.Context, attempt int) error {
-	shift := attempt
-	if shift > 10 {
-		shift = 10
-	}
-	base := time.Duration(1<<shift) * 50 * time.Microsecond
+	base := time.Duration(1<<min(attempt, 10)) * 50 * time.Microsecond
 	delay := base/2 + time.Duration(rand.Int63n(int64(base/2)+1))
 
 	timer := time.NewTimer(delay)

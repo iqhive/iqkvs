@@ -20,13 +20,13 @@
 package cow
 
 import (
+	"maps"
 	"sort"
 	"sync"
 	"sync/atomic"
 
 	"github.com/iqhive/iqkvs"
 	ihash "github.com/iqhive/iqkvs/internal/hash"
-	"github.com/iqhive/iqkvs/internal/maputil"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 )
 
@@ -171,7 +171,7 @@ func (t *Table) updateLocked(s *shard, key string, now int64, fn engine.UpdateFu
 
 	// Clone, change, publish. A reader either sees the old map or the new one,
 	// never a map being modified.
-	updated := maputil.Clone(current)
+	updated := maps.Clone(current)
 
 	switch action {
 	case engine.ActionSet:
@@ -307,7 +307,7 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 				continue
 			}
 			if _, ok := clones[p.s]; !ok {
-				clones[p.s] = maputil.Clone(*p.s.entries.Load())
+				clones[p.s] = maps.Clone(*p.s.entries.Load())
 			}
 		}
 	}
@@ -480,7 +480,7 @@ func (t *Table) SweepShard(idx int, now int64, budget int, onExpire func(string,
 		return 0, next
 	}
 
-	updated := maputil.Clone(current)
+	updated := maps.Clone(current)
 	for _, k := range expired {
 		if onExpire != nil {
 			onExpire(k, updated[k])

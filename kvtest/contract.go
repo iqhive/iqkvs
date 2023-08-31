@@ -117,12 +117,6 @@ func (c Contract) ExpiryWait() time.Duration {
 // TTLFor returns an expiry long enough for this store to accept and to
 // represent, given a nominal duration.
 func (c Contract) TTLFor(nominal time.Duration) time.Duration {
-	ttl := nominal
-	if ttl < c.MinTTL {
-		ttl = c.MinTTL
-	}
-	if ttl < c.TTLResolution*2 {
-		ttl = c.TTLResolution * 2
-	}
+	ttl := max(nominal, c.MinTTL, c.TTLResolution*2)
 	return ttl
 }

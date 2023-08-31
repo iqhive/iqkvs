@@ -10,12 +10,12 @@ package enginetest
 
 import (
 	"errors"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
 
-	"github.com/iqhive/iqkvs/internal/sliceutil"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 )
 
@@ -180,7 +180,7 @@ func Run(t *testing.T, newTable Factory) {
 		if reclaimed != 1 {
 			t.Errorf("swept %d entries, want 1", reclaimed)
 		}
-		if !sliceutil.Equal(expired, []string{"expiring"}) {
+		if !slices.Equal(expired, []string{"expiring"}) {
 			t.Errorf("expired %v", expired)
 		}
 		if _, ok := e.Get(e.Hash("permanent"), "permanent", 2000); !ok {
@@ -255,8 +255,8 @@ func Run(t *testing.T, newTable Factory) {
 			}
 			return true
 		})
-		sliceutil.Sort(got)
-		if !sliceutil.Equal(got, want) {
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
 			t.Errorf("Range visited %v, want %v", got, want)
 		}
 	})

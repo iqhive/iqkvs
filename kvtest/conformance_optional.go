@@ -3,13 +3,13 @@ package kvtest
 import (
 	"bytes"
 	"errors"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/sequtil"
-	"github.com/iqhive/iqkvs/internal/sliceutil"
 )
 
 func (s *suite) testTTL(t *testing.T) {
@@ -924,10 +924,10 @@ func (s *suite) testScan(t *testing.T) {
 			}
 			finish2()
 
-			sliceutil.Sort(got)
+			slices.Sort(got)
 			if !s.contract.MayMiss && !s.contract.MayDuplicate {
 				want := []string{"a:1", "a:2", "a:3"}
-				if !sliceutil.Equal(got, want) {
+				if !slices.Equal(got, want) {
 					t.Errorf("prefix scan returned %v, want %v", got, want)
 				}
 			}
@@ -1048,7 +1048,7 @@ func (s *suite) testScan(t *testing.T) {
 				}
 				finish6()
 
-				if !sliceutil.IsSorted(got) {
+				if !slices.IsSorted(got) {
 					t.Errorf("the store declares ordered scans but returned %v", got)
 				}
 			})

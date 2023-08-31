@@ -2,9 +2,9 @@ package kvtest
 
 import (
 	"context"
+	"slices"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/sliceutil"
 )
 
 // modelWatcher is one subscription.
@@ -26,13 +26,9 @@ func newModelWatcher(o iqkvs.WatchOptions) *modelWatcher {
 	if o.Buffer <= 0 {
 		o.Buffer = iqkvs.DefaultWatchBuffer
 	}
-	capacity := o.Buffer
-	if capacity > 64 {
-		capacity = 64
-	}
 	return &modelWatcher{
 		opts:   o,
-		events: make([]iqkvs.Event, 0, capacity),
+		events: make([]iqkvs.Event, 0, min(o.Buffer, 64)),
 		notify: make(chan struct{}, 1),
 		done:   make(chan struct{}),
 	}
@@ -52,7 +48,7 @@ func (w *modelWatcher) matches(e iqkvs.Event) bool {
 	if w.opts.Prefix != "" && !hasPrefix(e.Key, w.opts.Prefix) {
 		return false
 	}
-	if len(w.opts.Keys) > 0 && !sliceutil.Contains(w.opts.Keys, e.Key) {
+	if len(w.opts.Keys) > 0 && !slices.Contains(w.opts.Keys, e.Key) {
 		return false
 	}
 	return true

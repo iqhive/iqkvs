@@ -113,11 +113,7 @@ func Collect(seq PairVisitor[ScanEntry, error], limit int) ([]ScanEntry, error) 
 		return nil, newErr(OpScan, "", KindInvalid,
 			wrapf(ErrInvalidArgument, "Collect requires a positive limit"))
 	}
-	capacity := limit
-	if capacity > 1024 {
-		capacity = 1024
-	}
-	out := make([]ScanEntry, 0, capacity)
+	out := make([]ScanEntry, 0, min(limit, 1024))
 
 	advance, finish := sequtil.Pull2(seq)
 	defer finish()
@@ -147,11 +143,7 @@ func CollectKeys(seq PairVisitor[string, error], limit int) ([]string, error) {
 		return nil, newErr(OpScan, "", KindInvalid,
 			wrapf(ErrInvalidArgument, "CollectKeys requires a positive limit"))
 	}
-	capacity := limit
-	if capacity > 1024 {
-		capacity = 1024
-	}
-	out := make([]string, 0, capacity)
+	out := make([]string, 0, min(limit, 1024))
 
 	advance2, finish2 := sequtil.Pull2(seq)
 	defer finish2()

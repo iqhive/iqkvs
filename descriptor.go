@@ -4,7 +4,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/iqhive/iqkvs/internal/maputil"
+	"maps"
 )
 
 // Profile is a one-word summary of what kind of store this is. It is a
@@ -555,7 +555,7 @@ func (d Descriptor) SupportFor(c Capability) SupportLevel {
 func (d Descriptor) Clone() Descriptor {
 	out := d
 	if d.Support != nil {
-		out.Support = maputil.Clone(d.Support)
+		out.Support = maps.Clone(d.Support)
 	}
 	if d.Notes != nil {
 		out.Notes = append([]string(nil), d.Notes...)

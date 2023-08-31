@@ -3,6 +3,7 @@ package kvtest_test
 import (
 	"errors"
 	"go/build"
+	"slices"
 	"strings"
 	"testing"
 
@@ -135,7 +136,7 @@ func TestModelDumpReportsLiveEntriesOnly(t *testing.T) {
 			}
 		}
 	})
-	if !sliceutil.Equal(got, []string{"keeps"}) {
+	if !slices.Equal(got, []string{"keeps"}) {
 		t.Errorf("Dump returned %v; an expired entry is not live", got)
 	}
 }

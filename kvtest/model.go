@@ -6,7 +6,9 @@ import (
 	"encoding/gob"
 	"errors"
 	"io"
+	"maps"
 	"math/rand"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -720,9 +722,9 @@ func (m *Model) snapshotFor(o iqkvs.ScanOptions) []iqkvs.ScanEntry {
 		}
 		keys = append(keys, k)
 	}
-	sliceutil.Sort(keys)
+	slices.Sort(keys)
 	if o.Direction == iqkvs.Reverse {
-		sliceutil.Reverse(keys)
+		slices.Reverse(keys)
 	}
 	if !o.Unbounded && o.Limit > 0 && len(keys) > o.Limit {
 		keys = keys[:o.Limit]
@@ -847,7 +849,7 @@ func (m *Model) Sweep() int {
 			expired = append(expired, k)
 		}
 	}
-	sliceutil.Sort(expired)
+	slices.Sort(expired)
 
 	for _, k := range expired {
 		// Bypass live(), which already treats these as absent.
@@ -927,7 +929,7 @@ func (m *Model) Txn(ctx context.Context, fn func(iqkvs.Tx) error) error {
 	defer m.mu.Unlock()
 
 	// Work on a copy so that a failed transaction leaves nothing behind.
-	staged := maputil.Clone(m.data)
+	staged := maps.Clone(m.data)
 	tx := &modelTx{m: m, data: staged}
 
 	if err := fn(tx); err != nil {

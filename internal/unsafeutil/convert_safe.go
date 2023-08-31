@@ -2,6 +2,8 @@
 
 package unsafeutil
 
+import "slices"
+
 // Unsafe reports whether this build uses zero-copy conversions. It exists so
 // that tests and diagnostics can state which implementation they exercised
 // rather than infer it.
@@ -39,5 +41,5 @@ func Bytes(s string) []byte {
 		return []byte{}
 	}
 	b := []byte(s)
-	return b[:len(b):len(b)]
+	return slices.Clip(b)
 }

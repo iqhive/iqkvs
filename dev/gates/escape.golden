@@ -50,11 +50,9 @@ descriptor.go: "profile(" + ~R0 + ")" escapes to heap
 descriptor.go: "retention(" + ~R0 + ")" escapes to heap
 descriptor.go: "strings: illegal use of non-zero Builder copied by value" escapes to heap
 descriptor.go: "watch-tier(" + ~R0 + ")" escapes to heap
-descriptor.go: make(go.shape.map[github.com/iqhive/iqkvs.Capability]github.com/iqhive/iqkvs.SupportLevel, len(maputil.source)) escapes to heap
 errors.go: "kind(" + ~R0 + ")" escapes to heap
 errors.go: "operation(" + ~R0 + ")" escapes to heap
 errors.go: "retry(" + ~R0 + ")" escapes to heap
-errors.go: &errors.errorString{...} escapes to heap
 errors.go: &wrappedError{...} escapes to heap
 errors.go: e.msg + ": " + e.err.Error() escapes to heap
 errors.go: string(b) escapes to heap
@@ -74,7 +72,6 @@ helpers.go: "the key contains a tab at byte " + ~R0 escapes to heap
 helpers.go: "the key is " + ~R0 + " bytes; the portable limit is " + ~R0 escapes to heap
 helpers.go: &BatchError{...} escapes to heap
 helpers.go: &OpError{...} escapes to heap
-helpers.go: &errors.errorString{...} escapes to heap
 helpers.go: &wrappedError{...} escapes to heap
 helpers.go: make([]GetResult, 0, len(keys)) escapes to heap
 helpers.go: make(map[string][]byte, len(results)) escapes to heap
@@ -82,7 +79,6 @@ internal/clock/clock.go: &Coarse{...} escapes to heap
 internal/clock/clock.go: &Fake{} escapes to heap
 internal/clock/clock.go: System{} escapes to heap
 internal/clock/clock.go: func literal escapes to heap
-internal/maputil/maputil.go: make(go.shape.map[github.com/iqhive/iqkvs.Capability]github.com/iqhive/iqkvs.SupportLevel, len(maputil.source)) escapes to heap
 internal/sequtil/sequtil.go: func literal escapes to heap
 internal/sequtil/sequtil.go: moved to heap: sequtil.exited
 internal/sequtil/sequtil.go: moved to heap: sequtil.failure
@@ -97,8 +93,8 @@ iter.go: &OpError{...} escapes to heap
 iter.go: &seqIterator{...} escapes to heap
 iter.go: &wrappedError{...} escapes to heap
 iter.go: func literal escapes to heap
-iter.go: make([]ScanEntry, 0, capacity) escapes to heap
-iter.go: make([]string, 0, capacity) escapes to heap
+iter.go: make([]ScanEntry, 0, min(limit, 1024)) escapes to heap
+iter.go: make([]string, 0, min(limit, 1024)) escapes to heap
 options.go: &OpError{...} escapes to heap
 options.go: &wrappedError{...} escapes to heap
 rebuild.go: "iqkvs: " + r.Wrapper + " adds " + Capability.String(c) + " as " + ~R0 + "; a wrapper's own implementation is emulation, never native" escapes to heap
@@ -109,7 +105,6 @@ rebuild.go: "iqkvs: " + r.Wrapper + " raises " + Capability.String(c) + " from "
 rebuild.go: "iqkvs: " + who + " advertises " + e.name + " without a support level; say how well it is supported" escapes to heap
 rebuild.go: "iqkvs: " + who + " gives a support level for " + Capability.String(c) + ", which is not in the capability set" escapes to heap
 rebuild.go: "iqkvs: " + who + " left " + Capability.String(c) + " in the support map as unsupported; remove the entry instead" escapes to heap
-rebuild.go: make(go.shape.map[github.com/iqhive/iqkvs.Capability]github.com/iqhive/iqkvs.SupportLevel, len(maputil.source)) escapes to heap
 rebuild.go: map[Capability]SupportLevel{} escapes to heap
 rebuild.go: moved to heap: d
 rebuild.go: r.Wrapper + "(" + d.Implementation + ")" escapes to heap
@@ -121,7 +116,6 @@ requirements.go: "retention is " + ~R0 + ", so the store may discard data" escap
 requirements.go: "strings: illegal use of non-zero Builder copied by value" escapes to heap
 requirements.go: "the store accepts keys up to " + ~R0 + " bytes, less than the required " + ~R0 escapes to heap
 requirements.go: "the store accepts values up to " + ~R0 + " bytes, less than the required " + ~R0 escapes to heap
-requirements.go: &errors.errorString{...} escapes to heap
 requirements.go: &requirementsError{...} escapes to heap
 requirements.go: e.name + " is " + ~R0 + ", weaker than the required " + ~R0 escapes to heap
 requirements.go: e.name + " is not supported" escapes to heap
