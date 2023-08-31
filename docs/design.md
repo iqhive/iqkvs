@@ -1,25 +1,30 @@
-# Portable store contracts
+# Storage contracts and in-process tables
 
-The core interfaces separate ordinary reads and writes from optional operations.
-A successful constructor must meet the guarantees its caller requested. Unknown
-backend behavior must remain distinguishable from supported behavior.
+The in-process tables exercise the portable API without a network service.
+They must establish ownership and lifecycle behavior before serving as controls
+for comparisons with remote stores.
 
-## Values and errors
+## Ownership
 
-Callers must be able to distinguish absence, invalid input, cancellation and
-backend failure. Returned data must have an explicit lifetime; a backend buffer
-must not silently become invalid after the next read.
+A write must not retain a mutable caller buffer. A normal read returns data the
+caller may keep. Any borrowed view needs a separate, explicit lifetime contract.
 
-## Configuration boundary
+## Publication and scope
 
-Configuration belongs to the application. A library constructor should not
-choose credentials or logging policy on the caller's behalf. Backend clients
-belong in separate modules so a basic consumer does not acquire every SDK.
+Concurrent readers need a coherent view of published changes. Guarantees apply
+to the scope an implementation actually controls; partitioning cannot provide a
+global transaction merely because every partition is individually protected.
 
-## Enumeration
+## Lifecycle
 
-Iteration must release resources on completion and on early termination.
-Ownership and error propagation matter more than choosing one iteration syntax.
+Closing a store must release its workers and resources. Cancellation should
+interrupt bounded work without turning a failed operation into partial success.
+
+## Verification
+
+Exercise invalid input, cancellation, mutation after return and early iterator
+termination. Performance comparisons require saved inputs and attributable
+results; passing correctness tests is not performance evidence.
 
 ## Conformance criteria
 
@@ -28,3 +33,5 @@ Ownership and error propagation matter more than choosing one iteration syntax.
 | 1 | Copying is the default for byte and string conversions. Zero-copy may become the default only after a retained headline benchmark demonstrates a substantial benefit and its ownership and lifetime guarantees hold. |
 | 2 | Expiry checks on the hot path and clock access |
 | 3 | Hash selection, seeding and caller-supplied hash functions |
+| 4 | Cost of checking for cancellation before reads |
+| 5 | Segment occupancy and directory growth |
