@@ -1,0 +1,53 @@
+# Exported API of ./memory, recorded by dev/tools/cmd/apisnapshot.
+#
+# A diff here is an API change. Before v1 that is allowed and expected; the
+# point is that it is visible in review rather than discovered downstream.
+# Documentation is excluded on purpose: a comment change is not an API change.
+#
+# Regenerate with: go run ./dev/tools/cmd/apisnapshot --update --pkg ./memory --out dev/gates/api-memory.txt
+const EngineCOW
+const EngineDefault EngineKind
+const EngineStriped
+const StatsExact
+const StatsOff StatsMode
+field Balanced.*store (embedded)
+field Config.CheckContext *bool
+field Config.Clock Clock
+field Config.Engine EngineKind
+field Config.ExpectedEntries int
+field Config.Expiration ExpirationConfig
+field Config.Hasher Hasher
+field Config.MaxEntries int64
+field Config.MaxKeyBytes int
+field Config.MaxValueBytes int
+field Config.Name string
+field Config.Shards int
+field Config.Stats StatsMode
+field Config.WatchBuffer int
+field ExpirationConfig.ClockResolution time.Duration
+field ExpirationConfig.Disabled bool
+field ExpirationConfig.SweepBudget int
+field ExpirationConfig.SweepInterval time.Duration
+field ReadMostly.*store (embedded)
+func (*Balanced) Descriptor() (iqkvs.Descriptor)
+func (*ReadMostly) Descriptor() (iqkvs.Descriptor)
+func (*ReadMostly) Snapshot() (*Snapshot)
+func (*Snapshot) Get(key string) ([]byte, bool)
+func (*Snapshot) Len() (int64)
+func (*Snapshot) LoadString(key string) (string, bool)
+func (*Snapshot) Range(fn func(key, value string) bool)
+func (*Snapshot) Release()
+func (Config) Validate(forEngine EngineKind) (error)
+func (EngineKind) String() (string)
+func (StatsMode) String() (string)
+func NewBalanced(cfg Config) (*Balanced)
+func NewReadMostly(cfg Config) (*ReadMostly)
+type Balanced struct
+type Clock = clock.Clock
+type Config struct
+type EngineKind uint8
+type ExpirationConfig struct
+type Hasher = hash.Hasher
+type ReadMostly struct
+type Snapshot struct
+type StatsMode uint8

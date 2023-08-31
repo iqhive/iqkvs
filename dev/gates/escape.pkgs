@@ -4,3 +4,6 @@ github.com/iqhive/iqkvs/internal/clock
 github.com/iqhive/iqkvs/internal/unsafeutil
 github.com/iqhive/iqkvs/internal/hash
 github.com/iqhive/iqkvs/codec
+github.com/iqhive/iqkvs/memory
+github.com/iqhive/iqkvs/memory/internal/cow
+github.com/iqhive/iqkvs/memory/internal/striped
