@@ -16,6 +16,7 @@ const CapClear
 const CapConditional
 const CapConsistentScan
 const CapCounter
+const CapDistributed
 const CapEmptyKey
 const CapExactBytes
 const CapExactLen
@@ -287,6 +288,14 @@ field TTLDescriptor.Max time.Duration
 field TTLDescriptor.Min time.Duration
 field TTLDescriptor.Resolution time.Duration
 field TxnOptions.MaxAttempts int
+field TypedEntry.ExpiresAt time.Time
+field TypedEntry.Key string
+field TypedEntry.Value T
+field TypedEntry.Version Version
+field TypedResult.Err error
+field TypedResult.Found bool
+field TypedResult.Key string
+field TypedResult.Value T
 field Version.Driver string
 field Version.Token []byte
 field VersionedValue.ExpiresAt time.Time
@@ -306,8 +315,72 @@ field WriteOptions.PreserveTTL bool
 field WriteOptions.TTL time.Duration
 func (*BatchError) Error() (string)
 func (*BatchError) Unwrap() (error)
+func (*MappedStore) Close() (error)
+func (*MappedStore) Delete(ctx context.Context, key string) (error)
+func (*MappedStore) Descriptor() (Descriptor)
+func (*MappedStore) Exists(ctx context.Context, key string) (bool, error)
+func (*MappedStore) Features() (FeatureSet)
+func (*MappedStore) Get(ctx context.Context, key string) ([]byte, bool, error)
+func (*MappedStore) Increment(ctx context.Context, key string, delta int64, ttl time.Duration) (int64, error)
+func (*MappedStore) Keys(ctx context.Context, o ScanOptions) (PairVisitor[string, error])
+func (*MappedStore) Ping(ctx context.Context) (error)
+func (*MappedStore) Scan(ctx context.Context, o ScanOptions) (PairVisitor[ScanEntry, error])
+func (*MappedStore) Set(ctx context.Context, key string, value []byte) (error)
+func (*MappedStore) SetTTL(ctx context.Context, key string, value []byte, ttl time.Duration) (error)
+func (*MappedStore) Unwrap() (Store)
 func (*OpError) Error() (string)
 func (*OpError) Unwrap() (error)
+func (*TTLStore) Close() (error)
+func (*TTLStore) Create(ctx context.Context, key string, value []byte, o WriteOptions) (bool, error)
+func (*TTLStore) Default() (time.Duration)
+func (*TTLStore) Delete(ctx context.Context, key string) (error)
+func (*TTLStore) Descriptor() (Descriptor)
+func (*TTLStore) Exists(ctx context.Context, key string) (bool, error)
+func (*TTLStore) Features() (FeatureSet)
+func (*TTLStore) Get(ctx context.Context, key string) ([]byte, bool, error)
+func (*TTLStore) Increment(ctx context.Context, key string, delta int64, ttl time.Duration) (int64, error)
+func (*TTLStore) Ping(ctx context.Context) (error)
+func (*TTLStore) Replace(ctx context.Context, key string, value []byte, o WriteOptions) (bool, error)
+func (*TTLStore) Set(ctx context.Context, key string, value []byte) (error)
+func (*TTLStore) SetTTL(ctx context.Context, key string, value []byte, ttl time.Duration) (error)
+func (*TTLStore) Unwrap() (Store)
+func (*TimeoutStore) Close() (error)
+func (*TimeoutStore) Delete(ctx context.Context, key string) (error)
+func (*TimeoutStore) Descriptor() (Descriptor)
+func (*TimeoutStore) Exists(ctx context.Context, key string) (bool, error)
+func (*TimeoutStore) Features() (FeatureSet)
+func (*TimeoutStore) Get(ctx context.Context, key string) ([]byte, bool, error)
+func (*TimeoutStore) GetMany(ctx context.Context, keys []string, dst []GetResult) ([]GetResult, error)
+func (*TimeoutStore) Increment(ctx context.Context, key string, delta int64, ttl time.Duration) (int64, error)
+func (*TimeoutStore) Keys(ctx context.Context, o ScanOptions) (PairVisitor[string, error])
+func (*TimeoutStore) Ping(ctx context.Context) (error)
+func (*TimeoutStore) Scan(ctx context.Context, o ScanOptions) (PairVisitor[ScanEntry, error])
+func (*TimeoutStore) Set(ctx context.Context, key string, value []byte) (error)
+func (*TimeoutStore) SetTTL(ctx context.Context, key string, value []byte, ttl time.Duration) (error)
+func (*TimeoutStore) Unwrap() (Store)
+func (*TimeoutStore) Watch(ctx context.Context, o WatchOptions) (PairVisitor[Event, error])
+func (*TypedStore[T]) Clear(ctx context.Context) (error)
+func (*TypedStore[T]) Close() (error)
+func (*TypedStore[T]) CompareAndDelete(ctx context.Context, key string, expected Version) (bool, error)
+func (*TypedStore[T]) CompareAndSwap(ctx context.Context, key string, expected Version, v T, o WriteOptions) (bool, Version, error)
+func (*TypedStore[T]) Create(ctx context.Context, key string, v T, o WriteOptions) (bool, error)
+func (*TypedStore[T]) Delete(ctx context.Context, key string) (error)
+func (*TypedStore[T]) DeleteMany(ctx context.Context, keys []string) (error)
+func (*TypedStore[T]) Descriptor() (Descriptor)
+func (*TypedStore[T]) Exists(ctx context.Context, key string) (bool, error)
+func (*TypedStore[T]) Get(ctx context.Context, key string) (T, bool, error)
+func (*TypedStore[T]) GetMany(ctx context.Context, keys []string) ([]TypedResult[T], error)
+func (*TypedStore[T]) GetVersioned(ctx context.Context, key string) (T, Version, bool, error)
+func (*TypedStore[T]) Keys(ctx context.Context, o ScanOptions) (PairVisitor[string, error])
+func (*TypedStore[T]) Len(ctx context.Context) (int64, error)
+func (*TypedStore[T]) Ping(ctx context.Context) (error)
+func (*TypedStore[T]) Replace(ctx context.Context, key string, v T, o WriteOptions) (bool, error)
+func (*TypedStore[T]) Scan(ctx context.Context, o ScanOptions) (PairVisitor[TypedEntry[T], error])
+func (*TypedStore[T]) Set(ctx context.Context, key string, v T) (error)
+func (*TypedStore[T]) SetMany(ctx context.Context, items map[string]T) (error)
+func (*TypedStore[T]) SetTTL(ctx context.Context, key string, v T, ttl time.Duration) (error)
+func (*TypedStore[T]) Swap(ctx context.Context, key string, v T, o WriteOptions) (T, bool, error)
+func (*TypedStore[T]) Unwrap() (Store)
 func (Atomicity) String() (string)
 func (Capability) Has(want Capability) (bool)
 func (Capability) HasAny(want Capability) (bool)
@@ -377,6 +450,8 @@ func CheckDescriptorConsistency(store Store) (error)
 func Close(store Store) (error)
 func Collect(seq PairVisitor[ScanEntry, error], limit int) ([]ScanEntry, error)
 func CollectKeys(seq PairVisitor[string, error], limit int) ([]string, error)
+func DefaultTTL(inner Store, ttl time.Duration) (*TTLStore, error)
+func FeatureSetOf(store Store) (FeatureSet)
 func FeaturesOf(store Store) (FeatureSet)
 func GetErr(ctx context.Context, store Store, key string) ([]byte, error)
 func GetMap(ctx context.Context, store Store, keys []string) (map[string][]byte, error)
@@ -388,10 +463,12 @@ func IsAmbiguous(err error) (bool)
 func IsRetryable(err error) (bool)
 func IterSeq(seq PairVisitor[ScanEntry, error]) (Iterator)
 func KeyScanError(err error) (PairVisitor[string, error])
+func MapKeys(inner Store, mapper KeyMapper) (*MappedStore)
 func RebuildDescriptor(inner Store, r Rebuild) (Descriptor)
 func Require(store Store, req Requirements) (error)
 func ScanError(err error) (PairVisitor[ScanEntry, error])
 func SeqIter(ctx context.Context, it Iterator) (PairVisitor[ScanEntry, error])
+func Typed[T any](store Store, codec Codec[T]) (*TypedStore[T])
 func Update(ctx context.Context, store Store, key string, fn func(current []byte, found bool) ([]byte, error), o TxnOptions) (error)
 func ValidatePortableKey(key string) (error)
 func ValidateTTL(ttl time.Duration) (error)
@@ -400,6 +477,7 @@ func WatchStreamOf(ctx context.Context, seq PairVisitor[Event, error], buffer in
 func WeakerConsistency(a, b Consistency) (Consistency)
 func WeakerDurability(a, b Durability) (Durability)
 func WeakerSupport(a, b SupportLevel) (SupportLevel)
+func WithTimeout(inner Store, timeout time.Duration) (*TimeoutStore)
 method AppendReader.Append(ctx context.Context, key string, dst []byte) (out []byte, found bool, err error)
 method AtomicBatcher.AtomicDeleteMany(ctx context.Context, keys []string) error
 method AtomicBatcher.AtomicSetMany(ctx context.Context, items []SetItem) error
@@ -432,6 +510,9 @@ method Iterator.Next(ctx context.Context) bool
 method Iterator.Value() []byte
 method Iterator.Version() Version
 method IteratorScanner.NewIterator(ctx context.Context, o ScanOptions) (Iterator, error)
+method KeyMapper.From(stored string) (string, bool)
+method KeyMapper.Name() string
+method KeyMapper.To(key string) (string, error)
 method ManagedStore.Close() error
 method ManagedStore.Store (embedded)
 method NumericVersion.Revision(ctx context.Context, key string) (revision uint64, found bool, err error)
@@ -501,8 +582,10 @@ type ImmutableReader interface
 type Inspector interface
 type Iterator interface
 type IteratorScanner interface
+type KeyMapper interface
 type Limits struct
 type ManagedStore interface
+type MappedStore struct
 type NumericVersion interface
 type OpError struct
 type Operation uint8
@@ -532,12 +615,17 @@ type StringWriter interface
 type SupportLevel uint8
 type Swapper interface
 type TTLDescriptor struct
+type TTLStore struct
 type TTLWriter interface
+type TimeoutStore struct
 type Toucher interface
 type Transactor interface
 type Tx interface
 type TxnIsolation uint8
 type TxnOptions struct
+type TypedEntry struct[T any]
+type TypedResult struct[T any]
+type TypedStore struct[T any]
 type Unwrapper interface
 type ValueCompareAndSwapper interface
 type ValueVisitor[V any] func(func(V) bool)

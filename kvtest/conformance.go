@@ -61,7 +61,7 @@ type Options struct {
 	AllowDeclaredUnsupported bool
 
 	// AllowImmediateEviction permits a store to lose a value the moment it is
-	// written, as a discarding store legitimately does.
+	// written, which only the null store legitimately does.
 	AllowImmediateEviction bool
 
 	// Seed makes randomised cases reproducible.
@@ -176,6 +176,17 @@ func (s *suite) run(t *testing.T, name string, cap iqkvs.Capability, fn func(*te
 		})
 		return
 	case !declared:
+		return
+	}
+
+	// A store that discards every write, such as the null store, can be checked
+	// for shape but not for behaviour: every case beyond the portable core reads
+	// back something it wrote. Skipping them here rather than guarding each one
+	// keeps the cases about the contract rather than about the exception.
+	if s.opts.AllowImmediateEviction {
+		t.Run(name, func(t *testing.T) {
+			t.Skip("this store discards writes immediately, so behaviour that depends on reading one back cannot be checked")
+		})
 		return
 	}
 	t.Run(name, fn)

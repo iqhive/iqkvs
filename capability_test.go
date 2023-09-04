@@ -36,10 +36,10 @@ func descriptorWith(caps iqkvs.Capability, level iqkvs.SupportLevel) iqkvs.Descr
 		Capabilities: caps,
 		Support:      map[iqkvs.Capability]iqkvs.SupportLevel{},
 	}
-	for _, bit := range []iqkvs.Capability{
-		iqkvs.CapTTL, iqkvs.CapExists, iqkvs.CapCounter, iqkvs.CapScan,
-		iqkvs.CapWatch, iqkvs.CapTxn, iqkvs.CapBatch, iqkvs.CapView,
-	} {
+	// Every bit that is set gets a level. A descriptor advertising a capability
+	// without one is malformed, and RebuildDescriptor rejects it, which is how
+	// this helper's earlier fixed list of bits was found to be incomplete.
+	for bit := iqkvs.Capability(1); bit != 0; bit <<= 1 {
 		if caps&bit != 0 {
 			d.Support[bit] = level
 		}

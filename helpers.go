@@ -78,7 +78,7 @@ func GetOrSet(ctx context.Context, store Store, key string, fallback []byte) ([]
 // rather than looping. Looping would work and would be a lie: on a remote store
 // it turns one round trip into one per key, and the caller who chose a batch
 // call chose it for that reason. A caller who does want the loop wraps the
-// store with an explicit wrapper that records the weakening.
+// store with the emulate package, where the weakening is recorded.
 func GetMap(ctx context.Context, store Store, keys []string) (map[string][]byte, error) {
 	br, ok := FeaturesOf(store).BatchReader()
 	if !ok {
@@ -87,7 +87,7 @@ func GetMap(ctx context.Context, store Store, keys []string) (map[string][]byte,
 			Driver:    Inspect(store).Driver,
 			Kind:      KindUnsupported,
 			Retry:     RetryNever,
-			Err:       wrapf(ErrUnsupported, "this store has no batch read; an explicit per-key loop is required"),
+			Err:       wrapf(ErrUnsupported, "this store has no batch read; wrap it with emulate.Wrap to accept a loop"),
 		}
 	}
 

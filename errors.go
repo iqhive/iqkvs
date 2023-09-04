@@ -55,7 +55,7 @@ var (
 	// It is never a placeholder for "not implemented yet": a store advertises
 	// exactly what it can do, and the conformance suite fails a store whose
 	// advertised capability returns this. Where a caller wants a portable
-	// approximation, an explicit wrapper must provide it and record
+	// approximation, the emulate wrapper provides one explicitly and records
 	// the weakening in the descriptor.
 	ErrUnsupported = errors.New("iqkvs: unsupported operation")
 

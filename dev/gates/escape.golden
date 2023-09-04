@@ -39,6 +39,12 @@ codec/codec.go: moved to heap: unwritable
 codec/codec.go: string(src) escapes to heap
 codec/codec.go: stringCodec{} escapes to heap
 codec/codec.go: what escapes to heap
+defaultttl.go: "iqkvs: DefaultTTL requires a store" escapes to heap
+defaultttl.go: "writes without an explicit expiry receive a default of " + time.Duration.String(ttl) escapes to heap
+defaultttl.go: &OpError{...} escapes to heap
+defaultttl.go: &TTLStore{...} escapes to heap
+defaultttl.go: &wrappedError{...} escapes to heap
+defaultttl.go: func literal escapes to heap
 descriptor.go: "atomicity(" + ~R0 + ")" escapes to heap
 descriptor.go: "consistency(" + ~R0 + ")" escapes to heap
 descriptor.go: "counter-encoding(" + ~R0 + ")" escapes to heap
@@ -96,6 +102,12 @@ iter.go: &wrappedError{...} escapes to heap
 iter.go: func literal escapes to heap
 iter.go: make([]ScanEntry, 0, min(limit, 1024)) escapes to heap
 iter.go: make([]string, 0, min(limit, 1024)) escapes to heap
+mapkeys.go: "iqkvs: MapKeys requires a mapper" escapes to heap
+mapkeys.go: "iqkvs: MapKeys requires a store" escapes to heap
+mapkeys.go: "mapkeys(" + mapper.Name() + ")" escapes to heap
+mapkeys.go: &MappedStore{...} escapes to heap
+mapkeys.go: &OpError{...} escapes to heap
+mapkeys.go: func literal escapes to heap
 memory/config.go: "memory: " + e.msg escapes to heap
 memory/config.go: "this store is balanced, so Engine must be EngineDefault or EngineStriped, not " + ~R0 escapes to heap
 memory/config.go: "this store is read-mostly, so Engine must be EngineDefault or EngineCOW, not " + ~R0 escapes to heap
@@ -207,6 +219,12 @@ requirements.go: &requirementsError{...} escapes to heap
 requirements.go: e.name + " is " + ~R0 + ", weaker than the required " + ~R0 escapes to heap
 requirements.go: e.name + " is not supported" escapes to heap
 requirements.go: e.name + " support is unknown and strict checking was requested" escapes to heap
+timeout.go: "every operation except Watch is bounded by " + time.Duration.String(timeout) escapes to heap
+timeout.go: "iqkvs: WithTimeout requires a positive timeout" escapes to heap
+timeout.go: "iqkvs: WithTimeout requires a store" escapes to heap
+timeout.go: &OpError{...} escapes to heap
+timeout.go: &TimeoutStore{...} escapes to heap
+timeout.go: func literal escapes to heap
 version.go: "version(" + v.Driver + ", " + ~R0 + " bytes)" escapes to heap
 watch.go: "event(" + ~R0 + ")" escapes to heap
 watch.go: &watchStream{...} escapes to heap

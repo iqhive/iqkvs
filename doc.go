@@ -44,8 +44,8 @@
 //
 // Nothing is emulated silently. An operation a backend cannot perform returns
 // [ErrUnsupported]. A caller who wants a portable approximation asks for one
-// through an explicit wrapper that must record the weakening in its descriptor
-// so that it remains visible afterwards. Atomic operations are never emulated: a
+// through the emulate wrapper, which records the weakening in the descriptor so
+// that it remains visible afterwards. Atomic operations are never emulated: a
 // process-local lock around a remote read and write is not a compare-and-swap,
 // and offering it as one loses data under concurrency.
 //

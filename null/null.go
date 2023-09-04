@@ -1,0 +1,136 @@
+// Package null provides a store that keeps nothing.
+//
+// Writes succeed and reads always miss. It exists so that caching can be turned
+// off by configuration rather than by a branch at every call site: a program
+// that reaches for a cache through an interface can be handed this one and
+// behaves correctly, just without a cache.
+//
+// It is also the sharpest test of whether calling code treats a miss as an
+// ordinary outcome. Code that works against this store works when a real cache
+// is cold, evicts, or is restarted.
+package null
+
+import (
+	"context"
+	"time"
+
+	"github.com/iqhive/iqkvs"
+)
+
+// Store keeps nothing.
+type Store struct{}
+
+// New returns a store that keeps nothing.
+func New() Store { return Store{} }
+
+// Descriptor describes the store honestly: it accepts writes, it evicts them
+// immediately, and it is not durable in any sense.
+func (Store) Descriptor() iqkvs.Descriptor {
+	caps := iqkvs.CapTTL | iqkvs.CapExists | iqkvs.CapBatch |
+		iqkvs.CapScan | iqkvs.CapLen | iqkvs.CapExactLen |
+		iqkvs.CapBytes | iqkvs.CapExactBytes | iqkvs.CapClear | iqkvs.CapFlush |
+		iqkvs.CapEmptyKey | iqkvs.CapBinaryKey
+
+	support := map[iqkvs.Capability]iqkvs.SupportLevel{}
+	for bit := iqkvs.Capability(1); bit != 0; bit <<= 1 {
+		if caps&bit != 0 {
+			support[bit] = iqkvs.Native
+		}
+	}
+
+	return iqkvs.Descriptor{
+		Driver:         "null",
+		Implementation: "discards every write",
+		Profile:        iqkvs.ProfileCache,
+		Capabilities:   caps,
+		Support:        support,
+		Probed:         true,
+		// The one field that matters here: everything written is discarded at
+		// once, which is eviction taken to its limit. A caller who requires no
+		// eviction is correctly turned away.
+		Retention:   iqkvs.MayEvict,
+		Durability:  iqkvs.Volatile,
+		Consistency: iqkvs.ProcessLinearizable,
+		Atomicity:   iqkvs.SingleKey,
+		Ordering:    iqkvs.Unordered,
+		Expiration:  iqkvs.NativeExact,
+		TTL:         iqkvs.TTLDescriptor{Resolution: time.Nanosecond},
+		Scan:        iqkvs.ScanDescriptor{Ordered: true, Snapshot: true},
+		Watch:       iqkvs.WatchDescriptor{Tier: iqkvs.WatchUnsupported},
+	}
+}
+
+// Get always reports a miss.
+func (Store) Get(context.Context, string) ([]byte, bool, error) { return nil, false, nil }
+
+// Set discards the value and reports success.
+func (Store) Set(context.Context, string, []byte) error { return nil }
+
+// Delete succeeds, there being nothing to remove.
+func (Store) Delete(context.Context, string) error { return nil }
+
+// SetTTL discards the value and reports success.
+func (Store) SetTTL(_ context.Context, _ string, _ []byte, ttl time.Duration) error {
+	// The expiry is still validated. A store that accepted an invalid one would
+	// let a bug through that every other store rejects, which defeats the point
+	// of being able to substitute it.
+	return iqkvs.ValidateTTL(ttl)
+}
+
+// Exists always reports absent.
+func (Store) Exists(context.Context, string) (bool, error) { return false, nil }
+
+// GetMany reports every key absent.
+func (Store) GetMany(_ context.Context, keys []string, dst []iqkvs.GetResult) ([]iqkvs.GetResult, error) {
+	for _, k := range keys {
+		dst = append(dst, iqkvs.GetResult{Key: k})
+	}
+	return dst, nil
+}
+
+// SetMany discards every item.
+func (Store) SetMany(_ context.Context, items []iqkvs.SetItem) error {
+	for _, it := range items {
+		if it.TTL < 0 {
+			return iqkvs.ValidateTTL(it.TTL)
+		}
+	}
+	return nil
+}
+
+// DeleteMany succeeds.
+func (Store) DeleteMany(context.Context, []string) error { return nil }
+
+// Scan yields nothing.
+func (Store) Scan(_ context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[iqkvs.ScanEntry, error] {
+	if err := o.Validate(); err != nil {
+		return iqkvs.ScanError(err)
+	}
+	return func(func(iqkvs.ScanEntry, error) bool) {}
+}
+
+// Keys yields nothing.
+func (Store) Keys(_ context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[string, error] {
+	if err := o.Validate(); err != nil {
+		return iqkvs.KeyScanError(err)
+	}
+	return func(func(string, error) bool) {}
+}
+
+// Len reports zero.
+func (Store) Len(context.Context) (int64, error) { return 0, nil }
+
+// Bytes reports zero.
+func (Store) Bytes(context.Context) (int64, error) { return 0, nil }
+
+// Clear succeeds.
+func (Store) Clear(context.Context) error { return nil }
+
+// Flush succeeds.
+func (Store) Flush(context.Context) error { return nil }
+
+// Ping succeeds.
+func (Store) Ping(context.Context) error { return nil }
+
+// Stats reports a store holding nothing.
+func (Store) Stats() iqkvs.Stats { return iqkvs.Stats{} }

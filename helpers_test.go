@@ -198,7 +198,7 @@ func TestGetMapRequiresARealBatchRead(t *testing.T) {
 	if !errors.Is(err, iqkvs.ErrUnsupported) {
 		t.Errorf("err = %v, want ErrUnsupported", err)
 	}
-	if !strings.Contains(err.Error(), "explicit per-key loop") {
+	if !strings.Contains(err.Error(), "emulate") {
 		t.Error("the error does not tell the caller how to opt into the loop")
 	}
 }

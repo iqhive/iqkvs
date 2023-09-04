@@ -3,7 +3,12 @@ package main
 import (
 	"context"
 	"github.com/iqhive/iqkvs"
+	_ "github.com/iqhive/iqkvs/codec"
+	_ "github.com/iqhive/iqkvs/emulate"
+	_ "github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
+	_ "github.com/iqhive/iqkvs/namespace"
+	_ "github.com/iqhive/iqkvs/null"
 )
 
 type scanner struct{}

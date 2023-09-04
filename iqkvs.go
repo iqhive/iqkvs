@@ -383,7 +383,7 @@ type WatchStream interface {
 //
 // A driver implements this only when the backend can answer without
 // transferring the value. Answering it with a discarded read is emulation, and
-// an explicit wrapper must perform and record any emulation.
+// emulation is the [emulate] wrapper's job, where it is recorded.
 type Exister interface {
 	// Exists reports whether key is present.
 	Exists(ctx context.Context, key string) (bool, error)

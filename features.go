@@ -66,6 +66,34 @@ func FeaturesOf(store Store) FeatureSet {
 	if p, ok := store.(FeatureProvider); ok {
 		return p.Features()
 	}
+	return FeatureSetOf(store)
+}
+
+// FeatureSetOf builds a feature set from a store's own method set, ignoring any
+// Features method it has.
+//
+// Wrappers need it, and getting this wrong is a subtle and serious mistake. A
+// wrapper that builds its feature set from the store it wraps hands callers
+// interfaces that point at the inner store, so a caller who obtains, say, a
+// Scanner from the feature set bypasses the wrapper completely: a namespaced
+// store returns unprefixed keys, an encrypting store returns ciphertext, a
+// fault-injecting store injects no faults. Every one of those looks like the
+// wrapper working until somebody uses the feature set instead of the concrete
+// type.
+//
+// A wrapper therefore builds its set from itself and then removes whatever its
+// descriptor does not advertise:
+//
+//	s.features = iqkvs.FeatureSetOf(s).Without(^s.desc.Capabilities)
+//
+// which keeps the wrapper's own implementations and drops the capabilities the
+// inner store cannot support.
+//
+// A wrapper needs a second set for its own use, built from the store it wraps,
+// because that is what its methods forward through. Using the exposed set to
+// forward makes every method call itself, and the program does not fail with a
+// clear message: it recurses until the stack is exhausted.
+func FeatureSetOf(store Store) FeatureSet {
 	var f FeatureSet
 	f.appendReader, _ = store.(AppendReader)
 	f.immutableReader, _ = store.(ImmutableReader)
