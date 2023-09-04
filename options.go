@@ -201,6 +201,8 @@ const DefaultTxnMaxAttempts = 8
 // caller choose them apart is how an invalid argument acquires a retry class
 // that tells middleware to try it again.
 //
+// Drivers do not use this. They classify the backend's own error through
+// internal/driverutil, where the mapping is per-backend and much richer.
 func newErr(op Operation, driver string, kind ErrorKind, err error) error {
 	return &OpError{
 		Operation: op,

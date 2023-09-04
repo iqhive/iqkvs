@@ -1,0 +1,433 @@
+package dsn_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/iqhive/iqkvs"
+	"github.com/iqhive/iqkvs/dsn"
+	"github.com/iqhive/iqkvs/memory"
+)
+
+func TestParse(t *testing.T) {
+	u, err := dsn.Parse("redis://user:secret@host1:6379,host2:6379/0?pool=64&tls=true")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.Scheme != "redis" {
+		t.Errorf("Scheme = %q", u.Scheme)
+	}
+	if len(u.Hosts) != 2 || u.Hosts[0] != "host1:6379" || u.Hosts[1] != "host2:6379" {
+		t.Errorf("Hosts = %v; a comma-separated authority is one address list, not a parameter", u.Hosts)
+	}
+	if u.User != "user" || u.Password != "secret" {
+		t.Errorf("credentials: %q / %q", u.User, u.Password)
+	}
+	if u.Path != "/0" {
+		t.Errorf("Path = %q", u.Path)
+	}
+}
+
+// A connection string that fails to parse is about to be logged.
+func TestParseNeverRevealsThePassword(t *testing.T) {
+	const password = "hunter2-and-then-some"
+	u, err := dsn.Parse("redis://user:" + password + "@host:6379")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(u.String(), password) {
+		t.Errorf("the redacted form contains the password: %s", u.String())
+	}
+	if !strings.Contains(u.String(), "user") {
+		t.Errorf("redaction removed the username too: %s", u.String())
+	}
+
+	_, err = dsn.Parse("://user:" + password + "@host")
+	if err != nil && strings.Contains(err.Error(), password) {
+		t.Errorf("a parse error contains the password: %v", err)
+	}
+}
+
+func TestParseRejectsAStringWithNoScheme(t *testing.T) {
+	if _, err := dsn.Parse("host:6379"); !errors.Is(err, iqkvs.ErrInvalidArgument) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+// The rule that distinguishes this parser: a misspelling fails rather than
+// silently using the default.
+func TestUnknownParametersAreErrors(t *testing.T) {
+	u, err := dsn.Parse("redis://host?shards=256&shrads=128")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The driver reads what it knows about.
+	if _, _, err := u.Query.Int("shards"); err != nil {
+		t.Fatal(err)
+	}
+
+	err = u.Query.CheckUnused()
+	if err == nil {
+		t.Fatal("a misspelled parameter was accepted; it would have used the default silently")
+	}
+	if !errors.Is(err, iqkvs.ErrInvalidArgument) {
+		t.Errorf("err = %v", err)
+	}
+	if !strings.Contains(err.Error(), "shrads") {
+		t.Errorf("the error does not name the parameter: %v", err)
+	}
+	// And says what was probably meant, since a transposition is the commonest
+	// way a name is mistyped.
+	if !strings.Contains(err.Error(), `did you mean "shards"`) {
+		t.Errorf("the error does not suggest the intended parameter: %v", err)
+	}
+}
+
+func TestSuggestions(t *testing.T) {
+	candidates := []string{"shards", "timeout", "pool", "max_value", "protocol"}
+	for input, want := range map[string]string{
+		"shrads":   "shards",  // transposed
+		"shard":    "shards",  // missing letter
+		"shardss":  "shards",  // extra letter
+		"timeuot":  "timeout", // transposed
+		"maxvalue": "max_value",
+		"MaxValue": "max_value",
+		"POOL":     "pool",
+		"nonsense": "", // nothing close enough is worth offering
+		"":         "",
+	} {
+		if got := dsn.Suggest(input, candidates); got != want {
+			t.Errorf("Suggest(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
+
+func TestParameterTypes(t *testing.T) {
+	u, err := dsn.Parse("x://h?n=42&d=250ms&b=yes&b2=off&bare&size=64KiB&pick=meta&list=a,b,c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := u.Query
+
+	if n, ok, err := q.Int("n"); err != nil || !ok || n != 42 {
+		t.Errorf("Int = %v %v %v", n, ok, err)
+	}
+	if d, ok, err := q.Duration("d"); err != nil || !ok || d != 250*time.Millisecond {
+		t.Errorf("Duration = %v %v %v", d, ok, err)
+	}
+	// The spellings people actually write.
+	for name, want := range map[string]bool{"b": true, "b2": false, "bare": true} {
+		if v, ok, err := q.Bool(name); err != nil || !ok || v != want {
+			t.Errorf("Bool(%q) = %v %v %v, want %v", name, v, ok, err, want)
+		}
+	}
+	if size, ok, err := q.Size("size"); err != nil || !ok || size != 64*1024 {
+		t.Errorf("Size = %v %v %v", size, ok, err)
+	}
+	if v, ok, err := q.Enum("pick", "text", "binary", "meta"); err != nil || !ok || v != "meta" {
+		t.Errorf("Enum = %v %v %v", v, ok, err)
+	}
+	if v, ok := q.List("list"); !ok || len(v) != 3 || v[2] != "c" {
+		t.Errorf("List = %v %v", v, ok)
+	}
+	if err := q.CheckUnused(); err != nil {
+		t.Errorf("everything was read but CheckUnused reported %v", err)
+	}
+}
+
+func TestMalformedParameterValues(t *testing.T) {
+	u, err := dsn.Parse("x://h?n=abc&d=soon&b=perhaps&size=lots&pick=nonsense")
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := u.Query
+
+	if _, _, err := q.Int("n"); err == nil {
+		t.Error("a non-numeric integer was accepted")
+	}
+	if _, _, err := q.Duration("d"); err == nil {
+		t.Error("a non-duration was accepted")
+	}
+	if _, _, err := q.Bool("b"); err == nil {
+		t.Error("a non-boolean was accepted")
+	}
+	if _, _, err := q.Size("size"); err == nil {
+		t.Error("a non-size was accepted")
+	}
+	if _, _, err := q.Enum("pick", "a", "b"); err == nil {
+		t.Error("a value outside the permitted set was accepted")
+	}
+	// And every message says what was wanted, since the caller has to fix it.
+	_, _, err = q.Duration("d")
+	if !strings.Contains(err.Error(), "100ms") {
+		t.Errorf("the error does not show the expected form: %v", err)
+	}
+}
+
+func TestParseSize(t *testing.T) {
+	for input, want := range map[string]int64{
+		"1024": 1024, "1KiB": 1024, "1MiB": 1 << 20, "2GiB": 2 << 30,
+		"1KB": 1000, "1MB": 1000000, "1B": 1, "1M": 1 << 20,
+	} {
+		got, err := dsn.ParseSize(input)
+		if err != nil || got != want {
+			t.Errorf("ParseSize(%q) = %d, %v; want %d", input, got, err, want)
+		}
+	}
+	for _, bad := range []string{"", "lots", "1XB", "-"} {
+		if _, err := dsn.ParseSize(bad); err == nil {
+			t.Errorf("ParseSize(%q) was accepted", bad)
+		}
+	}
+}
+
+func TestRegistry(t *testing.T) {
+	r := dsn.NewRegistry()
+	ctx := testContext(t)
+
+	opener := func(_ context.Context, u dsn.URL) (iqkvs.Store, error) {
+		if err := u.Query.CheckUnused(); err != nil {
+			return nil, err
+		}
+		return memory.NewBalanced(memory.Config{}), nil
+	}
+	if err := r.Register("test", opener); err != nil {
+		t.Fatal(err)
+	}
+
+	// Registering twice is an error: whichever won would depend on
+	// initialisation order.
+	if err := r.Register("test", opener); err == nil {
+		t.Error("a scheme was registered twice")
+	}
+	if err := r.Register("", opener); err == nil {
+		t.Error("an empty scheme was registered")
+	}
+	if err := r.Register("nil", nil); err == nil {
+		t.Error("a nil opener was registered")
+	}
+
+	store, err := r.Open(ctx, "test://host")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := iqkvs.Close(store); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestOpenUnknownSchemeNamesWhatIsAvailable(t *testing.T) {
+	r := dsn.NewRegistry()
+	r.MustRegister("memory", func(context.Context, dsn.URL) (iqkvs.Store, error) {
+		return memory.NewBalanced(memory.Config{}), nil
+	})
+
+	_, err := r.Open(testContext(t), "memroy://x")
+	if !errors.Is(err, iqkvs.ErrUnsupported) {
+		t.Fatalf("err = %v", err)
+	}
+	if !strings.Contains(err.Error(), `did you mean "memory"`) {
+		t.Errorf("the error does not suggest the intended scheme: %v", err)
+	}
+
+	empty := dsn.NewRegistry()
+	_, err = empty.Open(testContext(t), "anything://x")
+	if err == nil || !strings.Contains(err.Error(), "no drivers are registered") {
+		t.Errorf("an empty registry gave %v", err)
+	}
+}
+
+// Two parameters mean the same thing for every backend, so the registry
+// handles them rather than each driver implementing them differently.
+func TestSharedParametersAreAppliedByTheRegistry(t *testing.T) {
+	r := dsn.NewRegistry()
+	r.MustRegister("mem", func(_ context.Context, u dsn.URL) (iqkvs.Store, error) {
+		// The driver must not see the shared parameters as unknown.
+		if err := u.Query.CheckUnused(); err != nil {
+			return nil, err
+		}
+		return memory.NewBalanced(memory.Config{}), nil
+	})
+
+	ctx := testContext(t)
+	store, err := r.Open(ctx, "mem://local?ns=tenant-a&timeout=2s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = iqkvs.Close(store) }()
+
+	if err := store.Set(ctx, "k", []byte("v")); err != nil {
+		t.Fatal(err)
+	}
+	value, found, err := store.Get(ctx, "k")
+	if err != nil || !found || string(value) != "v" {
+		t.Errorf("the wrapped store misbehaves: %q found=%v err=%v", value, found, err)
+	}
+
+	d := iqkvs.Inspect(store)
+	if !strings.Contains(d.Implementation, "namespace") {
+		t.Errorf("the namespace wrapper was not applied: %s", d.Implementation)
+	}
+	if !strings.Contains(d.Implementation, "timeout") {
+		t.Errorf("the timeout wrapper was not applied: %s", d.Implementation)
+	}
+}
+
+func FuzzParseNeverPanics(f *testing.F) {
+	for _, seed := range []string{
+		"", "redis://host", "redis://u:p@h:1,h2:2/0?a=b",
+		"://", "x://%zz", "memory://readmostly?entries=1000000",
+		"file:///var/lib/app?sync=true",
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, raw string) {
+		u, err := dsn.Parse(raw)
+		if err != nil {
+			// An error must never contain something that looks like a password.
+			if strings.Contains(raw, ":") && strings.Contains(raw, "@") {
+				if idx := strings.Index(raw, "@"); idx > 0 {
+					userinfo := raw[:idx]
+					if colon := strings.LastIndex(userinfo, ":"); colon >= 0 && colon+1 < len(userinfo) {
+						secret := userinfo[colon+1:]
+						if len(secret) > 6 && strings.Contains(err.Error(), secret) {
+							t.Fatalf("the parse error contains what may be a password")
+						}
+					}
+				}
+			}
+			return
+		}
+		// Reading every parameter must never panic, whatever they contain.
+		for _, name := range []string{"a", "b", "n", "d", "size", "list"} {
+			_, _ = u.Query.String(name)
+			_, _, _ = u.Query.Bool(name)
+			_, _, _ = u.Query.Int(name)
+			_, _, _ = u.Query.Duration(name)
+			_, _, _ = u.Query.Size(name)
+			_, _, _ = u.Query.Enum(name, "x", "y")
+			_, _ = u.Query.List(name)
+		}
+		_ = u.Query.CheckUnused()
+		_ = u.String()
+	})
+}
+
+// A filesystem driver's directory is the reason the leading slash is kept.
+func TestPathIsPreservedExactly(t *testing.T) {
+	u, err := dsn.Parse("file:///var/lib/app/kv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.Path != "/var/lib/app/kv" {
+		t.Errorf("Path = %q; an absolute path became a relative one", u.Path)
+	}
+
+	relative, err := dsn.Parse("file://./data")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Here "." is the authority, so the path is what follows it.
+	if relative.Path != "/data" {
+		t.Errorf("Path = %q", relative.Path)
+	}
+}
+
+func TestPathSegments(t *testing.T) {
+	for _, c := range []struct {
+		raw  string
+		want []string
+	}{
+		{"redis://h:6379/0", []string{"0"}},
+		{"example://host/first/second", []string{"first", "second"}},
+		{"file:///var//lib/kv/", []string{"var", "lib", "kv"}},
+		{"memory://readmostly", nil},
+	} {
+		u, err := dsn.Parse(c.raw)
+		if err != nil {
+			t.Fatalf("%s: %v", c.raw, err)
+		}
+		got := u.PathSegments()
+		if len(got) != len(c.want) {
+			t.Errorf("%s: PathSegments = %v, want %v", c.raw, got, c.want)
+			continue
+		}
+		for i := range got {
+			if got[i] != c.want[i] {
+				t.Errorf("%s: PathSegments = %v, want %v", c.raw, got, c.want)
+				break
+			}
+		}
+	}
+}
+
+// A byte limit does not fit in an int on a 32-bit build, and a limit that
+// truncates is one nobody configured.
+func TestInt64KeepsItsRange(t *testing.T) {
+	u, err := dsn.Parse("x://h?big=9223372036854775807&bad=x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, ok, err := u.Query.Int64("big")
+	if err != nil || !ok || v != 9223372036854775807 {
+		t.Errorf("Int64 = %d, %v, %v", v, ok, err)
+	}
+	if _, _, err := u.Query.Int64("bad"); !errors.Is(err, iqkvs.ErrInvalidArgument) {
+		t.Errorf("a non-numeric value gave %v", err)
+	}
+	if _, ok, err := u.Query.Int64("absent"); ok || err != nil {
+		t.Errorf("an absent parameter gave %v, %v", ok, err)
+	}
+}
+
+func TestGrammarRendersWhatItBinds(t *testing.T) {
+	g := dsn.Grammar{
+		Schemes:  []string{"redis", "rediss"},
+		Host:     "Addrs",
+		User:     "Username",
+		Password: "Password",
+		Params: []dsn.Param{
+			{Name: "pool", Kind: dsn.KindInt, Doc: "Pool is the connection count"},
+			{Name: "mode", Kind: dsn.KindEnum, Values: []string{"a", "b"}},
+			{Name: "token", Kind: dsn.KindString, Secret: true},
+		},
+	}
+
+	syntax := g.Syntax()
+	for _, want := range []string{"redis|rediss://", "[user[:password]@]", "host[,host...]", "pool=", "mode=", "token="} {
+		if !strings.Contains(syntax, want) {
+			t.Errorf("Syntax() = %q, missing %q", syntax, want)
+		}
+	}
+	if strings.Contains(syntax, "/path") {
+		t.Errorf("Syntax() shows a path the grammar binds nothing to: %q", syntax)
+	}
+
+	full := g.String()
+	if !strings.Contains(full, "a|b") {
+		t.Errorf("String() does not list the enum values:\n%s", full)
+	}
+	if !strings.Contains(full, "never printed") {
+		t.Errorf("String() does not mark the secret:\n%s", full)
+	}
+}
+
+func TestRedactLeavesEverythingElseAlone(t *testing.T) {
+	for _, c := range []struct{ raw, want string }{
+		{"redis://user:secret@host:6379/0", "redis://user:***@host:6379/0"},
+		{"redis://host:6379", "redis://host:6379"},
+		{"redis://user@host:6379", "redis://user@host:6379"},
+		// The string that most needs redacting is the one that failed to
+		// parse, because that is when it goes into an error message.
+		{"redis://user:secret@host:99999999/?x", "redis://user:***@host:99999999/?x"},
+		{"not a url at all", "not a url at all"},
+	} {
+		if got := dsn.Redact(c.raw); got != c.want {
+			t.Errorf("Redact(%q) = %q, want %q", c.raw, got, c.want)
+		}
+	}
+}
