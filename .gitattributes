@@ -7,5 +7,8 @@
 *.yaml          text
 LICENSE         text
 
+# Generated files: keep them out of diff noise and language statistics.
+zz_*.go                             linguist-generated=true
+
 # Fuzz corpora are data, not source.
 **/testdata/fuzz/**                 binary
