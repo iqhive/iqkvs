@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
+	"github.com/iqhive/iqkvs/internal/sequtil"
 )
 
 // Options configure an emulating wrapper.
@@ -178,7 +179,9 @@ func (s *Store) GetMany(ctx context.Context, keys []string, dst []iqkvs.GetResul
 	for i, k := range keys {
 		i, k := i, k
 		{
-			startGroup(&wg, func() {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
 				sem <- struct{}{}
 				defer func() { <-sem }()
 
@@ -187,7 +190,7 @@ func (s *Store) GetMany(ctx context.Context, keys []string, dst []iqkvs.GetResul
 				// discard the results of the others, which is what the per-item
 				// error field is for.
 				results[i] = iqkvs.GetResult{Key: k, Value: value, Found: found, Err: err}
-			})
+			}()
 		}
 	}
 	wg.Wait()
@@ -214,7 +217,9 @@ func (s *Store) SetMany(ctx context.Context, items []iqkvs.SetItem) error {
 	for i, it := range items {
 		i, it := i, it
 		{
-			startGroup(&wg, func() {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
 				sem <- struct{}{}
 				defer func() { <-sem }()
 
@@ -228,7 +233,7 @@ func (s *Store) SetMany(ctx context.Context, items []iqkvs.SetItem) error {
 				default:
 					errs[i] = s.inner.Set(ctx, it.Key, it.Value)
 				}
-			})
+			}()
 		}
 	}
 	wg.Wait()
@@ -250,11 +255,13 @@ func (s *Store) DeleteMany(ctx context.Context, keys []string) error {
 	for i, k := range keys {
 		i, k := i, k
 		{
-			startGroup(&wg, func() {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
 				sem <- struct{}{}
 				defer func() { <-sem }()
 				errs[i] = s.inner.Delete(ctx, k)
-			})
+			}()
 		}
 	}
 	wg.Wait()
@@ -555,12 +562,90 @@ func (s *Store) Revision(ctx context.Context, key string) (uint64, bool, error) 
 }
 
 // NewIterator returns an iterator over entries matching o.
+//
+// When the store underneath has one, it is used. When it has only a sequence,
+// the iterator is built over that: pulling from a sequence is neither atomic
+// nor cheaper than the sequence itself, which is exactly the sort of
+// convenience this package exists to supply. The rebuilt descriptor records it
+// as emulated.
 func (s *Store) NewIterator(ctx context.Context, o iqkvs.ScanOptions) (iqkvs.Iterator, error) {
-	is, ok := iqkvs.FeaturesOf(s.inner).IteratorScanner()
+	if is, ok := iqkvs.FeaturesOf(s.inner).IteratorScanner(); ok {
+		return is.NewIterator(ctx, o)
+	}
+	sc, ok := iqkvs.FeaturesOf(s.inner).Scanner()
 	if !ok {
 		return nil, s.unsupported(iqkvs.OpScan)
 	}
-	return is.NewIterator(ctx, o)
+	// An iterator reports an invalid option when it is created, which is the
+	// difference a caller chose it for. A sequence cannot, so the check is
+	// made here by taking the first element and keeping it.
+	next, stop := sequtil.Pull2(sc.Scan(ctx, o))
+	entry, err, ok := next()
+	if err != nil {
+		stop()
+		return nil, err
+	}
+	return &pulledIterator{next: next, stop: stop, first: entry, hasFirst: ok}, nil
+}
+
+// pulledIterator drives a sequence from the caller's side.
+//
+// It holds the goroutine sequtil.Pull2 starts, so Close is not optional: an
+// iterator abandoned without closing leaks it until the sequence is exhausted,
+// and a bounded scan stopped early never is.
+type pulledIterator struct {
+	next func() (iqkvs.ScanEntry, error, bool)
+	stop func()
+
+	first    iqkvs.ScanEntry
+	hasFirst bool
+
+	entry  iqkvs.ScanEntry
+	err    error
+	closed bool
+}
+
+// Next advances to the next entry.
+func (it *pulledIterator) Next(context.Context) bool {
+	if it.closed || it.err != nil {
+		return false
+	}
+	if it.hasFirst {
+		it.hasFirst = false
+		it.entry = it.first
+		return true
+	}
+	entry, err, ok := it.next()
+	if !ok {
+		return false
+	}
+	if err != nil {
+		it.err = err
+		return false
+	}
+	it.entry = entry
+	return true
+}
+
+// Key returns the current key.
+func (it *pulledIterator) Key() string { return it.entry.Key }
+
+// Value returns the current value, which belongs to the caller.
+func (it *pulledIterator) Value() []byte { return it.entry.Value }
+
+// Version returns the current entry's version.
+func (it *pulledIterator) Version() iqkvs.Version { return it.entry.Version }
+
+// Err returns the error that stopped the enumeration, if any.
+func (it *pulledIterator) Err() error { return it.err }
+
+// Close ends the enumeration. It is safe to call more than once.
+func (it *pulledIterator) Close() error {
+	if !it.closed {
+		it.closed = true
+		it.stop()
+	}
+	return nil
 }
 
 // SaveImage writes the store's contents.
@@ -588,10 +673,4 @@ func (s *Store) Txn(ctx context.Context, fn func(iqkvs.Tx) error) error {
 		return s.unsupported(iqkvs.OpTxn)
 	}
 	return tr.Txn(ctx, fn)
-}
-
-// startGroup launches a bounded task on a group.
-func startGroup(group *sync.WaitGroup, task func()) {
-	group.Add(1)
-	go func() { defer group.Done(); task() }()
 }

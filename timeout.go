@@ -2,6 +2,7 @@ package iqkvs
 
 import (
 	"context"
+	"io"
 	"time"
 
 	"github.com/iqhive/iqkvs/internal/sequtil"
@@ -225,4 +226,383 @@ func (t *TimeoutStore) unsupported(op Operation) error {
 		Operation: op, Driver: t.desc.Driver, Kind: KindUnsupported,
 		Retry: RetryNever, Err: ErrUnsupported,
 	}
+}
+
+// The rest of this file forwards the remaining optional interfaces.
+//
+// A timeout wrapper has to implement every one of them. Its descriptor keeps
+// the wrapped store's capabilities, because bounding an operation does not
+// remove it, and a capability advertised without a method behind it is exactly
+// the dishonesty the descriptor exists to prevent. The alternative, dropping
+// the capabilities it had not got round to forwarding, would mean that adding
+// a timeout silently took away compare-and-swap.
+
+// GetString returns the value under key as a string.
+func (t *TimeoutStore) GetString(ctx context.Context, key string) (string, bool, error) {
+	r, ok := t.innerFeatures.ImmutableReader()
+	if !ok {
+		return "", false, t.unsupported(OpGet)
+	}
+	ctx, cancel := t.with(ctx)
+	defer cancel()
+	return r.GetString(ctx, key)
+}
+
+// Append appends the value under key to dst.
+func (t *TimeoutStore) Append(ctx context.Context, key string, dst []byte) ([]byte, bool, error) {
+	r, ok := t.innerFeatures.AppendReader()
+	if !ok {
+		return dst, false, t.unsupported(OpGet)
+	}
+	ctx, cancel := t.with(ctx)
+	defer cancel()
+	return r.Append(ctx, key, dst)
+}
+
+// SetString stores a string under key.
+func (t *TimeoutStore) SetString(ctx context.Context, key, value string) error {
+	w, ok := t.innerFeatures.StringWriter()
+	if !ok {
+		return t.unsupported(OpSet)
+	}
+	ctx, cancel := t.with(ctx)
+	defer cancel()
+	return w.SetString(ctx, key, value)
+}
+
+// View calls fn with the value under key.
+func (t *TimeoutStore) View(ctx context.Context, key string, fn func([]byte) error) (bool, error) {
+	v, ok := t.innerFeatures.Viewer()
+	if !ok {
+		return false, t.unsupported(OpGet)
+	}
+	ctx, cancel := t.with(ctx)
+	defer cancel()
+	return v.View(ctx, key, fn)
+}
+
+// Touch resets the expiry of key.
+func (t *TimeoutStore) Touch(ctx context.Context, key string, ttl time.Duration) (bool, error) {
+	x, ok := t.innerFeatures.Toucher()
+	if !ok {
+		return false, t.unsupported(OpTouch)
+	}
+	ctx, cancel := t.with(ctx)
+	defer cancel()
+	return x.Touch(ctx, key, ttl)
+}
+
+// Persist removes the expiry of key.
+func (t *TimeoutStore) Persist(ctx context.Context, key string) (bool, error) {
+	p, ok := t.innerFeatures.Persister()
+	if !ok {
+		return false, t.unsupported(OpPersist)
+	}
+	ctx, cancel := t.with(ctx)
+	defer cancel()
+	return p.Persist(ctx, key)
+}
+
+// GetAndTouch returns the value under key and resets its expiry.
+func (t *TimeoutStore) GetAndTouch(ctx context.Context, key string, ttl time.Duration) ([]byte, bool, error) {
+	g, ok := t.innerFeatures.GetToucher()
+	if !ok {
+		return nil, false, t.unsupported(OpGetAndTouch)
+	}
+	ctx, cancel := t.with(ctx)
+	defer cancel()
+	return g.GetAndTouch(ctx, key, ttl)
+}
+
+// Expiration reports when key expires.
+func (t *TimeoutStore) Expiration(ctx context.Context, key string) (ExpirationInfo, error) {
+	e, ok := t.innerFeatures.ExpirationReader()
+	if !ok {
+		return ExpirationInfo{}, t.unsupported(OpExpiration)
+	}
+	ctx, cancel := t.with(ctx)
+	defer cancel()
+	return e.Expiration(ctx, key)
+}
+
+// Create stores value under key only if key is absent.
+func (t *TimeoutStore) Create(ctx context.Context, key string, value []byte, o WriteOptions) (bool, error) {
+	c, ok := t.innerFeatures.ConditionalWriter()
+	if !ok {
+		return false, t.unsupported(OpCreate)
+	}
+	ctx, cancel := t.with(ctx)
+	defer cancel()
+	return c.Create(ctx, key, value, o)
+}
+
+// Replace stores value under key only if key is present.
+func (t *TimeoutStore) Replace(ctx context.Context, key string, value []byte, o WriteOptions) (bool, error) {
+	c, ok := t.innerFeatures.ConditionalWriter()
+	if !ok {
+		return false, t.unsupported(OpReplace)
+	}
+	ctx, cancel := t.with(ctx)
+	defer cancel()
+	return c.Replace(ctx, key, value, o)
+}
+
+// GetVersioned returns the value under key with its version.
+func (t *TimeoutStore) GetVersioned(ctx context.Context, key string) (VersionedValue, bool, error) {
+	v, ok := t.innerFeatures.VersionedReader()
+	if !ok {
+		return VersionedValue{}, false, t.unsupported(OpGet)
+	}
+	ctx, cancel := t.with(ctx)
+	defer cancel()
+	return v.GetVersioned(ctx, key)
+}
+
+// Revision returns the numeric revision of key.
+func (t *TimeoutStore) Revision(ctx context.Context, key string) (uint64, bool, error) {
+	n, ok := t.innerFeatures.NumericVersion()
+	if !ok {
+		return 0, false, t.unsupported(OpGet)
+	}
+	ctx, cancel := t.with(ctx)
+	defer cancel()
+	return n.Revision(ctx, key)
+}
+
+// CompareAndSwap replaces the value under key if its version is unchanged.
+func (t *TimeoutStore) CompareAndSwap(ctx context.Context, key string, expected Version,
+	replacement []byte, o WriteOptions,
+) (bool, Version, error) {
+	c, ok := t.innerFeatures.CompareAndSwapper()
+	if !ok {
+		return false, Version{}, t.unsupported(OpCompareAndSwap)
+	}
+	ctx, cancel := t.with(ctx)
+	defer cancel()
+	return c.CompareAndSwap(ctx, key, expected, replacement, o)
+}
+
+// CompareAndDelete removes key if its version is unchanged.
+func (t *TimeoutStore) CompareAndDelete(ctx context.Context, key string, expected Version) (bool, error) {
+	c, ok := t.innerFeatures.CompareAndSwapper()
+	if !ok {
+		return false, t.unsupported(OpCompareAndDelete)
+	}
+	ctx, cancel := t.with(ctx)
+	defer cancel()
+	return c.CompareAndDelete(ctx, key, expected)
+}
+
+// CompareAndSwapValue replaces the value under key if it equals old.
+func (t *TimeoutStore) CompareAndSwapValue(ctx context.Context, key string, old, replacement []byte,
+	o WriteOptions,
+) (bool, error) {
+	c, ok := t.innerFeatures.ValueCompareAndSwapper()
+	if !ok {
+		return false, t.unsupported(OpCompareAndSwap)
+	}
+	ctx, cancel := t.with(ctx)
+	defer cancel()
+	return c.CompareAndSwapValue(ctx, key, old, replacement, o)
+}
+
+// Swap stores value under key and returns the previous value.
+func (t *TimeoutStore) Swap(ctx context.Context, key string, value []byte, o WriteOptions) ([]byte, bool, error) {
+	sw, ok := t.innerFeatures.Swapper()
+	if !ok {
+		return nil, false, t.unsupported(OpSwap)
+	}
+	ctx, cancel := t.with(ctx)
+	defer cancel()
+	return sw.Swap(ctx, key, value, o)
+}
+
+// SetMany writes several keys.
+func (t *TimeoutStore) SetMany(ctx context.Context, items []SetItem) error {
+	bw, ok := t.innerFeatures.BatchWriter()
+	if !ok {
+		return t.unsupported(OpSetMany)
+	}
+	ctx, cancel := t.with(ctx)
+	defer cancel()
+	return bw.SetMany(ctx, items)
+}
+
+// DeleteMany removes several keys.
+func (t *TimeoutStore) DeleteMany(ctx context.Context, keys []string) error {
+	bw, ok := t.innerFeatures.BatchWriter()
+	if !ok {
+		return t.unsupported(OpDeleteMany)
+	}
+	ctx, cancel := t.with(ctx)
+	defer cancel()
+	return bw.DeleteMany(ctx, keys)
+}
+
+// AtomicSetMany writes several keys as one indivisible operation.
+func (t *TimeoutStore) AtomicSetMany(ctx context.Context, items []SetItem) error {
+	ab, ok := t.innerFeatures.AtomicBatcher()
+	if !ok {
+		return t.unsupported(OpSetMany)
+	}
+	ctx, cancel := t.with(ctx)
+	defer cancel()
+	return ab.AtomicSetMany(ctx, items)
+}
+
+// AtomicDeleteMany removes several keys as one indivisible operation.
+func (t *TimeoutStore) AtomicDeleteMany(ctx context.Context, keys []string) error {
+	ab, ok := t.innerFeatures.AtomicBatcher()
+	if !ok {
+		return t.unsupported(OpDeleteMany)
+	}
+	ctx, cancel := t.with(ctx)
+	defer cancel()
+	return ab.AtomicDeleteMany(ctx, keys)
+}
+
+// NewIterator returns a pull-style enumeration.
+//
+// The deadline is applied to the whole enumeration, as it is for Scan, and it
+// starts when the iterator is created rather than when it is first advanced.
+// An iterator held open across a caller's own pauses will therefore expire, so
+// a caller who wants a long enumeration should use the store underneath.
+func (t *TimeoutStore) NewIterator(ctx context.Context, o ScanOptions) (Iterator, error) {
+	is, ok := t.innerFeatures.IteratorScanner()
+	if !ok {
+		return nil, t.unsupported(OpScan)
+	}
+	ctx, cancel := t.with(ctx)
+	it, err := is.NewIterator(ctx, o)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	return &timeoutIterator{Iterator: it, cancel: cancel}, nil
+}
+
+// timeoutIterator releases the deadline's context when the iteration ends.
+type timeoutIterator struct {
+	Iterator
+	cancel context.CancelFunc
+}
+
+// Close ends the iteration and releases its deadline.
+func (it *timeoutIterator) Close() error {
+	err := it.Iterator.Close()
+	it.cancel()
+	return err
+}
+
+// DeletePrefix removes every key beginning with prefix.
+func (t *TimeoutStore) DeletePrefix(ctx context.Context, prefix string) error {
+	p, ok := t.innerFeatures.PrefixDeleter()
+	if !ok {
+		return t.unsupported(OpDelete)
+	}
+	ctx, cancel := t.with(ctx)
+	defer cancel()
+	return p.DeletePrefix(ctx, prefix)
+}
+
+// LenPrefix counts the keys beginning with prefix.
+func (t *TimeoutStore) LenPrefix(ctx context.Context, prefix string) (int64, error) {
+	p, ok := t.innerFeatures.PrefixCounter()
+	if !ok {
+		return -1, t.unsupported(OpLen)
+	}
+	ctx, cancel := t.with(ctx)
+	defer cancel()
+	return p.LenPrefix(ctx, prefix)
+}
+
+// Len returns the number of entries.
+func (t *TimeoutStore) Len(ctx context.Context) (int64, error) {
+	sz, ok := t.innerFeatures.Sizer()
+	if !ok {
+		return -1, t.unsupported(OpLen)
+	}
+	ctx, cancel := t.with(ctx)
+	defer cancel()
+	return sz.Len(ctx)
+}
+
+// Bytes returns the size of the stored data.
+func (t *TimeoutStore) Bytes(ctx context.Context) (int64, error) {
+	sz, ok := t.innerFeatures.Sizer()
+	if !ok {
+		return -1, t.unsupported(OpBytes)
+	}
+	ctx, cancel := t.with(ctx)
+	defer cancel()
+	return sz.Bytes(ctx)
+}
+
+// Clear removes everything in the store's scope.
+func (t *TimeoutStore) Clear(ctx context.Context) error {
+	c, ok := t.innerFeatures.Clearer()
+	if !ok {
+		return t.unsupported(OpClear)
+	}
+	ctx, cancel := t.with(ctx)
+	defer cancel()
+	return c.Clear(ctx)
+}
+
+// Flush forces buffered writes to the declared durability.
+func (t *TimeoutStore) Flush(ctx context.Context) error {
+	f, ok := t.innerFeatures.Flusher()
+	if !ok {
+		return t.unsupported(OpFlush)
+	}
+	ctx, cancel := t.with(ctx)
+	defer cancel()
+	return f.Flush(ctx)
+}
+
+// Stats returns the store's counters.
+func (t *TimeoutStore) Stats() Stats {
+	st, ok := t.innerFeatures.Statser()
+	if !ok {
+		return Stats{}
+	}
+	return st.Stats()
+}
+
+// Txn groups operations with the declared isolation.
+//
+// The deadline covers the whole transaction, including the caller's own
+// function. A transaction that is still running when it expires is cancelled,
+// which is the right outcome: a transaction holding a backend's locks for
+// longer than the operation timeout is the problem the timeout exists for.
+func (t *TimeoutStore) Txn(ctx context.Context, fn func(Tx) error) error {
+	tr, ok := t.innerFeatures.Transactor()
+	if !ok {
+		return t.unsupported(OpTxn)
+	}
+	ctx, cancel := t.with(ctx)
+	defer cancel()
+	return tr.Txn(ctx, fn)
+}
+
+// SaveImage writes the store's contents.
+func (t *TimeoutStore) SaveImage(ctx context.Context, w io.Writer) error {
+	im, ok := t.innerFeatures.Imager()
+	if !ok {
+		return t.unsupported(OpSaveImage)
+	}
+	ctx, cancel := t.with(ctx)
+	defer cancel()
+	return im.SaveImage(ctx, w)
+}
+
+// LoadImage replaces the store's contents.
+func (t *TimeoutStore) LoadImage(ctx context.Context, r io.Reader) error {
+	im, ok := t.innerFeatures.Imager()
+	if !ok {
+		return t.unsupported(OpLoadImage)
+	}
+	ctx, cancel := t.with(ctx)
+	defer cancel()
+	return im.LoadImage(ctx, r)
 }

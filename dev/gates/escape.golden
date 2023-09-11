@@ -224,6 +224,7 @@ timeout.go: "iqkvs: WithTimeout requires a positive timeout" escapes to heap
 timeout.go: "iqkvs: WithTimeout requires a store" escapes to heap
 timeout.go: &OpError{...} escapes to heap
 timeout.go: &TimeoutStore{...} escapes to heap
+timeout.go: &timeoutIterator{...} escapes to heap
 timeout.go: func literal escapes to heap
 version.go: "version(" + v.Driver + ", " + ~R0 + " bytes)" escapes to heap
 watch.go: "event(" + ~R0 + ")" escapes to heap
