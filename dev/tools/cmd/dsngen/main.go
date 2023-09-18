@@ -159,7 +159,11 @@ type binding struct {
 	values []string
 	secret bool
 	doc    string
-	bound  string // "host", "user", "password", "path", "scheme", or ""
+	// pointer marks a field whose type is a pointer, so that "unset" and
+	// "false" are different states. A driver whose default is true needs
+	// exactly that distinction.
+	pointer bool
+	bound   string // "host", "user", "password", "path", "scheme", or ""
 }
 
 // spec is one struct's whole mapping.
@@ -379,8 +383,16 @@ func parseBinding(tag, field, goType, doc string) (binding, error) {
 		return b, fmt.Errorf("%q is reserved: Registry.Open uses it to bound every operation; name this one dialtimeout, readtimeout or writetimeout", b.name)
 	}
 
+	// A pointer field distinguishes an unset parameter from one set to the
+	// zero value, which is the only way a default of true can be overridden.
+	base := goType
+	if inner, ok := strings.CutPrefix(goType, "*"); ok {
+		b.pointer = true
+		base = inner
+	}
+
 	if b.kind == "" {
-		switch goType {
+		switch base {
 		case "string":
 			b.kind = "string"
 		case "bool":
@@ -397,7 +409,7 @@ func parseBinding(tag, field, goType, doc string) (binding, error) {
 			return b, fmt.Errorf("type %s has no connection-string syntax; give it enum=..., or size=, or exclude it with dsn:\"-\"", goType)
 		}
 	}
-	if b.kind == "size" && goType != "int64" {
+	if b.kind == "size" && base != "int64" {
 		return b, fmt.Errorf("a size must be an int64, not %s; on a 32-bit build an int cannot hold the limits people write", goType)
 	}
 	if b.kind == "enum" && len(b.values) == 0 {
@@ -727,7 +739,13 @@ func (s *spec) writeParam(b *bytes.Buffer, recv string, f binding) {
 	}
 
 	assign := fmt.Sprintf("%s.%s = v", recv, f.field)
-	if needsConversion(f) {
+	switch {
+	case f.pointer && needsConversion(f):
+		assign = fmt.Sprintf("converted := %s(v)\n\t\t\t%s.%s = &converted",
+			strings.TrimPrefix(f.goType, "*"), recv, f.field)
+	case f.pointer:
+		assign = fmt.Sprintf("%s.%s = &v", recv, f.field)
+	case needsConversion(f):
 		assign = fmt.Sprintf("%s.%s = %s(v)", recv, f.field, f.goType)
 	}
 
@@ -749,19 +767,20 @@ func (s *spec) writeParam(b *bytes.Buffer, recv string, f binding) {
 // which happens for a named string type used as an enum and for an int field
 // holding a duration or a count of a different width.
 func needsConversion(f binding) bool {
+	base := strings.TrimPrefix(f.goType, "*")
 	switch f.kind {
 	case "string", "enum":
-		return f.goType != "string"
+		return base != "string"
 	case "bool":
-		return f.goType != "bool"
+		return base != "bool"
 	case "int":
-		return f.goType != "int"
+		return base != "int"
 	case "int64", "size":
-		return f.goType != "int64"
+		return base != "int64"
 	case "duration":
-		return f.goType != "time.Duration"
+		return base != "time.Duration"
 	case "list":
-		return f.goType != "[]string"
+		return base != "[]string"
 	}
 	return false
 }
