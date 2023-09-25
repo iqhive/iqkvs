@@ -35,3 +35,4 @@ results; passing correctness tests is not performance evidence.
 | 3 | Hash selection, seeding and caller-supplied hash functions |
 | 4 | Cost of checking for cancellation before reads |
 | 5 | Segment occupancy and directory growth |
+| 6 | Codec and adapter resource bounds |
