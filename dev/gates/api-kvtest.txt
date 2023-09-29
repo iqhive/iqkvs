@@ -1,0 +1,216 @@
+# Exported API of ./kvtest, recorded by dev/tools/cmd/apisnapshot.
+#
+# A diff here is an API change. Before v1 that is allowed and expected; the
+# point is that it is visible in review rather than discovered downstream.
+# Documentation is excluded on purpose: a comment change is not an API change.
+#
+# Regenerate with: go run ./dev/tools/cmd/apisnapshot --update --pkg ./kvtest --out dev/gates/api-kvtest.txt
+field Contract.AllowBinaryKey bool
+field Contract.AllowEmptyKey bool
+field Contract.Atomicity iqkvs.Atomicity
+field Contract.CounterEncoding iqkvs.CounterEncoding
+field Contract.Limits iqkvs.Limits
+field Contract.MaxTTLWait time.Duration
+field Contract.MayDuplicate bool
+field Contract.MayEvict bool
+field Contract.MayMiss bool
+field Contract.MinTTL time.Duration
+field Contract.Ordered bool
+field Contract.TTLResolution time.Duration
+field Contract.TxnIsolation iqkvs.TxnIsolation
+field Contract.VersionsMonotonic bool
+field Contract.WatchComplete bool
+field Contract.WatchPrev bool
+field Contract.WatchValues bool
+field FakeOptions.Clock ClockControl
+field FakeOptions.Consistency iqkvs.Consistency
+field FakeOptions.Durability iqkvs.Durability
+field FakeOptions.Limits *iqkvs.Limits
+field FakeOptions.Retention iqkvs.Retention
+field FakeOptions.Withhold iqkvs.Capability
+field FaultConfig.AmbiguousWriteRate float64
+field FaultConfig.DefaultErrorRate float64
+field FaultConfig.Error error
+field FaultConfig.ErrorRate map[iqkvs.Operation]float64
+field FaultConfig.Latency time.Duration
+field FaultConfig.LatencyJitter time.Duration
+field FaultConfig.Seed uint64
+field FaultConfig.SlowClose time.Duration
+field Options.AllowDeclaredUnsupported bool
+field Options.AllowImmediateEviction bool
+field Options.Clock ClockControl
+field Options.Contract *Contract
+field Options.Seed uint64
+func (*Clock) Advance(d time.Duration)
+func (*Clock) Now() (time.Time)
+func (*Clock) Set(t time.Time)
+func (*Fake) AtomicDeleteMany(ctx context.Context, keys []string) (error)
+func (*Fake) AtomicSetMany(ctx context.Context, items []iqkvs.SetItem) (error)
+func (*Fake) Bytes(ctx context.Context) (int64, error)
+func (*Fake) Clear(ctx context.Context) (error)
+func (*Fake) Close() (error)
+func (*Fake) CompareAndDelete(ctx context.Context, key string, expected iqkvs.Version) (bool, error)
+func (*Fake) CompareAndSwap(ctx context.Context, key string, expected iqkvs.Version, replacement []byte, o iqkvs.WriteOptions) (bool, iqkvs.Version, error)
+func (*Fake) CompareAndSwapValue(ctx context.Context, key string, old, replacement []byte, o iqkvs.WriteOptions) (bool, error)
+func (*Fake) Create(ctx context.Context, key string, value []byte, o iqkvs.WriteOptions) (bool, error)
+func (*Fake) Delete(ctx context.Context, key string) (error)
+func (*Fake) DeleteMany(ctx context.Context, keys []string) (error)
+func (*Fake) DeletePrefix(ctx context.Context, prefix string) (error)
+func (*Fake) Descriptor() (iqkvs.Descriptor)
+func (*Fake) Exists(ctx context.Context, key string) (bool, error)
+func (*Fake) Expiration(ctx context.Context, key string) (iqkvs.ExpirationInfo, error)
+func (*Fake) Features() (iqkvs.FeatureSet)
+func (*Fake) Flush(ctx context.Context) (error)
+func (*Fake) Get(ctx context.Context, key string) ([]byte, bool, error)
+func (*Fake) GetAndTouch(ctx context.Context, key string, ttl time.Duration) ([]byte, bool, error)
+func (*Fake) GetMany(ctx context.Context, keys []string, dst []iqkvs.GetResult) ([]iqkvs.GetResult, error)
+func (*Fake) GetVersioned(ctx context.Context, key string) (iqkvs.VersionedValue, bool, error)
+func (*Fake) Increment(ctx context.Context, key string, delta int64, ttl time.Duration) (int64, error)
+func (*Fake) Keys(ctx context.Context, o iqkvs.ScanOptions) (iqkvs.PairVisitor[string, error])
+func (*Fake) Len(ctx context.Context) (int64, error)
+func (*Fake) LenPrefix(ctx context.Context, prefix string) (int64, error)
+func (*Fake) LoadImage(ctx context.Context, r io.Reader) (error)
+func (*Fake) Model() (*Model)
+func (*Fake) NewIterator(ctx context.Context, o iqkvs.ScanOptions) (iqkvs.Iterator, error)
+func (*Fake) Persist(ctx context.Context, key string) (bool, error)
+func (*Fake) Ping(ctx context.Context) (error)
+func (*Fake) Replace(ctx context.Context, key string, value []byte, o iqkvs.WriteOptions) (bool, error)
+func (*Fake) Revision(ctx context.Context, key string) (uint64, bool, error)
+func (*Fake) SaveImage(ctx context.Context, w io.Writer) (error)
+func (*Fake) Scan(ctx context.Context, o iqkvs.ScanOptions) (iqkvs.PairVisitor[iqkvs.ScanEntry, error])
+func (*Fake) Set(ctx context.Context, key string, value []byte) (error)
+func (*Fake) SetMany(ctx context.Context, items []iqkvs.SetItem) (error)
+func (*Fake) SetTTL(ctx context.Context, key string, value []byte, ttl time.Duration) (error)
+func (*Fake) Stats() (iqkvs.Stats)
+func (*Fake) Swap(ctx context.Context, key string, value []byte, o iqkvs.WriteOptions) ([]byte, bool, error)
+func (*Fake) Touch(ctx context.Context, key string, ttl time.Duration) (bool, error)
+func (*Fake) Txn(ctx context.Context, fn func(iqkvs.Tx) error) (error)
+func (*Fake) View(ctx context.Context, key string, fn func([]byte) error) (bool, error)
+func (*Fake) Watch(ctx context.Context, o iqkvs.WatchOptions) (iqkvs.PairVisitor[iqkvs.Event, error])
+func (*Faulty) AtomicDeleteMany(ctx context.Context, keys []string) (error)
+func (*Faulty) AtomicSetMany(ctx context.Context, items []iqkvs.SetItem) (error)
+func (*Faulty) Bytes(ctx context.Context) (int64, error)
+func (*Faulty) Clear(ctx context.Context) (error)
+func (*Faulty) Close() (error)
+func (*Faulty) CompareAndDelete(ctx context.Context, key string, expected iqkvs.Version) (bool, error)
+func (*Faulty) CompareAndSwap(ctx context.Context, key string, expected iqkvs.Version, replacement []byte, o iqkvs.WriteOptions) (bool, iqkvs.Version, error)
+func (*Faulty) CompareAndSwapValue(ctx context.Context, key string, old, replacement []byte, o iqkvs.WriteOptions) (bool, error)
+func (*Faulty) Counts() (calls, failed map[iqkvs.Operation]int)
+func (*Faulty) Create(ctx context.Context, key string, value []byte, o iqkvs.WriteOptions) (bool, error)
+func (*Faulty) Delete(ctx context.Context, key string) (error)
+func (*Faulty) DeleteMany(ctx context.Context, keys []string) (error)
+func (*Faulty) DeletePrefix(ctx context.Context, prefix string) (error)
+func (*Faulty) Descriptor() (iqkvs.Descriptor)
+func (*Faulty) Exists(ctx context.Context, key string) (bool, error)
+func (*Faulty) Expiration(ctx context.Context, key string) (iqkvs.ExpirationInfo, error)
+func (*Faulty) Features() (iqkvs.FeatureSet)
+func (*Faulty) Flush(ctx context.Context) (error)
+func (*Faulty) Get(ctx context.Context, key string) ([]byte, bool, error)
+func (*Faulty) GetAndTouch(ctx context.Context, key string, ttl time.Duration) ([]byte, bool, error)
+func (*Faulty) GetMany(ctx context.Context, keys []string, dst []iqkvs.GetResult) ([]iqkvs.GetResult, error)
+func (*Faulty) GetVersioned(ctx context.Context, key string) (iqkvs.VersionedValue, bool, error)
+func (*Faulty) Heal()
+func (*Faulty) Increment(ctx context.Context, key string, delta int64, ttl time.Duration) (int64, error)
+func (*Faulty) Keys(ctx context.Context, o iqkvs.ScanOptions) (iqkvs.PairVisitor[string, error])
+func (*Faulty) Len(ctx context.Context) (int64, error)
+func (*Faulty) LenPrefix(ctx context.Context, prefix string) (int64, error)
+func (*Faulty) LoadImage(ctx context.Context, r io.Reader) (error)
+func (*Faulty) NewIterator(ctx context.Context, o iqkvs.ScanOptions) (iqkvs.Iterator, error)
+func (*Faulty) Partition()
+func (*Faulty) Persist(ctx context.Context, key string) (bool, error)
+func (*Faulty) Ping(ctx context.Context) (error)
+func (*Faulty) Replace(ctx context.Context, key string, value []byte, o iqkvs.WriteOptions) (bool, error)
+func (*Faulty) Revision(ctx context.Context, key string) (uint64, bool, error)
+func (*Faulty) SaveImage(ctx context.Context, w io.Writer) (error)
+func (*Faulty) Scan(ctx context.Context, o iqkvs.ScanOptions) (iqkvs.PairVisitor[iqkvs.ScanEntry, error])
+func (*Faulty) Set(ctx context.Context, key string, value []byte) (error)
+func (*Faulty) SetMany(ctx context.Context, items []iqkvs.SetItem) (error)
+func (*Faulty) SetTTL(ctx context.Context, key string, value []byte, ttl time.Duration) (error)
+func (*Faulty) Stats() (iqkvs.Stats)
+func (*Faulty) Swap(ctx context.Context, key string, value []byte, o iqkvs.WriteOptions) ([]byte, bool, error)
+func (*Faulty) Touch(ctx context.Context, key string, ttl time.Duration) (bool, error)
+func (*Faulty) Txn(ctx context.Context, fn func(iqkvs.Tx) error) (error)
+func (*Faulty) Unwrap() (iqkvs.Store)
+func (*Faulty) View(ctx context.Context, key string, fn func([]byte) error) (bool, error)
+func (*Faulty) Watch(ctx context.Context, o iqkvs.WatchOptions) (iqkvs.PairVisitor[iqkvs.Event, error])
+func (*Model) Append(ctx context.Context, key string, dst []byte) ([]byte, bool, error)
+func (*Model) AtomicDeleteMany(ctx context.Context, keys []string) (error)
+func (*Model) AtomicSetMany(ctx context.Context, items []iqkvs.SetItem) (error)
+func (*Model) Bytes(ctx context.Context) (int64, error)
+func (*Model) Clear(ctx context.Context) (error)
+func (*Model) Close() (error)
+func (*Model) CompareAndDelete(ctx context.Context, key string, expected iqkvs.Version) (bool, error)
+func (*Model) CompareAndSwap(ctx context.Context, key string, expected iqkvs.Version, replacement []byte, o iqkvs.WriteOptions) (bool, iqkvs.Version, error)
+func (*Model) CompareAndSwapValue(ctx context.Context, key string, old, replacement []byte, o iqkvs.WriteOptions) (bool, error)
+func (*Model) Create(ctx context.Context, key string, value []byte, o iqkvs.WriteOptions) (bool, error)
+func (*Model) Delete(ctx context.Context, key string) (error)
+func (*Model) DeleteMany(ctx context.Context, keys []string) (error)
+func (*Model) DeletePrefix(ctx context.Context, prefix string) (error)
+func (*Model) Descriptor() (iqkvs.Descriptor)
+func (*Model) Dump() (map[string]string)
+func (*Model) Equal(other *Model) (bool)
+func (*Model) Exists(ctx context.Context, key string) (bool, error)
+func (*Model) Expiration(ctx context.Context, key string) (iqkvs.ExpirationInfo, error)
+func (*Model) Flush(ctx context.Context) (error)
+func (*Model) Get(ctx context.Context, key string) ([]byte, bool, error)
+func (*Model) GetAndTouch(ctx context.Context, key string, ttl time.Duration) ([]byte, bool, error)
+func (*Model) GetMany(ctx context.Context, keys []string, dst []iqkvs.GetResult) ([]iqkvs.GetResult, error)
+func (*Model) GetString(ctx context.Context, key string) (string, bool, error)
+func (*Model) GetVersioned(ctx context.Context, key string) (iqkvs.VersionedValue, bool, error)
+func (*Model) Increment(ctx context.Context, key string, delta int64, ttl time.Duration) (int64, error)
+func (*Model) Keys(ctx context.Context, o iqkvs.ScanOptions) (iqkvs.PairVisitor[string, error])
+func (*Model) Len(ctx context.Context) (int64, error)
+func (*Model) LenPrefix(ctx context.Context, prefix string) (int64, error)
+func (*Model) LoadImage(ctx context.Context, r io.Reader) (error)
+func (*Model) NewIterator(ctx context.Context, o iqkvs.ScanOptions) (iqkvs.Iterator, error)
+func (*Model) Persist(ctx context.Context, key string) (bool, error)
+func (*Model) Ping(ctx context.Context) (error)
+func (*Model) Replace(ctx context.Context, key string, value []byte, o iqkvs.WriteOptions) (bool, error)
+func (*Model) Revision(ctx context.Context, key string) (uint64, bool, error)
+func (*Model) SaveImage(ctx context.Context, w io.Writer) (error)
+func (*Model) Scan(ctx context.Context, o iqkvs.ScanOptions) (iqkvs.PairVisitor[iqkvs.ScanEntry, error])
+func (*Model) Set(ctx context.Context, key string, value []byte) (error)
+func (*Model) SetMany(ctx context.Context, items []iqkvs.SetItem) (error)
+func (*Model) SetString(ctx context.Context, key, value string) (error)
+func (*Model) SetTTL(ctx context.Context, key string, value []byte, ttl time.Duration) (error)
+func (*Model) Stats() (iqkvs.Stats)
+func (*Model) Swap(ctx context.Context, key string, value []byte, o iqkvs.WriteOptions) ([]byte, bool, error)
+func (*Model) Sweep() (int)
+func (*Model) Touch(ctx context.Context, key string, ttl time.Duration) (bool, error)
+func (*Model) Txn(ctx context.Context, fn func(iqkvs.Tx) error) (error)
+func (*Model) View(ctx context.Context, key string, fn func([]byte) error) (bool, error)
+func (*Model) Watch(ctx context.Context, o iqkvs.WatchOptions) (iqkvs.PairVisitor[iqkvs.Event, error])
+func (Contract) ExpiryWait() (time.Duration)
+func (Contract) TTLFor(nominal time.Duration) (time.Duration)
+func AllowDeclaredUnsupported() (Option)
+func AllowImmediateEviction() (Option)
+func AssertAllocs(tb testing.TB, maxAllocs float64, fn func())
+func AssertIdentityCodec[T ~string | ~[]byte](tb testing.TB, name string, c iqkvs.Codec[T], extra ...[]byte)
+func CheckIdentityCodec[T ~string | ~[]byte](name string, c iqkvs.Codec[T], extra ...[]byte) ([]string)
+func Conformance(t *testing.T, factory Factory, opts ...Option)
+func ContractOf(d iqkvs.Descriptor) (Contract)
+func FormatCounter(v int64) ([]byte)
+func Fuzz(f *testing.F, factory func(testing.TB, ClockControl) iqkvs.Store)
+func IdentityInputs() ([][]byte)
+func NewClock() (*Clock)
+func NewClockAt(t time.Time) (*Clock)
+func NewFake(o FakeOptions) (*Fake)
+func NewFaulty(inner iqkvs.Store, cfg FaultConfig) (*Faulty)
+func NewModel(clock ClockControl) (*Model)
+func UniquePrefix(tb testing.TB) (string)
+func WithClock(c ClockControl) (Option)
+func WithContract(c Contract) (Option)
+func WithSeed(seed uint64) (Option)
+method ClockControl.Advance(d time.Duration)
+method ClockControl.Now() time.Time
+type Clock struct
+type ClockControl interface
+type Contract struct
+type Factory func(tb testing.TB) iqkvs.Store
+type Fake struct
+type FakeOptions struct
+type FaultConfig struct
+type Faulty struct
+type Model struct
+type Option func(*Options)
+type Options struct

@@ -39,6 +39,16 @@ codec/codec.go: moved to heap: unwritable
 codec/codec.go: string(src) escapes to heap
 codec/codec.go: stringCodec{} escapes to heap
 codec/codec.go: what escapes to heap
+codec/gobcheck.go: &bytes.Reader{...} escapes to heap
+codec/gobcheck.go: &errors.errorString{...} escapes to heap
+codec/gobcheck.go: make([]gobGoField, len(wt.fields)) escapes to heap
+codec/gobcheck.go: make(map[gobFieldsKey][]gobGoField) escapes to heap
+codec/gobcheck.go: make(map[gobFieldsKey]bool) escapes to heap
+codec/gobcheck.go: make(map[int32]*gobWire) escapes to heap
+codec/gobcheck.go: make(map[string]reflect.Type) escapes to heap
+codec/gobcheck.go: moved to heap: v
+codec/gobcheck.go: new(gobWire) escapes to heap
+codec/gobcheck.go: string(name) escapes to heap
 defaultttl.go: "iqkvs: DefaultTTL requires a store" escapes to heap
 defaultttl.go: "writes without an explicit expiry receive a default of " + time.Duration.String(ttl) escapes to heap
 defaultttl.go: &OpError{...} escapes to heap

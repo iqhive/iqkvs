@@ -1,0 +1,28 @@
+# Exported API of ./codec, recorded by dev/tools/cmd/apisnapshot.
+#
+# A diff here is an API change. Before v1 that is allowed and expected; the
+# point is that it is visible in review rather than discovered downstream.
+# Documentation is excluded on purpose: a comment change is not an API change.
+#
+# Regenerate with: go run ./dev/tools/cmd/apisnapshot --update --pkg ./codec --out dev/gates/api-codec.txt
+const MaxDecodedSize = 1 << 30
+const MaxPooledBuffer = 1 << 20
+func BinaryInt64() (iqkvs.Codec[int64])
+func BinaryUint64() (iqkvs.Codec[uint64])
+func Bool() (iqkvs.Codec[bool])
+func Bytes() (iqkvs.Codec[[]byte])
+func Chain[T any](inner iqkvs.Codec[T], transform Transform) (iqkvs.Codec[T])
+func CheckDecodedSize(size, limit int) (error)
+func Envelope[T any](inner iqkvs.Codec[T], version uint16, accept func(uint16) bool) (iqkvs.Codec[T])
+func Float64() (iqkvs.Codec[float64])
+func FromMarshaler[T any](name string, marshal func(T) ([]byte, error), unmarshal func([]byte, *T) error) (iqkvs.Codec[T])
+func Gob[T any]() (iqkvs.Codec[T])
+func Int64() (iqkvs.Codec[int64])
+func JSON[T any]() (iqkvs.Codec[T])
+func String() (iqkvs.Codec[string])
+func Text[T any, P textPointer[T]]() (iqkvs.Codec[T])
+method Transform.Apply(dst, src []byte) ([]byte, error)
+method Transform.Name() string
+method Transform.Reverse(dst, src []byte) ([]byte, error)
+type Transform interface
+var ErrTooLarge

@@ -1,0 +1,56 @@
+# Exported API of ./emulate, recorded by dev/tools/cmd/apisnapshot.
+#
+# A diff here is an API change. Before v1 that is allowed and expected; the
+# point is that it is visible in review rather than discovered downstream.
+# Documentation is excluded on purpose: a comment change is not an API change.
+#
+# Regenerate with: go run ./dev/tools/cmd/apisnapshot --update --pkg ./emulate --out dev/gates/api-emulate.txt
+const DefaultConcurrency = 8
+field Options.Concurrency int
+func (*Store) AtomicDeleteMany(ctx context.Context, keys []string) (error)
+func (*Store) AtomicSetMany(ctx context.Context, items []iqkvs.SetItem) (error)
+func (*Store) Bytes(ctx context.Context) (int64, error)
+func (*Store) Clear(ctx context.Context) (error)
+func (*Store) Close() (error)
+func (*Store) CompareAndDelete(ctx context.Context, key string, expected iqkvs.Version) (bool, error)
+func (*Store) CompareAndSwap(ctx context.Context, key string, expected iqkvs.Version, replacement []byte, o iqkvs.WriteOptions) (bool, iqkvs.Version, error)
+func (*Store) CompareAndSwapValue(ctx context.Context, key string, old, replacement []byte, o iqkvs.WriteOptions) (bool, error)
+func (*Store) Create(ctx context.Context, key string, value []byte, o iqkvs.WriteOptions) (bool, error)
+func (*Store) Delete(ctx context.Context, key string) (error)
+func (*Store) DeleteMany(ctx context.Context, keys []string) (error)
+func (*Store) DeletePrefix(ctx context.Context, prefix string) (error)
+func (*Store) Descriptor() (iqkvs.Descriptor)
+func (*Store) Emulated() (iqkvs.Capability)
+func (*Store) Exists(ctx context.Context, key string) (bool, error)
+func (*Store) Expiration(ctx context.Context, key string) (iqkvs.ExpirationInfo, error)
+func (*Store) Features() (iqkvs.FeatureSet)
+func (*Store) Flush(ctx context.Context) (error)
+func (*Store) Get(ctx context.Context, key string) ([]byte, bool, error)
+func (*Store) GetAndTouch(ctx context.Context, key string, ttl time.Duration) ([]byte, bool, error)
+func (*Store) GetMany(ctx context.Context, keys []string, dst []iqkvs.GetResult) ([]iqkvs.GetResult, error)
+func (*Store) GetVersioned(ctx context.Context, key string) (iqkvs.VersionedValue, bool, error)
+func (*Store) Increment(ctx context.Context, key string, delta int64, ttl time.Duration) (int64, error)
+func (*Store) Keys(ctx context.Context, o iqkvs.ScanOptions) (iqkvs.PairVisitor[string, error])
+func (*Store) Len(ctx context.Context) (int64, error)
+func (*Store) LenPrefix(ctx context.Context, prefix string) (int64, error)
+func (*Store) LoadImage(ctx context.Context, r io.Reader) (error)
+func (*Store) NewIterator(ctx context.Context, o iqkvs.ScanOptions) (iqkvs.Iterator, error)
+func (*Store) Persist(ctx context.Context, key string) (bool, error)
+func (*Store) Ping(ctx context.Context) (error)
+func (*Store) Replace(ctx context.Context, key string, value []byte, o iqkvs.WriteOptions) (bool, error)
+func (*Store) Revision(ctx context.Context, key string) (uint64, bool, error)
+func (*Store) SaveImage(ctx context.Context, w io.Writer) (error)
+func (*Store) Scan(ctx context.Context, o iqkvs.ScanOptions) (iqkvs.PairVisitor[iqkvs.ScanEntry, error])
+func (*Store) Set(ctx context.Context, key string, value []byte) (error)
+func (*Store) SetMany(ctx context.Context, items []iqkvs.SetItem) (error)
+func (*Store) SetTTL(ctx context.Context, key string, value []byte, ttl time.Duration) (error)
+func (*Store) Stats() (iqkvs.Stats)
+func (*Store) Swap(ctx context.Context, key string, value []byte, o iqkvs.WriteOptions) ([]byte, bool, error)
+func (*Store) Touch(ctx context.Context, key string, ttl time.Duration) (bool, error)
+func (*Store) Txn(ctx context.Context, fn func(iqkvs.Tx) error) (error)
+func (*Store) Unwrap() (iqkvs.Store)
+func (*Store) View(ctx context.Context, key string, fn func([]byte) error) (bool, error)
+func (*Store) Watch(ctx context.Context, o iqkvs.WatchOptions) (iqkvs.PairVisitor[iqkvs.Event, error])
+func Wrap(inner iqkvs.Store, opts ...Options) (*Store)
+type Options struct
+type Store struct
