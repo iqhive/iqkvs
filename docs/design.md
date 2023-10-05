@@ -36,3 +36,5 @@ results; passing correctness tests is not performance evidence.
 | 4 | Cost of checking for cancellation before reads |
 | 5 | Segment occupancy and directory growth |
 | 6 | Codec and adapter resource bounds |
+| 7 | Alternative read-mostly table layouts |
+| 8 | Scalar and vectorized lookup strategies |

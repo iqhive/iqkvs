@@ -1,9 +1,2 @@
-# Direct dependencies permitted in the development module.
-#
-# One module path per line. Comments and blank lines are ignored. This module
-# is never released; it exists so that benchmark competitors, container test
-# harnesses and linearizability checkers never reach the root module.
-
-# The root module itself. The tools generate code against its API, so they are
-# tested against it; this is a workspace replacement, not a released dependency.
 github.com/iqhive/iqkvs
+golang.org/x/exp
