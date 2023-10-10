@@ -2,7 +2,12 @@ module github.com/iqhive/iqkvs/dev
 
 go 1.21.0
 
-require github.com/iqhive/iqkvs v0.0.0
+require (
+	github.com/iqhive/iqkvs v0.0.0
+	golang.org/x/exp v0.0.0-20230817173708-d852ddb80c63
+)
+
+require golang.org/x/tools v0.12.1-0.20230815132531-74c255bcf846 // indirect
 
 // The development module is never tagged and never published, so the rule that
 // nested modules resolve the root by version does not apply to it: there is no
