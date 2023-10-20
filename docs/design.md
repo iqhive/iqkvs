@@ -38,3 +38,4 @@ results; passing correctness tests is not performance evidence.
 | 6 | Codec and adapter resource bounds |
 | 7 | Alternative read-mostly table layouts |
 | 8 | Scalar and vectorized lookup strategies |
+| 9 | Safe reclamation of published generations |

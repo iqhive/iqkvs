@@ -7,6 +7,15 @@
 // acceptable key distribution, not on the hash benchmark alone. Every candidate
 // implements Hasher, and a caller can supply its own.
 //
+// # The candidates
+//
+// Maphash is the default. XXH3 and WyHash are the two published alternatives,
+// each transcribed from its reference implementation and pinned to that
+// implementation's own test vectors, so that either can be adopted without the
+// digest becoming something only this module can reproduce. Mix64Hasher is not
+// a general string hash, and its doc comment says what it is for instead; it is
+// here so that the bake-off can measure what handling arbitrary keys costs.
+//
 // # Seeding
 //
 // Hashing is seeded per store instance. An attacker who can choose keys and
