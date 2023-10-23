@@ -39,3 +39,4 @@ results; passing correctness tests is not performance evidence.
 | 7 | Alternative read-mostly table layouts |
 | 8 | Scalar and vectorized lookup strategies |
 | 9 | Safe reclamation of published generations |
+| 10 | Eviction, admission, sampling and recency accounting |

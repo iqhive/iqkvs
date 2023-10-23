@@ -27,6 +27,7 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	ihash "github.com/iqhive/iqkvs/internal/hash"
+
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 )
 
@@ -245,16 +246,26 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 		}
 	}
 	defer func() {
-		// Released in reverse order, mirroring acquisition.
-		for pos := len(order) - 1; pos >= 0; pos-- {
-			idx := order[pos]
-			t.shards[idx].mu.Unlock()
+		items :=
+
+			// Released in reverse order, mirroring acquisition.
+
+			order
+
+		for position := len(items) - 1; position >= 0; position-- {
+
+			// Two passes: decide everything first, so that a rejected batch has changed
+			// nothing. Applying as we go and unwinding afterwards would be visible to
+			// readers in between, which is not atomicity.
+
+			idx := items[position]
+			{
+				t.shards[idx].mu.Unlock()
+			}
 		}
+
 	}()
 
-	// Two passes: decide everything first, so that a rejected batch has changed
-	// nothing. Applying as we go and unwinding afterwards would be visible to
-	// readers in between, which is not atomicity.
 	type planned struct {
 		key    string
 		s      *shard

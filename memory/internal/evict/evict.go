@@ -1,0 +1,160 @@
+// Package evict holds the eviction policies the bounded-mode bake-off compares.
+//
+// The design records eviction policy as criterion 10 and lists
+// eight candidates rather than choosing one, because the ranking depends on the
+// trace: S3-FIFO leads on the published cache traces, but a scan-heavy workload
+// favours anything with an admission filter and a loop workload favours nothing
+// at all. Measuring them is only affordable if they are interchangeable, which
+// is what [Policy] is for.
+//
+// The interface is deliberately smaller than a cache. A policy owns no keys, no
+// values and no map: it is handed an opaque entry identifier and a cost, and it
+// answers one question, which identifiers to discard. That keeps every policy
+// testable without a store, and keeps the store's map the only place an entry
+// actually lives.
+//
+// # What a read costs
+//
+// The number that decides this bake-off is not the hit ratio alone but the hit
+// ratio adjusted for throughput, and the throughput cost of a policy is
+// dominated by what it does on a read. A store's reads outnumber its writes by
+// the ratio the whole engine is tuned for, so a policy whose Access takes an
+// exclusive lock serialises every read in the store and gives back on the read
+// path whatever its hit ratio won. Each policy's doc comment therefore states
+// what one Access costs it, and the cheap policies record reads into a lossy
+// striped ring that costs one atomic add and one atomic store, then fold the
+// ring into their metadata during eviction, which is a write-path activity that
+// was going to take the lock anyway.
+package evict
+
+import "math/rand"
+
+// Policy decides what to discard when a bounded store is full.
+//
+// A policy is safe for concurrent use. The store calls Access from its read
+// path, which is concurrent by definition, and Insert, Remove and Evict from
+// its write path, which may also be concurrent across shards.
+//
+// Identifiers are the store's to allocate and are opaque here. The store gets
+// back exactly the identifiers it put in, because it will use them to delete;
+// see TestPolicyReturnsOnlyKnownIDs, which is the test that protects that.
+type Policy interface {
+	// Insert records that an entry was added, with the cost the store charges
+	// for it.
+	//
+	// Inserting an identifier that is already present updates its cost and
+	// leaves its position in the policy's ordering alone, because an overwrite
+	// is not a new entry and must not look like one.
+	Insert(id uint64, cost int64)
+
+	// Access records that an entry was read. It must be cheap; see the package
+	// comment.
+	Access(id uint64)
+
+	// Remove records that an entry was deleted or expired. A removed entry is
+	// never afterwards returned by Evict.
+	Remove(id uint64)
+
+	// Evict chooses victims whose combined cost is at least need, removes them
+	// from the policy and returns them.
+	//
+	// A policy that cannot free that much frees what it can and returns fewer
+	// victims than were asked for, which is how it reports that it cannot: the
+	// caller compares the victims' total cost against need and fails the write
+	// with ErrCapacity if it falls short. A policy that never evicts, such as
+	// [Reject], returns nothing at all.
+	//
+	// A need of zero or less returns nothing.
+	Evict(need int64) []uint64
+
+	// Len returns the number of entries the policy is tracking.
+	Len() int
+
+	// Cost returns the combined cost of those entries.
+	Cost() int64
+
+	// Name identifies the policy in the descriptor and in benchmark output.
+	Name() string
+}
+
+// Admission decides whether a new entry is worth what it displaces.
+//
+// Eviction alone cannot defend a cache against a scan: every new key looks as
+// good as the resident set it is pushing out, so a single pass over cold data
+// empties a cache that took hours to fill. An admission filter answers the
+// other half of the question, whether the candidate has been seen often enough
+// to be worth the victim, and it is the reason a small cache under a Zipf load
+// holds its hit ratio while a scan runs through it.
+type Admission interface {
+	// Admit reports whether an entry of the given cost is worth displacing the
+	// proposed victim.
+	Admit(id uint64, cost int64, victim uint64, victimCost int64) bool
+
+	// Name identifies the filter in the descriptor and in benchmark output.
+	Name() string
+}
+
+// Config configures a policy.
+//
+// One configuration serves every policy so that the bake-off can build them all
+// from the same knobs; a policy that has no use for a field says so in its own
+// doc comment rather than the field growing a list of exceptions.
+type Config struct {
+	// Capacity is the total cost the bounded store is allowed to hold.
+	//
+	// Policies do not enforce it, because the store decides what happens when a
+	// write does not fit and only the store knows the cost of the value being
+	// written. S3-FIFO uses it to size its small and ghost queues, and TinyLFU
+	// reads it as a hint at the number of entries.
+	Capacity int64
+
+	// Samples is K, the number of entries the sampled policies draw before
+	// choosing the worst of them. Zero means five, which is the value Redis
+	// settled on and the point where sampled LRU stops improving noticeably.
+	Samples int
+
+	// Seed seeds the sampled policies' generator.
+	//
+	// It exists so that a failing eviction sequence is reproducible: sampling
+	// makes a policy's choices depend on its random stream, and a bug that
+	// appears once in ten thousand programs is worthless without the seed that
+	// produced it. Zero means a seed drawn at construction, so that two caches
+	// in one process do not sample in lockstep.
+	Seed uint64
+}
+
+// samples returns K, applying the default.
+func (c Config) samples() int {
+	if c.Samples <= 0 {
+		return 5
+	}
+	return c.Samples
+}
+
+// newRand returns the generator for a sampled policy.
+//
+// The generator is not safe for concurrent use, so every policy that holds one
+// draws from it under its own lock, which it holds during eviction anyway.
+func newRand(seed uint64) *rand.Rand {
+	if seed == 0 {
+		return rand.New(rand.NewSource(int64(rand.Uint64())))
+	}
+	return rand.New(rand.NewSource(int64(seed)))
+}
+
+// Policies returns one of every policy, configured alike.
+//
+// It is a function rather than a table because a package-level table is a
+// mutable global whatever the intention, and because the
+// policies need a configuration that only the caller has.
+func Policies(cfg Config) []Policy {
+	return []Policy{
+		NewFIFO(cfg),
+		NewCLOCK(cfg),
+		NewLRU(cfg),
+		NewApproxLRU(cfg),
+		NewSampledLFU(cfg),
+		NewS3FIFO(cfg),
+		NewReject(cfg),
+	}
+}

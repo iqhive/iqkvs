@@ -101,6 +101,16 @@ func TestPublicationsAreCounted(t *testing.T) {
 // every reading core, and the read path's freedom from shared writes would be
 // lost to a neighbouring field.
 func TestLayoutShardIsolatesThePublishedPointer(t *testing.T) {
+	// The packing this pins is a property of the 64-bit builds these engines are
+	// tuned for. On a 32-bit target a uint64 aligns to four bytes and a pointer
+	// is four bytes wide, so the sizes, offsets and alignments differ by
+	// construction, and asserting the 64-bit numbers there would be testing the
+	// compiler rather than this code. The library must still build and pass on
+	// those targets, which is what the cross-build job checks.
+	if strconv.IntSize != 64 {
+		t.Skip("the layout is pinned for 64-bit builds")
+	}
+
 	const cacheLine = 64
 
 	shardType := cow.ShardTypeForTest()

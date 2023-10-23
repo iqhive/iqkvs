@@ -416,8 +416,9 @@ func Run(t *testing.T, newTable Factory) {
 		count8 := writers
 		for w := 0; w < count8; w++ {
 			w := w
-
-			startGroup(&writeWG, func() {
+			writeWG.Add(1)
+			go func() {
+				defer writeWG.Done()
 
 				count9 := rounds
 				for i := 0; i < count9; i++ {
@@ -434,13 +435,14 @@ func Run(t *testing.T, newTable Factory) {
 
 				}
 
-			})
+			}()
 
 		}
 
 		for remaining := readers; remaining > 0; remaining-- {
-
-			startGroup(&readWG, func() {
+			readWG.Add(1)
+			go func() {
+				defer readWG.Done()
 				for {
 					select {
 					case <-stop:
@@ -467,7 +469,7 @@ func Run(t *testing.T, newTable Factory) {
 					}
 
 				}
-			})
+			}()
 
 		}
 
@@ -534,11 +536,4 @@ func hashes(e engine.Engine, keys []string) []uint64 {
 		out[i] = e.Hash(k)
 	}
 	return out
-}
-
-// startGroup accounts for each task before launch so completion includes
-// the work that has been scheduled.
-func startGroup(group *sync.WaitGroup, task func()) {
-	group.Add(1)
-	go func() { defer group.Done(); task() }()
 }
