@@ -197,9 +197,14 @@ func TestCoarseStartIsIdempotentAndConcurrencySafe(t *testing.T) {
 	}
 	wg.Wait()
 
-	// One goroutine, not sixteen.
-	if after := runtime.NumGoroutine(); after > before+2 {
-		t.Errorf("goroutine count went from %d to %d; Start is not idempotent", before, after)
+	// WaitGroup completion can precede the goroutine epilogue on this runtime.
+	// Bound that retirement period while retaining the one-ticker assertion.
+	deadline := time.Now().Add(time.Second)
+	for after := runtime.NumGoroutine(); after > before+2; after = runtime.NumGoroutine() {
+		if time.Now().After(deadline) {
+			t.Fatalf("goroutine count went from %d to %d; Start is not idempotent", before, after)
+		}
+		runtime.Gosched()
 	}
 }
 

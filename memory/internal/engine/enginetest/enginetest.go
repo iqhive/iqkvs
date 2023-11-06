@@ -321,9 +321,35 @@ func Run(t *testing.T, newTable Factory) {
 		}
 
 		e.Clear()
+
 		if e.Len() != 0 || e.Bytes() != 0 {
 			t.Errorf("after Clear, Len=%d Bytes=%d", e.Len(), e.Bytes())
 		}
+
+		count8 :=
+
+			// The counters are not the data. An engine whose Clear zeroed them and
+			// kept the entries passed this case for as long as it only checked
+			// Len and Bytes, and would then have answered Get and Range with every
+			// key it had been told to drop while reporting a length of zero. That
+			// mutation was applied to a candidate and the whole suite stayed
+			// green, which is why the reads are here.
+			50
+		for i := 0; i < count8; i++ {
+
+			key := "k" + strconv.Itoa(i)
+			if _, ok := e.Get(e.Hash(key), key, 0); ok {
+				t.Fatalf("Get(%q) found a key that Clear removed", key)
+			}
+
+		}
+
+		seen := 0
+		e.Range(0, func(string, engine.Record) bool { seen++; return true })
+		if seen != 0 {
+			t.Errorf("Range yielded %d entries after Clear", seen)
+		}
+
 		put(t, e, "after", "v", 0)
 		if _, ok := e.Get(e.Hash("after"), "after", 0); !ok {
 			t.Error("the table is unusable after Clear")
@@ -413,15 +439,15 @@ func Run(t *testing.T, newTable Factory) {
 		stop := make(chan struct{})
 		var failures atomic.Int64
 
-		count8 := writers
-		for w := 0; w < count8; w++ {
+		count9 := writers
+		for w := 0; w < count9; w++ {
 			w := w
 			writeWG.Add(1)
 			go func() {
 				defer writeWG.Done()
 
-				count9 := rounds
-				for i := 0; i < count9; i++ {
+				count10 := rounds
+				for i := 0; i < count10; i++ {
 					i := i
 
 					k := "k" + strconv.Itoa((w*rounds+i)%64)
@@ -450,8 +476,8 @@ func Run(t *testing.T, newTable Factory) {
 					default:
 					}
 
-					count10 := 64
-					for i := 0; i < count10;
+					count11 := 64
+					for i := 0; i < count11;
 
 					// The value must be whole: a torn read would show a
 					// value that was never written.

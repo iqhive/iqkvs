@@ -1,0 +1,776 @@
+package cowrcu
+
+import (
+	"maps"
+	"slices"
+	"sync"
+	"sync/atomic"
+
+	"github.com/iqhive/iqkvs"
+	ihash "github.com/iqhive/iqkvs/internal/hash"
+	"github.com/iqhive/iqkvs/internal/rcu"
+
+	"github.com/iqhive/iqkvs/memory/internal/engine"
+)
+
+// cacheLine is the coherence granule this table's padding is measured against.
+// It is taken from the reclamation package rather than restated, because the
+// ring's slots and this table's shards are laid out against the same line and
+// two definitions could drift apart without anything noticing.
+const cacheLine = rcu.CacheLine
+
+// Config configures a recycling copy-on-write table.
+type Config struct {
+	// Shards is the number of independently written partitions. A write
+	// rebuilds one shard's map, so more shards mean cheaper writes, more
+	// directory memory, and one three-generation ring per shard rather than
+	// one per table.
+	Shards int
+	// Hasher supplies the hash. A nil hasher means a randomly seeded one.
+	Hasher ihash.Hasher
+	// ExpectedEntries sizes the initial maps. It matters more here than under
+	// RM-B: a generation's map is recycled rather than replaced, so the
+	// capacity it reaches is the capacity it keeps.
+	ExpectedEntries int
+}
+
+// generation is one version of a shard's contents.
+//
+// It is the payload the ring recycles. A writer overwrites both fields of a
+// reserved generation and readers only ever read a published one, so nothing
+// here is atomic: the ring's token carries the ordering for everything the
+// payload holds.
+type generation struct {
+	// entries is the map readers walk. It is cleared and refilled rather than
+	// replaced, which is the whole point of the design.
+	entries map[string]engine.Record
+	// seq is the publication that last rebuilt this payload.
+	//
+	// The table never reads it. It exists so that a test holding a guard can
+	// prove that the generation it pinned was not rebuilt underneath it, which
+	// is the one property this engine adds to RM-B and the one that cannot be
+	// observed from the outside.
+	seq uint64
+}
+
+// shard is one independently written partition.
+type shard struct {
+	// A whole line of padding before the reader's field, so that whatever the
+	// allocator placed before this shard cannot share a line with it.
+	_ [cacheLine]byte
+
+	// ring holds this shard's three generations. Readers load its published
+	// token and touch the state word of the slot it names, so it is on its own
+	// line: sharing one with the writer's fields would put the writer's
+	// bookkeeping in a line that every reader is already fighting over.
+	ring *rcu.Ring[generation]
+	_    [cacheLine - 8]byte
+
+	// The writer's fields, together on one line. They are written under mu,
+	// except where a reader of statistics loads them, and grouping them means
+	// one line is invalidated per write rather than several.
+
+	// mu serialises writers. Readers never take it.
+	mu sync.Mutex
+
+	// cur is the slot holding the published generation. Only a writer reads it,
+	// always under mu, which is why it is a plain pointer: a writer may read
+	// the published payload without a guard because no other writer exists and
+	// a published slot is never free for reservation.
+	cur *rcu.Slot[generation]
+
+	// retired is the slot the last publication superseded. It is kept only so
+	// that Stats can report whether a reader is still holding a superseded
+	// generation, which is the retention this design is judged on.
+	retired atomic.Pointer[rcu.Slot[generation]]
+
+	// bytes is the size of the keys and values held.
+	bytes atomic.Int64
+
+	// minExp is the earliest expiry in this shard, or zero if nothing expires.
+	// It lets the sweeper skip a shard without walking it.
+	minExp atomic.Int64
+
+	// rev allocates revisions for this shard's keys.
+	rev atomic.Uint64
+
+	// publications counts how many times this shard has been republished.
+	publications atomic.Uint64
+
+	// allocations counts the generations this shard has ever allocated. It
+	// stops at three once every slot has been used, and a number that keeps
+	// climbing means the ring is being starved by readers.
+	allocations atomic.Uint64
+}
+
+// Table is a copy-on-write map whose superseded generations are recycled.
+//
+// The zero value is not usable, because a read expects every shard to have
+// published something: call [New].
+type Table struct {
+	shards []shard
+	hasher ihash.Hasher
+}
+
+// New returns a recycling copy-on-write table.
+//
+// It publishes an empty generation in every shard, so that the read path never
+// has to test for a table that has not been written yet.
+func New(cfg Config) *Table {
+	shards := cfg.Shards
+	if shards <= 0 {
+		shards = 64
+	}
+	h := cfg.Hasher
+	if h == nil {
+		h = ihash.NewMaphash()
+	}
+
+	t := &Table{shards: make([]shard, shards), hasher: h}
+	perShard := 0
+	if cfg.ExpectedEntries > 0 {
+		perShard = cfg.ExpectedEntries/shards + 1
+	}
+	for i := range t.shards {
+		i := i
+		{
+			s := &t.shards[i]
+			s.ring = rcu.NewRing(func() *generation {
+				s.allocations.Add(1)
+				return &generation{entries: make(map[string]engine.Record, perShard)}
+			})
+			first := s.ring.Reserve()
+			s.cur = first
+			s.ring.Publish(first)
+		}
+	}
+	return t
+}
+
+// Hash returns the hash of a key.
+func (t *Table) Hash(key string) uint64 { return t.hasher.String(key) }
+
+// shardFor returns the shard a hash belongs to.
+func (t *Table) shardFor(h uint64) *shard { return &t.shards[ihash.Shard(h, len(t.shards))] }
+
+// Get returns the record for a key.
+//
+// The guard is the difference from RM-B, and it is the cost criterion 9
+// weighs: a compare-and-swap to announce this reader on the generation, a load
+// to confirm the generation is still the published one, and an atomic add to
+// leave. The record is copied out before the guard is dropped, and it stays
+// valid afterwards because the ring recycles the map and never the immutable
+// strings the record refers to.
+func (t *Table) Get(h uint64, key string, now int64) (engine.Record, bool) {
+	s := t.shardFor(h)
+	p, token := s.ring.AcquireToken()
+	r, ok := p.entries[key]
+	s.ring.ReleaseToken(token)
+	if !ok || r.Expired(now) {
+		return engine.Record{}, false
+	}
+	return r, true
+}
+
+// reserve returns a generation for the writer to build in, already holding a
+// copy of what is published now.
+//
+// This is where the recycling happens and where it is paid for. The map is
+// cleared rather than replaced, so its tables survive and the publication
+// allocates nothing, and refilling it costs one insertion per live entry where
+// RM-B's clone costs a bulk copy of the table.
+//
+// It may wait, and only here: the ring has no free slot while two superseded
+// generations are still held by readers. The caller holds the shard's writer
+// lock throughout, so a reader that stalls here stalls this shard's writers.
+func (s *shard) reserve() (*rcu.Slot[generation], *generation) {
+	slot := s.ring.Reserve()
+	p := slot.Value()
+	clear(p.entries)
+	maps.Copy(p.entries, s.current())
+	return slot, p
+}
+
+// current returns the published generation's map. Only a writer may call it,
+// and only under mu: it is the one place a payload is read without a guard, and
+// what makes that sound is that the published slot can never be reserved.
+func (s *shard) current() map[string]engine.Record { return s.cur.Value().entries }
+
+// publish installs a freshly built generation and gives the one it superseded
+// back to the ring. Every field of the payload must already be written: the
+// ring's token is what orders the writer's stores against a reader's loads.
+func (s *shard) publish(slot *rcu.Slot[generation]) {
+	slot.Value().seq = s.publications.Add(1)
+	prev := s.ring.Publish(slot)
+	s.cur = slot
+	s.ring.Retire(prev)
+	// Recorded after the retirement rather than before it, so that a reader of
+	// the statistics never sees a slot the writer has not yet given back and
+	// counts it as retained by a reader.
+	s.retired.Store(prev)
+}
+
+// Update applies fn to a key.
+func (t *Table) Update(h uint64, key string, now int64, fn engine.UpdateFunc) (engine.Result, error) {
+	s := t.shardFor(h)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	current := s.current()
+	cur, found := current[key]
+	if found && cur.Expired(now) {
+		// An expired entry is absent as far as any operation is concerned, even
+		// though it is still occupying space.
+		cur, found = engine.Record{}, false
+	}
+
+	next, action, err := fn(cur, found)
+	if err != nil {
+		return engine.Result{}, err
+	}
+
+	res := engine.Result{Action: action, Prev: cur, PrevFound: found}
+	if action == engine.ActionNone {
+		return res, nil
+	}
+
+	slot, p := s.reserve()
+	switch action {
+	case engine.ActionSet:
+		next.Ver = s.rev.Add(1)
+		p.entries[key] = next
+		res.Next = next
+
+		delta := int64(len(next.Val)) - int64(len(cur.Val))
+		if !found {
+			delta += int64(len(key))
+		}
+		s.bytes.Add(delta)
+		s.widenExpiry(next.Exp)
+
+	case engine.ActionDelete:
+		if found {
+			delete(p.entries, key)
+			s.bytes.Add(-int64(len(key) + len(cur.Val)))
+		}
+
+	case engine.ActionNone:
+	}
+
+	s.publish(slot)
+	return res, nil
+}
+
+// widenExpiry lowers the shard's earliest-expiry hint to cover exp.
+//
+// The hint is only a hint: it may be earlier than the true minimum after a
+// deletion, which costs a wasted sweep, never a missed one.
+func (s *shard) widenExpiry(exp int64) {
+	if exp == 0 {
+		return
+	}
+	for {
+		cur := s.minExp.Load()
+		if cur != 0 && cur <= exp {
+			return
+		}
+		if s.minExp.CompareAndSwap(cur, exp) {
+			return
+		}
+	}
+}
+
+// UpdateMany applies fn to several keys.
+func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, engine.Record, bool) (engine.Record, engine.Action, error), atomicBatch bool) ([]engine.Result, error) {
+	results := make([]engine.Result, len(keys))
+
+	if !atomicBatch {
+		for i, k := range keys {
+			i := i
+			{
+				r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
+					return fn(i, cur, found)
+				})
+				if err != nil {
+					return results, err
+				}
+				results[i] = r
+			}
+		}
+		return results, nil
+	}
+
+	// Every shard the batch touches, locked in index order. A deterministic
+	// order is what stops two concurrent batches from each holding what the
+	// other needs.
+	order := t.lockOrder(hs)
+	for _, idx := range order {
+		idx := idx
+		{
+			t.shards[idx].mu.Lock()
+		}
+	}
+	defer func() {
+		items :=
+
+			// Released in reverse order, mirroring acquisition.
+
+			order
+
+		for position := len(items) - 1; position >= 0; position-- {
+
+			// Two passes: decide everything first, so that a rejected batch has changed
+			// nothing. Applying as we go and unwinding afterwards would be visible to
+			// readers in between, which is not atomicity.
+
+			idx := items[position]
+			{
+				t.shards[idx].mu.Unlock()
+			}
+		}
+
+	}()
+
+	type planned struct {
+		key    string
+		s      *shard
+		cur    engine.Record
+		found  bool
+		next   engine.Record
+		action engine.Action
+	}
+	plan := make([]planned, len(keys))
+
+	for i, k := range keys {
+		s := t.shardFor(hs[i])
+		cur, found := s.current()[k]
+		if found && cur.Expired(now) {
+			cur, found = engine.Record{}, false
+		}
+
+		count :=
+			// A later key in the batch must see what an earlier one did, or a batch
+			// touching the same key twice behaves differently from two writes.
+			i
+		for j := 0; j < count; j++ {
+
+			if plan[j].key == k {
+				switch plan[j].action {
+				case engine.ActionSet:
+					cur, found = plan[j].next, true
+				case engine.ActionDelete:
+					cur, found = engine.Record{}, false
+				case engine.ActionNone:
+				}
+			}
+
+		}
+
+		next, action, err := fn(i, cur, found)
+		if err != nil {
+			return results, err
+		}
+		plan[i] = planned{key: k, s: s, cur: cur, found: found, next: next, action: action}
+	}
+
+	// One reserved generation per touched shard, however many keys land in it.
+	// Reserving them all before publishing any is what keeps the batch atomic
+	// for a reader: no shard changes until every shard is ready to change.
+	type building struct {
+		slot *rcu.Slot[generation]
+		p    *generation
+	}
+	built := map[*shard]building{}
+	for _, p := range plan {
+		if p.action == engine.ActionNone {
+			continue
+		}
+		if _, ok := built[p.s]; !ok {
+			slot, gen := p.s.reserve()
+			built[p.s] = building{slot: slot, p: gen}
+		}
+	}
+
+	for i, p := range plan {
+		p := p
+		{
+			results[i] = engine.Result{Action: p.action, Prev: p.cur, PrevFound: p.found}
+			m := built[p.s].p
+			switch p.action {
+			case engine.ActionSet:
+				p.next.Ver = p.s.rev.Add(1)
+				m.entries[p.key] = p.next
+				results[i].Next = p.next
+				delta := int64(len(p.next.Val)) - int64(len(p.cur.Val))
+				if !p.found {
+					delta += int64(len(p.key))
+				}
+				p.s.bytes.Add(delta)
+				p.s.widenExpiry(p.next.Exp)
+			case engine.ActionDelete:
+				if p.found {
+					delete(m.entries, p.key)
+					p.s.bytes.Add(-int64(len(p.key) + len(p.cur.Val)))
+				}
+			case engine.ActionNone:
+			}
+		}
+	}
+
+	for s, b := range built {
+		s.publish(b.slot)
+	}
+	return results, nil
+}
+
+// lockOrder returns the distinct shard indexes a batch touches, in ascending
+// order.
+func (t *Table) lockOrder(hs []uint64) []int {
+	seen := make(map[int]struct{}, len(hs))
+	order := make([]int, 0, len(hs))
+	for _, h := range hs {
+		idx := ihash.Shard(h, len(t.shards))
+		if _, ok := seen[idx]; !ok {
+			seen[idx] = struct{}{}
+			order = append(order, idx)
+		}
+	}
+	slices.Sort(order)
+	return order
+}
+
+// Range visits every live entry.
+//
+// The guard is held across a whole shard, including the caller's callback,
+// because the map being walked is storage the ring may hand back to a writer.
+// A callback that blocks therefore pins a generation for as long as it blocks.
+func (t *Table) Range(now int64, fn func(string, engine.Record) bool) {
+	var g rcu.Guard
+	for i := range t.shards {
+		i := i
+		{
+			s := &t.shards[i]
+			if stopped := t.rangeShard(s, &g, now, fn); stopped {
+				return
+			}
+		}
+	}
+}
+
+// rangeShard walks one shard under a guard.
+//
+// It exists so that the release is a deferred one. The callback is the
+// caller's code and may panic, and a guard leaked that way is permanent: the
+// slot it names never returns to the ring, and after three such panics the
+// shard has no slot left to reserve and every later write to it spins for the
+// life of the process, with nothing in the statistics to say why.
+func (t *Table) rangeShard(s *shard, g *rcu.Guard, now int64, fn func(string, engine.Record) bool) (stopped bool) {
+	p := s.ring.Acquire(g)
+	defer s.ring.Release(g)
+
+	for k, r := range p.entries {
+		if r.Expired(now) {
+			continue
+		}
+		if !fn(k, r) {
+			return true
+		}
+	}
+	return false
+}
+
+// Len returns the number of entries.
+//
+// It counts the published generations rather than maintaining a counter,
+// because a counter would have to be kept correct by every path that publishes
+// and would be wrong in exactly the cases that are hardest to test.
+func (t *Table) Len() int64 {
+	var n int64
+	var g rcu.Guard
+	for i := range t.shards {
+		i := i
+		{
+			s := &t.shards[i]
+			n += int64(len(s.ring.Acquire(&g).entries))
+			s.ring.Release(&g)
+		}
+	}
+	return n
+}
+
+// Bytes returns the size of the keys and values held.
+func (t *Table) Bytes() int64 {
+	var n int64
+	for i := range t.shards {
+		i := i
+		{
+			n += t.shards[i].bytes.Load()
+		}
+	}
+	return n
+}
+
+// Clear removes every entry.
+func (t *Table) Clear() {
+	for i := range t.shards {
+		i := i
+		{
+			s := &t.shards[i]
+			s.mu.Lock()
+			slot := s.ring.Reserve()
+			clear(slot.Value().entries)
+			s.bytes.Store(0)
+			s.minExp.Store(0)
+			s.publish(slot)
+			s.mu.Unlock()
+		}
+	}
+}
+
+// Shards returns the number of partitions.
+func (t *Table) Shards() int { return len(t.shards) }
+
+// SweepShard reclaims expired entries from one shard.
+func (t *Table) SweepShard(idx int, now int64, budget int, onExpire func(string, engine.Record)) (int, int64) {
+	s := &t.shards[idx]
+
+	// The cheap path: nothing in this shard expires, or nothing has expired
+	// yet, so there is no need to lock it, walk it or republish it.
+	if minExp := s.minExp.Load(); minExp == 0 || minExp > now {
+		return 0, minExp
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	type doomed struct {
+		key string
+		rec engine.Record
+	}
+	var (
+		expired []doomed
+		next    int64
+		bytes   int64
+	)
+	for k, r := range s.current() {
+		if r.Exp == 0 {
+			continue
+		}
+		if r.Expired(now) {
+			if len(expired) < budget {
+				expired = append(expired, doomed{key: k, rec: r})
+				bytes += int64(len(k) + len(r.Val))
+			} else if next == 0 || r.Exp < next {
+				// Beyond the budget: remember it so the next sweep comes back.
+				next = r.Exp
+			}
+			continue
+		}
+		if next == 0 || r.Exp < next {
+			next = r.Exp
+		}
+	}
+
+	if len(expired) == 0 {
+		s.minExp.Store(next)
+		return 0, next
+	}
+
+	// The reservation is published even if the callback panics. Without the
+	// deferred publication the slot stays owned for ever, and a reserved slot
+	// is a worse leak than a guarded one: two panics leave the shard with
+	// nothing to reserve and every later write spins.
+	//
+	// The callback is the front end's watch notification, so a panic in it is
+	// somebody else's bug arriving here, not a hypothetical.
+	slot, p := s.reserve()
+	published := false
+	defer func() {
+		if !published {
+			s.publish(slot)
+		}
+	}()
+	for _, d := range expired {
+		if onExpire != nil {
+			onExpire(d.key, d.rec)
+		}
+		delete(p.entries, d.key)
+	}
+	s.publish(slot)
+	published = true
+	s.bytes.Add(-bytes)
+	s.minExp.Store(next)
+	return len(expired), next
+}
+
+// Traits describes this table.
+func (t *Table) Traits() engine.Traits {
+	return engine.Traits{
+		Name:    "copy-on-write sharded map with recycled generations",
+		Ordered: false,
+		// A snapshot is real, but it is a copy rather than a captured pointer,
+		// because a snapshot that pinned ring slots would stop the writers.
+		Snapshot: true,
+		// Range walks shard by shard, and a write to a shard it has already
+		// passed will not be seen. That is not one instant.
+		RangeIsConsistent: false,
+		// Two pointers an entry, in three generations that are all permanently
+		// reachable from the slot array, so the collector marks about six per
+		// live entry on every cycle.
+		//
+		// The earlier figure here was RM-B's two, on the reasoning that
+		// recycling changes how often entries are created rather than what
+		// each costs to trace. That reasoning inverts the design. RM-B's
+		// superseded generations become unreachable at the next publication
+		// and cost a sweep; a ring holds all three for the life of the table
+		// and pays mark time for every one. A measurement against RM-B on the
+		// same twenty thousand entries put the live heap at 2.46 times, the
+		// ratio short of three only because the key and value bodies are
+		// shared and it is the buckets that are triplicated.
+		//
+		// This is the column criterion 9 turns on, and understating it by three
+		// would have handed the decision to this engine on a number nobody
+		// had measured.
+		GCPointersPerEntry: 6,
+	}
+}
+
+// Stats adds this table's counters to a snapshot.
+func (t *Table) Stats(dst *iqkvs.Stats) {
+	var (
+		publications uint64
+		retained     int64
+	)
+	for i := range t.shards {
+		i := i
+		{
+			publications += t.shards[i].publications.Load()
+			// A superseded generation that is not reusable is one a reader is
+			// still walking, which is the retention this engine has to be honest
+			// about. It counts only the most recent retirement per shard, so it is
+			// A slot is not reusable either because a reader still holds it or
+			// because the writer has just re-reserved it for the next generation,
+			// and this cannot tell those apart, so a shard with no reader at all
+			// reports a retained generation whenever the sample lands between a
+			// reservation and its publication. Worse, a genuinely leaked guard
+			// stops being counted as soon as two further publications move the
+			// retired pointer past it, so the permanent case reports zero.
+			//
+			// It is reported anyway because a non-zero value still means a
+			// generation was held at the moment of sampling, which is worth
+			// seeing. It is not a leak detector and the field's documentation now
+			// says so rather than claiming the opposite.
+			if prev := t.shards[i].retired.Load(); prev != nil && !prev.Reusable() {
+				retained++
+			}
+		}
+	}
+	dst.Publications = publications
+	// Every write replaces a whole shard, exactly as under RM-B. Recycling
+	// changes where the storage comes from, not how much of it a write touches,
+	// so the structural count is the same and saying otherwise would flatter
+	// the design.
+	dst.StructuralPublications = publications
+	dst.SupersededTablesLive = retained
+	dst.GCPointersPerEntry = t.Traits().GCPointersPerEntry
+}
+
+// GenerationsAllocated returns how many generation payloads this table has
+// allocated since it was created.
+//
+// It reaches three per shard and stops there, because the ring fills each
+// slot's payload once and never clears it. That makes it a check that the
+// ring was wired up at all, and nothing more.
+//
+// It is not the diagnostic its earlier documentation claimed. A number that
+// keeps climbing was said to mean readers were starving the ring; the number
+// cannot climb, and a writer that finds no free slot blocks rather than
+// allocating, so starvation is precisely the case where this stays flat while
+// the writers hang. Read SupersededTablesLive and the write latency for that,
+// not this. Whether a publication allocates is measured by
+// TestAPublicationAllocatesNothing, which counts allocations directly.
+func (t *Table) GenerationsAllocated() uint64 {
+	var n uint64
+	for i := range t.shards {
+		i := i
+		{
+			n += t.shards[i].allocations.Load()
+		}
+	}
+	return n
+}
+
+// Close releases the table. The ring holds its generations and goes when the
+// table does, so there is nothing to release.
+func (t *Table) Close() {}
+
+// Snapshot returns a point-in-time view.
+//
+// It copies rather than captures. Holding a ring slot would keep a generation
+// from ever being reused, and a caller may hold a snapshot for as long as it
+// likes, so capturing would let a caller stop a shard's writers indefinitely.
+// The copy is the price of that, and it is the one place this engine is
+// dearer than RM-B by design rather than by accident.
+func (t *Table) Snapshot() engine.Snapshot {
+	copies := make([]map[string]engine.Record, len(t.shards))
+	var g rcu.Guard
+	for i := range t.shards {
+		i := i
+		{
+			s := &t.shards[i]
+			copies[i] = maps.Clone(s.ring.Acquire(&g).entries)
+			s.ring.Release(&g)
+		}
+	}
+	return &snapshot{maps: copies, shards: len(t.shards)}
+}
+
+// snapshot is a copied view of every shard.
+type snapshot struct {
+	maps   []map[string]engine.Record
+	shards int
+}
+
+// Get returns the record for a key as of the snapshot.
+func (s *snapshot) Get(h uint64, key string, now int64) (engine.Record, bool) {
+	if s.maps == nil {
+		return engine.Record{}, false
+	}
+	r, ok := s.maps[ihash.Shard(h, s.shards)][key]
+	if !ok || r.Expired(now) {
+		return engine.Record{}, false
+	}
+	return r, true
+}
+
+// Range visits every live entry as of the snapshot.
+func (s *snapshot) Range(now int64, fn func(string, engine.Record) bool) {
+	for _, m := range s.maps {
+		for k, r := range m {
+			if r.Expired(now) {
+				continue
+			}
+			if !fn(k, r) {
+				return
+			}
+		}
+	}
+}
+
+// Len returns the number of entries in the snapshot.
+func (s *snapshot) Len() int64 {
+	var n int64
+	for _, m := range s.maps {
+		n += int64(len(m))
+	}
+	return n
+}
+
+// Release drops the view. It frees copies rather than releasing guards, so a
+// snapshot that is never released leaks memory and blocks nobody.
+func (s *snapshot) Release() { s.maps = nil }
+
+var (
+	_ engine.Engine      = (*Table)(nil)
+	_ engine.Snapshotter = (*Table)(nil)
+)
