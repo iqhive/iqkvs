@@ -1,8 +1,9 @@
 package striped_test
 
 import (
-	"strconv"
+	"runtime"
 	"testing"
+	"time"
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
@@ -39,38 +40,64 @@ func TestNoSnapshotIsClaimed(t *testing.T) {
 
 // Writers waiting for a shard lock is this design's failure mode, so it is
 // counted rather than left to be inferred from tail latency.
+//
+// The collision is arranged rather than hoped for. An earlier version of this
+// test ran two goroutines over one shard and expected them to collide, which
+// they usually did and occasionally did not: the scheduler is free to run one
+// to completion before starting the other, and it does exactly that often
+// enough to fail a build for no reason.
+//
+// Here one writer holds the shard lock inside its own callback, which is where
+// the lock is held, while a second writer tries to take it. The second must
+// record a contention, so the test waits for the count to rise rather than
+// sampling it once.
 func TestContentionIsCounted(t *testing.T) {
 	e := striped.New(striped.Config{Shards: 1})
 
-	done := make(chan struct{})
+	holding := make(chan struct{})
+	release := make(chan struct{})
+	held := make(chan struct{})
+
 	go func() {
-		defer close(done)
-
-		count := 2000
-		for i := 0; i < count; i++ {
-
-			set(t, e, "k"+strconv.Itoa(i%8), "v")
-
+		defer close(held)
+		_, err := e.Update(e.Hash("k"), "k", 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+			close(holding)
+			<-release
+			return engine.Record{Val: "v"}, engine.ActionSet, nil
+		})
+		if err != nil {
+			t.Error(err)
 		}
+	}()
+	<-holding
 
+	blocked := make(chan struct{})
+	go func() {
+		defer close(blocked)
+		set(t, e, "k", "second")
 	}()
 
-	count2 := 2000
-	for i := 0; i < count2; i++ {
-
-		set(t, e, "k"+strconv.Itoa(i%8), "v")
-
-	}
-
-	<-done
-
 	stats := &iqkvs.Stats{}
-	e.Stats(stats)
-	// Two goroutines hammering one shard should collide at least once; if this
-	// is ever zero the counter has stopped working.
-	if stats.ShardLockContentions == 0 {
-		t.Error("no contention was recorded despite two writers sharing one shard")
+	deadline := time.After(10 * time.Second)
+	for {
+		e.Stats(stats)
+		if stats.ShardLockContentions > 0 {
+			break
+		}
+		select {
+		case <-deadline:
+			close(release)
+			<-held
+			<-blocked
+			t.Fatal("a writer waited for a held shard lock and no contention was recorded")
+		default:
+			runtime.Gosched()
+		}
 	}
+
+	close(release)
+	<-held
+	<-blocked
 }
 
 func set(t *testing.T, e engine.Engine, key, value string) {

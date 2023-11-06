@@ -96,12 +96,14 @@ internal/clock/clock.go: &Fake{} escapes to heap
 internal/clock/clock.go: System{} escapes to heap
 internal/clock/clock.go: func literal escapes to heap
 internal/errutil/errutil.go: moved to heap: errutil.result
+internal/hash/xxh3.go: &XXH3{...} escapes to heap
 internal/sequtil/sequtil.go: func literal escapes to heap
 internal/sequtil/sequtil.go: moved to heap: sequtil.exited
 internal/sequtil/sequtil.go: moved to heap: sequtil.failure
 internal/sequtil/sequtil.go: moved to heap: sequtil.panicked
 internal/sequtil/sequtil.go: moved to heap: sequtil.started
 internal/sequtil/sequtil.go: moved to heap: sequtil.stopped
+internal/sliceutil/backward.go: func literal escapes to heap
 internal/unsafeutil/convert_safe.go: ([]byte)(s) escapes to heap
 internal/unsafeutil/convert_safe.go: []byte{} escapes to heap
 internal/unsafeutil/convert_safe.go: string(b) escapes to heap
@@ -136,6 +138,7 @@ memory/expiry.go: ([]byte)(r.Val) escapes to heap
 memory/expiry.go: func literal escapes to heap
 memory/internal/cow/cow.go: &Table{...} escapes to heap
 memory/internal/cow/cow.go: &snapshot{...} escapes to heap
+memory/internal/cow/cow.go: func literal escapes to heap
 memory/internal/cow/cow.go: hash.NewMaphash() escapes to heap
 memory/internal/cow/cow.go: make([]*map[string]engine.Record, len(t.shards)) escapes to heap
 memory/internal/cow/cow.go: make([]engine.Result, len(keys)) escapes to heap
@@ -149,6 +152,7 @@ memory/internal/cow/cow.go: moved to heap: m
 memory/internal/cow/cow.go: moved to heap: updated
 memory/internal/cow/cow.go: sort.IntSlice(sort.x) escapes to heap
 memory/internal/striped/striped.go: &Table{...} escapes to heap
+memory/internal/striped/striped.go: func literal escapes to heap
 memory/internal/striped/striped.go: hash.NewMaphash() escapes to heap
 memory/internal/striped/striped.go: make([]engine.Result, len(keys)) escapes to heap
 memory/internal/striped/striped.go: make([]int, 0, len(hs)) escapes to heap
