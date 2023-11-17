@@ -1,0 +1,936 @@
+// Package dir implements the directory-of-segments tables: RM-C and RM-D in the
+// design's register.
+//
+// RM-B rebuilds a whole shard's map on every write, so its write cost is the
+// shard's size and the only way to make a write cheaper is to add shards, which
+// adds locks and memory without bound. This package splits the keyspace far
+// finer than the shard count instead. Each shard publishes a directory, a slice
+// of many small immutable segments behind one atomic pointer. A write clones the
+// one segment it touches, clones the directory's pointer slice, replaces that
+// one entry and publishes the new directory. Every segment the write did not
+// touch is shared with the generation before it, so the copying is bounded by
+// the segment size rather than by the shard size.
+//
+// A read is one atomic load, one index into the directory and one lookup in a
+// segment. Nothing is locked and nothing shared is written, exactly as in RM-B,
+// at the price of one more indirection.
+//
+// Both candidates are here because they differ only in the segment type, and
+// building them together is the only way the comparison measures the segment
+// rather than the engine around it. [New] gives segments that are plain Go maps,
+// which is RM-D. [NewSwiss] gives segments that are SWAR-probed open-addressed
+// tables, which is RM-C.
+//
+// # What this design gives up
+//
+// The directory clone. A write no longer copies the shard, but it does copy the
+// shard's whole directory, and the directory grows with the store. A store of a
+// hundred thousand entries over sixty-four shards gives each shard a few dozen
+// segments, and cloning that is lost in the noise beside the segment copy. The
+// same store holding a hundred million entries gives each shard tens of
+// thousands of segments, half a mebibyte of pointers copied and allocated on
+// every single write, and at that size the directory clone is what a write
+// costs. That is the crossover this candidate exists to locate, it moves with
+// SegmentSize, and it is why that knob is documented rather than tuned in
+// secret. The directory holds interface values, two words each, because the
+// segment implementation is chosen at construction, so the clone is twice the
+// size a concrete segment type would need.
+//
+// The read indirection. RM-B loads a pointer and looks a key up. This loads a
+// pointer, indexes a slice that may not be in cache, and makes an indirect call
+// the compiler cannot inline. On a store whose working set already misses cache
+// that is one extra miss on every read.
+//
+// Growth. The directory doubles when the mean segment occupancy passes
+// SegmentSize, and doubling redistributes every entry in the shard, rehashing
+// every key because neither segment type gives its stored hashes back. One write
+// in every power of two therefore pays for the whole shard, so the write latency
+// distribution has a tail that RM-B does not have. RM-B has no tail because
+// every one of its writes is already the worst case.
+//
+// Memory. Many small segments cost more than one big map for the same entries:
+// each carries its own header and its own spare capacity. The directory itself
+// is 16 bytes per segment per generation, and every superseded generation stays
+// alive as long as a reader or a snapshot holds it.
+//
+// Ordering and consistency. Range visits shards one after another, so a write to
+// a shard it has already passed is invisible to it. Within a shard it walks one
+// published directory and therefore one instant, but across shards it does not,
+// and Traits reports the weaker of the two because that is what a caller can
+// rely on. Keys come back in no order at all.
+//
+// What it does not give up: a value that is handed out may be kept, because
+// stored values are immutable strings; a write is visible to every later read,
+// because publication is a release store the reader's load acquires; and Range
+// cannot miss a key that was present throughout, because the directory it walks
+// is a generation that no writer will ever modify.
+package dir
+
+import (
+	"slices"
+	"sort"
+	"sync"
+	"sync/atomic"
+
+	"github.com/iqhive/iqkvs"
+	ihash "github.com/iqhive/iqkvs/internal/hash"
+
+	"github.com/iqhive/iqkvs/memory/internal/engine"
+)
+
+// DefaultSegmentSize is the segment occupancy the directory grows to keep.
+//
+// It is the middle of the trade this design exists to expose. A larger segment
+// copies more on every write, because a write clones the whole segment, and
+// costs less on every read, because the directory it walks is smaller and more
+// of it stays in cache. A smaller segment makes the copy cheap and the
+// directory large, until cloning the directory costs more than shrinking the
+// segment saved.
+//
+// A write copies one segment and one directory, so its cost is roughly the
+// segment size plus the shard's entries divided by it, and the sum is smallest
+// near the square root of the shard's size weighted by what a copied entry
+// costs against a copied pointer. For shards holding between a thousand and a
+// million entries that optimum runs from the tens to the low hundreds, and
+// sixty-four sits in the middle of it while also being a whole number of swiss
+// groups. It is a starting point for the bake-off to move, not a measured
+// answer, which is why it is a named constant and an option rather than a
+// literal buried in the constructor.
+const DefaultSegmentSize = 64
+
+// cacheLine is the line size this package packs its shards against.
+const cacheLine = 64
+
+// segmentRefBytes is what one directory entry costs: an interface value, which
+// is a type word and a data word on every 64-bit machine this module supports.
+const segmentRefBytes = 16
+
+// maxSegmentSize bounds the configured segment occupancy.
+//
+// A segment this large is already the whole cost of a write, so a directory of
+// them buys nothing that RM-B does not, and the bound keeps the growth
+// arithmetic below well inside an int64 whatever a caller passes.
+const maxSegmentSize = 1 << 24
+
+// maxSegments bounds a shard's directory.
+//
+// Doubling for ever would eventually make the directory clone the whole cost of
+// a write and the directory itself larger than the entries it indexes. Past this
+// point segments are allowed to grow instead, which degrades towards RM-B's
+// behaviour rather than towards something worse. A million segments a shard is
+// 16 mebibytes of directory, which is already far past the point where a
+// different engine is the right answer.
+const maxSegments = 1 << 20
+
+// Config configures a directory table.
+type Config struct {
+	// Shards is the number of independently locked partitions. Writers to
+	// different shards never wait for each other, and a shard is the unit the
+	// sweeper reclaims.
+	Shards int
+	// Hasher supplies the hash. A nil hasher means a randomly seeded one.
+	Hasher ihash.Hasher
+	// ExpectedEntries sizes the directories at construction, so that a store
+	// being filled does not pay for a doubling per power of two on the way up.
+	ExpectedEntries int
+	// SegmentSize is the mean segment occupancy the directory grows to keep. A
+	// larger segment copies more per write and costs less per read, because the
+	// directory it walks is smaller. Zero means [DefaultSegmentSize].
+	SegmentSize int
+}
+
+// directory is one shard's published generation.
+//
+// It carries its own totals rather than leaving them in atomic counters beside
+// it, because a generation is a consistent view and its size is part of that
+// view: a snapshot taken from it reports what it actually holds, with no
+// possibility of the count belonging to a different generation than the entries.
+type directory struct {
+	// segs holds the segments, always a power of two in length so that the
+	// index is a mask rather than a division.
+	segs []segment
+	// mask turns a hash into a segment index.
+	mask uint64
+	// n is the number of entries, including any that have expired but have not
+	// yet been swept.
+	n int64
+	// bytes is the size of the keys and values held.
+	bytes int64
+}
+
+// index returns the segment a key with hash h belongs to.
+//
+// It takes the bits just above the shard's. The shard index comes from the top
+// of the high half by multiply-shift, and both segment types index their own
+// slots from the low half, so the middle bits are the only ones no other
+// consumer of this hash is already using. Sharing bits would put every key of a
+// shard into a handful of its segments.
+func (d *directory) index(h uint64) uint64 { return (h >> 32) & d.mask }
+
+// shard is one independently written partition.
+//
+// The published pointer sits alone on its cache line. Readers load it on every
+// operation, so if it shared a line with the writer's mutex or counters, each
+// write would invalidate that line on every core that was reading and the read
+// path's freedom from shared writes would be lost to a neighbouring field.
+type shard struct {
+	// A whole line of padding, so that whatever the allocator placed before the
+	// shards cannot share a line with the first one's published pointer.
+	_ [cacheLine]byte
+
+	// dir is the published generation. Readers load it and nothing else.
+	dir atomic.Pointer[directory]
+	_   [cacheLine - 8]byte
+
+	// The writer's fields, together on their own line, so that a write
+	// invalidates one line rather than several.
+
+	// mu serialises writers. Readers never take it.
+	mu sync.Mutex
+
+	// rev allocates revisions for this shard's keys. It is written only under
+	// mu and read nowhere else, so it needs no atomic.
+	rev uint64
+
+	// minExp is the earliest expiry in this shard, or zero if nothing expires.
+	// It lets the sweeper skip a shard without walking it, which is what makes
+	// sweeping affordable when most entries are permanent. It lives here rather
+	// than in the directory because correcting it after a sweep would otherwise
+	// force a publication that changed nothing else.
+	minExp atomic.Int64
+
+	// publications counts the directories this shard has published, which is
+	// the cost of this design made visible.
+	publications atomic.Uint64
+
+	// resizes counts the directory doublings, each of which rebuilt every
+	// segment in this shard.
+	resizes atomic.Uint64
+
+	// Trailing padding, so that a shard occupies whole cache lines and the next
+	// one starts on a fresh line. Without it two shards share a line and two
+	// goroutines writing unrelated keys contend for it as surely as if they
+	// shared a lock. TestShardFitsWholeCacheLines keeps the arithmetic honest.
+	_ [cacheLine - (8+8+8+8+8)%cacheLine]byte
+}
+
+// Table is a sharded copy-on-write directory of segments.
+type Table struct {
+	shards  []shard
+	hasher  ihash.Hasher
+	newSeg  func(hint int) segment
+	segSize int
+	// initial is the segment count a shard starts with and returns to on Clear.
+	initial int
+	name    string
+}
+
+// New returns a directory table whose segments are plain Go maps, which is RM-D.
+func New(cfg Config) *Table {
+	return newTable(cfg, "directory of copy-on-write map segments", newMapSeg)
+}
+
+// NewSwiss returns a directory table whose segments are swiss tables, which is
+// RM-C.
+func NewSwiss(cfg Config) *Table {
+	return newTable(cfg, "directory of copy-on-write swiss segments", newSwissSeg)
+}
+
+// newTable builds a table around one segment implementation.
+//
+// The two constructors differ in nothing else, which is the point: a difference
+// the bake-off measures between RM-C and RM-D is a difference between the
+// segments and cannot be a difference between two engines.
+func newTable(cfg Config, name string, newSeg func(int) segment) *Table {
+	shards := cfg.Shards
+	if shards <= 0 {
+		shards = 64
+	}
+	segSize := cfg.SegmentSize
+	if segSize <= 0 {
+		segSize = DefaultSegmentSize
+	}
+	segSize = min(segSize, maxSegmentSize)
+	h := cfg.Hasher
+	if h == nil {
+		h = ihash.NewMaphash()
+	}
+
+	t := &Table{
+		shards:  make([]shard, shards),
+		hasher:  h,
+		newSeg:  newSeg,
+		segSize: segSize,
+		name:    name,
+	}
+	perShard := 0
+	if cfg.ExpectedEntries > 0 {
+		perShard = cfg.ExpectedEntries/shards + 1
+	}
+	t.initial = segmentsFor(perShard, segSize)
+	for i := range t.shards {
+		i := i
+		{
+			t.shards[i].dir.Store(t.emptyDirectory())
+		}
+	}
+	return t
+}
+
+// segmentsFor returns the power-of-two segment count that holds n entries at the
+// configured occupancy.
+//
+// This is a function rather than a table because a table of sizes would be
+// package-level mutable state in all but name, and because the answer is three
+// instructions.
+func segmentsFor(n, segSize int) int {
+	segs := 1
+	for segs < maxSegments && int64(segs)*int64(segSize) < int64(n) {
+		segs *= 2
+	}
+	return segs
+}
+
+// emptyDirectory returns a directory of empty segments.
+func (t *Table) emptyDirectory() *directory {
+	d := &directory{
+		segs: make([]segment, t.initial),
+		//nolint:gosec // t.initial is a power of two bounded by maxSegments.
+		mask: uint64(t.initial - 1),
+	}
+	for i := range d.segs {
+		d.segs[i] = t.newSeg(t.segSize)
+	}
+	return d
+}
+
+// Hash returns the hash of a key.
+func (t *Table) Hash(key string) uint64 { return t.hasher.String(key) }
+
+func (t *Table) shardFor(h uint64) *shard { return &t.shards[ihash.Shard(h, len(t.shards))] }
+
+// Get returns the record for a key.
+//
+// This is the whole read path: one atomic load, one mask, one indirect call into
+// a segment and one comparison against the expiry. Nothing is written and
+// nothing is locked, so readers never interfere with each other.
+func (t *Table) Get(h uint64, key string, now int64) (engine.Record, bool) {
+	d := t.shardFor(h).dir.Load()
+	r, ok := d.segs[d.index(h)].get(h, key)
+	if !ok || r.Expired(now) {
+		return engine.Record{}, false
+	}
+	return r, true
+}
+
+// mutation is the next generation of one shard's directory, under construction.
+//
+// It clones a segment the first time it is touched and not again, so that a
+// batch writing several keys into one segment copies that segment once. The
+// first index is held in a field and only a second distinct one allocates a map,
+// because the overwhelmingly common case is a single-key write and an allocation
+// there would be paid on every write in the store's life.
+type mutation struct {
+	dir   *directory
+	first uint64
+	held  bool
+	more  map[uint64]struct{}
+}
+
+// begin starts a new generation from a published one.
+func begin(published *directory) mutation {
+	next := *published
+	next.segs = slices.Clone(published.segs)
+	return mutation{dir: &next}
+}
+
+// segment returns the segment at idx, ready to be written to.
+func (m *mutation) segment(idx uint64) segment {
+	if m.held && m.first == idx {
+		return m.dir.segs[idx]
+	}
+	if _, ok := m.more[idx]; ok {
+		return m.dir.segs[idx]
+	}
+
+	// The clone is what keeps the published generation immutable, which is the
+	// whole correctness argument of this engine.
+	m.dir.segs[idx] = m.dir.segs[idx].clone()
+	switch {
+	case !m.held:
+		m.held, m.first = true, idx
+	case m.more == nil:
+		m.more = map[uint64]struct{}{idx: {}}
+	default:
+		m.more[idx] = struct{}{}
+	}
+	return m.dir.segs[idx]
+}
+
+// set writes a record and keeps the generation's totals right.
+//
+// It takes the entry as it physically was, not as it looked after expiry
+// filtering. An expired entry still occupies its slot and its bytes, so counting
+// a write over one as an insertion would leak both counters a little on every
+// expiry, and a store that has been running for a week would report a size that
+// no operation could explain.
+func (m *mutation) set(idx, h uint64, key string, next, prev engine.Record, present bool) {
+	m.segment(idx).put(h, key, next)
+	m.dir.bytes += int64(len(next.Val))
+	if present {
+		m.dir.bytes -= int64(len(prev.Val))
+		return
+	}
+	m.dir.bytes += int64(len(key))
+	m.dir.n++
+}
+
+// remove deletes an entry that is physically present.
+func (m *mutation) remove(idx, h uint64, key string, prev engine.Record) {
+	m.segment(idx).del(h, key)
+	m.dir.bytes -= int64(len(key) + len(prev.Val))
+	m.dir.n--
+}
+
+// noteExpiry moves the shard's expiry hint earlier if this entry expires sooner
+// than anything the shard already knows about.
+//
+// The hint may be earlier than the true minimum once entries are deleted, which
+// costs a wasted sweep and never a missed one, and that asymmetry is the whole
+// reason a hint is affordable. Every writer to it holds the shard's mutex, so
+// the load and the store need no compare-and-swap between them; the field is
+// atomic for the sweeper, which reads it without the mutex to decide whether it
+// needs one at all.
+func (s *shard) noteExpiry(exp int64) {
+	if exp == 0 {
+		return
+	}
+	if cur := s.minExp.Load(); cur == 0 || exp < cur {
+		s.minExp.Store(exp)
+	}
+}
+
+// publish installs a generation, growing the directory first if the entries have
+// outgrown it.
+func (t *Table) publish(s *shard, m *mutation) {
+	d := m.dir
+	if len(d.segs) < maxSegments && d.n > int64(len(d.segs))*int64(t.segSize) {
+		d = t.split(d)
+		s.resizes.Add(1)
+	}
+	s.dir.Store(d)
+	s.publications.Add(1)
+}
+
+// split doubles a directory and redistributes every entry into it.
+//
+// It rehashes every key, because neither segment type hands back the hashes it
+// stored, and storing a hash beside every record to avoid this would cost eight
+// bytes an entry for ever to save work that happens once per doubling. The cost
+// is a write that takes as long as the shard is large, once in every power of
+// two.
+func (t *Table) split(d *directory) *directory {
+	segs := len(d.segs) * 2
+	next := &directory{
+		segs: make([]segment, segs),
+		//nolint:gosec // segs is a power of two bounded by twice maxSegments.
+		mask:  uint64(segs - 1),
+		n:     d.n,
+		bytes: d.bytes,
+	}
+	for i := range next.segs {
+		next.segs[i] = t.newSeg(t.segSize)
+	}
+	for _, seg := range d.segs {
+		seg.rang(func(key string, r engine.Record) bool {
+			h := t.hasher.String(key)
+			next.segs[next.index(h)].put(h, key, r)
+			return true
+		})
+	}
+	return next
+}
+
+// Update applies fn to a key.
+func (t *Table) Update(h uint64, key string, now int64, fn engine.UpdateFunc) (engine.Result, error) {
+	s := t.shardFor(h)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	published := s.dir.Load()
+	idx := published.index(h)
+	prev, present := published.segs[idx].get(h, key)
+
+	cur, found := prev, present
+	if found && cur.Expired(now) {
+		// An expired entry is absent to every operation from the instant it
+		// expires, whatever the sweeper has yet to do about it.
+		cur, found = engine.Record{}, false
+	}
+
+	next, action, err := fn(cur, found)
+	if err != nil {
+		return engine.Result{}, err
+	}
+
+	res := engine.Result{Action: action, Prev: cur, PrevFound: found}
+	switch action {
+	case engine.ActionNone:
+		return res, nil
+
+	case engine.ActionSet:
+		s.rev++
+		next.Ver = s.rev
+		res.Next = next
+
+		m := begin(published)
+		m.set(idx, h, key, next, prev, present)
+		s.noteExpiry(next.Exp)
+		t.publish(s, &m)
+
+	case engine.ActionDelete:
+		if !present {
+			// Nothing to copy and nothing to publish: a generation identical to
+			// the one already published would cost a directory clone and tell
+			// readers nothing.
+			return res, nil
+		}
+		m := begin(published)
+		m.remove(idx, h, key, prev)
+		t.publish(s, &m)
+	}
+	return res, nil
+}
+
+// planned is one key's decided-but-not-yet-applied change within a batch.
+type planned struct {
+	key     string
+	h       uint64
+	shard   int
+	idx     uint64
+	cur     engine.Record
+	found   bool
+	prev    engine.Record
+	present bool
+	next    engine.Record
+	action  engine.Action
+}
+
+// UpdateMany applies fn to several keys.
+func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, engine.Record, bool) (engine.Record, engine.Action, error), atomicBatch bool) ([]engine.Result, error) {
+	results := make([]engine.Result, len(keys))
+
+	if !atomicBatch {
+		for i, k := range keys {
+			i := i
+			{
+				r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
+					return fn(i, cur, found)
+				})
+				if err != nil {
+					return results, err
+				}
+				results[i] = r
+			}
+		}
+		return results, nil
+	}
+
+	// Every shard the batch touches, locked in index order. A deterministic
+	// order is what stops two concurrent batches from each holding what the
+	// other needs.
+	order := t.lockOrder(hs)
+	for _, idx := range order {
+		idx := idx
+		{
+			t.shards[idx].mu.Lock()
+		}
+	}
+	defer func() {
+		items := order
+
+		for position := len(items) - 1; position >= 0; position-- {
+
+			// Two passes: decide everything before applying anything, so that a rejected
+			// batch has changed nothing. Applying and unwinding would be visible to a
+			// reader in between, which is not atomicity.
+
+			idx := items[position]
+			{
+				t.shards[idx].mu.Unlock()
+			}
+		}
+
+	}()
+
+	plan := make([]planned, len(keys))
+	for i, k := range keys {
+		si := ihash.Shard(hs[i], len(t.shards))
+		d := t.shards[si].dir.Load()
+		idx := d.index(hs[i])
+		prev, present := d.segs[idx].get(hs[i], k)
+		cur, found := prev, present
+		if found && cur.Expired(now) {
+			cur, found = engine.Record{}, false
+		}
+
+		count :=
+
+			// A later key in the batch must see what an earlier one did to the same
+			// key, or a batch touching a key twice behaves differently from two
+			// writes. The physical state has to follow as well, or the second write
+			// counts an insertion the first one already counted.
+			i
+		for j := 0; j < count; j++ {
+
+			if plan[j].key != k {
+				continue
+			}
+			switch plan[j].action {
+			case engine.ActionSet:
+				cur, found = plan[j].next, true
+				prev, present = plan[j].next, true
+			case engine.ActionDelete:
+				cur, found = engine.Record{}, false
+				prev, present = engine.Record{}, false
+			case engine.ActionNone:
+			}
+
+		}
+
+		next, action, err := fn(i, cur, found)
+		if err != nil {
+			return results, err
+		}
+		plan[i] = planned{
+			key: k, h: hs[i], shard: si, idx: idx,
+			cur: cur, found: found, prev: prev, present: present,
+			next: next, action: action,
+		}
+	}
+
+	// One generation per touched shard, however many keys land in it, and one
+	// clone per touched segment within it.
+	muts := make(map[int]*mutation, len(order))
+	for i, p := range plan {
+		p := p
+		{
+			results[i] = engine.Result{Action: p.action, Prev: p.cur, PrevFound: p.found}
+			if p.action == engine.ActionNone || (p.action == engine.ActionDelete && !p.present) {
+				continue
+			}
+			s := &t.shards[p.shard]
+			m, ok := muts[p.shard]
+			if !ok {
+				started := begin(s.dir.Load())
+				m = &started
+				muts[p.shard] = m
+			}
+
+			switch p.action {
+			case engine.ActionSet:
+				s.rev++
+				p.next.Ver = s.rev
+				results[i].Next = p.next
+				m.set(p.idx, p.h, p.key, p.next, p.prev, p.present)
+				s.noteExpiry(p.next.Exp)
+			case engine.ActionDelete:
+				m.remove(p.idx, p.h, p.key, p.prev)
+			case engine.ActionNone:
+			}
+		}
+	}
+
+	for si, m := range muts {
+		si := si
+		{
+			t.publish(&t.shards[si], m)
+		}
+	}
+	return results, nil
+}
+
+// lockOrder returns the distinct shard indexes a batch touches, in ascending
+// order.
+func (t *Table) lockOrder(hs []uint64) []int {
+	seen := make(map[int]struct{}, len(hs))
+	order := make([]int, 0, len(hs))
+	for _, h := range hs {
+		idx := ihash.Shard(h, len(t.shards))
+		if _, ok := seen[idx]; !ok {
+			seen[idx] = struct{}{}
+			order = append(order, idx)
+		}
+	}
+	sort.Ints(order)
+	return order
+}
+
+// Range visits every live entry.
+func (t *Table) Range(now int64, fn func(string, engine.Record) bool) {
+	for i := range t.shards {
+		i := i
+		{
+			// One directory per shard, loaded once, so a key present throughout
+			// cannot be missed by a concurrent write moving it: writes replace
+			// segments, they never move an entry between them.
+			d := t.shards[i].dir.Load()
+			for _, seg := range d.segs {
+				done := seg.rang(func(k string, r engine.Record) bool {
+					if r.Expired(now) {
+						return true
+					}
+					return fn(k, r)
+				})
+				if !done {
+					return
+				}
+			}
+		}
+	}
+}
+
+// Len returns the number of entries.
+func (t *Table) Len() int64 {
+	var n int64
+	for i := range t.shards {
+		i := i
+		{
+			n += t.shards[i].dir.Load().n
+		}
+	}
+	return n
+}
+
+// Bytes returns the size of the keys and values held.
+func (t *Table) Bytes() int64 {
+	var n int64
+	for i := range t.shards {
+		i := i
+		{
+			n += t.shards[i].dir.Load().bytes
+		}
+	}
+	return n
+}
+
+// Clear removes every entry.
+//
+// The directory goes back to the size it was constructed with rather than
+// staying as wide as the store ever grew, because a cleared store is usually
+// about to be refilled from nothing and a directory sized for the old contents
+// would make every write on the way back up clone it.
+func (t *Table) Clear() {
+	for i := range t.shards {
+		i := i
+		{
+			s := &t.shards[i]
+			s.mu.Lock()
+			s.dir.Store(t.emptyDirectory())
+			s.minExp.Store(0)
+			s.publications.Add(1)
+			s.mu.Unlock()
+		}
+	}
+}
+
+// Shards returns the number of partitions.
+func (t *Table) Shards() int { return len(t.shards) }
+
+// SweepShard reclaims expired entries from one shard.
+//
+// It rebuilds only the segments that actually hold an expired entry, which is
+// the whole reason a sweep here is cheaper than RM-B's: a shard with one expired
+// key copies one segment rather than the shard.
+func (t *Table) SweepShard(idx int, now int64, budget int, onExpire func(string, engine.Record)) (int, int64) {
+	s := &t.shards[idx]
+
+	// The cheap path: nothing in this shard expires, or nothing has expired yet,
+	// so there is no need to lock it or walk it.
+	if minExp := s.minExp.Load(); minExp == 0 || minExp > now {
+		return 0, minExp
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	published := s.dir.Load()
+	type victim struct {
+		seg uint64
+		key string
+		rec engine.Record
+	}
+	var (
+		victims []victim
+		next    int64
+	)
+	for si, seg := range published.segs {
+		si := si
+		{
+			seg.rang(func(k string, r engine.Record) bool {
+				if r.Exp == 0 {
+					return true
+				}
+				if r.Expired(now) && len(victims) < budget {
+					//nolint:gosec // si indexes a slice bounded by maxSegments.
+					victims = append(victims, victim{seg: uint64(si), key: k, rec: r})
+					return true
+				}
+				// Either not expired, or expired but past the budget: both are
+				// reasons for the sweeper to come back, so both belong in the hint.
+				if next == 0 || r.Exp < next {
+					next = r.Exp
+				}
+				return true
+			})
+		}
+	}
+
+	if len(victims) == 0 {
+		s.minExp.Store(next)
+		return 0, next
+	}
+
+	m := begin(published)
+	for _, v := range victims {
+		if onExpire != nil {
+			onExpire(v.key, v.rec)
+		}
+		// The hash has to be computed again, because a segment yields keys and
+		// records and not the hashes it stored. A sweep is off the hot path and
+		// bounded by the budget, so this buys the entry layout back eight bytes
+		// a key at a cost nobody waits on.
+		m.remove(v.seg, t.hasher.String(v.key), v.key, v.rec)
+	}
+	s.dir.Store(m.dir)
+	s.publications.Add(1)
+	s.minExp.Store(next)
+	return len(victims), next
+}
+
+// Traits describes this table.
+func (t *Table) Traits() engine.Traits {
+	return engine.Traits{
+		Name:    t.name,
+		Ordered: false,
+		// A published directory is immutable, so a snapshot is a slice of
+		// pointers and nothing is copied to take one.
+		Snapshot: true,
+		// Range walks one directory per shard, so it sees one instant within a
+		// shard but not across them, and a caller can only rely on the weaker
+		// of the two.
+		RangeIsConsistent: false,
+		// Two per entry, the key's data pointer and the value's, in either
+		// segment type. The directory adds one traced pointer per segment,
+		// which the mean occupancy amortises over the entries in it, and that
+		// term is what a directory this fine costs the collector over RM-B.
+		GCPointersPerEntry: 2 + 1/float64(t.segSize),
+	}
+}
+
+// Stats adds this table's counters to a snapshot.
+func (t *Table) Stats(dst *iqkvs.Stats) {
+	var (
+		publications uint64
+		resizes      uint64
+		index        int64
+	)
+	for i := range t.shards {
+		i := i
+		{
+			publications += t.shards[i].publications.Load()
+			resizes += t.shards[i].resizes.Load()
+			index += int64(len(t.shards[i].dir.Load().segs)) * segmentRefBytes
+		}
+	}
+	dst.Publications = publications
+	// Every write here replaces a directory, so every publication is
+	// structural. Reporting it is the point: the number the bake-off wants is
+	// how much smaller the copying got, not whether copying stopped.
+	dst.StructuralPublications = publications
+	// A resize is a directory doubling, which rebuilt every segment in one
+	// shard. It is reported because it is the only unbounded write in this
+	// engine and the only thing that can explain a latency outlier.
+	dst.Resizes = resizes
+	// The directory is this design's own memory, and it is the term that grows
+	// until it dominates the write cost, so it is worth being able to watch.
+	dst.IndexBytes = index
+	dst.GCPointersPerEntry = t.Traits().GCPointersPerEntry
+}
+
+// Close releases the table.
+func (t *Table) Close() {}
+
+// Snapshot returns a point-in-time view.
+//
+// It collects one published directory per shard, which is a consistent view of
+// each shard for as long as the snapshot is held, and it copies nothing. That is
+// the same property RM-B has and it is worth keeping: a directory nobody will
+// ever modify is already a snapshot, so the only cost is holding it.
+func (t *Table) Snapshot() engine.Snapshot {
+	dirs := make([]*directory, len(t.shards))
+	for i := range t.shards {
+		i := i
+		{
+			dirs[i] = t.shards[i].dir.Load()
+		}
+	}
+	return &snapshot{dirs: dirs, shards: len(t.shards)}
+}
+
+// snapshot is a set of published directories, one per shard.
+type snapshot struct {
+	dirs   []*directory
+	shards int
+}
+
+// Get returns the record for a key as of the snapshot.
+func (s *snapshot) Get(h uint64, key string, now int64) (engine.Record, bool) {
+	if s.dirs == nil {
+		return engine.Record{}, false
+	}
+	d := s.dirs[ihash.Shard(h, s.shards)]
+	r, ok := d.segs[d.index(h)].get(h, key)
+	if !ok || r.Expired(now) {
+		return engine.Record{}, false
+	}
+	return r, true
+}
+
+// Range visits every live entry as of the snapshot.
+func (s *snapshot) Range(now int64, fn func(string, engine.Record) bool) {
+	for _, d := range s.dirs {
+		for _, seg := range d.segs {
+			done := seg.rang(func(k string, r engine.Record) bool {
+				if r.Expired(now) {
+					return true
+				}
+				return fn(k, r)
+			})
+			if !done {
+				return
+			}
+		}
+	}
+}
+
+// Len returns the number of entries in the snapshot.
+func (s *snapshot) Len() int64 {
+	var n int64
+	for _, d := range s.dirs {
+		n += d.n
+	}
+	return n
+}
+
+// Release drops the view, so that the generations it held can be collected.
+//
+// Until it is called the snapshot pins one directory per shard and every segment
+// in it, which on a store being written to is the retention hazard the
+// documentation warns about, seen from the holder's side.
+func (s *snapshot) Release() { s.dirs = nil }
+
+var (
+	_ engine.Engine      = (*Table)(nil)
+	_ engine.Snapshotter = (*Table)(nil)
+)
