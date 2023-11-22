@@ -1,0 +1,1007 @@
+// Package freeze implements the frozen table with a mutable overlay: RM-F in
+// the design's register.
+//
+// Each shard holds two published generations behind atomic pointers. The frozen
+// table is the large one and is never rebuilt by an ordinary write. The overlay
+// is the small one, bounded by [Config.OverlayLimit], and it absorbs every
+// write until it reaches that bound, at which point the shard folds the overlay
+// into a new frozen table and starts again with an empty overlay.
+//
+// The bet is that a read-mostly store's writes arrive in bursts, and that
+// amortising one rebuild across a whole burst is cheaper than paying a rebuild
+// per write. The copy-on-write table clones the whole shard on every write, so
+// a shard of a hundred thousand entries costs a hundred thousand copies per
+// write however small the write was. This table clones the overlay instead, and
+// pays for the shard once per [Config.OverlayLimit] writes.
+//
+// # Why writers hold a lock and readers do not
+//
+// Writers serialise on the shard's mutex, so the overlay is mutable in the
+// sense that one writer at a time owns it. Readers take nothing at all, so what
+// they load must never be modified underneath them: a writer therefore copies
+// the overlay, changes the copy and publishes it, exactly as it would a frozen
+// table, only at a hundredth of the size. A read-mostly engine that put a lock
+// on the read path would have given away the property the whole family exists
+// for, which is that readers never write to shared memory and so never
+// interfere with each other.
+//
+// # Why a read checks the overlay first
+//
+// A key in the overlay is newer than the same key in the frozen table, because
+// the overlay is where every write since the last merge landed. Checking the
+// larger structure first and returning what it holds would return a superseded
+// value for every key written since the last merge, which is the one thing a
+// store may not do. Checking the overlay first is also what makes the merge
+// safe against a reader that straddles it, which is argued below.
+//
+// # Tombstones
+//
+// The frozen table cannot be modified, so a deletion cannot remove anything
+// from it. A deletion of a key held in the frozen table therefore writes a
+// tombstone into the overlay, which is an entry that says the key is gone.
+//
+// A tombstone costs an overlay slot, so it counts towards the merge threshold
+// exactly as an insertion does, and it costs the memory of the frozen entry it
+// hides, because the frozen table still holds that key and its value. Deleting
+// from this table frees nothing at the moment of deletion; it only hides.
+// Both costs are reclaimed at the next merge, which builds the new frozen table
+// without the tombstoned keys, so a burst of deletions pays for itself by
+// bringing the merge forward. A deletion of a key that is not in the frozen
+// table needs no tombstone: the overlay entry is simply removed, because there
+// is nothing underneath it to hide.
+//
+// # Why the merge does not block readers
+//
+// The merge builds the new frozen table from the old one and the overlay while
+// holding only the writer's mutex, publishes the frozen pointer, and only then
+// clears the overlay. A reader that runs between those two stores loads the old
+// overlay and the new frozen table, and it must see every key exactly once and
+// never a stale value.
+//
+// It does. The new frozen table is the old one with the overlay applied, so
+// every live key in the old overlay is present in it with the same value: a
+// reader that finds the key in the overlay and stops has found the same record
+// the frozen table would have given it. Every key the overlay tombstoned is
+// absent from the new frozen table and is skipped by the overlay check, so a
+// deleted key does not reappear. A reader that instead finds the overlay
+// already cleared must see the new frozen table, because Go's atomic operations
+// are sequentially consistent: the clear was stored after the frozen table was,
+// and a reader that observes the clear and then loads the frozen pointer cannot
+// observe a frozen pointer from before it. That last step is why the order of
+// the two loads on the read path is not a preference. Loading the frozen table
+// first and the overlay second would allow a reader to load the old frozen
+// table, be overtaken by the merge, and then load the cleared overlay, losing
+// every key written since the previous merge.
+//
+// # What a read returns
+//
+// A record holds an immutable string, so what a reader gets back is a value it
+// may keep for as long as it likes. Keeping it pins the value and nothing else:
+// no generation, no shard and no arena, so a caller that holds a result for an
+// hour holds the bytes of one value rather than the table it came from. A
+// snapshot is the one exception, and it is explicit about it.
+//
+// # What this design gives up
+//
+//   - The read path is slower than the copy-on-write table's whenever the
+//     overlay is not empty: it costs a second string hash and a second map
+//     probe, because the native map recomputes its own hash and cannot be given
+//     the one the front end already has. Immediately after a merge the overlay
+//     is empty, the probe is skipped on a length check, and the read path is the
+//     copy-on-write table's plus one atomic load.
+//   - A write is not O(1). The overlay must be published immutably, so a write
+//     copies it, which is O(OverlayLimit) rather than O(shard). The saving is
+//     large but it is a smaller constant, not a different complexity class.
+//   - Write latency is deliberately uneven. One write in every OverlayLimit
+//     pays for the whole shard's rebuild, so this table's write p99 is a
+//     rebuild and its write p50 is an overlay copy. Amortisation moves cost; it
+//     does not remove it, and a caller that cares about the tail rather than the
+//     mean should read the ratio of those two numbers before choosing this
+//     engine.
+//   - A merge holds the old frozen table and the new one at once, so the peak
+//     memory during a merge is about twice a shard.
+//   - Deletion frees nothing until the next merge, as described above.
+//   - Range and Snapshot observe one shard at a time, so they are not a single
+//     instant across the table, and the traits say so.
+//   - Reads answered from the overlay are not counted. Counting them would put
+//     a write to shared memory on the read path, which is the cost this engine
+//     family refuses to pay, so [iqkvs.Stats.OverlayHits] is left at zero and
+//     the overlay's occupancy is reported instead.
+package freeze
+
+import (
+	"maps"
+	"sort"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/iqhive/iqkvs"
+	ihash "github.com/iqhive/iqkvs/internal/hash"
+
+	"github.com/iqhive/iqkvs/memory/internal/engine"
+)
+
+// DefaultOverlayLimit is the number of overlay entries at which a shard merges,
+// when the configuration does not say.
+//
+// The total work per write is the overlay copy plus this table's share of the
+// rebuild, which is L + E/L for an overlay limit of L and E entries in the
+// shard, and that is smallest at the square root of E. A shard holding 65 536
+// entries therefore wants 256, which is the reference figure the default is
+// taken from rather than a round number chosen for looking like one.
+const DefaultOverlayLimit = 256
+
+// Config configures a frozen table.
+type Config struct {
+	// Shards is the number of independently written partitions. A merge
+	// rebuilds one shard, so more shards mean cheaper merges and more directory
+	// memory.
+	Shards int
+	// Hasher supplies the hash. A nil hasher means a randomly seeded one.
+	Hasher ihash.Hasher
+	// ExpectedEntries sizes the initial frozen maps, to avoid growing them
+	// repeatedly while a store is being filled.
+	ExpectedEntries int
+	// OverlayLimit is the number of overlay entries at which a shard merges.
+	// Zero means [DefaultOverlayLimit].
+	//
+	// This is the knob the bake-off sweeps, because it is the whole design
+	// expressed as a number. A small overlay merges often, so reads stay fast
+	// and the rebuild cost is paid frequently; a large one merges rarely, so
+	// writes are cheap on average but every read pays for probing a bigger
+	// overlay and every merge is a longer stall for the writer that triggers
+	// it. At one it degenerates to rebuilding the shard on every write, which
+	// is the copy-on-write table with extra steps, and that endpoint is worth
+	// measuring precisely because it bounds the sweep.
+	OverlayLimit int
+}
+
+const cacheLine = 64
+
+// slot is one overlay entry.
+//
+// The tombstone is a field rather than a sentinel record, because a sentinel
+// would have to be a value no real record can take and every reader would have
+// to know which one. It costs eight bytes after padding, and only for the
+// entries in the overlay, which is bounded by the overlay limit per shard.
+type slot struct {
+	// rec is the record, when the slot is not a tombstone.
+	rec engine.Record
+	// dead marks a tombstone: the key has been deleted and any entry for it in
+	// the frozen table must be ignored.
+	dead bool
+}
+
+// overlayMap is one published overlay generation. It is immutable once
+// published, whatever its name suggests about the writer's view of it.
+type overlayMap map[string]slot
+
+// frozenMap is one published frozen generation.
+type frozenMap map[string]engine.Record
+
+// shard is one independently written partition.
+//
+// The two published pointers share a cache line on purpose. Readers load both
+// on every miss in the overlay, so putting them together costs one line rather
+// than two, and neither is ever written by a reader. The writer's fields are a
+// line away, so that the mutex a writer takes does not invalidate the line the
+// readers are loading.
+type shard struct {
+	// A whole line of padding before the pointers, so that whatever the
+	// allocator placed before this shard cannot share a line with them.
+	_ [cacheLine]byte
+
+	// overlay is the small published generation that absorbs writes. It is
+	// loaded first on the read path.
+	overlay atomic.Pointer[overlayMap]
+	// frozen is the large published generation. It is loaded second.
+	frozen atomic.Pointer[frozenMap]
+	_      [cacheLine - 16]byte
+
+	// The writer's fields, together on their own line. mu serialises writers;
+	// readers never take it. rev is plain because it is only ever touched with
+	// mu held, and the rest are atomic because the sweeper and the statistics
+	// read them without it.
+
+	mu     sync.Mutex
+	rev    uint64
+	bytes  atomic.Int64
+	minExp atomic.Int64
+
+	publications    atomic.Uint64
+	merges          atomic.Uint64
+	rebuildNanos    atomic.Uint64
+	rebuildNanosMax atomic.Uint64
+}
+
+// Table is a frozen map with a small mutable overlay.
+type Table struct {
+	shards []shard
+	hasher ihash.Hasher
+	limit  int
+}
+
+// New returns a frozen table with an overlay.
+func New(cfg Config) *Table {
+	shards := cfg.Shards
+	if shards <= 0 {
+		shards = 64
+	}
+	h := cfg.Hasher
+	if h == nil {
+		h = ihash.NewMaphash()
+	}
+	limit := cfg.OverlayLimit
+	if limit <= 0 {
+		limit = DefaultOverlayLimit
+	}
+
+	t := &Table{shards: make([]shard, shards), hasher: h, limit: limit}
+	perShard := 0
+	if cfg.ExpectedEntries > 0 {
+		perShard = cfg.ExpectedEntries/shards + 1
+	}
+	for i := range t.shards {
+		i := i
+		{
+			// The overlay starts empty rather than sized to the limit: a write
+			// copies it into a map sized for the copy, so pre-sizing this one would
+			// hold memory for every shard of a store that is never written to.
+			f := make(frozenMap, perShard)
+			o := make(overlayMap)
+			t.shards[i].frozen.Store(&f)
+			t.shards[i].overlay.Store(&o)
+		}
+	}
+	return t
+}
+
+// Hash returns the hash of a key.
+func (t *Table) Hash(key string) uint64 { return t.hasher.String(key) }
+
+func (t *Table) shardFor(h uint64) *shard { return &t.shards[ihash.Shard(h, len(t.shards))] }
+
+// Get returns the record for a key.
+//
+// This is the whole read path, and it is honestly two lookups rather than one:
+// an atomic load and a map lookup in the overlay, and, when the key is not
+// there, a second atomic load and a second map lookup in the frozen table. The
+// native map recomputes its own hash both times, so the second probe is a
+// second hash of the key as well. The length test is what makes a shard that
+// has just merged pay nothing at all for having an overlay, and it is the
+// reason the merge threshold is worth tuning rather than maximising. The
+// overlay is loaded before the frozen table for the two reasons the package
+// documentation gives.
+func (t *Table) Get(h uint64, key string, now int64) (engine.Record, bool) {
+	s := t.shardFor(h)
+
+	if overlay := *s.overlay.Load(); len(overlay) != 0 {
+		if e, ok := overlay[key]; ok {
+			if e.dead || e.rec.Expired(now) {
+				return engine.Record{}, false
+			}
+			return e.rec, true
+		}
+	}
+
+	r, ok := (*s.frozen.Load())[key]
+	if !ok || r.Expired(now) {
+		return engine.Record{}, false
+	}
+	return r, true
+}
+
+// lookup returns what a key maps to across a pair of generations, and whether
+// the key is structurally present.
+//
+// Structurally present is not the same as visible: an entry whose expiry has
+// passed is invisible to every operation and still occupies the space that
+// [Table.Bytes] and [Table.Len] report, and byte accounting that used
+// visibility would leak the size of every expired entry that was overwritten
+// before the sweeper reached it.
+func lookup(overlay overlayMap, frozen frozenMap, key string) (engine.Record, bool) {
+	if e, ok := overlay[key]; ok {
+		if e.dead {
+			return engine.Record{}, false
+		}
+		return e.rec, true
+	}
+	r, ok := frozen[key]
+	if !ok {
+		return engine.Record{}, false
+	}
+	return r, true
+}
+
+// Update applies fn to a key.
+func (t *Table) Update(h uint64, key string, now int64, fn engine.UpdateFunc) (engine.Result, error) {
+	s := t.shardFor(h)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return t.applyLocked(s, key, now, fn)
+}
+
+// applyLocked performs an update with the shard's writer lock already held.
+func (t *Table) applyLocked(s *shard, key string, now int64, fn engine.UpdateFunc) (engine.Result, error) {
+	frozen := *s.frozen.Load()
+	overlay := *s.overlay.Load()
+
+	held, present := lookup(overlay, frozen, key)
+	cur, found := held, present
+	if found && cur.Expired(now) {
+		// An expired entry is absent as far as any operation is concerned, even
+		// though it is still occupying space.
+		cur, found = engine.Record{}, false
+	}
+
+	next, action, err := fn(cur, found)
+	if err != nil {
+		return engine.Result{}, err
+	}
+
+	res := engine.Result{Action: action, Prev: cur, PrevFound: found}
+	if action == engine.ActionNone || (action == engine.ActionDelete && !found) {
+		// Nothing changes, so nothing is published. Deleting a key that is not
+		// there must not leave a tombstone: it would consume an overlay slot
+		// and bring forward a rebuild in exchange for hiding nothing.
+		return res, nil
+	}
+
+	// Copy, change, publish. A reader either sees the old overlay or the new
+	// one, never an overlay being modified. The copy is sized for the insertion
+	// so that the common case does not grow the map it has just built.
+	updated := make(overlayMap, len(overlay)+1)
+	maps.Copy(updated, overlay)
+
+	switch action {
+	case engine.ActionSet:
+		s.rev++
+		next.Ver = s.rev
+		updated[key] = slot{rec: next}
+		res.Next = next
+
+		if present {
+			s.bytes.Add(int64(len(next.Val)) - int64(len(held.Val)))
+		} else {
+			s.bytes.Add(int64(len(key)) + int64(len(next.Val)))
+		}
+		s.noteExpiryLocked(next.Exp)
+
+	case engine.ActionDelete:
+		if _, inFrozen := frozen[key]; inFrozen {
+			updated[key] = slot{dead: true}
+		} else {
+			delete(updated, key)
+		}
+		s.bytes.Add(-(int64(len(key)) + int64(len(held.Val))))
+
+	case engine.ActionNone:
+	}
+
+	s.overlay.Store(&updated)
+	s.publications.Add(1)
+	if len(updated) >= t.limit {
+		t.mergeLocked(s)
+	}
+	return res, nil
+}
+
+// noteExpiryLocked brings the shard's expiry hint forward if this entry expires
+// sooner than anything already recorded.
+//
+// The hint is only ever a lower bound. A deletion can leave it earlier than the
+// true minimum, which costs a sweep that finds nothing; it is never later,
+// which would cost a sweep that never happens. It is written only under the
+// writer's lock and is atomic so that the sweeper's fast path can read it
+// without taking one.
+func (s *shard) noteExpiryLocked(exp int64) {
+	if exp == 0 {
+		return
+	}
+	if m := s.minExp.Load(); m == 0 || exp < m {
+		s.minExp.Store(exp)
+	}
+}
+
+// mergeLocked folds the overlay into a new frozen table and publishes it.
+//
+// The order of the two stores is the design's correctness argument and is
+// spelled out in the package documentation: the frozen table is published
+// first, and the overlay is cleared only afterwards, so that a reader caught
+// between them sees every key exactly once and never a superseded value.
+func (t *Table) mergeLocked(s *shard) {
+	started := time.Now()
+
+	frozen := *s.frozen.Load()
+	overlay := *s.overlay.Load()
+
+	merged := make(frozenMap, len(frozen)+len(overlay))
+	maps.Copy(merged, frozen)
+	for k, e := range overlay {
+		if e.dead {
+			// The tombstone and the entry it hid both stop existing here. This
+			// is the only point at which a deletion returns memory.
+			delete(merged, k)
+			continue
+		}
+		merged[k] = e.rec
+	}
+
+	// Expired entries are carried across rather than dropped. Reclaiming them
+	// here would be free, but it would reclaim them silently, and the front end
+	// learns that an entry expired from the sweeper's callback and nowhere
+	// else.
+	var next int64
+	for _, r := range merged {
+		if r.Exp != 0 && (next == 0 || r.Exp < next) {
+			next = r.Exp
+		}
+	}
+
+	empty := make(overlayMap)
+	s.frozen.Store(&merged)
+	s.overlay.Store(&empty)
+	// The hint is exact again, because the overlay is empty and this walked
+	// every entry that survived.
+	s.minExp.Store(next)
+
+	s.merges.Add(1)
+	s.publications.Add(1)
+	elapsed := max(time.Since(started).Nanoseconds(), 0)
+	s.rebuildNanos.Add(uint64(elapsed))
+	for {
+		m := s.rebuildNanosMax.Load()
+		if m >= uint64(elapsed) || s.rebuildNanosMax.CompareAndSwap(m, uint64(elapsed)) {
+			break
+		}
+	}
+}
+
+// UpdateMany applies fn to several keys.
+func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, engine.Record, bool) (engine.Record, engine.Action, error), atomicBatch bool) ([]engine.Result, error) {
+	results := make([]engine.Result, len(keys))
+
+	if !atomicBatch {
+		for i, k := range keys {
+			i := i
+			{
+				r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
+					return fn(i, cur, found)
+				})
+				if err != nil {
+					return results, err
+				}
+				results[i] = r
+			}
+		}
+		return results, nil
+	}
+
+	// Every shard the batch touches, locked in index order. A deterministic
+	// order is what stops two concurrent batches from each holding what the
+	// other needs.
+	order := t.lockOrder(hs)
+	for _, idx := range order {
+		idx := idx
+		{
+			t.shards[idx].mu.Lock()
+		}
+	}
+	defer func() {
+		items :=
+
+			// Released in reverse order, mirroring acquisition.
+
+			order
+
+		for position := len(items) - 1; position >= 0; position-- {
+
+			// Two passes: decide everything first, so that a rejected batch has changed
+			// nothing. Applying as we go and unwinding afterwards would be visible to
+			// readers in between, which is not atomicity.
+
+			idx := items[position]
+			{
+				t.shards[idx].mu.Unlock()
+			}
+		}
+
+	}()
+
+	type planned struct {
+		key     string
+		s       *shard
+		held    engine.Record
+		present bool
+		cur     engine.Record
+		found   bool
+		next    engine.Record
+		action  engine.Action
+	}
+	plan := make([]planned, len(keys))
+
+	for i, k := range keys {
+		s := t.shardFor(hs[i])
+		held, present := lookup(*s.overlay.Load(), *s.frozen.Load(), k)
+
+		count :=
+
+			// A later key in the batch must see what an earlier one did, or a batch
+			// touching the same key twice behaves differently from two writes.
+			i
+		for j := 0; j < count; j++ {
+
+			if plan[j].key == k {
+				switch plan[j].action {
+				case engine.ActionSet:
+					held, present = plan[j].next, true
+				case engine.ActionDelete:
+					if plan[j].found {
+						held, present = engine.Record{}, false
+					}
+				case engine.ActionNone:
+				}
+			}
+
+		}
+
+		cur, found := held, present
+		if found && cur.Expired(now) {
+			cur, found = engine.Record{}, false
+		}
+		next, action, err := fn(i, cur, found)
+		if err != nil {
+			return results, err
+		}
+		if action == engine.ActionSet {
+			// The revision is allocated here rather than when the batch is
+			// applied, so that a second write to the same key in one batch sees
+			// the revision the first one was given. A batch that is rejected
+			// afterwards leaves a gap in the sequence, which is harmless:
+			// revisions are required to increase, not to be consecutive.
+			s.rev++
+			next.Ver = s.rev
+		}
+		plan[i] = planned{key: k, s: s, held: held, present: present, cur: cur, found: found, next: next, action: action}
+	}
+
+	// One overlay copy per touched shard, however many keys land in it.
+	clones := make(map[*shard]overlayMap, len(order))
+	for _, p := range plan {
+		p := p
+		{
+			if p.action == engine.ActionNone || (p.action == engine.ActionDelete && !p.found) {
+				continue
+			}
+			if _, ok := clones[p.s]; !ok {
+				cur := *p.s.overlay.Load()
+				c := make(overlayMap, len(cur)+len(keys))
+				maps.Copy(c, cur)
+				clones[p.s] = c
+			}
+		}
+	}
+
+	for i, p := range plan {
+		p := p
+		{
+			results[i] = engine.Result{Action: p.action, Prev: p.cur, PrevFound: p.found}
+			if p.action == engine.ActionNone || (p.action == engine.ActionDelete && !p.found) {
+				continue
+			}
+			m := clones[p.s]
+			switch p.action {
+			case engine.ActionSet:
+				m[p.key] = slot{rec: p.next}
+				results[i].Next = p.next
+				if p.present {
+					p.s.bytes.Add(int64(len(p.next.Val)) - int64(len(p.held.Val)))
+				} else {
+					p.s.bytes.Add(int64(len(p.key)) + int64(len(p.next.Val)))
+				}
+				p.s.noteExpiryLocked(p.next.Exp)
+			case engine.ActionDelete:
+				if _, inFrozen := (*p.s.frozen.Load())[p.key]; inFrozen {
+					m[p.key] = slot{dead: true}
+				} else {
+					delete(m, p.key)
+				}
+				p.s.bytes.Add(-(int64(len(p.key)) + int64(len(p.held.Val))))
+			case engine.ActionNone:
+			}
+		}
+	}
+
+	// Every overlay is published before any shard is allowed to spend time on a
+	// rebuild, so that the batch becomes visible as promptly as it can.
+	for s, m := range clones {
+		s, m := s, m
+		{
+			s.overlay.Store(&m)
+			s.publications.Add(1)
+		}
+	}
+	for s, m := range clones {
+		if len(m) >= t.limit {
+			t.mergeLocked(s)
+		}
+	}
+	return results, nil
+}
+
+// lockOrder returns the distinct shard indexes a batch touches, in ascending
+// order.
+func (t *Table) lockOrder(hs []uint64) []int {
+	seen := make(map[int]struct{}, len(hs))
+	order := make([]int, 0, len(hs))
+	for _, h := range hs {
+		idx := ihash.Shard(h, len(t.shards))
+		if _, ok := seen[idx]; !ok {
+			seen[idx] = struct{}{}
+			order = append(order, idx)
+		}
+	}
+	sort.Ints(order)
+	return order
+}
+
+// Range visits every live entry.
+//
+// The overlay is loaded before the frozen table, for the same reason the read
+// path loads it in that order: a merge that overtakes the walk of a shard
+// leaves it holding the old overlay and the new frozen table, and every key in
+// that new frozen table which came from that old overlay is skipped in the
+// frozen pass and yielded from the overlay pass, so a key that was present
+// throughout is visited exactly once. Loading the frozen table first would let
+// a walk load the old frozen table and then the cleared overlay, and every key
+// written since the previous merge would be missed.
+func (t *Table) Range(now int64, fn func(string, engine.Record) bool) {
+	for i := range t.shards {
+		i := i
+		{
+			overlay := *t.shards[i].overlay.Load()
+			frozen := *t.shards[i].frozen.Load()
+
+			for k, e := range overlay {
+				if e.dead || e.rec.Expired(now) {
+					continue
+				}
+				if !fn(k, e.rec) {
+					return
+				}
+			}
+			for k, r := range frozen {
+				if _, shadowed := overlay[k]; shadowed {
+					continue
+				}
+				if r.Expired(now) {
+					continue
+				}
+				if !fn(k, r) {
+					return
+				}
+			}
+		}
+	}
+}
+
+// Len returns the number of entries.
+//
+// It is computed rather than counted. A per-write counter would be one more
+// shared write on the write path and one more thing to drift, and the count is
+// available cheaply here because the frozen table's length is free and the
+// overlay is bounded by the merge threshold. [Table.Bytes] cannot be done this
+// way, which is why that one is counted.
+func (t *Table) Len() int64 {
+	var n int64
+	for i := range t.shards {
+		i := i
+		{
+			overlay := *t.shards[i].overlay.Load()
+			frozen := *t.shards[i].frozen.Load()
+
+			n += int64(len(frozen))
+			for k, e := range overlay {
+				_, inFrozen := frozen[k]
+				// Both adjustments are conditioned on the frozen table, so a merge
+				// between the two loads costs nothing: the merged frozen table
+				// already reflects this overlay, and both conditions then fail.
+				switch {
+				case e.dead && inFrozen:
+					n--
+				case !e.dead && !inFrozen:
+					n++
+				}
+			}
+		}
+	}
+	return n
+}
+
+// Bytes returns the size of the keys and values held.
+func (t *Table) Bytes() int64 {
+	var n int64
+	for i := range t.shards {
+		i := i
+		{
+			n += t.shards[i].bytes.Load()
+		}
+	}
+	return n
+}
+
+// Clear removes every entry.
+//
+// The frozen table is emptied before the overlay, in the same order as a merge
+// and for a related reason: a reader caught between the two stores sees only
+// what the overlay still holds, so the visible set shrinks. Emptying the
+// overlay first would expose the frozen table underneath it, and a key whose
+// tombstone had just been discarded would come back from the dead.
+func (t *Table) Clear() {
+	for i := range t.shards {
+		i := i
+		{
+			s := &t.shards[i]
+			s.mu.Lock()
+			f := make(frozenMap)
+			o := make(overlayMap)
+			s.frozen.Store(&f)
+			s.overlay.Store(&o)
+			s.bytes.Store(0)
+			s.minExp.Store(0)
+			s.publications.Add(1)
+			s.mu.Unlock()
+		}
+	}
+}
+
+// Shards returns the number of partitions.
+func (t *Table) Shards() int { return len(t.shards) }
+
+// SweepShard reclaims expired entries from one shard.
+//
+// It reclaims them the only way this table can delete anything, by writing
+// tombstones into the overlay, so a sweep of a frozen entry does not itself
+// rebuild the shard. The tombstones it writes count towards the merge
+// threshold, so a sweep large enough to matter brings forward the merge that
+// actually returns the memory, and a sweep too small to matter does not pay for
+// a rebuild it did not need.
+func (t *Table) SweepShard(idx int, now int64, budget int, onExpire func(string, engine.Record)) (int, int64) {
+	s := &t.shards[idx]
+
+	// The cheap path: nothing in this shard expires, or nothing has expired
+	// yet, so there is no need to lock it or walk it.
+	if minExp := s.minExp.Load(); minExp == 0 || minExp > now {
+		return 0, minExp
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	frozen := *s.frozen.Load()
+	overlay := *s.overlay.Load()
+
+	var (
+		expired []string
+		next    int64
+	)
+	consider := func(k string, r engine.Record) {
+		if r.Exp == 0 {
+			return
+		}
+		if r.Expired(now) && len(expired) < budget {
+			expired = append(expired, k)
+			return
+		}
+		// Either it has not expired, or it has and the budget is spent.
+		// Remembering it is what brings the sweeper back.
+		if next == 0 || r.Exp < next {
+			next = r.Exp
+		}
+	}
+	// The overlay is walked first because its entries are the effective ones:
+	// sweeping the frozen entry underneath a live overlay entry would report an
+	// expiry for a key that is not expired at all.
+	for k, e := range overlay {
+		if e.dead {
+			continue
+		}
+		consider(k, e.rec)
+	}
+	for k, r := range frozen {
+		if _, shadowed := overlay[k]; shadowed {
+			continue
+		}
+		consider(k, r)
+	}
+
+	if len(expired) == 0 {
+		s.minExp.Store(next)
+		return 0, next
+	}
+
+	updated := make(overlayMap, len(overlay)+len(expired))
+	maps.Copy(updated, overlay)
+	var freed int64
+	for _, k := range expired {
+		r, _ := lookup(overlay, frozen, k)
+		if onExpire != nil {
+			onExpire(k, r)
+		}
+		freed += int64(len(k)) + int64(len(r.Val))
+		if _, inFrozen := frozen[k]; inFrozen {
+			updated[k] = slot{dead: true}
+		} else {
+			delete(updated, k)
+		}
+	}
+
+	s.bytes.Add(-freed)
+	s.overlay.Store(&updated)
+	s.publications.Add(1)
+	s.minExp.Store(next)
+	if len(updated) >= t.limit {
+		t.mergeLocked(s)
+	}
+	return len(expired), next
+}
+
+// Traits describes this table.
+func (t *Table) Traits() engine.Traits {
+	return engine.Traits{
+		Name:    "frozen table with a mutable overlay",
+		Ordered: false,
+		// Both generations are immutable once published, so a snapshot is a
+		// pair of pointers per shard and nothing else.
+		Snapshot: true,
+		// Range walks shard by shard, and a write to a shard it has already
+		// passed will not be seen. That is not one instant.
+		RangeIsConsistent: false,
+		// A frozen entry is a string key and a record holding a string, which
+		// is two pointers for the collector to trace. The overlay duplicates
+		// them for the keys it holds, so the true figure is transiently
+		// 2 + 2*OverlayLimit/entries-per-shard; at the default limit and a
+		// shard worth having, that correction is under a percent, and reporting
+		// the steady-state figure keeps the column comparable with the other
+		// map-based tables.
+		GCPointersPerEntry: 2,
+	}
+}
+
+// Stats adds this table's counters to a snapshot.
+func (t *Table) Stats(dst *iqkvs.Stats) {
+	var (
+		publications uint64
+		merges       uint64
+		rebuildTotal uint64
+		rebuildMax   uint64
+		overlay      uint64
+	)
+	for i := range t.shards {
+		i := i
+		{
+			s := &t.shards[i]
+			publications += s.publications.Load()
+			merges += s.merges.Load()
+			rebuildTotal += s.rebuildNanos.Load()
+			rebuildMax = max(rebuildMax, s.rebuildNanosMax.Load())
+			overlay += uint64(len(*s.overlay.Load()))
+		}
+	}
+
+	dst.Publications = publications
+	// A merge is the only publication that rebuilds anything, and it is also
+	// the only thing that discards tombstones, so it is both the structural
+	// publication count and the compaction count. The two columns are equal by
+	// construction for this table, and the ratio worth reading is publications
+	// against merges: it is the amortisation factor the design is betting on,
+	// and it should be close to the overlay limit.
+	dst.StructuralPublications = merges
+	dst.Compactions = merges
+	dst.OverlayEntries = overlay
+	// OverlayHits is deliberately left alone. See the package documentation:
+	// counting a read would put a write to shared memory on the read path.
+	dst.RebuildNanosTotal = rebuildTotal
+	dst.RebuildNanosMax = rebuildMax
+	dst.GCPointersPerEntry = t.Traits().GCPointersPerEntry
+}
+
+// Close releases the table.
+func (t *Table) Close() {}
+
+// Snapshot returns a point-in-time view.
+//
+// It collects both published generations for every shard. They are immutable,
+// so the view is fixed, and it holds them alive: a snapshot taken while the
+// store is being written to keeps the frozen table it was taken from in memory
+// however many merges follow, which is the retention hazard seen from the other
+// side.
+func (t *Table) Snapshot() engine.Snapshot {
+	views := make([]shardView, len(t.shards))
+	for i := range t.shards {
+		i := i
+		{
+			// The same order as every other reader, for the same reason: a merge
+			// that overtakes this loop must not be able to hide a key from it.
+			views[i].overlay = *t.shards[i].overlay.Load()
+			views[i].frozen = *t.shards[i].frozen.Load()
+		}
+	}
+	return &snapshot{views: views, shards: len(t.shards)}
+}
+
+// shardView is one shard's pair of generations as of a snapshot.
+type shardView struct {
+	overlay overlayMap
+	frozen  frozenMap
+}
+
+type snapshot struct {
+	views  []shardView
+	shards int
+}
+
+// Get returns the record for a key as of the snapshot.
+func (s *snapshot) Get(h uint64, key string, now int64) (engine.Record, bool) {
+	if s.views == nil {
+		return engine.Record{}, false
+	}
+	v := s.views[ihash.Shard(h, s.shards)]
+	r, ok := lookup(v.overlay, v.frozen, key)
+	if !ok || r.Expired(now) {
+		return engine.Record{}, false
+	}
+	return r, true
+}
+
+// Range visits every live entry as of the snapshot.
+func (s *snapshot) Range(now int64, fn func(string, engine.Record) bool) {
+	for _, v := range s.views {
+		for k, e := range v.overlay {
+			if e.dead || e.rec.Expired(now) {
+				continue
+			}
+			if !fn(k, e.rec) {
+				return
+			}
+		}
+		for k, r := range v.frozen {
+			if _, shadowed := v.overlay[k]; shadowed {
+				continue
+			}
+			if r.Expired(now) {
+				continue
+			}
+			if !fn(k, r) {
+				return
+			}
+		}
+	}
+}
+
+// Len returns the number of entries in the snapshot.
+func (s *snapshot) Len() int64 {
+	var n int64
+	for _, v := range s.views {
+		n += int64(len(v.frozen))
+		for k, e := range v.overlay {
+			_, inFrozen := v.frozen[k]
+			switch {
+			case e.dead && inFrozen:
+				n--
+			case !e.dead && !inFrozen:
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// Release drops the view, so that the generations it held can be collected.
+func (s *snapshot) Release() { s.views = nil }
+
+var (
+	_ engine.Engine      = (*Table)(nil)
+	_ engine.Snapshotter = (*Table)(nil)
+)
