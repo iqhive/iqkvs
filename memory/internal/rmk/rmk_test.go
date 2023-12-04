@@ -1,0 +1,503 @@
+package rmk_test
+
+import (
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	"github.com/iqhive/iqkvs"
+
+	"github.com/iqhive/iqkvs/memory/internal/engine"
+	"github.com/iqhive/iqkvs/memory/internal/engine/enginetest"
+	"github.com/iqhive/iqkvs/memory/internal/pages"
+	"github.com/iqhive/iqkvs/memory/internal/rmk"
+)
+
+func TestTable(t *testing.T) {
+	enginetest.Run(t, func(t *testing.T) engine.Engine {
+		return rmk.New(rmk.Config{Shards: 4})
+	})
+}
+
+// One shard is the worst case for write cost and the best for exposing an
+// ordering bug that many shards would hide: every key shares one generation,
+// one arena and one index rebuild.
+func TestSingleShardTable(t *testing.T) {
+	enginetest.Run(t, func(t *testing.T) engine.Engine {
+		return rmk.New(rmk.Config{Shards: 1})
+	})
+}
+
+// The page size is this design's one dial, and the two ends of its range have
+// different arithmetic: the smallest page copies least and holds the longest
+// spine, the largest the reverse. Both must answer the same contract.
+func TestTableAtBothEndsOfThePageSizeRange(t *testing.T) {
+	for _, size := range []int{pages.MinPageSize, pages.MaxPageSize} {
+		size := size
+		{
+			t.Run(strconv.Itoa(size), func(t *testing.T) {
+				enginetest.Run(t, func(t *testing.T) engine.Engine {
+					return rmk.New(rmk.Config{Shards: 2, PageSize: size})
+				})
+			})
+		}
+	}
+}
+
+// An unrecognised page size falls back to the default rather than failing,
+// because the engine registry builds a table from a configuration it cannot
+// reject. A table that quietly used a size the payload vector does not accept
+// would panic on its first write instead.
+func TestAnUnrecognisedPageSizeStillWorks(t *testing.T) {
+	e := rmk.New(rmk.Config{Shards: 1, PageSize: 100})
+	set(t, e, "k", "v")
+	if r, ok := e.Get(e.Hash("k"), "k", 0); !ok || r.Val != "v" {
+		t.Errorf("the table stored %q found=%v", r.Val, ok)
+	}
+}
+
+// The claim of this design is that the three write classes cost different
+// amounts, so each has to be reachable and each has to leave its own trace.
+// The traces are what the bake-off reads: a structural write rebuilds the
+// index, a payload write appends to the arena, and a metadata write does
+// neither.
+func TestTheThreeWriteClassesAreDistinct(t *testing.T) {
+	e := rmk.New(rmk.Config{Shards: 1})
+
+	set(t, e, "k", "first")
+	afterInsert := statsOf(e)
+	if afterInsert.StructuralPublications != 1 {
+		t.Errorf("an insert made %d structural writes, want 1", afterInsert.StructuralPublications)
+	}
+	if afterInsert.PayloadPublications != 0 {
+		t.Errorf("an insert made %d payload writes, want none", afterInsert.PayloadPublications)
+	}
+
+	set(t, e, "k", "second")
+	afterOverwrite := statsOf(e)
+	if afterOverwrite.StructuralPublications != 1 {
+		t.Errorf("overwriting a value rebuilt the index: %d structural writes", afterOverwrite.StructuralPublications)
+	}
+	if afterOverwrite.PayloadPublications != 1 {
+		t.Errorf("overwriting a value made %d payload writes, want 1", afterOverwrite.PayloadPublications)
+	}
+	// A payload write appends the new pair, so the arena grows by the key and
+	// the value together and the old pair becomes waste.
+	if afterOverwrite.ArenaBytes <= afterInsert.ArenaBytes {
+		t.Errorf("the arena did not grow on a payload write: %d then %d", afterInsert.ArenaBytes, afterOverwrite.ArenaBytes)
+	}
+	if want := int64(len("k") + len("first")); afterOverwrite.ArenaWaste != want {
+		t.Errorf("a payload write left %d bytes of waste, want %d", afterOverwrite.ArenaWaste, want)
+	}
+
+	// A metadata write: the same value with a new expiry. The bytes it would
+	// append are the bytes already there, so it must not touch the arena.
+	update(t, e, "k", 0, func(cur engine.Record, _ bool) (engine.Record, engine.Action, error) {
+		return engine.Record{Val: cur.Val, Exp: 5000}, engine.ActionSet, nil
+	})
+	afterMetadata := statsOf(e)
+	if afterMetadata.ArenaBytes != afterOverwrite.ArenaBytes {
+		t.Errorf("a metadata write grew the arena from %d to %d bytes", afterOverwrite.ArenaBytes, afterMetadata.ArenaBytes)
+	}
+	if afterMetadata.ArenaWaste != afterOverwrite.ArenaWaste {
+		t.Errorf("a metadata write wasted %d bytes", afterMetadata.ArenaWaste-afterOverwrite.ArenaWaste)
+	}
+	if afterMetadata.PayloadPublications != 2 {
+		t.Errorf("a metadata write was counted as %d payload writes", afterMetadata.PayloadPublications-afterOverwrite.PayloadPublications)
+	}
+	if afterMetadata.StructuralPublications != 1 {
+		t.Errorf("a metadata write rebuilt the index")
+	}
+	r, ok := e.Get(e.Hash("k"), "k", 0)
+	if !ok || r.Val != "second" || r.Exp != 5000 {
+		t.Errorf("after the metadata write the entry is %+v found=%v", r, ok)
+	}
+
+	// A delete is structural again.
+	update(t, e, "k", 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+		return engine.Record{}, engine.ActionDelete, nil
+	})
+	if got := statsOf(e).StructuralPublications; got != 2 {
+		t.Errorf("a delete made %d structural writes in total, want 2", got)
+	}
+}
+
+// A read must return a value the caller may keep. The arena is append only and
+// a published generation is never written to again, so a value read before a
+// thousand writes must still read the same afterwards, whether it aliases the
+// arena or copies it.
+func TestAValueMayBeKeptAcrossLaterWrites(t *testing.T) {
+	e := rmk.New(rmk.Config{Shards: 1})
+	set(t, e, "k", "original")
+
+	r, ok := e.Get(e.Hash("k"), "k", 0)
+	if !ok {
+		t.Fatal("the value was not stored")
+	}
+	kept := r.Val
+
+	count := 1000
+	for i := 0; i < count; i++ {
+
+		set(t, e, "k", "overwrite-"+strconv.Itoa(i))
+		set(t, e, "other-"+strconv.Itoa(i), strings.Repeat("x", 128))
+
+	}
+
+	if kept != "original" {
+		t.Errorf("a value kept across later writes became %q; a published arena was written to", kept)
+	}
+}
+
+// A published generation must be immutable. If a write modified one in place a
+// reader could observe a structure mid-change, which is undefined behaviour
+// rather than a stale read, and the snapshot is where that shows up first.
+func TestWritesDoNotModifyAPublishedGeneration(t *testing.T) {
+	e := rmk.New(rmk.Config{Shards: 1})
+	set(t, e, "k", "first")
+
+	view := e.Snapshot()
+	defer view.Release()
+
+	count2 := 500
+	for i := 0; i < count2; i++ {
+
+		set(t, e, "k"+strconv.Itoa(i), "v")
+
+	}
+
+	set(t, e, "k", "second")
+	del(t, e, "k7")
+
+	r, found := view.Get(e.Hash("k"), "k", 0)
+	if !found || r.Val != "first" {
+		t.Errorf("the snapshot shows %q found=%v; a published generation was modified", r.Val, found)
+	}
+	if view.Len() != 1 {
+		t.Errorf("the snapshot grew to %d entries", view.Len())
+	}
+}
+
+// A snapshot holds a generation of every shard, and a generation holds its
+// arena. Releasing it is what lets them go, and it is the other side of the
+// retention hazard the documentation describes.
+func TestReleasedSnapshotDropsItsReferences(t *testing.T) {
+	e := rmk.New(rmk.Config{Shards: 2})
+	set(t, e, "k", "v")
+
+	view := e.Snapshot()
+	if view.Len() != 1 {
+		t.Fatalf("the snapshot holds %d entries", view.Len())
+	}
+	view.Release()
+
+	if view.Len() != 0 {
+		t.Error("a released snapshot still reports entries")
+	}
+	if _, found := view.Get(e.Hash("k"), "k", 0); found {
+		t.Error("a released snapshot still answers reads")
+	}
+}
+
+// The index is rebuilt as it fills and again as it empties, identifiers are
+// renumbered by compaction, and every one of those rewrites can lose a key
+// without anything else noticing. This holds a growing table to what a map
+// would have done, through enough churn to force several rebuilds.
+func TestManyKeysSurviveTheRebuilds(t *testing.T) {
+	const n = 20000
+
+	e := rmk.New(rmk.Config{Shards: 4})
+	want := make(map[string]string, n)
+
+	count3 := n
+	for i := 0; i < count3; i++ {
+
+		k, v := "key/"+strconv.Itoa(i), "value/"+strconv.Itoa(i)
+		set(t, e, k, v)
+		want[k] = v
+
+	}
+
+	// Delete two keys in five, which leaves the index full of tombstones and
+	// the payload vector full of orphans.
+	count4 := n
+	for i := 0; i < count4; i++ {
+
+		if i%5 >= 2 {
+			continue
+		}
+		k := "key/" + strconv.Itoa(i)
+		del(t, e, k)
+		delete(want, k)
+
+	}
+
+	// Then write the survivors again, which is a payload write each.
+	for k := range want {
+		want[k] = "rewritten/" + k
+		set(t, e, k, want[k])
+	}
+
+	if e.Len() != int64(len(want)) {
+		t.Errorf("Len = %d, want %d", e.Len(), len(want))
+	}
+	for k, v := range want {
+		r, ok := e.Get(e.Hash(k), k, 0)
+		if !ok {
+			t.Fatalf("%q was lost", k)
+		}
+		if r.Val != v {
+			t.Fatalf("%q holds %q, want %q", k, r.Val, v)
+		}
+	}
+
+	count5 := n
+	for i := 0; i < count5; i++ {
+
+		if i%5 < 2 {
+			k := "key/" + strconv.Itoa(i)
+			if _, ok := e.Get(e.Hash(k), k, 0); ok {
+				t.Fatalf("%q survived its deletion", k)
+			}
+		}
+
+	}
+
+	var got int
+	e.Range(0, func(k string, r engine.Record) bool {
+		got++
+		if want[k] != r.Val {
+			t.Errorf("Range gave %q for %q, want %q", r.Val, k, want[k])
+		}
+		return true
+	})
+	if got != len(want) {
+		t.Errorf("Range visited %d entries, want %d", got, len(want))
+	}
+}
+
+// The arena is append only, so an overwrite loop is the workload that would
+// grow a shard without limit if compaction never ran. What must hold is that
+// the memory a table of one key occupies stays proportional to that one key,
+// not to the number of times it has been written.
+func TestOverwritingOneKeyDoesNotGrowForEver(t *testing.T) {
+	e := rmk.New(rmk.Config{Shards: 1})
+	value := strings.Repeat("v", 1024)
+
+	count6 := 2000
+	for i := 0; i < count6; i++ {
+
+		set(t, e, "k", value+strconv.Itoa(i))
+
+	}
+
+	stats := statsOf(e)
+	if stats.Compactions == 0 {
+		t.Fatal("two thousand overwrites of a kilobyte reclaimed nothing; compaction never ran")
+	}
+	// The bound is the compaction threshold and not the value size: a shard
+	// may hold its waste until the rebuild is worth doing.
+	if limit := int64(1 << 18); stats.ArenaBytes > limit {
+		t.Errorf("the arena holds %d bytes for one kilobyte of live data, more than the %d this policy allows",
+			stats.ArenaBytes, limit)
+	}
+	if r, ok := e.Get(e.Hash("k"), "k", 0); !ok || r.Val != value+"1999" {
+		t.Errorf("after compaction the key reads %q found=%v", r.Val, ok)
+	}
+}
+
+// Deleting keys whose value is empty wastes no bytes at all, so the byte
+// trigger never fires and the payload vector would grow for ever on the
+// orphan count alone. That is the second compaction trigger, and this is the
+// workload that reaches it.
+func TestChurningEmptyValuesStillReclaimsPayloadSlots(t *testing.T) {
+	e := rmk.New(rmk.Config{Shards: 1})
+
+	count7 := 20000
+	for i := 0; i < count7; i++ {
+
+		k := "k" + strconv.Itoa(i)
+		set(t, e, k, "")
+		del(t, e, k)
+
+	}
+
+	if stats := statsOf(e); stats.Compactions == 0 {
+		t.Error("twenty thousand orphaned payload slots reclaimed nothing")
+	}
+	if e.Len() != 0 {
+		t.Errorf("Len = %d after deleting everything", e.Len())
+	}
+}
+
+// Range must not miss a key that was present throughout, whatever else is
+// being written while it runs. A generation is a fixed set of entries, so a
+// walk of one is unaffected by the writes that produce the next; this is the
+// test that would catch a walk that read the live structures instead.
+func TestRangeNeverMissesAKeyThatWasPresentThroughout(t *testing.T) {
+	const (
+		stable = 64
+		churn  = 256
+	)
+
+	e := rmk.New(rmk.Config{Shards: 4})
+
+	count8 := stable
+	for i := 0; i < count8; i++ {
+
+		set(t, e, "stable/"+strconv.Itoa(i), "v")
+
+	}
+
+	stop := make(chan struct{})
+	var failures atomic.Int64
+	var writers, readers sync.WaitGroup
+
+	count9 := 4
+	for w := 0; w < count9; w++ {
+		w := w
+		writers.Add(1)
+		go func() {
+			defer writers.Done()
+
+			count10 := churn
+			for i := 0; i < count10; i++ {
+
+				k := "churn/" + strconv.Itoa(w) + "/" + strconv.Itoa(i)
+				set(t, e, k, strings.Repeat("x", 64))
+				// Overwrite a stable key as well, so that the walk is racing
+				// payload writes and structural ones at once.
+				set(t, e, "stable/"+strconv.Itoa(i%stable), strconv.Itoa(i))
+				del(t, e, k)
+
+			}
+
+		}()
+
+	}
+
+	for remaining := 2; remaining > 0; remaining-- {
+		readers.Add(1)
+		go func() {
+			defer readers.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				seen := 0
+				e.Range(0, func(k string, _ engine.Record) bool {
+					if strings.HasPrefix(k, "stable/") {
+						seen++
+					}
+					return true
+				})
+				if seen != stable {
+					failures.Add(1)
+					return
+				}
+			}
+		}()
+
+	}
+
+	writers.Wait()
+	close(stop)
+	readers.Wait()
+
+	if n := failures.Load(); n != 0 {
+		t.Errorf("%d walks missed a key that was present throughout", n)
+	}
+}
+
+// A batch is one publication per shard however many keys it touches, which is
+// the whole reason the batch path derives one generation and publishes it once
+// rather than publishing per key.
+func TestABatchPublishesOncePerShard(t *testing.T) {
+	e := rmk.New(rmk.Config{Shards: 1})
+	keys := []string{"a", "b", "c", "d"}
+	hs := make([]uint64, len(keys))
+	for i, k := range keys {
+		hs[i] = e.Hash(k)
+	}
+
+	if _, err := e.UpdateMany(hs, keys, 0, func(i int, _ engine.Record, _ bool) (engine.Record, engine.Action, error) {
+		return engine.Record{Val: keys[i]}, engine.ActionSet, nil
+	}, true); err != nil {
+		t.Fatal(err)
+	}
+
+	stats := statsOf(e)
+	if stats.Publications != 1 {
+		t.Errorf("a batch of four keys in one shard made %d publications, want 1", stats.Publications)
+	}
+	if stats.StructuralPublications != 4 {
+		t.Errorf("a batch of four inserts counted %d structural writes, want 4", stats.StructuralPublications)
+	}
+}
+
+func statsOf(e engine.Engine) iqkvs.Stats {
+	var s iqkvs.Stats
+	e.Stats(&s)
+	return s
+}
+
+func set(t *testing.T, e engine.Engine, key, value string) {
+	t.Helper()
+	_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+		return engine.Record{Val: value}, engine.ActionSet, nil
+	})
+	if err != nil {
+		t.Fatalf("writing %q: %v", key, err)
+	}
+}
+
+func del(t *testing.T, e engine.Engine, key string) {
+	t.Helper()
+	_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+		return engine.Record{}, engine.ActionDelete, nil
+	})
+	if err != nil {
+		t.Fatalf("deleting %q: %v", key, err)
+	}
+}
+
+func update(t *testing.T, e engine.Engine, key string, now int64, fn engine.UpdateFunc) engine.Result {
+	t.Helper()
+	res, err := e.Update(e.Hash(key), key, now, fn)
+	if err != nil {
+		t.Fatalf("updating %q: %v", key, err)
+	}
+	return res
+}
+
+// A size hint is a hint, and a large one must not be a crash. The arena used
+// to be sized straight from it at eight bytes an entry, so a hint near two to
+// the forty-sixth panicked in the allocator and one past two to the sixtieth
+// wrapped and built a sixteen-slot table that called itself sized for
+// quintillions. Every sibling engine feeds this field to a map hint, where
+// neither happens.
+func TestALargeSizeHintIsNotACrash(t *testing.T) {
+	for _, hint := range []int{
+		1 << 20,
+		1 << 30,
+		1 << 46,
+		1 << 60,
+		1<<63 - 1,
+	} {
+		tbl := rmk.New(rmk.Config{Shards: 4, ExpectedEntries: hint})
+		if _, err := tbl.Update(tbl.Hash("k"), "k", 0,
+			func(engine.Record, bool) (engine.Record, engine.Action, error) {
+				return engine.Record{Val: "v"}, engine.ActionSet, nil
+			}); err != nil {
+			t.Errorf("hint %d: %v", hint, err)
+			continue
+		}
+		if _, ok := tbl.Get(tbl.Hash("k"), "k", 0); !ok {
+			t.Errorf("hint %d: the table built from it does not hold what it was given", hint)
+		}
+	}
+}
