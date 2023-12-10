@@ -356,6 +356,126 @@ func Run(t *testing.T, newTable Factory) {
 		}
 	})
 
+	// An entry whose expiry has passed but which no sweep has reached is
+	// absent to every operation and still occupying space. The two facts pull
+	// in opposite directions, and an engine that accounts for bytes against
+	// what a caller can see rather than against what is physically there
+	// counts the key a second time on every such overwrite and never gives it
+	// back. A store running for a week then reports a size no operation can
+	// explain.
+	//
+	// Deleting one has the same shape and a worse consequence: an engine that
+	// skips the removal because the entry looks absent leaves it in the table
+	// for the sweeper, and reports it in Len until then.
+	t.Run("ExpiredEntriesAreAccountedWhereTheyAre", func(t *testing.T) {
+		const expiry = 100
+		value := "0123456789"
+
+		t.Run("Overwrite", func(t *testing.T) {
+			e := newTable(t)
+			update(t, e, "k", 1, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+				return engine.Record{Val: value, Exp: expiry}, engine.ActionSet, nil
+			})
+			wantLen, wantBytes := e.Len(), e.Bytes()
+
+			// Past the expiry, with no sweep in between.
+			update(t, e, "k", expiry+1, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+				return engine.Record{Val: value}, engine.ActionSet, nil
+			})
+
+			if got := e.Len(); got != wantLen {
+				t.Errorf("Len = %d after overwriting an expired entry, want %d: "+
+					"the entry was counted twice", got, wantLen)
+			}
+			if got := e.Bytes(); got != wantBytes {
+				t.Errorf("Bytes = %d after overwriting an expired entry of the same size, want %d: "+
+					"%d bytes were leaked, and they never come back", got, wantBytes, got-wantBytes)
+			}
+		})
+
+		t.Run("Delete", func(t *testing.T) {
+			e := newTable(t)
+			update(t, e, "k", 1, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+				return engine.Record{Val: value, Exp: expiry}, engine.ActionSet, nil
+			})
+			update(t, e, "k", expiry+1, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+				return engine.Record{}, engine.ActionDelete, nil
+			})
+
+			if got := e.Len(); got != 0 {
+				t.Errorf("Len = %d after deleting an expired entry, want 0: "+
+					"the deletion was skipped because the entry looked absent", got)
+			}
+			if got := e.Bytes(); got != 0 {
+				t.Errorf("Bytes = %d after deleting an expired entry, want 0", got)
+			}
+		})
+
+		// The same two cases through a batch, because an engine that plans a
+		// batch before applying it has a second copy of the lookup and can get
+		// one right and the other wrong. Seven engines were fixed on the
+		// single-key path while their batch paths kept the defect, and the
+		// suite did not notice because it only wrote one key at a time.
+		for _, atomicBatch := range []bool{false, true} {
+			atomicBatch := atomicBatch
+			{
+				name := "BatchOverwrite"
+				if atomicBatch {
+					name = "AtomicBatchOverwrite"
+				}
+				t.Run(name, func(t *testing.T) {
+					e := newTable(t)
+					update(t, e, "k", 1, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+						return engine.Record{Val: value, Exp: expiry}, engine.ActionSet, nil
+					})
+					wantLen, wantBytes := e.Len(), e.Bytes()
+
+					if _, err := e.UpdateMany([]uint64{e.Hash("k")}, []string{"k"}, expiry+1,
+						func(int, engine.Record, bool) (engine.Record, engine.Action, error) {
+							return engine.Record{Val: value}, engine.ActionSet, nil
+						}, atomicBatch); err != nil {
+						t.Fatal(err)
+					}
+
+					if got := e.Len(); got != wantLen {
+						t.Errorf("Len = %d after a batch overwrote an expired entry, want %d",
+							got, wantLen)
+					}
+					if got := e.Bytes(); got != wantBytes {
+						t.Errorf("Bytes = %d after a batch overwrote an expired entry of the same "+
+							"size, want %d: %d bytes were leaked", got, wantBytes, got-wantBytes)
+					}
+				})
+
+				deleteName := "BatchDelete"
+				if atomicBatch {
+					deleteName = "AtomicBatchDelete"
+				}
+				t.Run(deleteName, func(t *testing.T) {
+					e := newTable(t)
+					update(t, e, "k", 1, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+						return engine.Record{Val: value, Exp: expiry}, engine.ActionSet, nil
+					})
+
+					if _, err := e.UpdateMany([]uint64{e.Hash("k")}, []string{"k"}, expiry+1,
+						func(int, engine.Record, bool) (engine.Record, engine.Action, error) {
+							return engine.Record{}, engine.ActionDelete, nil
+						}, atomicBatch); err != nil {
+						t.Fatal(err)
+					}
+
+					if got := e.Len(); got != 0 {
+						t.Errorf("Len = %d after a batch deleted an expired entry, want 0: "+
+							"the deletion was skipped because the entry looked absent", got)
+					}
+					if got := e.Bytes(); got != 0 {
+						t.Errorf("Bytes = %d after a batch deleted an expired entry, want 0", got)
+					}
+				})
+			}
+		}
+	})
+
 	t.Run("BatchAppliesEveryKey", func(t *testing.T) {
 		e := newTable(t)
 		keys := []string{"a", "b", "c"}
@@ -477,11 +597,11 @@ func Run(t *testing.T, newTable Factory) {
 					}
 
 					count11 := 64
-					for i := 0; i < count11;
+					for i := 0;
 
 					// The value must be whole: a torn read would show a
 					// value that was never written.
-					i++ {
+					i < count11; i++ {
 
 						k := "k" + strconv.Itoa(i)
 

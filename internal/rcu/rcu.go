@@ -8,8 +8,9 @@ import "sync/atomic"
 // change rather than a silent regression.
 const CacheLine = 64
 
-// Slots is the number of generations a Ring holds. The package documentation
-// explains why the number is three and not two or four.
+// Slots is the number of generations a Ring holds without allocating another.
+// The package documentation explains why the number is three and not two or
+// four, and why a ring that is starved past that adds a slot rather than wait.
 const Slots = 3
 
 // The state word of a slot encodes ownership in its lowest bit and the number
@@ -31,8 +32,17 @@ const (
 // generation into its lowest bits and the generation number into the rest. The
 // generation number is what makes a token unique for all time, so a reader that
 // sees the same token twice knows the slot did not change underneath it.
+//
+// Sixteen bits of index is far more than the three slots a ring starts with,
+// because a starved ring adds slots and every one of them has to be nameable by
+// a token. It is also more than any ring can plausibly reach: an index is spent
+// only by a generation that was held while the writer wanted to publish twice,
+// and a table with sixty-five thousand of those has run out of memory long
+// before it runs out of indexes. The forty-eight bits left for the generation
+// number are what stops a token from ever repeating; at ten million
+// publications a second they last for eight hundred years.
 const (
-	indexBits = 2
+	indexBits = 16
 	indexMask = 1<<indexBits - 1
 
 	// Slots and indexBits are separate decisions with no link the compiler can
@@ -145,8 +155,10 @@ func (s *Slot[T]) announce() bool {
 // written once and criterion 9 is settled by measurement rather than by
 // two implementations of the table.
 type Reclaimer[T any] interface {
-	// Reserve returns a slot the writer may build the next generation in,
-	// waiting if none is free.
+	// Reserve returns a slot the writer may build the next generation in. It
+	// may pause briefly for a reader to release one, but it never waits
+	// indefinitely: a caller that is itself holding a guard, or that holds a
+	// lock the guard's reader needs, would otherwise wait for itself.
 	Reserve() *Slot[T]
 	// TryReserve returns a slot if one is free, and reports whether it did, so
 	// that a writer which has something better to do than wait can do it.

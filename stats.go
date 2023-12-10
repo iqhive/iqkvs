@@ -51,9 +51,20 @@ type Stats struct {
 	ObservedReadWriteRatio float64
 
 	// Read-mostly engine.
+	//
+	// The three publication counters are separate because a read-mostly engine
+	// that splits its writes by class is claiming those classes cost different
+	// amounts, and a benchmark cannot check that claim if two of them share a
+	// counter. StructuralPublications counts writes that change the set of
+	// keys, PayloadPublications writes that store new value bytes under an
+	// existing key, and MetadataPublications writes that change only an
+	// entry's bookkeeping, such as an expiry, or rewrite a value with what is
+	// already stored. An engine that does not distinguish them leaves the ones
+	// it does not count at zero.
 	Publications           uint64
 	StructuralPublications uint64
 	PayloadPublications    uint64
+	MetadataPublications   uint64
 	Compactions            uint64
 	OverlayEntries         uint64
 	OverlayHits            uint64

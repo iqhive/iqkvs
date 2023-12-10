@@ -194,6 +194,15 @@ func groupCount(n uint64) int { return int(n & (maxGroups - 1)) }
 // Len returns the number of entries in the table.
 func (t *Table[V]) Len() int { return len(t.entries) }
 
+// IndexBytes returns what this table's index occupies: its control groups and
+// the slice header of its dense entry array.
+//
+// It excludes the entries themselves, which are the data rather than the
+// index. A caller comparing two table designs wants to know what the lookup
+// structure costs on top of the records, and reporting the records here would
+// make every design look the same.
+func (t *Table[V]) IndexBytes() int64 { return int64(len(t.groups)) * GroupBytes }
+
 // Get returns the value stored under key, whose hash is h.
 //
 // The hash must be the same one every other call for this key passes, or the

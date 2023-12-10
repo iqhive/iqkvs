@@ -5,25 +5,54 @@ import (
 	"sync/atomic"
 )
 
-// Ring is a fixed ring of three generations that recycles their storage.
+// reserveYields is how many times Reserve offers the processor to somebody else
+// before it gives up on the slots it has and allocates another one.
+//
+// The wait is worth making at all because the usual reason every slot is
+// spoken for is a reader that is a few instructions from releasing one, and a
+// ring that allocated on the first refusal would grow to the number of readers
+// that ever overlapped a publication rather than to the number that ever held
+// a generation for any length of time. The wait has to be bounded because the
+// reader it is waiting for may be the caller itself, or a goroutine that is
+// blocked behind a lock the caller holds, and those two cases are the whole of
+// the deadlock this bound exists to make impossible. Sixteen yields is long
+// enough for a reader that is running to finish a lookup and short enough that
+// a caller which is waiting for itself notices in microseconds.
+const reserveYields = 16
+
+// Ring is a ring of three generations that recycles their storage, and that
+// allocates a further generation rather than wait when all of them are held.
 //
 // The zero value is not usable; call NewRing. One writer publishes at a time,
-// any number of readers hold guards concurrently, and no operation other than
-// Reserve ever waits. The package documentation carries the argument for why a
-// reader never observes a generation that has been reused.
+// any number of readers hold guards concurrently, and no operation waits for a
+// reader for longer than the handful of yields reserveYields allows. The
+// package documentation carries the argument for why a reader never observes a
+// generation that has been reused.
 type Ring[T any] struct {
 	// published is the token of the current generation. It sits on its own
 	// cache line because every reader loads it twice per acquisition while the
 	// writer stores to it, and a writer's store into a line readers are
 	// spinning on is the cost the padding buys off.
 	published atomic.Uint64
-	_         [CacheLine - 8]byte
+
+	// extra names the slots the ring allocated because a writer needed one
+	// while all three of its own were held. It shares the published token's
+	// line because a reader loads it only for a token that names one of those
+	// slots, and that reader has just loaded the token from this line anyway.
+	//
+	// The slice only ever grows, and the slot at a given index never changes
+	// once it is there, which is what lets a reader turn a token it loaded some
+	// time ago into the slot that token named. Growing it costs a copy of a
+	// slice of pointers, which happens only when a generation has been held
+	// long enough to outlast the yields in Reserve.
+	extra atomic.Pointer[[]*Slot[T]]
+	_     [CacheLine - 16]byte
 
 	slots [Slots]Slot[T]
 
 	// alloc builds a payload for a slot that has never held one. It is called
-	// at most Slots times over the life of the ring, which is the whole point:
-	// once every slot has held a generation the ring allocates nothing.
+	// once per slot, which is Slots times for a ring nobody starves and once
+	// more for every generation a starved writer had to add.
 	alloc func() *T
 
 	// next is the slot the search for a free one starts at. A search that
@@ -63,9 +92,34 @@ func NewRing[T any](alloc func() *T) *Ring[T] {
 	return r
 }
 
+// slot returns the slot an index names, or nil if this ring has no such slot.
+//
+// The three the ring was built with are answered from the array itself, which
+// is every acquisition that is not overlapping a starved writer, so the common
+// path is a comparison and an address rather than a load. A slot's index is
+// fixed for the life of the ring and the extra slots are only ever appended, so
+// an index that named a slot once names the same slot for ever, which is what a
+// reader holding a token from some time ago depends on.
+func (r *Ring[T]) slot(index uint64) *Slot[T] {
+	if index < Slots {
+		return &r.slots[index]
+	}
+	extra := r.extra.Load()
+	if extra == nil {
+		return nil
+	}
+	index -= Slots
+	if index >= uint64(len(*extra)) {
+		return nil
+	}
+	return (*extra)[index]
+}
+
 // TryReserve claims a free slot for the next generation and reports whether it
-// found one. It fails when all three slots are in use: one holds the published
-// generation and the other two are still spoken for by readers.
+// found one. It fails when every slot is in use: one holds the published
+// generation and the rest are still spoken for by readers. It never allocates a
+// slot, so it is also the question "is this ring being starved", which is what
+// a caller with something better to do than wait wants to know.
 //
 // A reader never announces itself on a slot the writer has retired, so a slot
 // that no reader is walking is not reported as in use. The one exception is a
@@ -78,17 +132,33 @@ func NewRing[T any](alloc func() *T) *Ring[T] {
 // is the recycling: the writer overwrites every field it will later read rather
 // than allocating a fresh one.
 func (r *Ring[T]) TryReserve() (*Slot[T], bool) {
+	count := uint64(Slots)
+	if extra := r.extra.Load(); extra != nil {
+		count += uint64(len(*extra))
+	}
 	start := r.next.Load()
 
-	count := uint64(Slots)
-	for offset := uint64(0); offset < count; offset++ {
+	count2 := count
+	for offset := uint64(0);
+	// The wrap is a subtraction rather than a modulo because the count is
+	// no longer a constant the compiler can turn into a multiplication, and
+	// a division here would be a real instruction on the write path bought
+	// for nothing: both operands are already less than the count.
+	offset < count2; offset++ {
 
-		index := (start + offset) % Slots
-		s := &r.slots[index]
+		index := start + offset
+		if index >= count {
+			index -= count
+		}
+		s := r.slot(index)
 		if !s.state.CompareAndSwap(slotFree, slotOwned) {
 			continue
 		}
-		r.next.Store((index + 1) % Slots)
+		next := index + 1
+		if next == count {
+			next = 0
+		}
+		r.next.Store(next)
 		if s.value.Load() == nil {
 			s.value.Store(r.alloc())
 		}
@@ -99,17 +169,76 @@ func (r *Ring[T]) TryReserve() (*Slot[T], bool) {
 	return nil, false
 }
 
-// Reserve claims a free slot, waiting for one if all three are in use. It
-// yields rather than spins hot, because the slot it is waiting for is freed by a
-// reader that has to be scheduled to do it. A writer must never call Reserve
-// while holding a guard, since the guard it holds may be the one it waits for.
+// Reserve claims a free slot, allocating one if every slot the ring has is
+// still in use after it has offered the processor to somebody else
+// reserveYields times.
+//
+// It must not wait indefinitely, however tempting it is for a ring that exists
+// to bound its memory. The generations it would be waiting for are released by
+// readers, and a reader that writes what it reads is inside the caller's
+// callback with a guard held, so the writer it is blocked behind is waiting for
+// the guard the reader cannot drop until the write it is blocked on completes.
+// Two goroutines in that pattern used to stall for ever, one of them spinning
+// on a processor so that the runtime's own deadlock detector never fired.
+// Allocating instead costs one generation, and only in the case where waiting
+// would have been unbounded, which is also the case worth reporting: the
+// allocation count is the measure of how long readers hold generations for.
 func (r *Ring[T]) Reserve() *Slot[T] {
-	for {
+	for yields := 0; ; yields++ {
 		if s, ok := r.TryReserve(); ok {
 			return s
 		}
+		if yields < reserveYields {
+			runtime.Gosched()
+			continue
+		}
+		if s, ok := r.grow(); ok {
+			return s
+		}
+		// Either another writer grew the ring first, in which case the next
+		// attempt to reserve has a slot to find, or the index space is full,
+		// which needs more live generations than the machine has memory for.
 		runtime.Gosched()
 	}
+}
+
+// grow adds a slot to the ring and returns it already reserved, or reports
+// failure if another writer grew the ring first or the index space is full.
+//
+// The slot is claimed before it is published to the ring so that no other
+// writer can take it, and the ring never gives a slot back, because an index
+// that stopped naming the slot it once named would send a reader holding an
+// older token to a generation that token never described. The slots it adds
+// join the rotation like any other, so a ring that grew under load recycles
+// what it grew rather than leaving a copy of an old generation in a corner.
+func (r *Ring[T]) grow() (*Slot[T], bool) {
+	old := r.extra.Load()
+	count := 0
+	if old != nil {
+		count = len(*old)
+	}
+	index := uint64(Slots + count)
+	if index > indexMask {
+		return nil, false
+	}
+	s := &Slot[T]{index: index}
+	s.state.Store(slotOwned)
+
+	grown := make([]*Slot[T], 0, count+1)
+	if old != nil {
+		grown = append(grown, *old...)
+	}
+	grown = append(grown, s)
+	if !r.extra.CompareAndSwap(old, &grown) {
+		return nil, false
+	}
+	// The payload is built after the slot is in the ring rather than before, so
+	// that a writer which lost the race above has not paid for a generation
+	// nobody will use. Nothing can read the slot in between: it is owned, so no
+	// other writer may take it, and only the publication that follows can send
+	// a reader to it.
+	s.value.Store(r.alloc())
+	return s, true
 }
 
 // Publish installs a reserved slot as the current generation and returns the
@@ -123,7 +252,7 @@ func (r *Ring[T]) Reserve() *Slot[T] {
 // published token naming a slot the ring believes it may hand out again, and a
 // panic here is far cheaper to diagnose than the corruption it prevents.
 func (r *Ring[T]) Publish(s *Slot[T]) *Slot[T] {
-	if s == nil || s.index >= Slots || &r.slots[s.index] != s {
+	if s == nil || r.slot(s.index) != s {
 		panic("rcu: Publish of a slot that does not belong to this ring")
 	}
 	if s.state.Load()&slotOwned == 0 {
@@ -140,7 +269,7 @@ func (r *Ring[T]) Publish(s *Slot[T]) *Slot[T] {
 	if prev == 0 {
 		return nil
 	}
-	return &r.slots[prev&indexMask]
+	return r.slot(prev & indexMask)
 }
 
 // Retire hands a superseded slot back for reuse. It never waits: it clears the
@@ -161,7 +290,7 @@ func (r *Ring[T]) Retire(s *Slot[T]) {
 	if s == nil {
 		return
 	}
-	if s.index >= Slots || &r.slots[s.index] != s {
+	if r.slot(s.index) != s {
 		panic("rcu: Retire of a slot that does not belong to this ring")
 	}
 	if tok := r.published.Load(); tok != 0 && tok&indexMask == s.index {
@@ -190,7 +319,11 @@ func (r *Ring[T]) Acquire(g *Guard) *T {
 		if tok == 0 {
 			return nil
 		}
-		s := &r.slots[tok&indexMask]
+		// The load of the token orders this lookup: a slot the ring grew was
+		// added before the token that names it was published, so a reader that
+		// sees such a token sees the slot as well, and an index the ring has
+		// published is one it never takes back.
+		s := r.slot(tok & indexMask)
 		if !s.announce() {
 			// The slot has been retired, so the token named a generation the
 			// ring has already finished with and a fresh load is the only way
@@ -219,5 +352,5 @@ func (r *Ring[T]) Release(g *Guard) {
 	if tok == 0 {
 		return
 	}
-	r.slots[tok&indexMask].state.Add(dropGuard)
+	r.slot(tok & indexMask).state.Add(dropGuard)
 }

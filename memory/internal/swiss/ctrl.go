@@ -2,6 +2,15 @@ package swiss
 
 import "math/bits"
 
+// GroupBytes is what one group occupies: the control word and its eight entry
+// references, rounded up to the cache line the group is padded to.
+//
+// It is a constant rather than an unsafe.Sizeof because unsafe is confined to
+// internal/unsafeutil in this repository. The layout test pins the group
+// against it, so a field added to the group fails a test rather than making
+// every size this constant feeds silently wrong.
+const GroupBytes = 64
+
 // GroupSize is the number of slots one control word describes.
 //
 // It is eight because a control value is one byte and a group's control word is

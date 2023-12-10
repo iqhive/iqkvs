@@ -13,7 +13,7 @@
 //
 // # Why three slots
 //
-// Ring keeps a fixed ring of three generations. Three is the smallest number
+// Ring keeps a ring of three generations. Three is the smallest number
 // that does not stall a writer. One slot holds the published generation. A
 // second holds the generation it superseded, which readers that started earlier
 // are still on. A writer that wants to publish again while such a reader is
@@ -23,7 +23,18 @@
 // absorb. A fourth slot would only ever be used by a writer that publishes
 // twice over while one reader runs, and a writer that far ahead of its readers
 // is bounded by the memory its generations occupy rather than by the number of
-// slots, so the ring stops at three.
+// slots, so the ring starts at three.
+//
+// Three is where it starts rather than where it stops. A writer that finds all
+// three held, and that is still finding them held after it has offered the
+// processor to somebody else a bounded number of times, allocates a fourth
+// rather than wait any longer. Why it must not wait is below, under what a
+// writer may do. The slots it adds are ordinary slots: they take their turn in
+// the rotation, they are recycled like the rest, and the ring keeps them, so a
+// ring that was starved once holds the number of generations that starvation
+// showed were held at once. That number is worth reading rather than hiding,
+// which is why the count of payloads a ring has built is the measure of how
+// long its readers hold generations for.
 //
 // # The state word
 //
@@ -63,9 +74,13 @@
 // is entitled to, and from that increment until its release the count keeps the
 // word non-zero.
 //
-// Generation numbers occupy the upper sixty-two bits of the token and only
+// Generation numbers occupy the upper forty-eight bits of the token and only
 // increase, so a token is never reused and the recheck cannot be fooled by a
-// slot that was retired and republished in the window.
+// slot that was retired and republished in the window. The lower sixteen carry
+// the slot's index, and an index names the same slot for the life of the ring:
+// slots are added but never taken away, so a reader that loaded a token some
+// time ago and looks the slot up now is looking at the slot that token
+// described, whatever the ring has done since.
 //
 // # What a writer may do
 //
@@ -74,8 +89,20 @@
 // may reserve a free slot at any moment, overwrite the payload it gets back,
 // publish it, and retire the slot the publication superseded. It may do all of
 // that while any number of readers hold guards on any generation, and none of
-// those steps waits for a reader. Only Reserve can wait, and only when all three
-// slots are in use, which means a reader is holding the generation before last.
+// those steps waits for a reader. Only Reserve pauses at all, and only when
+// every slot is in use, which means a reader is holding the generation before
+// last.
+//
+// That pause is bounded, and the bound is a correctness property rather than a
+// tuning choice. The reader Reserve is waiting for may be the caller itself: a
+// table that lets a caller write from inside an iterator's callback holds a
+// guard on the generation being walked while it takes the lock the write needs.
+// Two goroutines doing that on one table used to wait for each other for ever,
+// one of them spinning on a processor rather than blocked, so the runtime's own
+// deadlock detector never fired. A writer that allocates instead pays one
+// generation for a case in which waiting was never going to end. Callers are
+// therefore free to reserve while holding a guard, and Reserve never deadlocks
+// against a guard, whoever holds it.
 //
 // The one slot a writer may retire is the slot Publish handed back. Retiring the
 // generation the ring is still publishing, or publishing a slot the writer has
@@ -108,6 +135,7 @@
 // reader that keeps one for longer is reading a generation the writer may be
 // overwriting, and no amount of guarding afterwards recovers it. A guard is
 // held by one reader at a time and must be released before it is acquired
-// again. A writer must not call Reserve while holding a guard, because Reserve
-// may wait for that very guard to be released.
+// again. A writer may call Reserve while holding a guard, and gets a fresh
+// generation rather than a wait if the guard it holds is the one that would
+// otherwise have had to go.
 package rcu

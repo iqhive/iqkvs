@@ -9,7 +9,7 @@ func (r *Ring[T]) AcquireToken() (*T, uint64) {
 		if tok == 0 {
 			return nil, 0
 		}
-		s := &r.slots[tok&indexMask]
+		s := r.slot(tok & indexMask)
 		if !s.announce() {
 			continue
 		}
@@ -24,6 +24,6 @@ func (r *Ring[T]) AcquireToken() (*T, uint64) {
 // intentionally a single-owner value; the Get path releases it exactly once.
 func (r *Ring[T]) ReleaseToken(tok uint64) {
 	if tok != 0 {
-		r.slots[tok&indexMask].state.Add(dropGuard)
+		r.slot(tok & indexMask).state.Add(dropGuard)
 	}
 }
