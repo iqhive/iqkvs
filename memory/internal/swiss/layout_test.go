@@ -16,6 +16,16 @@ import (
 // and the read path quietly costs two misses instead of one. That is a
 // benchmark regression discovered months later unless it is a test now.
 func TestGroupIsOneCacheLine(t *testing.T) {
+	// GroupBytes feeds IndexBytes, which the bake-off ranks candidates on, and
+	// it is a constant because unsafe is confined to internal/unsafeutil. This
+	// is what keeps the constant honest.
+	if GroupBytes != cacheLine {
+		t.Errorf("GroupBytes is %d and a cache line is %d", GroupBytes, cacheLine)
+	}
+	if got := unsafe.Sizeof(group{}); got != GroupBytes {
+		t.Errorf("a group is %d bytes but GroupBytes says %d; IndexBytes is now wrong",
+			got, GroupBytes)
+	}
 	if got := unsafe.Sizeof(group{}); got != cacheLine {
 		t.Errorf("sizeof(group) = %d, want %d: a probe must touch exactly one cache line", got, cacheLine)
 	}

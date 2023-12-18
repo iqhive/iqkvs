@@ -5,6 +5,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // generation is the payload the tests publish. Every word of it holds the
@@ -164,9 +165,14 @@ func reserveAll[T any](r *Ring[T]) []*Slot[T] {
 	}
 }
 
-// TestRingHoldsExactlyThreeGenerations pins the size of the ring. Three is a
-// design decision with an argument behind it, so a fourth slot or a second one
+// TestRingHoldsExactlyThreeGenerations pins the size a ring starts at. Three is
+// a design decision with an argument behind it, so a fourth slot or a second one
 // should fail a test rather than quietly change the memory a store holds.
+//
+// It asks through TryReserve, which is the question "what has this ring got"
+// rather than "what can it get me": Reserve adds a slot rather than wait for
+// ever, and a ring that answered four here would be one that had grown before
+// anybody starved it.
 func TestRingHoldsExactlyThreeGenerations(t *testing.T) {
 	r := NewRing[generation](nil)
 	if got := len(reserveAll(r)); got != 3 {
@@ -639,6 +645,11 @@ func BenchmarkRingAcquireRelease(b *testing.B) {
 			r.Release(&g)
 			rounds++
 		}
+		// Every generation published here carries the identifier one, so the
+		// sum is the number of rounds. Checking it against the rounds rather
+		// than against zero is what keeps the value from being optimised away
+		// without failing the worker that the runtime handed no iterations to,
+		// which is most of them at the core counts this is worth running at.
 		if seen != rounds {
 			b.Errorf("the loop read %d over %d rounds, want one per round", seen, rounds)
 		}
@@ -662,4 +673,257 @@ func BenchmarkHeapAcquire(b *testing.B) {
 			b.Errorf("the loop read %d over %d rounds, want one per round", seen, rounds)
 		}
 	})
+}
+
+// TestReserveDoesNotWaitForAGuardTheCallerHolds is the liveness property the
+// ring gives its callers, and the defect it was written for is a permanent
+// deadlock rather than a slow test.
+//
+// A table that lets a caller write from inside an iterator's callback holds a
+// guard on the generation being walked while the write reserves a slot. Two
+// such callers pin two generations, the published one is the third, and a
+// Reserve that waited for a free slot waited for a guard that could not be
+// dropped until the write it was blocked on had finished. One of the two
+// goroutines spun rather than blocked, so the runtime never reported the
+// deadlock and the process burned a processor for ever.
+//
+// The interleaving is built here by hand rather than raced for, because the
+// case is exact: two generations held by guards this goroutine owns, the third
+// published, and a reservation asked for by the same goroutine that holds the
+// guards. Reserve runs on its own goroutine only so that the failure is a test
+// that fails rather than a test binary that hangs; a regression leaves that
+// goroutine spinning until the run ends.
+func TestReserveDoesNotWaitForAGuardTheCallerHolds(t *testing.T) {
+	built := 0
+	r := NewRing[generation](func() *generation {
+		built++
+		return new(generation)
+	})
+	var id uint64
+	publish := func() {
+		s := r.Reserve()
+		id++
+		fill(s.Value(), id)
+		r.Retire(r.Publish(s))
+	}
+
+	// Two guards on two different generations, both held by this goroutine, and
+	// a third generation published: every slot the ring has is spoken for.
+	publish()
+	var first, second Guard
+	if v := r.Acquire(&first); v == nil || v.id != 1 {
+		t.Fatalf("Acquire returned %v, want the first generation", v)
+	}
+	publish()
+	if v := r.Acquire(&second); v == nil || v.id != 2 {
+		t.Fatalf("Acquire returned %v, want the second generation", v)
+	}
+	publish()
+	if _, ok := r.TryReserve(); ok {
+		t.Fatal("the ring had a free slot, so this test is no longer setting up the case it describes")
+	}
+
+	reserved := make(chan *Slot[generation], 1)
+	go func() { reserved <- r.Reserve() }()
+
+	var s *Slot[generation]
+	select {
+	case s = <-reserved:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Reserve never returned while the caller held the guards it was waiting for")
+	}
+	if s.index < Slots {
+		t.Errorf("Reserve returned slot %d, which is one of the three that were all in use", s.index)
+	}
+	if built != Slots+1 {
+		t.Errorf("the ring built %d payloads, want the %d it starts with and one for the slot it added", built, Slots+1)
+	}
+
+	// The slot it added has to be a slot like any other, or the ring has bought
+	// its liveness with a generation readers cannot reach.
+	fill(s.Value(), 99)
+	r.Retire(r.Publish(s))
+	var reader Guard
+	if v := r.Acquire(&reader); v == nil || v.id != 99 {
+		t.Fatalf("Acquire returned %v after the added slot was published, want generation 99", v)
+	}
+	r.Release(&reader)
+
+	// And once the guards go, the ring recycles what it has rather than growing
+	// again, or a table that was starved once would allocate for ever after.
+	r.Release(&first)
+	r.Release(&second)
+	warm := built
+
+	for remaining4 := 20; remaining4 > 0; remaining4-- {
+
+		publish()
+
+	}
+
+	if built != warm {
+		t.Errorf("the ring built %d more payloads after the starvation ended, want none", built-warm)
+	}
+}
+
+// TestReserveWaitsBeforeItGrows is the other half of the bound. Growing on the
+// first refusal would add a slot for every reader that happened to overlap a
+// publication, which is a whole generation's storage bought to save a few
+// microseconds, so Reserve offers the processor to somebody else first and only
+// allocates if the generations are still held afterwards.
+//
+// It runs on one processor on purpose. The property is about what a writer does
+// while another goroutine is about to release a guard, and on a machine with
+// spare processors the release lands before the writer has yielded even once,
+// which proves nothing. With one processor the yield is what hands the release
+// its turn, so a Reserve that had stopped yielding would allocate here.
+func TestReserveWaitsBeforeItGrows(t *testing.T) {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+
+	built := 0
+	r := NewRing[generation](func() *generation {
+		built++
+		return new(generation)
+	})
+	var id uint64
+	publish := func() {
+		s := r.Reserve()
+		id++
+		fill(s.Value(), id)
+		r.Retire(r.Publish(s))
+	}
+
+	// Two guards held and the third generation published, which is the state
+	// that refuses a reservation.
+	publish()
+	var first, second Guard
+	if v := r.Acquire(&first); v == nil || v.id != 1 {
+		t.Fatalf("Acquire returned %v, want the first generation", v)
+	}
+	publish()
+	if v := r.Acquire(&second); v == nil || v.id != 2 {
+		t.Fatalf("Acquire returned %v, want the second generation", v)
+	}
+	publish()
+
+	// A guard may be acquired on one goroutine and released on another, which
+	// is what lets the releaser stand in for a reader that is about to finish.
+	var wg sync.WaitGroup
+	task := publish
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		task()
+	}()
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		r.Release(&first)
+		r.Release(&second)
+	}()
+	wg.Wait()
+
+	if built != Slots {
+		t.Errorf("the ring built %d payloads, want the %d it starts with: a reader that let go while the writer was yielding cost a whole generation", built, Slots)
+	}
+}
+
+// TestASlotTheRingAddedIsAsSafeAsTheOnesItStartedWith runs the package's own
+// central property against a ring that has been starved into growing. The
+// slots a ring adds are reached through a different lookup from the three it
+// was built with, so a reader that resolved a token to the wrong slot would
+// walk a generation the writer was rebuilding, and only a test that recycles a
+// grown slot underneath live readers can catch it.
+//
+// The starvation is arranged rather than raced for: this goroutine holds two
+// generations, a third is published, and the writer's first reservation
+// therefore has to add a slot. From then on the writer alternates between the
+// added slot and the one it retires, so every reader in the test is acquiring
+// through the added slot half the time.
+func TestASlotTheRingAddedIsAsSafeAsTheOnesItStartedWith(t *testing.T) {
+	const publications = 1000
+	readers := max(2, runtime.GOMAXPROCS(0))
+
+	built := 0
+	r := NewRing[generation](func() *generation {
+		built++
+		return new(generation)
+	})
+	var id uint64
+	publish := func() {
+		s := r.Reserve()
+		id++
+		fill(s.Value(), id)
+		r.Retire(r.Publish(s))
+	}
+
+	publish()
+	var first, second Guard
+	r.Acquire(&first)
+	publish()
+	r.Acquire(&second)
+	publish()
+	if _, ok := r.TryReserve(); ok {
+		t.Fatal("the ring had a free slot, so the writer below will not have to grow it")
+	}
+
+	var stop atomic.Bool
+	var wg sync.WaitGroup
+
+	for remaining5 := readers; remaining5 > 0; remaining5-- {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			var g Guard
+			for !stop.Load() {
+				v := r.Acquire(&g)
+				if v == nil {
+					r.Release(&g)
+					runtime.Gosched()
+					continue
+				}
+				held := v.id
+				for i, cell := range v.cells {
+					if cell != held {
+						t.Errorf("generation %d was reused under a guard, cell %d holds %d", held, i, cell)
+						break
+					}
+				}
+				r.Release(&g)
+			}
+		}()
+
+	}
+
+	for remaining6 := publications; remaining6 > 0; remaining6-- {
+
+		publish()
+
+	}
+
+	stop.Store(true)
+	wg.Wait()
+	r.Release(&first)
+	r.Release(&second)
+
+	if built <= Slots {
+		t.Fatalf("the ring built %d payloads, so it never grew and this test measured the three slots it starts with", built)
+	}
+
+	// Growth has to converge, or a ring under load would allocate a generation
+	// per publication for ever and the recycling would be worth nothing. With
+	// the readers gone there is nothing left to starve it, so what it grew to
+	// is what it keeps.
+	grown := built
+
+	for remaining7 := publications; remaining7 > 0; remaining7-- {
+
+		publish()
+
+	}
+
+	if built != grown {
+		t.Errorf("a quiet ring built %d further payloads after it had grown to %d, want none", built-grown, grown)
+	}
+	t.Logf("one writer and %d readers grew the ring from %d generations to %d", readers, Slots, grown)
 }

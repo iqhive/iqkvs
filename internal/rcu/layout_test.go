@@ -38,16 +38,6 @@ func TestGuardIsOneCacheLine(t *testing.T) {
 // payload would set the distance between two state words by the size of a
 // table, which is exactly the sort of accident this test catches.
 func TestSlotHeaderIsOneCacheLine(t *testing.T) {
-	// The packing this pins is a property of the 64-bit builds these engines are
-	// tuned for. On a 32-bit target a uint64 aligns to four bytes and a pointer
-	// is four bytes wide, so the sizes, offsets and alignments differ by
-	// construction, and asserting the 64-bit numbers there would be testing the
-	// compiler rather than this code. The library must still build and pass on
-	// those targets, which is what the cross-build job checks.
-	if strconv.IntSize != 64 {
-		t.Skip("the layout is pinned for 64-bit builds")
-	}
-
 	var (
 		small Slot[uint64]
 		large Slot[[9]string]
@@ -84,16 +74,6 @@ func TestSlotHeaderIsOneCacheLine(t *testing.T) {
 // inside them were spaced, and every hot word in those rings would share its
 // line with the tail of whatever object came before it.
 func TestNoTwoHotWordsOfARingShareACacheLine(t *testing.T) {
-	// The packing this pins is a property of the 64-bit builds these engines are
-	// tuned for. On a 32-bit target a uint64 aligns to four bytes and a pointer
-	// is four bytes wide, so the sizes, offsets and alignments differ by
-	// construction, and asserting the 64-bit numbers there would be testing the
-	// compiler rather than this code. The library must still build and pass on
-	// those targets, which is what the cross-build job checks.
-	if strconv.IntSize != 64 {
-		t.Skip("the layout is pinned for 64-bit builds")
-	}
-
 	if CacheLine != 64 {
 		t.Fatalf("the padding is sized for a %d byte cache line, want 64", CacheLine)
 	}
@@ -123,6 +103,14 @@ func TestNoTwoHotWordsOfARingShareACacheLine(t *testing.T) {
 			lines[line] = name
 		}
 		claim(unsafe.Pointer(&r.published), "the published token")
+		// The table of slots the ring had to add shares the published token's
+		// line on purpose. A reader loads it only for a token that names one of
+		// those slots, and it has just loaded that token from this line, so the
+		// load is free; a line of its own would be a line the reader has to
+		// fetch and one fewer for anything else.
+		if uintptr(unsafe.Pointer(&r.extra))/CacheLine != uintptr(unsafe.Pointer(&r.published))/CacheLine {
+			t.Fatalf("the table of added slots is on its own cache line, so a reader that follows a token into one of them fetches a second line")
+		}
 		for i := range r.slots {
 			i := i
 			{

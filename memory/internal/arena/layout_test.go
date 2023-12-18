@@ -2,7 +2,6 @@ package arena
 
 import (
 	"reflect"
-	"strconv"
 	"testing"
 	"unsafe"
 
@@ -16,16 +15,6 @@ const cacheLine = 64
 // give back the twenty-four bytes per entry the packing was there to save,
 // silently, at the next field somebody added.
 func TestRefIsOneWord(t *testing.T) {
-	// The packing this pins is a property of the 64-bit builds these engines are
-	// tuned for. On a 32-bit target a uint64 aligns to four bytes and a pointer
-	// is four bytes wide, so the sizes, offsets and alignments differ by
-	// construction, and asserting the 64-bit numbers there would be testing the
-	// compiler rather than this code. The library must still build and pass on
-	// those targets, which is what the cross-build job checks.
-	if strconv.IntSize != 64 {
-		t.Skip("the layout is pinned for 64-bit builds")
-	}
-
 	if got := unsafe.Sizeof(Ref(0)); got != 8 {
 		t.Errorf("a Ref is %d bytes, want 8", got)
 	}
@@ -40,16 +29,6 @@ func TestRefIsOneWord(t *testing.T) {
 // would show up as a slower benchmark months later rather than as a failure
 // now.
 func TestEntryLayout(t *testing.T) {
-	// The packing this pins is a property of the 64-bit builds these engines are
-	// tuned for. On a 32-bit target a uint64 aligns to four bytes and a pointer
-	// is four bytes wide, so the sizes, offsets and alignments differ by
-	// construction, and asserting the 64-bit numbers there would be testing the
-	// compiler rather than this code. The library must still build and pass on
-	// those targets, which is what the cross-build job checks.
-	if strconv.IntSize != 64 {
-		t.Skip("the layout is pinned for 64-bit builds")
-	}
-
 	var e Entry
 	if got := unsafe.Sizeof(e); got != 32 {
 		t.Errorf("an Entry is %d bytes, want 32", got)
