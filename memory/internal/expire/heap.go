@@ -1,7 +1,5 @@
 package expire
 
-import "container/heap"
-
 // heapEntry is one deadline in the heap.
 //
 // The sequence number is what makes lazy deletion work without a search. An
@@ -175,25 +173,59 @@ func before(a, b heapEntry) bool {
 	return a.seq < b.seq
 }
 
-type deadlineQueue []heapEntry
-
-func (q deadlineQueue) Len() int           { return len(q) }
-func (q deadlineQueue) Less(i, j int) bool { return before(q[i], q[j]) }
-func (q deadlineQueue) Swap(i, j int)      { q[i], q[j] = q[j], q[i] }
-
-func (q *deadlineQueue) Push(value any) {
-	*q = append(*q, value.(heapEntry))
+func (h *Heap) push(e heapEntry) {
+	h.entries = append(h.entries, e)
+	h.up(len(h.entries) - 1)
 }
 
-func (q *deadlineQueue) Pop() any {
-	entries := *q
-	last := len(entries) - 1
-	entry := entries[last]
-	entries[last] = heapEntry{}
-	*q = entries[:last]
-	return entry
+// pop removes the root.
+//
+// It returns nothing because both callers have already read the root they are
+// about to remove: the drain loop needs the entry to decide whether it is live,
+// and the loop that lifts dead entries off the root needs only to know that it
+// is not.
+func (h *Heap) pop() {
+	last := len(h.entries) - 1
+	h.entries[0] = h.entries[last]
+	h.entries[last] = heapEntry{}
+	h.entries = h.entries[:last]
+	if last > 0 {
+		h.down(0)
+	}
 }
 
-func (h *Heap) push(entry heapEntry) { heap.Push((*deadlineQueue)(&h.entries), entry) }
-func (h *Heap) pop()                 { heap.Pop((*deadlineQueue)(&h.entries)) }
-func (h *Heap) heapify()             { heap.Init((*deadlineQueue)(&h.entries)) }
+func (h *Heap) heapify() {
+	for i := len(h.entries)/2 - 1; i >= 0; i-- {
+		h.down(i)
+	}
+}
+
+func (h *Heap) up(i int) {
+	for i > 0 {
+		parent := (i - 1) / 2
+		if !before(h.entries[i], h.entries[parent]) {
+			return
+		}
+		h.entries[i], h.entries[parent] = h.entries[parent], h.entries[i]
+		i = parent
+	}
+}
+
+func (h *Heap) down(i int) {
+	n := len(h.entries)
+	for {
+		left := 2*i + 1
+		if left >= n {
+			return
+		}
+		smallest := left
+		if right := left + 1; right < n && before(h.entries[right], h.entries[left]) {
+			smallest = right
+		}
+		if !before(h.entries[smallest], h.entries[i]) {
+			return
+		}
+		h.entries[i], h.entries[smallest] = h.entries[smallest], h.entries[i]
+		i = smallest
+	}
+}
