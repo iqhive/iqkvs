@@ -38,6 +38,26 @@ type segment interface {
 	// len returns the number of entries, including any that have expired but
 	// have not yet been swept.
 	len() int
+	// indexBytes returns what this segment's own index costs, which for a
+	// swiss table is its control groups and its slot array and for a Go map is
+	// unknowable from outside.
+	//
+	// It exists because Stats.IndexBytes was reporting only the directory's
+	// pointer array, which for the swiss segments is under two per cent of the
+	// index: measured on two hundred thousand entries the real figure was
+	// sixty-four times what was reported. A column that means one thing for one
+	// candidate and another for the next cannot rank them.
+	indexBytes() int64
+	// gcPointers returns how many words the collector traces to walk this
+	// segment's own structure, not counting the entries in it and not counting
+	// the directory's reference to it.
+	//
+	// It is on the interface because it is the only garbage-collector
+	// difference between RM-C and RM-D, and everything else about the two is
+	// deliberately the same code. A number kept in the shared table instead
+	// would be the same number for both by construction, which is exactly the
+	// mistake this method exists to make impossible.
+	gcPointers() int
 	// clone returns an independent copy, which is what a write publishes.
 	clone() segment
 }
@@ -64,6 +84,24 @@ func (m mapSeg) put(_ uint64, key string, r engine.Record) { m[key] = r }
 func (m mapSeg) del(_ uint64, key string) { delete(m, key) }
 
 func (m mapSeg) len() int { return len(m) }
+
+// indexBytes returns zero, because a Go map does not say what its buckets cost
+// and guessing would put an invented number in a column the bake-off ranks on.
+//
+// The consequence is that the two segment types report different things here,
+// which the field's documentation states: the swiss figure is its real index,
+// the map figure is the directory alone. Comparing the two on this column
+// compares what is knowable, not what is there.
+func (m mapSeg) indexBytes() int64 { return 0 }
+
+// gcPointers returns zero for the same reason indexBytes does: a Go map's
+// header belongs to the runtime, its shape has changed between releases, and a
+// count invented here would be a guess in a column the bake-off ranks on. The
+// entries the map holds are counted per entry rather than here.
+//
+// The map segment therefore reports the directory's reference alone, so the
+// gap this trait shows between RM-D and RM-C is a lower bound on the real one.
+func (m mapSeg) gcPointers() int { return 0 }
 
 func (m mapSeg) rang(fn func(string, engine.Record) bool) bool {
 	for k, r := range m {
@@ -98,6 +136,17 @@ func (s swissSeg) put(h uint64, key string, r engine.Record) { s.tbl.Put(h, key,
 func (s swissSeg) del(h uint64, key string) { s.tbl.Delete(h, key) }
 
 func (s swissSeg) len() int { return s.tbl.Len() }
+
+// indexBytes returns the segment's control groups, which are the bulk of what
+// a swiss table costs beyond its records.
+func (s swissSeg) indexBytes() int64 { return s.tbl.IndexBytes() }
+
+// gcPointers returns the two slice headers a swiss table holds, its groups and
+// its entries, which the collector must trace on top of the directory's
+// reference to the segment. The control groups themselves hold no pointers, so
+// the index this segment type adds is invisible to the collector and does not
+// offset the two.
+func (s swissSeg) gcPointers() int { return 2 }
 
 func (s swissSeg) rang(fn func(string, engine.Record) bool) bool {
 	complete := true

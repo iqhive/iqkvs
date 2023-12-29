@@ -98,8 +98,10 @@ type shard struct {
 	publications atomic.Uint64
 
 	// allocations counts the generations this shard has ever allocated. It
-	// stops at three once every slot has been used, and a number that keeps
-	// climbing means the ring is being starved by readers.
+	// stops at three once every slot has been used and rises past three only
+	// when a reader held a generation long enough that a writer added one
+	// rather than go on waiting, so a number above three is the record of how
+	// far this shard was starved.
 	allocations atomic.Uint64
 }
 
@@ -180,9 +182,13 @@ func (t *Table) Get(h uint64, key string, now int64) (engine.Record, bool) {
 // allocates nothing, and refilling it costs one insertion per live entry where
 // RM-B's clone costs a bulk copy of the table.
 //
-// It may wait, and only here: the ring has no free slot while two superseded
+// It may pause, and only here: the ring has no free slot while two superseded
 // generations are still held by readers. The caller holds the shard's writer
-// lock throughout, so a reader that stalls here stalls this shard's writers.
+// lock throughout, so a reader that stalls here stalls this shard's writers for
+// as long as the pause lasts. The pause is bounded, and the ring allocates a
+// further generation rather than wait any longer, which is what lets a caller
+// write from inside a Range callback: the guard that callback holds may be the
+// very one the reservation would otherwise be waiting for.
 func (s *shard) reserve() (*rcu.Slot[generation], *generation) {
 	slot := s.ring.Reserve()
 	p := slot.Value()
@@ -217,7 +223,14 @@ func (t *Table) Update(h uint64, key string, now int64, fn engine.UpdateFunc) (e
 	defer s.mu.Unlock()
 
 	current := s.current()
-	cur, found := current[key]
+	// Two views of the same entry. One whose expiry has passed and which no
+	// sweep has reached is absent to every operation and is still occupying
+	// space: prev and present are what is physically there and drive the
+	// removal and the accounting, cur and found are what an operation sees and
+	// drive the callback and the result. Collapsing them counts a key twice on
+	// every overwrite of an expired entry and skips the deletion of one.
+	prev, present := current[key]
+	cur, found := prev, present
 	if found && cur.Expired(now) {
 		// An expired entry is absent as far as any operation is concerned, even
 		// though it is still occupying space.
@@ -241,17 +254,17 @@ func (t *Table) Update(h uint64, key string, now int64, fn engine.UpdateFunc) (e
 		p.entries[key] = next
 		res.Next = next
 
-		delta := int64(len(next.Val)) - int64(len(cur.Val))
-		if !found {
+		delta := int64(len(next.Val)) - int64(len(prev.Val))
+		if !present {
 			delta += int64(len(key))
 		}
 		s.bytes.Add(delta)
 		s.widenExpiry(next.Exp)
 
 	case engine.ActionDelete:
-		if found {
+		if present {
 			delete(p.entries, key)
-			s.bytes.Add(-int64(len(key) + len(cur.Val)))
+			s.bytes.Add(-int64(len(key) + len(prev.Val)))
 		}
 
 	case engine.ActionNone:
@@ -332,18 +345,21 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	}()
 
 	type planned struct {
-		key    string
-		s      *shard
-		cur    engine.Record
-		found  bool
-		next   engine.Record
-		action engine.Action
+		key     string
+		s       *shard
+		cur     engine.Record
+		found   bool
+		prev    engine.Record
+		present bool
+		next    engine.Record
+		action  engine.Action
 	}
 	plan := make([]planned, len(keys))
 
 	for i, k := range keys {
 		s := t.shardFor(hs[i])
-		cur, found := s.current()[k]
+		prev, present := s.current()[k]
+		cur, found := prev, present
 		if found && cur.Expired(now) {
 			cur, found = engine.Record{}, false
 		}
@@ -358,8 +374,10 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 				switch plan[j].action {
 				case engine.ActionSet:
 					cur, found = plan[j].next, true
+					prev, present = plan[j].next, true
 				case engine.ActionDelete:
 					cur, found = engine.Record{}, false
+					prev, present = engine.Record{}, false
 				case engine.ActionNone:
 				}
 			}
@@ -370,7 +388,7 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 		if err != nil {
 			return results, err
 		}
-		plan[i] = planned{key: k, s: s, cur: cur, found: found, next: next, action: action}
+		plan[i] = planned{key: k, s: s, cur: cur, found: found, prev: prev, present: present, next: next, action: action}
 	}
 
 	// One reserved generation per touched shard, however many keys land in it.
@@ -401,16 +419,16 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 				p.next.Ver = p.s.rev.Add(1)
 				m.entries[p.key] = p.next
 				results[i].Next = p.next
-				delta := int64(len(p.next.Val)) - int64(len(p.cur.Val))
-				if !p.found {
+				delta := int64(len(p.next.Val)) - int64(len(p.prev.Val))
+				if !p.present {
 					delta += int64(len(p.key))
 				}
 				p.s.bytes.Add(delta)
 				p.s.widenExpiry(p.next.Exp)
 			case engine.ActionDelete:
-				if p.found {
+				if p.present {
 					delete(m.entries, p.key)
-					p.s.bytes.Add(-int64(len(p.key) + len(p.cur.Val)))
+					p.s.bytes.Add(-int64(len(p.key) + len(p.prev.Val)))
 				}
 			case engine.ActionNone:
 			}
@@ -443,7 +461,10 @@ func (t *Table) lockOrder(hs []uint64) []int {
 //
 // The guard is held across a whole shard, including the caller's callback,
 // because the map being walked is storage the ring may hand back to a writer.
-// A callback that blocks therefore pins a generation for as long as it blocks.
+// A callback that blocks therefore pins a generation for as long as it blocks,
+// and a callback that writes asks for a generation while holding one. The
+// second of those is safe because the ring allocates rather than wait for a
+// guard indefinitely; it costs a generation's storage rather than a deadlock.
 func (t *Table) Range(now int64, fn func(string, engine.Record) bool) {
 	var g rcu.Guard
 	for i := range t.shards {
@@ -616,7 +637,10 @@ func (t *Table) Traits() engine.Traits {
 		RangeIsConsistent: false,
 		// Two pointers an entry, in three generations that are all permanently
 		// reachable from the slot array, so the collector marks about six per
-		// live entry on every cycle.
+		// live entry on every cycle. Six is the figure for a ring nobody
+		// starves; a shard whose readers held generations long enough for the
+		// ring to add one pays for that one too, and GenerationsAllocated is
+		// where that shows.
 		//
 		// The earlier figure here was RM-B's two, on the reasoning that
 		// recycling changes how often entries are created rather than what
@@ -678,17 +702,17 @@ func (t *Table) Stats(dst *iqkvs.Stats) {
 // GenerationsAllocated returns how many generation payloads this table has
 // allocated since it was created.
 //
-// It reaches three per shard and stops there, because the ring fills each
-// slot's payload once and never clears it. That makes it a check that the
-// ring was wired up at all, and nothing more.
+// Three per shard is the warm figure and the floor: the ring fills each of its
+// three slots once and recycles them from then on. It climbs past that only
+// when a writer found every slot in a shard's ring still held after it had
+// yielded its turn several times over, and added a generation rather than wait
+// for a reader that might never let go. So a number that keeps climbing is
+// exactly what its name suggests, readers holding generations long enough to
+// starve the ring, and the storage that starvation cost is the difference
+// between this number and three per shard.
 //
-// It is not the diagnostic its earlier documentation claimed. A number that
-// keeps climbing was said to mean readers were starving the ring; the number
-// cannot climb, and a writer that finds no free slot blocks rather than
-// allocating, so starvation is precisely the case where this stays flat while
-// the writers hang. Read SupersededTablesLive and the write latency for that,
-// not this. Whether a publication allocates is measured by
-// TestAPublicationAllocatesNothing, which counts allocations directly.
+// It says nothing about whether an ordinary publication allocates, which is a
+// different claim and is measured directly by TestAPublicationAllocatesNothing.
 func (t *Table) GenerationsAllocated() uint64 {
 	var n uint64
 	for i := range t.shards {

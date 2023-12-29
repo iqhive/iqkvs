@@ -105,6 +105,32 @@ const cacheLine = 64
 // is a type word and a data word on every 64-bit machine this module supports.
 const segmentRefBytes = 16
 
+// segmentRefPointers is what one directory entry costs the collector.
+//
+// It is two rather than one because a directory entry is an interface value,
+// and the collector traces the type word as well as the data word. Reporting
+// one was the first half of a trait that made RM-C and RM-D look identical to
+// the collector when the difference between them is the only reason the pairing
+// exists.
+const segmentRefPointers = segmentRefBytes / 8
+
+// entryPointers is what the collector traces per stored entry, in either
+// segment type: the key's data pointer and the stored value's.
+const entryPointers = 2
+
+// meanOccupancyShare is the share of the configured segment size a segment
+// actually holds once a shard has been filled.
+//
+// A per-segment cost has to be divided by what a segment holds, not by what it
+// is configured to hold, and those are not the same number here. The directory
+// doubles when the mean occupancy passes SegmentSize, so occupancy sweeps from
+// half of SegmentSize just after a doubling to all of it just before the next,
+// and three quarters is the mean of that sweep. Dividing by SegmentSize itself
+// would quote the fullest instant of the cycle as the steady state and
+// understate the per-segment term by a third.
+// TestSegmentsHoldTheShareTheTraitAmortisesOver fills a table and measures it.
+const meanOccupancyShare = 0.75
+
 // maxSegmentSize bounds the configured segment occupancy.
 //
 // A segment this large is already the whole cost of a write, so a directory of
@@ -222,7 +248,14 @@ type Table struct {
 	segSize int
 	// initial is the segment count a shard starts with and returns to on Clear.
 	initial int
-	name    string
+	// segPointers is how many words the collector traces per segment: the
+	// directory's interface value, plus whatever the segment type's own
+	// structure adds on top of it. It is asked of the segment type at
+	// construction rather than assumed equal for both, because it is the only
+	// garbage-collector difference between RM-C and RM-D and therefore the one
+	// number in Traits that must not be shared by the shared code.
+	segPointers int
+	name        string
 }
 
 // New returns a directory table whose segments are plain Go maps, which is RM-D.
@@ -261,7 +294,12 @@ func newTable(cfg Config, name string, newSeg func(int) segment) *Table {
 		hasher:  h,
 		newSeg:  newSeg,
 		segSize: segSize,
-		name:    name,
+		// One throwaway segment, built once here, so that the collector cost of
+		// a segment comes from the segment type rather than from a number
+		// copied into this file. Nothing on the read or the write path reads
+		// this field.
+		segPointers: segmentRefPointers + newSeg(0).gcPointers(),
+		name:        name,
 	}
 	perShard := 0
 	if cfg.ExpectedEntries > 0 {
@@ -820,11 +858,18 @@ func (t *Table) Traits() engine.Traits {
 		// shard but not across them, and a caller can only rely on the weaker
 		// of the two.
 		RangeIsConsistent: false,
-		// Two per entry, the key's data pointer and the value's, in either
-		// segment type. The directory adds one traced pointer per segment,
-		// which the mean occupancy amortises over the entries in it, and that
-		// term is what a directory this fine costs the collector over RM-B.
-		GCPointersPerEntry: 2 + 1/float64(t.segSize),
+		// Two per entry, the key's data pointer and the stored value's, in
+		// either segment type. The per-segment term on top of that is what a
+		// directory this fine costs the collector over RM-B, and it is where
+		// the two candidates part company: the directory holds an interface
+		// value per segment, which the collector traces as two words, and a
+		// swiss segment reaches a table whose group and entry slice headers are
+		// two further heap pointers, where a map segment reaches nothing this
+		// package can count. Reporting one word per segment for both erased
+		// that difference, which is the difference the pairing exists to
+		// measure. TestGCPointersPerEntryIsCountedFromTheStructure counts every
+		// term of this from the types.
+		GCPointersPerEntry: entryPointers + float64(t.segPointers)/(meanOccupancyShare*float64(t.segSize)),
 	}
 }
 
@@ -840,7 +885,17 @@ func (t *Table) Stats(dst *iqkvs.Stats) {
 		{
 			publications += t.shards[i].publications.Load()
 			resizes += t.shards[i].resizes.Load()
-			index += int64(len(t.shards[i].dir.Load().segs)) * segmentRefBytes
+			// The directory's own pointer array, and then what each segment's index
+			// costs on top of it. Reporting the directory alone made this column
+			// mean one thing for the swiss segments and another for RM-K: measured
+			// on two hundred thousand entries the swiss control groups were
+			// sixty-four times what the directory was, so the number a candidate
+			// was ranked on omitted almost all of its index.
+			d := t.shards[i].dir.Load()
+			index += int64(len(d.segs)) * segmentRefBytes
+			for _, seg := range d.segs {
+				index += seg.indexBytes()
+			}
 		}
 	}
 	dst.Publications = publications
@@ -852,8 +907,14 @@ func (t *Table) Stats(dst *iqkvs.Stats) {
 	// shard. It is reported because it is the only unbounded write in this
 	// engine and the only thing that can explain a latency outlier.
 	dst.Resizes = resizes
-	// The directory is this design's own memory, and it is the term that grows
-	// until it dominates the write cost, so it is worth being able to watch.
+	// The directory plus the segments' own indexes. The directory is the term
+	// that grows until it dominates the write cost, so it is worth watching on
+	// its own, but a column called IndexBytes has to be the index or it cannot
+	// be compared with another engine's.
+	//
+	// A map segment contributes nothing, because a Go map does not say what
+	// its buckets cost. So the two segment types report different things here
+	// and the difference is knowability rather than size.
 	dst.IndexBytes = index
 	dst.GCPointersPerEntry = t.Traits().GCPointersPerEntry
 }

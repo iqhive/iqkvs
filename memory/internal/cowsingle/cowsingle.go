@@ -182,7 +182,14 @@ func (t *Table) Update(_ uint64, key string, now int64, fn engine.UpdateFunc) (e
 
 	current := *t.entries.Load()
 
-	cur, found := current[key]
+	// Two views of the same entry. One whose expiry has passed and which no
+	// sweep has reached is absent to every operation and is still occupying
+	// space: prev and present are what is physically there and drive the
+	// removal and the accounting, cur and found are what an operation sees and
+	// drive the callback and the result. Collapsing them counts a key twice on
+	// every overwrite of an expired entry and skips the deletion of one.
+	prev, present := current[key]
+	cur, found := prev, present
 	if found && cur.Expired(now) {
 		// An expired entry is absent as far as any operation is concerned, even
 		// though it is still occupying space.
@@ -210,17 +217,17 @@ func (t *Table) Update(_ uint64, key string, now int64, fn engine.UpdateFunc) (e
 		updated[key] = next
 		res.Next = next
 
-		delta := int64(len(next.Val)) - int64(len(cur.Val))
-		if !found {
+		delta := int64(len(next.Val)) - int64(len(prev.Val))
+		if !present {
 			delta += int64(len(key))
 		}
 		t.bytes.Add(delta)
 		t.noteExpiry(next.Exp)
 
 	case engine.ActionDelete:
-		if found {
+		if present {
 			delete(updated, key)
-			t.bytes.Add(-int64(len(key) + len(cur.Val)))
+			t.bytes.Add(-int64(len(key) + len(prev.Val)))
 		}
 
 	case engine.ActionNone:
@@ -232,11 +239,17 @@ func (t *Table) Update(_ uint64, key string, now int64, fn engine.UpdateFunc) (e
 
 // planned is one decided but not yet applied change within a batch.
 type planned struct {
-	key    string
-	cur    engine.Record
-	found  bool
-	next   engine.Record
-	action engine.Action
+	key string
+	// cur and found are what the callback saw; prev and present are what is
+	// physically there. They differ for an entry whose expiry has passed and
+	// which no sweep has reached, and the accounting and the removal must use
+	// the physical pair.
+	cur     engine.Record
+	found   bool
+	prev    engine.Record
+	present bool
+	next    engine.Record
+	action  engine.Action
 }
 
 // UpdateMany applies fn to several keys.
@@ -263,7 +276,8 @@ func (t *Table) UpdateMany(_ []uint64, keys []string, now int64, fn func(int, en
 	plan := make([]planned, 0, len(keys))
 	var failure error
 	for i, k := range keys {
-		cur, found := current[k]
+		prev, present := current[k]
+		cur, found := prev, present
 		if found && cur.Expired(now) {
 			cur, found = engine.Record{}, false
 		}
@@ -287,7 +301,7 @@ func (t *Table) UpdateMany(_ []uint64, keys []string, now int64, fn func(int, en
 			failure = err
 			break
 		}
-		plan = append(plan, planned{key: k, cur: cur, found: found, next: next, action: action})
+		plan = append(plan, planned{key: k, cur: cur, found: found, prev: prev, present: present, next: next, action: action})
 	}
 
 	if failure != nil && atomicBatch {
@@ -321,17 +335,17 @@ func (t *Table) UpdateMany(_ []uint64, keys []string, now int64, fn func(int, en
 				updated[p.key] = p.next
 				results[i].Next = p.next
 
-				delta := int64(len(p.next.Val)) - int64(len(p.cur.Val))
-				if !p.found {
+				delta := int64(len(p.next.Val)) - int64(len(p.prev.Val))
+				if !p.present {
 					delta += int64(len(p.key))
 				}
 				t.bytes.Add(delta)
 				t.noteExpiry(p.next.Exp)
 
 			case engine.ActionDelete:
-				if p.found {
+				if p.present {
 					delete(updated, p.key)
-					t.bytes.Add(-int64(len(p.key) + len(p.cur.Val)))
+					t.bytes.Add(-int64(len(p.key) + len(p.prev.Val)))
 				}
 
 			case engine.ActionNone:

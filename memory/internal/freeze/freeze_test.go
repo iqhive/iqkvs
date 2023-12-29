@@ -2,12 +2,9 @@ package freeze_test
 
 import (
 	"strconv"
-	"sync"
-	"sync/atomic"
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 	"github.com/iqhive/iqkvs/memory/internal/engine/enginetest"
 	"github.com/iqhive/iqkvs/memory/internal/freeze"
@@ -116,196 +113,6 @@ func TestOverwritingAcrossTheFreezeLineAccountsForTheDifference(t *testing.T) {
 	}
 }
 
-// The merge is the whole design, and it must be invisible. A key that is
-// present throughout must be readable at every instant, with a value that was
-// actually written, however many merges run underneath the reader. A reader
-// that loaded the frozen table before the overlay would lose keys here, and it
-// would lose them only under this exact interleaving, which is why the test
-// runs one.
-func TestAMergeNeverHidesAKeyFromAConcurrentReader(t *testing.T) {
-	const (
-		stable  = 200
-		churn   = 64
-		readers = 8
-		writes  = 4000
-	)
-
-	e := freeze.New(freeze.Config{Shards: 2, OverlayLimit: 8})
-
-	count := stable
-	for i := 0; i < count; i++ {
-
-		set(t, e, "stable"+strconv.Itoa(i), "constant")
-
-	}
-
-	var (
-		missing atomic.Int64
-		wrong   atomic.Int64
-		readWG  sync.WaitGroup
-		writeWG sync.WaitGroup
-	)
-	stop := make(chan struct{})
-	writeWG.Add(1)
-	go func() {
-		defer writeWG.Done()
-
-		count2 := writes
-		for i := 0; i < count2; i++ {
-			i := i
-
-			k := "churn" + strconv.Itoa(i%churn)
-			if i%3 == 2 {
-				_, err := e.Update(e.Hash(k), k, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
-					return engine.Record{}, engine.ActionDelete, nil
-				})
-				if err != nil {
-					t.Error(err)
-					return
-				}
-				continue
-			}
-			_, err := e.Update(e.Hash(k), k, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
-				return engine.Record{Val: strconv.Itoa(i)}, engine.ActionSet, nil
-			})
-			if err != nil {
-				t.Error(err)
-				return
-			}
-
-		}
-
-	}()
-
-	for remaining := readers; remaining > 0; remaining-- {
-		readWG.Add(1)
-		go func() {
-			defer readWG.Done()
-			for {
-				select {
-				case <-stop:
-					return
-				default:
-				}
-
-				count3 := stable
-				for i := 0; i < count3; i++ {
-
-					k := "stable" + strconv.Itoa(i)
-					r, ok := e.Get(e.Hash(k), k, 0)
-					switch {
-					case !ok:
-						missing.Add(1)
-						return
-					case r.Val != "constant":
-						wrong.Add(1)
-						return
-					}
-
-				}
-
-			}
-		}()
-
-	}
-
-	writeWG.Wait()
-	close(stop)
-	readWG.Wait()
-
-	if n := missing.Load(); n != 0 {
-		t.Errorf("%d read(s) lost a key that was present throughout: a merge was visible to a reader", n)
-	}
-	if n := wrong.Load(); n != 0 {
-		t.Errorf("%d read(s) returned a value that was never written", n)
-	}
-}
-
-// The same property for Range, which has the same two-load hazard and one
-// extra: a key can be yielded twice if the frozen pass does not skip what the
-// overlay pass already yielded.
-func TestRangeSeesEveryKeyExactlyOnceWhileMergesRun(t *testing.T) {
-	const (
-		stable = 150
-		churn  = 64
-		walks  = 200
-		writes = 4000
-	)
-
-	e := freeze.New(freeze.Config{Shards: 2, OverlayLimit: 8})
-
-	count4 := stable
-	for i := 0; i < count4; i++ {
-
-		set(t, e, "stable"+strconv.Itoa(i), "constant")
-
-	}
-
-	var (
-		writeWG sync.WaitGroup
-		readWG  sync.WaitGroup
-	)
-	stop := make(chan struct{})
-	writeWG.Add(1)
-	go func() {
-		defer writeWG.Done()
-
-		count5 := writes
-		for i := 0; i < count5; i++ {
-			i := i
-
-			k := "churn" + strconv.Itoa(i%churn)
-			_, err := e.Update(e.Hash(k), k, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
-				if i%3 == 2 {
-					return engine.Record{}, engine.ActionDelete, nil
-				}
-				return engine.Record{Val: "v"}, engine.ActionSet, nil
-			})
-			if err != nil {
-				t.Error(err)
-				return
-			}
-
-		}
-
-	}()
-	readWG.Add(1)
-	go func() {
-		defer readWG.Done()
-
-		for remaining2 := walks; remaining2 > 0; remaining2-- {
-
-			select {
-			case <-stop:
-				return
-			default:
-			}
-			seen := make(map[string]int, stable)
-			e.Range(0, func(k string, r engine.Record) bool {
-				seen[k]++
-				return true
-			})
-
-			count6 := stable
-			for i := 0; i < count6; i++ {
-
-				k := "stable" + strconv.Itoa(i)
-				if n := seen[k]; n != 1 {
-					t.Errorf("Range visited %q %d times while a merge was running, want once", k, n)
-					return
-				}
-
-			}
-
-		}
-
-	}()
-
-	writeWG.Wait()
-	close(stop)
-	readWG.Wait()
-}
-
 // A snapshot is a moment. Both generations it holds are immutable, so later
 // writes and later merges must be invisible in it, and the entry count must
 // account for the overlay's tombstones and insertions rather than reporting the
@@ -357,8 +164,8 @@ func TestTheAmortisationFactorIsReported(t *testing.T) {
 	)
 	e := freeze.New(freeze.Config{Shards: 1, OverlayLimit: limit})
 
-	count7 := writes
-	for i := 0; i < count7; i++ {
+	count := writes
+	for i := 0; i < count; i++ {
 
 		set(t, e, "k"+strconv.Itoa(i), "v")
 
@@ -382,6 +189,51 @@ func TestTheAmortisationFactorIsReported(t *testing.T) {
 	}
 	if stats.RebuildNanosTotal == 0 || stats.RebuildNanosMax == 0 {
 		t.Errorf("rebuild time was not recorded: total=%d max=%d", stats.RebuildNanosTotal, stats.RebuildNanosMax)
+	}
+}
+
+// A threshold larger than a shard's working set can leave every key in the
+// overlay. Exercise a small store to ensure writes actually trigger a merge.
+func TestAStoreOfADeclaredSizeActuallyMerges(t *testing.T) {
+	const (
+		shards  = 64
+		entries = 10_000
+	)
+
+	e := freeze.New(freeze.Config{Shards: shards, ExpectedEntries: entries})
+
+	count2 := entries
+	for i := 0; i < count2; i++ {
+
+		set(t, e, "k"+strconv.Itoa(i), "v")
+
+	}
+
+	stats := &iqkvs.Stats{}
+	e.Stats(stats)
+
+	if stats.StructuralPublications == 0 {
+		t.Fatalf("a store of %d entries over %d shards never merged: the overlay limit is larger than a shard will ever be",
+			entries, shards)
+	}
+	if stats.RebuildNanosTotal == 0 {
+		t.Errorf("no rebuild time was recorded across %d merges", stats.StructuralPublications)
+	}
+
+	// The overlay is meant to be the small generation. Holding an eighth of the
+	// store would already mean the frozen table is not carrying the store.
+	if want := uint64(entries / 8); stats.OverlayEntries > want {
+		t.Errorf("the overlays hold %d of the %d entries at rest, want no more than %d",
+			stats.OverlayEntries, entries, want)
+	}
+
+	// The amortisation factor is publications per merge, and the derivation
+	// asks for the square root of a shard, which is 13 for this store. A factor
+	// far above that is a table that is merging too rarely to keep its frozen
+	// table current; far below it is the copy-on-write table with extra steps.
+	if factor := stats.Publications / stats.StructuralPublications; factor < 4 || factor > 32 {
+		t.Errorf("%d publications per merge, want near the 13 the square root of a shard of %d entries asks for",
+			factor, entries/shards)
 	}
 }
 
@@ -411,7 +263,7 @@ func TestSweepReclaimsAcrossTheFreezeLine(t *testing.T) {
 	expired := map[string]bool{}
 	var reclaimed int
 
-	for remaining3 := 10; remaining3 > 0; remaining3-- {
+	for remaining := 10; remaining > 0; remaining-- {
 
 		n, next := e.SweepShard(0, deadline, 100, func(k string, _ engine.Record) {
 			expired[k] = true

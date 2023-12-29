@@ -117,15 +117,17 @@ func TestAnOldDirectoryKeepsReadingWhatItRead(t *testing.T) {
 						for round := 0; round < count3; round++ {
 
 							count4 := keys
-							for i := 0; i < count4; i++ {
+							for i := 0; i < count4;
+
+							// Inserting keeps the directory growing, so the reader
+							// is holding a generation of a shape the writer has
+							// already left behind.
+							i++ {
 
 								set(t, e, key(i), "round-"+strconv.Itoa(round))
 
 							}
 
-							// Inserting keeps the directory growing, so the reader
-							// is holding a generation of a shape the writer has
-							// already left behind.
 							set(t, e, "extra-"+strconv.Itoa(w)+"-"+strconv.Itoa(round), "v")
 
 						}
@@ -322,10 +324,27 @@ func TestTraitsDescribeWhatIsActuallyTrue(t *testing.T) {
 				if tr.RangeIsConsistent {
 					t.Error("RangeIsConsistent is reported, but Range walks the shards one after another")
 				}
-				// Two per entry for the key and the value, plus the directory's own
-				// pointer to the segment, amortised over the segment's occupancy.
-				if want := 2 + 1.0/128.0; tr.GCPointersPerEntry != want {
-					t.Errorf("GCPointersPerEntry = %v, want %v", tr.GCPointersPerEntry, want)
+				// Two per entry for the key and the value, plus what the
+				// directory and the segment cost the collector, amortised over
+				// what a segment actually holds. The exact figure is counted from
+				// the types by TestGCPointersPerEntryIsCountedFromTheStructure,
+				// which is inside the package; from out here the assertion worth
+				// making is the one the old restatement of the formula could not
+				// make, that a directory of segments costs the collector more per
+				// entry than the two words the entry itself holds.
+				if tr.GCPointersPerEntry <= 2 {
+					t.Errorf("GCPointersPerEntry = %v, but the directory traces a reference per "+
+						"segment on top of each entry's two words", tr.GCPointersPerEntry)
+				}
+				if tr.GCPointersPerEntry >= 2.5 {
+					t.Errorf("GCPointersPerEntry = %v: at 128 entries a segment the per-segment "+
+						"term should be small, so this is no longer amortised", tr.GCPointersPerEntry)
+				}
+				stats := &iqkvs.Stats{}
+				e.Stats(stats)
+				if stats.GCPointersPerEntry != tr.GCPointersPerEntry {
+					t.Errorf("Stats reports %v pointers per entry and Traits reports %v",
+						stats.GCPointersPerEntry, tr.GCPointersPerEntry)
 				}
 			})
 		}

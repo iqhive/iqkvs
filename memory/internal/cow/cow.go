@@ -153,10 +153,20 @@ func (t *Table) Update(h uint64, key string, now int64, fn engine.UpdateFunc) (e
 func (t *Table) updateLocked(s *shard, key string, now int64, fn engine.UpdateFunc) (engine.Result, error) {
 	current := *s.entries.Load()
 
-	cur, found := current[key]
+	// Two views of the same entry, and the difference between them is the
+	// whole of this comment. An entry whose expiry has passed and which no
+	// sweep has reached is absent to every operation and is still occupying
+	// space. prev and present are what is physically there, and are what the
+	// removal and the accounting use. cur and found are what an operation
+	// sees, and are what the callback and the result use.
+	//
+	// Collapsing the two leaks: a write over an expired entry counts its key a
+	// second time and never gives it back, and a delete of one is skipped
+	// entirely because the entry looks absent, leaving it in the map and in
+	// Len until a sweep reaches it.
+	prev, present := current[key]
+	cur, found := prev, present
 	if found && cur.Expired(now) {
-		// An expired entry is absent as far as any operation is concerned, even
-		// though it is still occupying space.
 		cur, found = engine.Record{}, false
 	}
 
@@ -180,8 +190,8 @@ func (t *Table) updateLocked(s *shard, key string, now int64, fn engine.UpdateFu
 		updated[key] = next
 		res.Next = next
 
-		delta := int64(len(next.Val)) - int64(len(cur.Val))
-		if !found {
+		delta := int64(len(next.Val)) - int64(len(prev.Val))
+		if !present {
 			delta += int64(len(key))
 		}
 		s.bytes.Add(delta)
@@ -202,9 +212,9 @@ func (t *Table) updateLocked(s *shard, key string, now int64, fn engine.UpdateFu
 		}
 
 	case engine.ActionDelete:
-		if found {
+		if present {
 			delete(updated, key)
-			s.bytes.Add(-int64(len(key) + len(cur.Val)))
+			s.bytes.Add(-int64(len(key) + len(prev.Val)))
 		}
 
 	case engine.ActionNone:
@@ -267,19 +277,26 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	}()
 
 	type planned struct {
-		key    string
-		s      *shard
-		cur    engine.Record
-		found  bool
-		next   engine.Record
-		action engine.Action
+		key string
+		s   *shard
+		// cur and found are what the callback saw; prev and present are what
+		// is physically in the map. They differ for an entry whose expiry has
+		// passed and which no sweep has reached, and the accounting and the
+		// removal must use the physical pair.
+		cur     engine.Record
+		found   bool
+		prev    engine.Record
+		present bool
+		next    engine.Record
+		action  engine.Action
 	}
 	plan := make([]planned, len(keys))
 
 	for i, k := range keys {
 		s := t.shardFor(hs[i])
 		m := *s.entries.Load()
-		cur, found := m[k]
+		prev, present := m[k]
+		cur, found := prev, present
 		if found && cur.Expired(now) {
 			cur, found = engine.Record{}, false
 		}
@@ -294,8 +311,10 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 				switch plan[j].action {
 				case engine.ActionSet:
 					cur, found = plan[j].next, true
+					prev, present = plan[j].next, true
 				case engine.ActionDelete:
 					cur, found = engine.Record{}, false
+					prev, present = engine.Record{}, false
 				case engine.ActionNone:
 				}
 			}
@@ -306,7 +325,10 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 		if err != nil {
 			return results, err
 		}
-		plan[i] = planned{key: k, s: s, cur: cur, found: found, next: next, action: action}
+		plan[i] = planned{
+			key: k, s: s, cur: cur, found: found,
+			prev: prev, present: present, next: next, action: action,
+		}
 	}
 
 	// One clone per touched shard, however many keys land in it.
@@ -333,8 +355,8 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 				p.next.Ver = p.s.rev.Add(1)
 				m[p.key] = p.next
 				results[i].Next = p.next
-				delta := int64(len(p.next.Val)) - int64(len(p.cur.Val))
-				if !p.found {
+				delta := int64(len(p.next.Val)) - int64(len(p.prev.Val))
+				if !p.present {
 					delta += int64(len(p.key))
 				}
 				p.s.bytes.Add(delta)
@@ -350,9 +372,9 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 					}
 				}
 			case engine.ActionDelete:
-				if p.found {
+				if p.present {
 					delete(m, p.key)
-					p.s.bytes.Add(-int64(len(p.key) + len(p.cur.Val)))
+					p.s.bytes.Add(-int64(len(p.key) + len(p.prev.Val)))
 				}
 			case engine.ActionNone:
 			}

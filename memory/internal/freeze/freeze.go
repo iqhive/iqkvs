@@ -111,6 +111,7 @@ package freeze
 
 import (
 	"maps"
+	"math"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -123,14 +124,53 @@ import (
 )
 
 // DefaultOverlayLimit is the number of overlay entries at which a shard merges,
-// when the configuration does not say.
+// when the configuration says neither the limit nor how large the store expects
+// to be.
 //
 // The total work per write is the overlay copy plus this table's share of the
-// rebuild, which is L + E/L for an overlay limit of L and E entries in the
-// shard, and that is smallest at the square root of E. A shard holding 65 536
-// entries therefore wants 256, which is the reference figure the default is
-// taken from rather than a round number chosen for looking like one.
-const DefaultOverlayLimit = 256
+// rebuild, which is L + E/L for an overlay limit of L and E entries in one
+// shard, and that is smallest at the square root of E. A shard holding 1 024
+// entries therefore wants 32, and 1 024 entries in a shard is a store of 65 536
+// entries at the default of 64 shards. That is the store this figure is taken
+// from, and it is only a guess: a store that fills [Config.ExpectedEntries] in
+// gets the square root of its own shard rather than this number.
+//
+// The figure matters more than it looks. A shard merges when it has
+// accumulated this many distinct keys, so a store holding fewer than
+// Shards*L entries in total never merges at all, and a table that never merges
+// is the copy-on-write table with an extra atomic load and no rebuild cost to
+// report. Choosing a limit for a shard far larger than the one the store
+// actually has is therefore not a conservative choice; it is the choice that
+// switches the design off.
+const DefaultOverlayLimit = 32
+
+// minOverlayLimit is the smallest limit the derivation will produce.
+//
+// The derivation is a square root, so a store that expects very few entries per
+// shard asks for a limit of one or two, at which a shard rebuilds on nearly
+// every write and the overlay copy amortises nothing. The floor keeps a small
+// store on the amortising side of that line. A caller who genuinely wants a
+// rebuild per write sets [Config.OverlayLimit] to one, which is the endpoint of
+// the sweep and is meant to be reachable deliberately rather than by accident.
+const minOverlayLimit = 4
+
+// overlayLimitFor derives the merge threshold from the size the store expects
+// to reach and the number of shards it is spread over.
+//
+// The limit wants to be the square root of the entries in one shard, and the
+// constructor is the only place that knows both halves of that: the store's
+// expected size and the shard count it is being divided by. Deriving it here
+// rather than taking a constant is what stops a store from being given a
+// threshold its shards can never reach, which is a table that silently never
+// merges. A store of 65 536 entries over 64 shards gets 32; one of a million
+// gets 125; one of ten thousand gets 13.
+func overlayLimitFor(expectedEntries, shards int) int {
+	if expectedEntries <= 0 {
+		return DefaultOverlayLimit
+	}
+	perShard := expectedEntries/shards + 1
+	return max(int(math.Round(math.Sqrt(float64(perShard)))), minOverlayLimit)
+}
 
 // Config configures a frozen table.
 type Config struct {
@@ -144,7 +184,11 @@ type Config struct {
 	// repeatedly while a store is being filled.
 	ExpectedEntries int
 	// OverlayLimit is the number of overlay entries at which a shard merges.
-	// Zero means [DefaultOverlayLimit].
+	// Zero means the square root of the entries one shard is expected to hold,
+	// which is ExpectedEntries divided by Shards, and [DefaultOverlayLimit]
+	// when ExpectedEntries does not say. Over the default 64 shards, a store of
+	// ten thousand entries is given 13, one of 65 536 is given 32 and one of a
+	// million is given 125.
 	//
 	// This is the knob the bake-off sweeps, because it is the whole design
 	// expressed as a number. A small overlay merges often, so reads stay fast
@@ -232,9 +276,12 @@ func New(cfg Config) *Table {
 	if h == nil {
 		h = ihash.NewMaphash()
 	}
+	// An explicit limit is an override and is taken as given, including the
+	// degenerate ones: the bake-off sweeps this dial and the endpoints of the
+	// sweep are the point of it.
 	limit := cfg.OverlayLimit
 	if limit <= 0 {
-		limit = DefaultOverlayLimit
+		limit = overlayLimitFor(cfg.ExpectedEntries, shards)
 	}
 
 	t := &Table{shards: make([]shard, shards), hasher: h, limit: limit}
@@ -341,10 +388,15 @@ func (t *Table) applyLocked(s *shard, key string, now int64, fn engine.UpdateFun
 	}
 
 	res := engine.Result{Action: action, Prev: cur, PrevFound: found}
-	if action == engine.ActionNone || (action == engine.ActionDelete && !found) {
+	if action == engine.ActionNone || (action == engine.ActionDelete && !present) {
 		// Nothing changes, so nothing is published. Deleting a key that is not
 		// there must not leave a tombstone: it would consume an overlay slot
 		// and bring forward a rebuild in exchange for hiding nothing.
+		//
+		// The test is on physical presence rather than on what the caller saw.
+		// An entry whose expiry has passed and which no sweep has reached is
+		// absent to the caller and still occupying space, and a delete that
+		// declined to remove it left it counted in Len until a sweep arrived.
 		return res, nil
 	}
 
@@ -571,7 +623,7 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	for _, p := range plan {
 		p := p
 		{
-			if p.action == engine.ActionNone || (p.action == engine.ActionDelete && !p.found) {
+			if p.action == engine.ActionNone || (p.action == engine.ActionDelete && !p.present) {
 				continue
 			}
 			if _, ok := clones[p.s]; !ok {
@@ -587,7 +639,7 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 		p := p
 		{
 			results[i] = engine.Result{Action: p.action, Prev: p.cur, PrevFound: p.found}
-			if p.action == engine.ActionNone || (p.action == engine.ActionDelete && !p.found) {
+			if p.action == engine.ActionNone || (p.action == engine.ActionDelete && !p.present) {
 				continue
 			}
 			m := clones[p.s]

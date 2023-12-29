@@ -8,6 +8,7 @@ import (
 
 	"github.com/iqhive/iqkvs"
 
+	"github.com/iqhive/iqkvs/internal/rcu"
 	"github.com/iqhive/iqkvs/memory/internal/cowrcu"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 	"github.com/iqhive/iqkvs/memory/internal/engine/enginetest"
@@ -44,24 +45,24 @@ func TestAPublicationAllocatesNothing(t *testing.T) {
 	tbl := cowrcu.New(cowrcu.Config{Shards: 1})
 
 	count := 512
-	for i := 0; i < count;
+	for i := 0; i <
 
-	// Warm every slot before measuring, since the first three publications on
-	// a shard legitimately allocate their payloads.
-	i++ {
+		// Warm every slot before measuring, since the first three publications on
+		// a shard legitimately allocate their payloads.
+		count; i++ {
 
 		set(t, tbl, "k"+strconv.Itoa(i), "v")
 
 	}
 
 	count2 := 8
-	for i := 0; i < count2;
+	for i := 0; i <
 
-	// Everything the measurement does not mean to count is built outside it:
-	// the values, because strconv.Itoa allocates, and the update function,
-	// because a closure created per call allocates once for its capture. What
-	// is left inside is the write and the publication.
-	i++ {
+		// Everything the measurement does not mean to count is built outside it:
+		// the values, because strconv.Itoa allocates, and the update function,
+		// because a closure created per call allocates once for its capture. What
+		// is left inside is the write and the publication.
+		count2; i++ {
 
 		set(t, tbl, "warm", strconv.Itoa(i))
 
@@ -184,9 +185,11 @@ func TestHeldSnapshotsDoNotStallWriters(t *testing.T) {
 }
 
 // Range walks a generation it holds a guard on, so a callback that writes to
-// the same shard is the one caller that can stall itself. It must not: the ring
-// keeps a spare slot for exactly this, and an engine that deadlocked here would
-// deadlock under any iterator that writes what it sees.
+// the same shard is the one caller that can stall itself. It must not: one
+// walker pins one generation and the ring has two more to alternate between,
+// and an engine that deadlocked here would deadlock under any iterator that
+// writes what it sees. This is the case that always worked; the test below it
+// is the case that did not.
 func TestWritingFromInsideRangeMakesProgress(t *testing.T) {
 	tbl := cowrcu.New(cowrcu.Config{Shards: 1})
 
@@ -216,6 +219,106 @@ func TestWritingFromInsideRangeMakesProgress(t *testing.T) {
 	}
 }
 
+// Two callers writing from inside Range is the same pattern as the test above
+// and the one this engine used to deadlock on for ever.
+//
+// The defect: Range holds a guard across the callback, so a callback that
+// writes asks for a generation while holding one. With two of them the ring
+// runs out. The first caller pins a generation, the second pins the one that
+// superseded it, the first publishes twice, and its second reservation waited
+// for a guard that neither goroutine could drop, because the second was by then
+// blocked on the shard lock the first was holding while it waited. It was
+// permanent, and the waiting was a yield loop rather than a block, so the
+// runtime's own deadlock detector never fired and the process burned a
+// processor instead of dying with a stack trace.
+//
+// The interleaving is built by hand rather than raced for, because it is exact:
+// two generations pinned by two goroutines, a third published, and a write from
+// inside one of the callbacks. Under the defect this test hangs until its
+// timeout rather than failing an assertion, which is why the timeout is here
+// rather than left to the test binary's.
+func TestTwoGoroutinesWritingFromInsideRangeMakeProgress(t *testing.T) {
+	tbl := cowrcu.New(cowrcu.Config{Shards: 1})
+
+	count7 := 4
+	for i := 0; i < count7; i++ {
+
+		set(t, tbl, "k"+strconv.Itoa(i), "v")
+
+	}
+
+	firstPinned, secondPinned := make(chan struct{}), make(chan struct{})
+	firstWrote := make(chan struct{})
+	var walkers sync.WaitGroup
+	walkers.Add(1)
+	go func() {
+		defer walkers.Done()
+		once := true
+		tbl.Range(0, func(string, engine.Record) bool {
+			if !once {
+				return true
+			}
+			once = false
+			// Pinned on the generation that is published now, and holding it
+			// while the second walker pins the one that replaces it.
+			close(firstPinned)
+			<-secondPinned
+			// The first write takes the one slot that is still free. The second
+			// is the one that used to wait for ever.
+			set(t, tbl, "first-a", "v")
+			close(firstWrote)
+			set(t, tbl, "first-b", "v")
+			return false
+		})
+	}()
+
+	<-firstPinned
+	// A publication of this shard, so that the second walker pins a different
+	// generation from the first. Without it both walkers hold the same slot and
+	// the ring is never short of one.
+	set(t, tbl, "middle", "v")
+	walkers.Add(1)
+	go func() {
+		defer walkers.Done()
+		once := true
+		tbl.Range(0, func(string, engine.Record) bool {
+			if !once {
+				return true
+			}
+			once = false
+			close(secondPinned)
+			<-firstWrote
+			// This write blocks on the shard lock the first walker holds, which
+			// is what made the wait circular.
+			set(t, tbl, "second", "v")
+			return false
+		})
+	}()
+
+	walked := make(chan struct{})
+	go func() {
+		defer close(walked)
+		walkers.Wait()
+	}()
+	select {
+	case <-walked:
+	case <-time.After(30 * time.Second):
+		t.Fatal("two goroutines writing from inside Range never finished: the reservation is waiting for a guard neither of them can drop")
+	}
+
+	if got := tbl.Len(); got != 8 {
+		t.Errorf("the table holds %d entries, want 8", got)
+	}
+	// The way out of that wait is a generation the ring did not have, and the
+	// count of them is the only report anybody gets that a reader held a
+	// generation long enough to starve a writer. A run that stayed at three
+	// slots here got its liveness from somewhere this test does not describe.
+	if got := tbl.GenerationsAllocated(); got <= rcu.Slots {
+		t.Errorf("the shard allocated %d generations, want more than the %d it starts with, "+
+			"since the second write inside the callback had no slot it could have been given", got, rcu.Slots)
+	}
+}
+
 // Readers must keep the records they were given after their guard is dropped.
 // The ring recycles the map's storage and never the strings a record refers to,
 // and this is the test that says so: the values are checked long after the
@@ -224,8 +327,8 @@ func TestRecordsOutliveTheGenerationTheyCameFrom(t *testing.T) {
 	tbl := cowrcu.New(cowrcu.Config{Shards: 1})
 	const keys = 32
 
-	count7 := keys
-	for i := 0; i < count7; i++ {
+	count8 := keys
+	for i := 0; i < count8; i++ {
 
 		set(t, tbl, "k"+strconv.Itoa(i), "value-"+strconv.Itoa(i))
 
@@ -233,8 +336,8 @@ func TestRecordsOutliveTheGenerationTheyCameFrom(t *testing.T) {
 
 	held := make([]engine.Record, 0, keys)
 
-	count8 := keys
-	for i := 0; i < count8; i++ {
+	count9 := keys
+	for i := 0; i < count9; i++ {
 
 		k := "k" + strconv.Itoa(i)
 		r, ok := tbl.Get(tbl.Hash(k), k, 0)
@@ -245,8 +348,8 @@ func TestRecordsOutliveTheGenerationTheyCameFrom(t *testing.T) {
 
 	}
 
-	count9 := 500
-	for i := 0; i < count9; i++ {
+	count10 := 500
+	for i := 0; i < count10; i++ {
 
 		set(t, tbl, "churn"+strconv.Itoa(i), "v")
 
@@ -272,8 +375,8 @@ func TestConcurrentReadersIteratorsAndWriters(t *testing.T) {
 		rounds  = 400
 	)
 
-	count10 := keys
-	for i := 0; i < count10; i++ {
+	count11 := keys
+	for i := 0; i < count11; i++ {
 
 		set(t, tbl, "k"+strconv.Itoa(i), "0")
 
@@ -290,15 +393,15 @@ func TestConcurrentReadersIteratorsAndWriters(t *testing.T) {
 		bad = append(bad, msg)
 	}
 
-	count11 := writers
-	for w := 0; w < count11; w++ {
+	count12 := writers
+	for w := 0; w < count12; w++ {
 		w := w
 		writeWG.Add(1)
 		go func() {
 			defer writeWG.Done()
 
-			count12 := rounds
-			for i := 0; i < count12; i++ {
+			count13 := rounds
+			for i := 0; i < count13; i++ {
 
 				k := "k" + strconv.Itoa((w*rounds+i)%keys)
 				set(t, tbl, k, strconv.Itoa(i))
@@ -309,8 +412,8 @@ func TestConcurrentReadersIteratorsAndWriters(t *testing.T) {
 
 	}
 
-	count13 := readers
-	for r := 0; r < count13; r++ {
+	count14 := readers
+	for r := 0; r < count14; r++ {
 		r := r
 		readWG.Add(1)
 		go func() {
@@ -324,8 +427,8 @@ func TestConcurrentReadersIteratorsAndWriters(t *testing.T) {
 				switch r % 3 {
 				case 0:
 					{
-						count14 := keys
-						for i := 0; i < count14; i++ {
+						count15 := keys
+						for i := 0; i < count15; i++ {
 
 							k := "k" + strconv.Itoa(i)
 							if rec, ok := tbl.Get(tbl.Hash(k), k, 0); ok {
@@ -379,8 +482,8 @@ func TestConcurrentReadersIteratorsAndWriters(t *testing.T) {
 func TestStatsReportPublicationsAndRetention(t *testing.T) {
 	tbl := cowrcu.New(cowrcu.Config{Shards: 4})
 
-	count15 := 10
-	for i := 0; i < count15; i++ {
+	count16 := 10
+	for i := 0; i < count16; i++ {
 
 		set(t, tbl, "k"+strconv.Itoa(i), "v")
 

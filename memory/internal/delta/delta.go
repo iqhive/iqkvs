@@ -460,11 +460,16 @@ func (t *Table) Update(h uint64, key string, now int64, fn engine.UpdateFunc) (e
 		t.appendOneLocked(s, v, ent{key: key, rec: next, h: h}, countDelta)
 
 	case engine.ActionDelete:
-		if !found {
+		if !present {
 			// There is nothing to hide, so no tombstone is needed and no view
-			// is published. A key absent from both the chain and the base
-			// stays absent; an expired entry is left for the sweeper, exactly
-			// as a table that mutates in place would leave it.
+			// is published.
+			//
+			// The test is on physical presence rather than on what the caller
+			// saw. An expired entry that no sweep has reached is absent to the
+			// caller and still occupying space, and leaving it for the sweeper
+			// kept it counted in Len until the sweeper arrived. Removing it
+			// here is what every other engine does and what Len has to agree
+			// with.
 			return res, nil
 		}
 		s.bytes.Add(-int64(len(key) + len(prev.Val)))
@@ -704,7 +709,7 @@ func (t *Table) applyBatchLocked(plan []planned, views map[int]*view, results []
 				widenExpiry(s, p.next.Exp)
 				ents[p.sidx] = upsert(ents[p.sidx], ent{key: p.key, rec: p.next, h: p.h})
 			case engine.ActionDelete:
-				if !p.found {
+				if !p.present {
 					continue
 				}
 				counts[p.sidx]--

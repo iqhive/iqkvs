@@ -1,7 +1,6 @@
 package expire
 
 import (
-	"strconv"
 	"testing"
 	"unsafe"
 )
@@ -21,16 +20,6 @@ const cacheLine = 64
 // of sixty-four slots is thirty-two lines, and that scanning the bounds to
 // answer next reads each line once.
 func TestWheelBucketLayout(t *testing.T) {
-	// The packing this pins is a property of the 64-bit builds these engines are
-	// tuned for. On a 32-bit target a uint64 aligns to four bytes and a pointer
-	// is four bytes wide, so the sizes, offsets and alignments differ by
-	// construction, and asserting the 64-bit numbers there would be testing the
-	// compiler rather than this code. The library must still build and pass on
-	// those targets, which is what the cross-build job checks.
-	if strconv.IntSize != 64 {
-		t.Skip("the layout is pinned for 64-bit builds")
-	}
-
 	var b bucket
 
 	if got := unsafe.Sizeof(b); got != 32 {
@@ -62,16 +51,6 @@ func TestWheelBucketLayout(t *testing.T) {
 // Sixteen bytes of string header and eight of deadline should pack with no
 // padding at all.
 func TestWheelEntryLayout(t *testing.T) {
-	// The packing this pins is a property of the 64-bit builds these engines are
-	// tuned for. On a 32-bit target a uint64 aligns to four bytes and a pointer
-	// is four bytes wide, so the sizes, offsets and alignments differ by
-	// construction, and asserting the 64-bit numbers there would be testing the
-	// compiler rather than this code. The library must still build and pass on
-	// those targets, which is what the cross-build job checks.
-	if strconv.IntSize != 64 {
-		t.Skip("the layout is pinned for 64-bit builds")
-	}
-
 	var e wheelEntry
 
 	if got := unsafe.Sizeof(e); got != 24 {
@@ -90,16 +69,6 @@ func TestWheelEntryLayout(t *testing.T) {
 // pointer for the garbage collector to trace, in the string header; adding a
 // second would double the mark cost of a heap of a million deadlines.
 func TestHeapEntryLayout(t *testing.T) {
-	// The packing this pins is a property of the 64-bit builds these engines are
-	// tuned for. On a 32-bit target a uint64 aligns to four bytes and a pointer
-	// is four bytes wide, so the sizes, offsets and alignments differ by
-	// construction, and asserting the 64-bit numbers there would be testing the
-	// compiler rather than this code. The library must still build and pass on
-	// those targets, which is what the cross-build job checks.
-	if strconv.IntSize != 64 {
-		t.Skip("the layout is pinned for 64-bit builds")
-	}
-
 	var e heapEntry
 
 	if got := unsafe.Sizeof(e); got != 32 {
@@ -126,16 +95,6 @@ func TestHeapEntryLayout(t *testing.T) {
 // The incremental sweeper's list is walked linearly, so entries per cache line
 // is the whole of its scan cost.
 func TestIncrementalEntryLayout(t *testing.T) {
-	// The packing this pins is a property of the 64-bit builds these engines are
-	// tuned for. On a 32-bit target a uint64 aligns to four bytes and a pointer
-	// is four bytes wide, so the sizes, offsets and alignments differ by
-	// construction, and asserting the 64-bit numbers there would be testing the
-	// compiler rather than this code. The library must still build and pass on
-	// those targets, which is what the cross-build job checks.
-	if strconv.IntSize != 64 {
-		t.Skip("the layout is pinned for 64-bit builds")
-	}
-
 	var e incrEntry
 
 	if got := unsafe.Sizeof(e); got != 24 {
