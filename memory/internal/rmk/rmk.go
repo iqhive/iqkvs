@@ -18,7 +18,13 @@
 // # The three write classes
 //
 // The whole claim of this design is that these cost different amounts, so they
-// are distinguished in the code by [writeClass] and measured separately.
+// are distinguished in the code by [writeClass] and measured separately: each
+// class has its own counter, reported as StructuralPublications,
+// PayloadPublications and MetadataPublications in [github.com/iqhive/iqkvs.Stats].
+// Separately matters because the two cheap classes are not the same write, and
+// a benchmark that only ever performs the cheapest of them while believing it
+// performs the middle one is indistinguishable from one that does the work,
+// unless the counters can tell them apart.
 //
 //   - A payload write overwrites the value of a key that is already there. It
 //     appends the new pair to the arena and copies one page of the vector and
@@ -251,15 +257,23 @@ type shard struct {
 	minExp atomic.Int64
 
 	// The counters, which are what make the three write classes visible.
+	//
+	// There is one counter per class rather than one for the two cheap ones,
+	// because the two cheap ones are not the same write: a payload write
+	// appends to the arena and buys a share of a future compaction, and a
+	// metadata write does neither. Folding them together is what let a
+	// benchmark measure nothing but metadata writes while reporting them as
+	// payload writes, and no statistic said so.
 	publications atomic.Uint64
 	structural   atomic.Uint64
 	payload      atomic.Uint64
+	metadata     atomic.Uint64
 	compactions  atomic.Uint64
 
 	// Trailing padding, so that a shard occupies whole cache lines and the
 	// next shard in the array starts on a fresh one. Without it two goroutines
 	// writing unrelated keys contend for a line as surely as for a lock.
-	_ [2*cacheLine - (8 + 24 + 8 + 8 + 8 + 8 + 8)]byte
+	_ [2*cacheLine - (8 + 24 + 8 + 8 + 8 + 8 + 8 + 8)]byte
 }
 
 // Table is an RM-K table.
@@ -657,8 +671,10 @@ func (t *Table) set(s *shard, g *generation, h uint64, key string, st site, next
 			// with the value because the entry names both with one offset,
 			// which is what makes it thirty-two bytes and pointer-free.
 			ng.dead = g.dead + old
+			s.payload.Add(1)
+		} else {
+			s.metadata.Add(1)
 		}
-		s.payload.Add(1)
 	}
 
 	if next.Exp != 0 {
@@ -1196,7 +1212,7 @@ func (t *Table) Traits() engine.Traits {
 
 // Stats adds this table's counters to a snapshot.
 func (t *Table) Stats(dst *iqkvs.Stats) {
-	var publications, structural, payload, compactions uint64
+	var publications, structural, payload, metadata, compactions uint64
 	var indexBytes, arenaBytes, waste int64
 	for i := range t.shards {
 		i := i
@@ -1205,6 +1221,7 @@ func (t *Table) Stats(dst *iqkvs.Stats) {
 			publications += s.publications.Load()
 			structural += s.structural.Load()
 			payload += s.payload.Load()
+			metadata += s.metadata.Load()
 			compactions += s.compactions.Load()
 
 			g := s.gen.Load()
@@ -1213,12 +1230,19 @@ func (t *Table) Stats(dst *iqkvs.Stats) {
 			waste += g.dead
 		}
 	}
-	// Publications counts what was stored; the two class counters count writes.
-	// They differ for a batch, which applies many writes to one shard and
-	// publishes it once. That is the point of reporting both.
+	// Publications counts what was stored; the three class counters count
+	// writes. They differ for a batch, which applies many writes to one shard
+	// and publishes it once. That is the point of reporting both.
+	//
+	// The three classes are reported separately because that is the claim this
+	// design makes, and a reader that cannot tell a payload write from a
+	// metadata write cannot tell whether a benchmark exercised the expensive
+	// one at all. A workload whose writes store bytes that are already stored
+	// reads here as metadata writes and an arena that never grew.
 	dst.Publications = publications
 	dst.StructuralPublications = structural
 	dst.PayloadPublications = payload
+	dst.MetadataPublications = metadata
 	dst.Compactions = compactions
 	dst.IndexBytes = indexBytes
 	dst.ArenaBytes = arenaBytes

@@ -74,6 +74,9 @@ func TestTheThreeWriteClassesAreDistinct(t *testing.T) {
 	if afterInsert.PayloadPublications != 0 {
 		t.Errorf("an insert made %d payload writes, want none", afterInsert.PayloadPublications)
 	}
+	if afterInsert.MetadataPublications != 0 {
+		t.Errorf("an insert made %d metadata writes, want none", afterInsert.MetadataPublications)
+	}
 
 	set(t, e, "k", "second")
 	afterOverwrite := statsOf(e)
@@ -82,6 +85,9 @@ func TestTheThreeWriteClassesAreDistinct(t *testing.T) {
 	}
 	if afterOverwrite.PayloadPublications != 1 {
 		t.Errorf("overwriting a value made %d payload writes, want 1", afterOverwrite.PayloadPublications)
+	}
+	if afterOverwrite.MetadataPublications != 0 {
+		t.Errorf("overwriting a value with new bytes made %d metadata writes, want none", afterOverwrite.MetadataPublications)
 	}
 	// A payload write appends the new pair, so the arena grows by the key and
 	// the value together and the old pair becomes waste.
@@ -104,8 +110,16 @@ func TestTheThreeWriteClassesAreDistinct(t *testing.T) {
 	if afterMetadata.ArenaWaste != afterOverwrite.ArenaWaste {
 		t.Errorf("a metadata write wasted %d bytes", afterMetadata.ArenaWaste-afterOverwrite.ArenaWaste)
 	}
-	if afterMetadata.PayloadPublications != 2 {
-		t.Errorf("a metadata write was counted as %d payload writes", afterMetadata.PayloadPublications-afterOverwrite.PayloadPublications)
+	// This assertion used to require PayloadPublications == 2 here, under the
+	// message "a metadata write was counted as %d payload writes". It named the
+	// defect and then required it: the cheapest write class and the middle one
+	// shared a counter, so nothing the bake-off reads could tell them apart.
+	if afterMetadata.PayloadPublications != 1 {
+		t.Errorf("a metadata write was counted as %d payload writes, want none",
+			afterMetadata.PayloadPublications-afterOverwrite.PayloadPublications)
+	}
+	if afterMetadata.MetadataPublications != 1 {
+		t.Errorf("a metadata write was counted as %d metadata writes, want 1", afterMetadata.MetadataPublications)
 	}
 	if afterMetadata.StructuralPublications != 1 {
 		t.Errorf("a metadata write rebuilt the index")
@@ -308,10 +322,20 @@ func TestOverwritingOneKeyDoesNotGrowForEver(t *testing.T) {
 	}
 }
 
-// Deleting keys whose value is empty wastes no bytes at all, so the byte
-// trigger never fires and the payload vector would grow for ever on the
-// orphan count alone. That is the second compaction trigger, and this is the
-// workload that reaches it.
+// Churning keys at a steady size must not grow the shard for ever, which is
+// what this checks: twenty thousand insert and delete pairs leave nothing
+// behind.
+//
+// It reaches the byte trigger, not the orphan one. Its comment used to claim
+// otherwise, that deleting a key whose value is empty "wastes no bytes at all,
+// so the byte trigger never fires", and that this was therefore the workload
+// that reached the orphan trigger. That premise is false: a delete charges the
+// whole pair to waste, the key as well as the value, because the entry names
+// both with one offset, so an empty value still wastes its key's bytes. The
+// orphan trigger and the accounting that feeds it were untested behind that
+// claim, and either could be deleted with the suite green.
+// TestSmallDeletionsAmongLargeEntriesCompactOnTheOrphanCount is the test that
+// reaches the orphan trigger and only the orphan trigger.
 func TestChurningEmptyValuesStillReclaimsPayloadSlots(t *testing.T) {
 	e := rmk.New(rmk.Config{Shards: 1})
 
@@ -499,5 +523,157 @@ func TestALargeSizeHintIsNotACrash(t *testing.T) {
 		if _, ok := tbl.Get(tbl.Hash("k"), "k", 0); !ok {
 			t.Errorf("hint %d: the table built from it does not hold what it was given", hint)
 		}
+	}
+}
+
+// The orphan trigger is the only thing bounding the payload vector on a
+// workload of many small deletions among a few large live entries. A delete
+// leaves a payload slot no live entry uses, and it charges only its own tiny
+// pair to waste, so the byte trigger cannot fire before the vector has grown
+// far past the entries it holds.
+//
+// This is that workload, shaped so that only the orphan trigger can fire:
+// forty live entries of forty thousand bytes hold the live figure near one and
+// a half megabytes, while five thousand insert and delete pairs of empty
+// values waste a few bytes each. The byte trigger needs more waste than the
+// live bytes and more than a sixty-four kilobyte floor, so the test records
+// the worst waste it ever saw and fails if that reached the live figure: a
+// compaction here provably came from the orphan count and nothing else.
+//
+// Before this test, deleting the orphan clause of the compaction trigger, or
+// the increment that feeds it, left the whole suite green.
+func TestSmallDeletionsAmongLargeEntriesCompactOnTheOrphanCount(t *testing.T) {
+	const (
+		live       = 40
+		liveValue  = 40000
+		churnPairs = 5000
+	)
+
+	e := rmk.New(rmk.Config{Shards: 1})
+	big := strings.Repeat("x", liveValue)
+
+	count11 := live
+	for i := 0; i < count11; i++ {
+
+		set(t, e, "live/"+strconv.Itoa(i), big)
+
+	}
+
+	var worstWaste int64
+
+	count12 := churnPairs
+	for i := 0; i < count12; i++ {
+
+		k := "churn/" + strconv.Itoa(i)
+		set(t, e, k, "")
+		del(t, e, k)
+		if w := statsOf(e).ArenaWaste; w > worstWaste {
+			worstWaste = w
+		}
+
+	}
+
+	stats := statsOf(e)
+	if stats.Compactions == 0 {
+		t.Errorf("%d orphaned payload slots reclaimed nothing; the payload vector grows without bound on this workload", churnPairs)
+	}
+	// The byte trigger fires only on waste greater than the live bytes. The
+	// live figure never dips below what it is at the end, so waste that never
+	// reached it cannot have fired that trigger at any point in the run.
+	if worstWaste >= e.Bytes() {
+		t.Errorf("the waste reached %d bytes against %d bytes live, so the byte trigger may have fired and this test no longer isolates the orphan count",
+			worstWaste, e.Bytes())
+	}
+
+	// Compaction renumbers every identifier, so the large entries are the
+	// check that it renumbered them consistently rather than merely ran.
+	if e.Len() != live {
+		t.Errorf("Len = %d after the churn, want %d", e.Len(), live)
+	}
+
+	count13 := live
+	for i := 0; i < count13; i++ {
+
+		k := "live/" + strconv.Itoa(i)
+		if r, ok := e.Get(e.Hash(k), k, 0); !ok || r.Val != big {
+			t.Errorf("%s did not survive the compactions: found=%v, %d bytes", k, ok, len(r.Val))
+		}
+
+	}
+
+}
+
+// The bake-off writes one value shared by every write in a cell, on the stated
+// assumption that no engine in this repository looks at a value's contents.
+// This one does: an overwrite that stores the bytes already stored is a
+// metadata write, which appends nothing to the arena, wastes nothing and never
+// compacts. So a harness cell of overwrites measures this table's cheapest
+// write class while reporting it as the middle one, and while both classes
+// shared a counter no number the harness reads could say so.
+//
+// The two runs below differ in every arena figure there is. The counters must
+// separate them too, or the next harness defect is as invisible as that one
+// was.
+func TestAnOverwriteWithTheStoredBytesIsCountedApartFromOneWithNew(t *testing.T) {
+	const (
+		keys   = 200
+		rounds = 40
+	)
+	value := strings.Repeat("v", 100)
+
+	shared := rmk.New(rmk.Config{Shards: 1})
+	distinct := rmk.New(rmk.Config{Shards: 1})
+
+	count14 := keys
+	for i := 0; i < count14; i++ {
+
+		k := "key/" + strconv.Itoa(i)
+		set(t, shared, k, value)
+		set(t, distinct, k, value)
+
+	}
+
+	afterInsert := statsOf(shared)
+
+	count15 := rounds
+	for round := 0; round < count15; round++ {
+
+		count16 := keys
+		for i := 0; i < count16; i++ {
+
+			k := "key/" + strconv.Itoa(i)
+			set(t, shared, k, value)
+			set(t, distinct, k, value+strconv.Itoa(round))
+
+		}
+
+	}
+
+	const overwrites = uint64(keys * rounds)
+	s, d := statsOf(shared), statsOf(distinct)
+
+	if s.MetadataPublications != overwrites {
+		t.Errorf("rewriting the stored bytes %d times made %d metadata writes", overwrites, s.MetadataPublications)
+	}
+	if s.PayloadPublications != 0 {
+		t.Errorf("rewriting the stored bytes made %d payload writes, though nothing was ever appended", s.PayloadPublications)
+	}
+	if d.PayloadPublications != overwrites {
+		t.Errorf("writing new bytes %d times made %d payload writes", overwrites, d.PayloadPublications)
+	}
+	if d.MetadataPublications != 0 {
+		t.Errorf("writing new bytes made %d metadata writes", d.MetadataPublications)
+	}
+
+	// The counters have to follow the arena rather than merely differ from
+	// each other. The run that appended nothing must show an arena that did
+	// not move, and the run that appended a pair per write must have paid for
+	// it in compactions.
+	if s.ArenaBytes != afterInsert.ArenaBytes || s.ArenaWaste != 0 || s.Compactions != 0 {
+		t.Errorf("rewriting the stored bytes moved the arena from %d to %d bytes, wasted %d and compacted %d times",
+			afterInsert.ArenaBytes, s.ArenaBytes, s.ArenaWaste, s.Compactions)
+	}
+	if d.Compactions == 0 {
+		t.Errorf("writing new bytes %d times never compacted, so that run did not do the work either", overwrites)
 	}
 }
