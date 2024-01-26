@@ -256,6 +256,7 @@ field Stats.Gets uint64
 field Stats.Hits uint64
 field Stats.IndexBytes int64
 field Stats.KeyBytes int64
+field Stats.MetadataPublications uint64
 field Stats.Misses uint64
 field Stats.ObservedReadWriteRatio float64
 field Stats.OverflowBuckets uint64

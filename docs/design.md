@@ -41,3 +41,4 @@ results; passing correctness tests is not performance evidence.
 | 9 | Safe reclamation of published generations |
 | 10 | Eviction, admission, sampling and recency accounting |
 | 11 | Statistics accounting and sampling costs |
+| 12 | Capacity estimation and migration costs. Criterion 12a compares shard resize strategies in the open-addressed table. |

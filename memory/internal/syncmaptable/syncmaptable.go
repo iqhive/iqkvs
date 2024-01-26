@@ -200,6 +200,13 @@ func (t *Table) applyLocked(key string, now int64, fn engine.UpdateFunc) (engine
 	// use for one, so that the expiry filter exists in exactly one place.
 	cur, found := t.Get(0, key, now)
 
+	// Whether the entry is physically there, which is a different question
+	// from whether an operation can see it: an entry whose expiry has passed
+	// and which no sweep has reached is absent to the caller and still
+	// occupying space. The removal uses this; the callback and the result use
+	// what the caller saw.
+	_, present := t.generation().Load(key)
+
 	next, action, err := fn(cur, found)
 	if err != nil {
 		return engine.Result{}, err
@@ -210,10 +217,11 @@ func (t *Table) applyLocked(key string, now int64, fn engine.UpdateFunc) (engine
 	case engine.ActionSet:
 		res.Next = t.storeLocked(key, next)
 	case engine.ActionDelete:
-		// An entry that has expired but not been reclaimed is left alone: the
-		// caller was told it was absent, so deleting it would report a
-		// reclamation the front end never asked for.
-		if found {
+		// The test is on physical presence rather than on what the caller saw.
+		// An entry whose expiry has passed and which no sweep has reached is
+		// absent to the caller and still occupying space, and declining to
+		// remove it kept it counted in Len until the sweeper arrived.
+		if present {
 			t.deleteLocked(key)
 		}
 	case engine.ActionNone:
@@ -289,16 +297,22 @@ func (t *Table) UpdateMany(_ []uint64, keys []string, now int64, fn func(int, en
 	// and no deadlock between two batches to reason about. That simplicity is
 	// most of what this candidate has to offer against the sharded tables.
 	type planned struct {
-		key    string
-		cur    engine.Record
-		found  bool
-		next   engine.Record
-		action engine.Action
+		key   string
+		cur   engine.Record
+		found bool
+		// present is whether the entry is physically there, which differs from
+		// found for one whose expiry has passed and which no sweep has
+		// reached. The removal uses this; the callback and the result use what
+		// the caller saw.
+		present bool
+		next    engine.Record
+		action  engine.Action
 	}
 	plan := make([]planned, len(keys))
 
 	for i, k := range keys {
 		cur, found := t.Get(0, k, now)
+		_, present := t.generation().Load(k)
 
 		count :=
 			// A batch that names the same key twice must see its own earlier
@@ -311,8 +325,10 @@ func (t *Table) UpdateMany(_ []uint64, keys []string, now int64, fn func(int, en
 				switch plan[j].action {
 				case engine.ActionSet:
 					cur, found = plan[j].next, true
+					present = true
 				case engine.ActionDelete:
 					cur, found = engine.Record{}, false
+					present = false
 				case engine.ActionNone:
 				}
 			}
@@ -323,7 +339,7 @@ func (t *Table) UpdateMany(_ []uint64, keys []string, now int64, fn func(int, en
 		if err != nil {
 			return results, err
 		}
-		plan[i] = planned{key: k, cur: cur, found: found, next: next, action: action}
+		plan[i] = planned{key: k, cur: cur, found: found, present: present, next: next, action: action}
 	}
 
 	for i, p := range plan {
@@ -332,7 +348,7 @@ func (t *Table) UpdateMany(_ []uint64, keys []string, now int64, fn func(int, en
 		case engine.ActionSet:
 			results[i].Next = t.storeLocked(p.key, p.next)
 		case engine.ActionDelete:
-			if p.found {
+			if p.present {
 				t.deleteLocked(p.key)
 			}
 		case engine.ActionNone:

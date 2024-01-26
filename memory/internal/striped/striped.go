@@ -126,7 +126,15 @@ func (t *Table) Update(h uint64, key string, now int64, fn engine.UpdateFunc) (e
 }
 
 func (t *Table) applyLocked(s *shard, key string, now int64, fn engine.UpdateFunc) (engine.Result, error) {
-	cur, found := s.entries[key]
+	// Two views of the same entry. One whose expiry has passed and which no
+	// sweep has reached is absent to every operation and is still occupying
+	// space: prev and present are what is physically there and drive the
+	// removal and the accounting, cur and found are what an operation sees and
+	// drive the callback and the result. Collapsing them counts a key twice on
+	// every overwrite of an expired entry and skips the deletion of one
+	// entirely.
+	prev, present := s.entries[key]
+	cur, found := prev, present
 	if found && cur.Expired(now) {
 		cur, found = engine.Record{}, false
 	}
@@ -147,8 +155,8 @@ func (t *Table) applyLocked(s *shard, key string, now int64, fn engine.UpdateFun
 		s.entries[key] = next
 		res.Next = next
 
-		s.bytes += int64(len(next.Val)) - int64(len(cur.Val))
-		if !found {
+		s.bytes += int64(len(next.Val)) - int64(len(prev.Val))
+		if !present {
 			s.bytes += int64(len(key))
 		}
 		if next.Exp != 0 && (s.minExp == 0 || next.Exp < s.minExp) {
@@ -156,9 +164,9 @@ func (t *Table) applyLocked(s *shard, key string, now int64, fn engine.UpdateFun
 		}
 
 	case engine.ActionDelete:
-		if found {
+		if present {
 			delete(s.entries, key)
-			s.bytes -= int64(len(key) + len(cur.Val))
+			s.bytes -= int64(len(key) + len(prev.Val))
 		}
 
 	case engine.ActionNone:
@@ -214,18 +222,28 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	}()
 
 	type planned struct {
-		key    string
-		s      *shard
-		cur    engine.Record
-		found  bool
-		next   engine.Record
-		action engine.Action
+		key string
+		s   *shard
+		// cur and found are what the callback saw; prev and present are what
+		// is physically there. They differ for an entry whose expiry has
+		// passed and which no sweep has reached, and the accounting and the
+		// removal must use the physical pair. Collapsing them here counts a
+		// key twice on every batch overwrite of an expired entry and skips the
+		// batch deletion of one, which is the same defect the single-key path
+		// had and which the shared suite now covers on both.
+		cur     engine.Record
+		found   bool
+		prev    engine.Record
+		present bool
+		next    engine.Record
+		action  engine.Action
 	}
 	plan := make([]planned, len(keys))
 
 	for i, k := range keys {
 		s := t.shardFor(hs[i])
-		cur, found := s.entries[k]
+		prev, present := s.entries[k]
+		cur, found := prev, present
 		if found && cur.Expired(now) {
 			cur, found = engine.Record{}, false
 		}
@@ -237,8 +255,10 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 				switch plan[j].action {
 				case engine.ActionSet:
 					cur, found = plan[j].next, true
+					prev, present = plan[j].next, true
 				case engine.ActionDelete:
 					cur, found = engine.Record{}, false
+					prev, present = engine.Record{}, false
 				case engine.ActionNone:
 				}
 			}
@@ -249,7 +269,10 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 		if err != nil {
 			return results, err
 		}
-		plan[i] = planned{key: k, s: s, cur: cur, found: found, next: next, action: action}
+		plan[i] = planned{
+			key: k, s: s, cur: cur, found: found,
+			prev: prev, present: present, next: next, action: action,
+		}
 	}
 
 	for i, p := range plan {
@@ -260,17 +283,17 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 			p.next.Ver = p.s.rev
 			p.s.entries[p.key] = p.next
 			results[i].Next = p.next
-			p.s.bytes += int64(len(p.next.Val)) - int64(len(p.cur.Val))
-			if !p.found {
+			p.s.bytes += int64(len(p.next.Val)) - int64(len(p.prev.Val))
+			if !p.present {
 				p.s.bytes += int64(len(p.key))
 			}
 			if p.next.Exp != 0 && (p.s.minExp == 0 || p.next.Exp < p.s.minExp) {
 				p.s.minExp = p.next.Exp
 			}
 		case engine.ActionDelete:
-			if p.found {
+			if p.present {
 				delete(p.s.entries, p.key)
-				p.s.bytes -= int64(len(p.key) + len(p.cur.Val))
+				p.s.bytes -= int64(len(p.key) + len(p.prev.Val))
 			}
 		case engine.ActionNone:
 		}
