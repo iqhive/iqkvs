@@ -361,13 +361,13 @@ func (s *S3FIFO) compactLocked() {
 	s.ghost, s.ghostHead = compact(s.ghost, s.ghostHead)
 
 	if crowded(len(s.small), s.smallN) {
-		s.small, s.smallHead = squeeze(s.small, s.smallHead, queuedID, func(id uint64) bool {
+		s.small, s.smallHead = squeeze(s.small, s.smallHead, s.smallN, queuedID, func(id uint64) bool {
 			e, ok := s.entries[id]
 			return ok && e.q == s3Small
 		})
 	}
 	if crowded(len(s.main), s.mainN) {
-		s.main, s.mainHead = squeeze(s.main, s.mainHead, queuedID, func(id uint64) bool {
+		s.main, s.mainHead = squeeze(s.main, s.mainHead, s.mainN, queuedID, func(id uint64) bool {
 			e, ok := s.entries[id]
 			return ok && e.q == s3Main
 		})
@@ -376,7 +376,7 @@ func (s *S3FIFO) compactLocked() {
 		// A ghost the queue still lists but the set has forgotten is one that
 		// was trimmed or that came back as an entry, and either way it is a
 		// memory the policy has finished with.
-		s.ghost, s.ghostHead = squeeze(s.ghost, s.ghostHead, queuedID, func(id uint64) bool {
+		s.ghost, s.ghostHead = squeeze(s.ghost, s.ghostHead, len(s.ghostSet), queuedID, func(id uint64) bool {
 			_, ok := s.ghostSet[id]
 			return ok
 		})

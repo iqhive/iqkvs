@@ -389,7 +389,7 @@ func (t *Table) makeRoomLocked(s *shard, add int64) error {
 	if need <= 0 {
 		return nil
 	}
-	if t.evictLocked(s, need) < need {
+	if t.evictLocked(s, need, nil) < need {
 		s.rejected.Add(1)
 		return iqkvs.ErrCapacity
 	}
@@ -401,7 +401,11 @@ func (t *Table) makeRoomLocked(s *shard, add int64) error {
 //
 // It never calls Remove for a victim: [evict.Policy.Evict] has already dropped
 // them, and telling the policy again would decrement its counts twice.
-func (t *Table) evictLocked(s *shard, need int64) int64 {
+//
+// The pricing is nil everywhere except under a batch's reservation, which is
+// the one caller whose idea of how much room it needs can be changed by which
+// entries this discards.
+func (t *Table) evictLocked(s *shard, need int64, price *pricing) int64 {
 	var freed int64
 	for _, id := range s.pol.Evict(need) {
 		o, known := s.keys[id]
@@ -413,6 +417,9 @@ func (t *Table) evictLocked(s *shard, need int64) int64 {
 			// invariant break as the swiss table's load bound, and it is
 			// reported the same way rather than silently doing less.
 			panic("iqkvs: bounded: the eviction policy named an entry the table does not hold")
+		}
+		if price != nil {
+			price.victim(o)
 		}
 		e, deleted := s.tbl.Delete(o.hash, o.key)
 		if !deleted || e.id != id {
@@ -436,21 +443,119 @@ func (t *Table) evictLocked(s *shard, need int64) int64 {
 // callback was shown, which is the logical view: an entry whose expiry has
 // passed is absent to it. phys is whether the shard physically held the key
 // when the batch was decided, expired entries included, which is the view the
-// bound is charged against.
+// bound is charged against. Neither can change while the batch runs, because
+// every shard it touches is locked for the whole of it.
 //
-// superseded marks a step whose key is decided again later in the same batch.
+// firstStep, nextStep and class are what let the application run a key's
+// decisions together and run the keys in an order that never takes a slot
+// before the batch's own deletions have given theirs back. nextStep chains a
+// key's decided steps in the order they were given and firstStep names the
+// first of them, so every decided step of a key agrees on where its group
+// starts. A step that decides nothing changes nothing in the table, so it is a
+// group of one wherever it lands. class is the key's whole effect on the
+// shard's occupancy and is meaningful on the first step of a group alone.
+//
+// The whole of this fits in the ninety-six bytes the plan took before it carried
+// any of it, because the batch's decision walks the plan once per key looking
+// for earlier steps with the same key, and how wide a step is decides how much
+// memory that walk reads.
+type planned struct {
+	key       string
+	next      engine.Record
+	cur       engine.Record
+	firstStep int32
+	nextStep  int32
+	action    engine.Action
+	class     int8
+	found     bool
+	phys      bool
+}
+
+// superseded reports whether this key is decided again later in the same batch.
+//
 // Such a step still runs, because a key set twice is written twice, but it
 // cannot be the step that says what the batch leaves behind, so the room the
-// batch needs is priced from the last decided step for each key alone.
-type planned struct {
-	key        string
-	next       engine.Record
-	cur        engine.Record
-	shard      int
-	action     engine.Action
-	found      bool
-	phys       bool
-	superseded bool
+// batch needs is priced from the last decided step for each key alone. That is
+// exactly the step with nothing chained after it, which is why this is asked of
+// the chain rather than recorded a second time beside it.
+func (p *planned) superseded() bool { return p.nextStep >= 0 }
+
+// The classes a key falls into, which are also the order the application runs
+// them in: a key that gives a slot back before one that neither gives nor takes,
+// and both before one that takes a slot.
+const (
+	classFrees   int8 = 0
+	classNeutral int8 = 1
+	classTakes   int8 = 2
+)
+
+// heldKeys is the set of keys a batch has counted on the table already holding.
+//
+// It is built the first time eviction takes one of them and never otherwise, and
+// it is shared by every shard's pricing, so the plan is read for it once for the
+// whole batch rather than once per shard. A key belongs to exactly one shard, so
+// one set over the whole batch answers for all of them.
+type heldKeys struct {
+	names map[string]struct{}
+}
+
+// build reads the plan into the set.
+//
+// Only a key with a decision the batch will act on and which the table was
+// holding when the batch was decided can be in it, because those are the only
+// keys whose eviction changes what the batch costs.
+func (k *heldKeys) build(plan []planned) {
+	k.names = make(map[string]struct{}, len(plan))
+	for i := range plan {
+		i := i
+		{
+			p := &plan[i]
+			if p.phys && !p.superseded() && p.action != engine.ActionNone {
+				k.names[p.key] = struct{}{}
+			}
+		}
+	}
+}
+
+// pricing is what one shard's reservation needs to know about the entries
+// eviction takes away from it.
+//
+// gain is the number of entries the batch will leave in the shard over and above
+// what is there now, and it is the whole of what the reservation is priced on.
+// resident is a filter over the hashes of the batch's keys that this shard is
+// holding, because those are the only entries whose eviction can move that
+// number.
+type pricing struct {
+	plan     []planned
+	held     *heldKeys
+	resident uint64
+	gain     int64
+}
+
+// victim re-prices the batch for an entry eviction has just removed.
+//
+// Evicting a key the batch was going to write over, or one it was going to
+// delete, moves the price by exactly one and in the same direction for both: an
+// overwrite of a key that has gone is a new entry rather than a replacement, and
+// a delete of a key that has gone frees nothing. Every other eviction leaves the
+// price alone.
+//
+// Nothing here is proportional to the size of the batch. Recognising an eviction
+// that does not concern the batch is one test of one word, and recognising one
+// that does is one map lookup against a set built at most once. Answering the
+// same question by walking the plan per eviction is what made the write path of a
+// store at its bound, which is every write a cache at its bound takes, slower
+// than it was before the batch was priced correctly at all.
+func (p *pricing) victim(o owner) {
+	if p.resident&(uint64(1)<<(o.hash&63)) == 0 {
+		return
+	}
+	if p.held.names == nil {
+		p.held.build(p.plan)
+	}
+	if _, ours := p.held.names[o.key]; ours {
+		p.gain++
+	}
 }
 
 // UpdateMany applies fn to several keys.
@@ -464,12 +569,21 @@ type planned struct {
 //
 // The room is priced on what the batch will leave behind rather than on the
 // order its steps happen to run in, and the application then makes no room of
-// its own, which is what makes the promise above true. A batch that deletes as
-// much as it adds is momentarily over the bound while it runs, between its sets
-// and its deletes, and that is deliberate: every shard the batch touches is
-// locked for the whole of it, so no other goroutine can see the excursion, and
-// charging for it instead would evict a live key to make room for an entry the
-// same batch is about to remove.
+// its own, which is what makes the promise above true. Charging the bound step
+// by step instead would evict a live key to make room for an entry the same
+// batch is about to remove.
+//
+// So that pricing the batch on its result does not make the shard hold the
+// batch's peak, the application runs the keys that give a slot back before the
+// keys that take one, and runs each key's steps together. No other goroutine can
+// see the difference, because every shard the batch touches is locked for the
+// whole of it. What can see it is the table: a shard let up to the peak grows
+// its index to fit it and never gives that memory back, so a batch of a thousand
+// sets and a thousand deletes into a store at its bound left the index at twice
+// the size the bound asks for, for the life of the store. The only excursion
+// left is the single entry a batch occupies when it adds a key it has not seen
+// and then removes it again, which is what
+// TestAnAtomicBatchIsPricedOnWhatItLeavesBehind asks for.
 func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, engine.Record, bool) (engine.Record, engine.Action, error), atomicBatch bool) ([]engine.Result, error) {
 	results := make([]engine.Result, len(keys))
 
@@ -531,9 +645,20 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 		prevDecided := -1
 
 		count := i
-		for j := 0; j < count; j++ {
+		for j := 0;
+		// The hash is tested first, and it is what this walk reads. Two
+		// steps for one key have one hash, so a mismatch settles it without
+		// touching the plan at all, and the hashes are eight bytes each
+		// against the plan's ninety-six: on a batch of a thousand keys this
+		// walk is the batch's largest single cost, and which array it reads
+		// decides most of it. Nothing else is tracked here for the same
+		// reason. Two more values carried across this walk cost a fifth of
+		// the whole batch on a thousand keys, because they are two more
+		// values live across a loop the compiler otherwise keeps in
+		// registers.
+		j < count; j++ {
 
-			if plan[j].key != k {
+			if hs[j] != hs[i] || plan[j].key != k {
 				continue
 			}
 			if plan[j].action != engine.ActionNone {
@@ -556,156 +681,173 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 		if err != nil {
 			return results, err
 		}
-		plan[i] = planned{key: k, next: next, cur: cur, shard: idx, action: action, found: found, phys: phys}
+		// The step that heads this key's group. A step that decides nothing
+		// changes nothing in the table, so it is a group of its own wherever it
+		// is applied; a step that decides something joins the group its key's
+		// earlier decisions are already in, and the previous decision is where
+		// that group's head is recorded, so no more than that has to be carried
+		// through the walk above.
+		firstStep := int32(i)
+		if action != engine.ActionNone && prevDecided >= 0 {
+			firstStep = plan[prevDecided].firstStep
+		}
+		plan[i] = planned{
+			key:       k,
+			next:      next,
+			cur:       cur,
+			firstStep: firstStep,
+			nextStep:  -1,
+			action:    action,
+			class:     classNeutral,
+			found:     found,
+			phys:      phys,
+		}
 		// Marking only the most recent earlier decision is enough to mark them
 		// all, because that step marked its own predecessor when it was decided.
 		if action != engine.ActionNone && prevDecided >= 0 {
-			plan[prevDecided].superseded = true
+			plan[prevDecided].nextStep = int32(i)
 		}
 	}
 
-	// The room the batch needs is priced in one pass over the plan for every
-	// shard at once, and priced again for a single shard only when that shard
-	// has had to evict. A batch spread over sixty-four shards would otherwise
-	// walk its own plan sixty-four times to reach the same answer.
-	gain := make(map[int]int64, len(order))
+	// The batch is priced in one pass over the plan, for every shard it touches
+	// at once, and eviction then adjusts the price of the shard it evicts from
+	// as it goes. Pricing a shard by walking the plan again would be a walk per
+	// shard per round of eviction, and a store at its bound evicts for every
+	// batch of keys it has not seen, which is what this engine is for.
+	//
+	// The same pass decides each key's class, on the key's last decided step,
+	// because that step is what says whether the key is there when the batch is
+	// over. A key set and then deleted again is neutral, not an addition.
+	priced := make([]pricing, len(order))
+	held := &heldKeys{}
+	for at := range priced {
+		priced[at].plan, priced[at].held = plan, held
+	}
 	for i := range plan {
 		i := i
 		{
 			p := &plan[i]
-			if p.superseded {
+			if p.superseded() || p.action == engine.ActionNone {
 				continue
 			}
+			at, _ := slices.BinarySearch(order, ihash.Shard(hs[i], len(t.shards)))
 			switch {
 			case p.action == engine.ActionSet && !p.phys:
-				gain[p.shard]++
+				priced[at].gain++
+				plan[p.firstStep].class = classTakes
 			case p.action == engine.ActionDelete && p.phys:
-				gain[p.shard]--
+				priced[at].gain--
+				plan[p.firstStep].class = classFrees
+			}
+			if p.phys {
+				priced[at].resident |= uint64(1) << (hs[i] & 63)
 			}
 		}
 	}
 
-	for _, idx := range order {
-		idx := idx
+	for at, idx := range order {
+		at, idx := at, idx
 		{
-			if err := t.reserveForPlanLocked(&t.shards[idx], hs, plan, idx, gain[idx]); err != nil {
+			if err := t.reserveForPlanLocked(&t.shards[idx], &priced[at]); err != nil {
 				return results, err
 			}
 		}
 	}
 
-	for i, p := range plan {
-		p := p
-		{
-			s := &t.shards[p.shard]
-			// The physical state is read again here rather than taken from the
-			// plan, because making room may have evicted one of the batch's own
-			// keys between the decision and this line. The result still reports what
-			// the callback saw, which is what the caller asked about; the accounting
-			// reports what is there, which is what the store owns.
-			stored, present := s.tbl.Get(hs[i], p.key)
-			results[i] = engine.Result{Action: p.action, Prev: p.cur, PrevFound: p.found}
-
-			switch p.action {
-			case engine.ActionSet:
-				// No room is made here. The pre-pass has already brought the shard
-				// down to what this plan will leave in it, counting the keys it
-				// evicted out of the batch's own set, so there is nothing left for
-				// this loop to decide and nothing for it to fail on. Making room
-				// per key instead is what let an atomic batch write its first key
-				// and then refuse its second.
-				s.rev++
-				next := p.next
-				next.Ver = s.rev
-				id := stored.id
-				if !present {
-					id = s.claimIDLocked(hs[i])
-					s.keys[id] = owner{key: p.key, hash: hs[i]}
-				}
-				s.tbl.Put(hs[i], p.key, entry{rec: next, id: id})
-				s.pol.Insert(id, 1)
-				results[i].Next = next
-
-				s.bytes += int64(len(next.Val)) - int64(len(stored.rec.Val))
-				if !present {
-					s.bytes += int64(len(p.key))
-				}
-				if next.Exp != 0 && (s.minExp == 0 || next.Exp < s.minExp) {
-					s.minExp = next.Exp
-				}
-
-			case engine.ActionDelete:
-				if present {
-					s.tbl.Delete(hs[i], p.key)
-					delete(s.keys, stored.id)
-					s.pol.Remove(stored.id)
-					s.bytes -= int64(len(p.key) + len(stored.rec.Val))
-				}
-
-			case engine.ActionNone:
+	// The keys are applied in class order and each key's steps together, so
+	// that the shard is never asked to hold more than the batch leaves in it.
+	// Within a class the keys keep the order they were given, so that two keys
+	// that cost the same are still written in the caller's order.
+	for class := classFrees; class <= classTakes; class++ {
+		for i := range plan {
+			if plan[i].firstStep != int32(i) || plan[i].class != class {
+				continue
+			}
+			for j := int32(i); j >= 0; j = plan[j].nextStep {
+				results[j] = t.applyPlannedLocked(hs[j], &plan[j])
 			}
 		}
 	}
 	return results, nil
 }
 
+// applyPlannedLocked runs one decided step of a batch against its shard, whose
+// write lock the batch holds.
+//
+// It makes no room. The reservation has already brought the shard down to what
+// the plan will leave in it, counting the keys it evicted out of the batch's own
+// set, so there is nothing left for this to decide and nothing for it to fail
+// on. Making room per key instead is what let an atomic batch write its first
+// key and then refuse its second.
+func (t *Table) applyPlannedLocked(h uint64, p *planned) engine.Result {
+	s := t.shardFor(h)
+	// The physical state is read again here rather than taken from the plan,
+	// because making room may have evicted one of the batch's own keys between
+	// the decision and this line. The result still reports what the callback
+	// saw, which is what the caller asked about; the accounting reports what is
+	// there, which is what the store owns.
+	stored, present := s.tbl.Get(h, p.key)
+	res := engine.Result{Action: p.action, Prev: p.cur, PrevFound: p.found}
+
+	switch p.action {
+	case engine.ActionSet:
+		s.rev++
+		next := p.next
+		next.Ver = s.rev
+		id := stored.id
+		if !present {
+			id = s.claimIDLocked(h)
+			s.keys[id] = owner{key: p.key, hash: h}
+		}
+		s.tbl.Put(h, p.key, entry{rec: next, id: id})
+		s.pol.Insert(id, 1)
+		res.Next = next
+
+		s.bytes += int64(len(next.Val)) - int64(len(stored.rec.Val))
+		if !present {
+			s.bytes += int64(len(p.key))
+		}
+		if next.Exp != 0 && (s.minExp == 0 || next.Exp < s.minExp) {
+			s.minExp = next.Exp
+		}
+
+	case engine.ActionDelete:
+		if present {
+			s.tbl.Delete(h, p.key)
+			delete(s.keys, stored.id)
+			s.pol.Remove(stored.id)
+			s.bytes -= int64(len(p.key) + len(stored.rec.Val))
+		}
+
+	case engine.ActionNone:
+	}
+	return res
+}
+
 // reserveForPlanLocked evicts until a shard can hold everything the plan will
 // leave in it, and refuses the batch if the policy will not give up that much.
 //
-// It is priced again after every round of eviction. The policy is free to name
-// a victim the batch itself counted as resident and is about to write back, and
-// when it does the room that eviction made has already been spent, so the shard
-// needs another. The loop ends because every round either returns or removes at
+// The price is adjusted as the eviction runs rather than recomputed after it.
+// The policy is free to name a victim the batch itself counted as resident and
+// is about to write back, and when it does the room that eviction made has
+// already been spent, so the shard needs another; [pricing.victim] is where that
+// is noticed. The loop ends because every round either returns or removes at
 // least one entry, and a shard the policy has emptied gives nothing more, which
 // is the refusal.
 //
 // A batch refused here has changed nothing except by eviction, which the doc
 // comment on [Table.UpdateMany] states is not one of the batch's writes.
-func (t *Table) reserveForPlanLocked(s *shard, hs []uint64, plan []planned, idx int, gain int64) error {
+func (t *Table) reserveForPlanLocked(s *shard, price *pricing) error {
 	for {
-		need := int64(s.tbl.Len()) + gain - s.capacity
+		need := int64(s.tbl.Len()) + price.gain - s.capacity
 		if need <= 0 {
 			return nil
 		}
-		if t.evictLocked(s, need) < need {
+		if t.evictLocked(s, need, price) < need {
 			s.rejected.Add(1)
 			return iqkvs.ErrCapacity
 		}
-		gain = planGainLocked(s, hs, plan, idx)
 	}
-}
-
-// planGainLocked reports how many entries a plan will add to one shard, net of
-// what it removes.
-//
-// Only the last decided step for each key counts, because that is the step that
-// says whether the key is there when the batch is over. Counting every step
-// instead makes a batch that sets a key and then deletes it look like a
-// deletion of a key that was never there.
-//
-// Presence is the physical kind, an expired entry no sweep has reached
-// included, because such an entry is holding a slot whatever a caller can see.
-// It is read from the table rather than taken from the plan, because this is
-// what eviction is asked afterwards and the plan's copy predates the victims.
-func planGainLocked(s *shard, hs []uint64, plan []planned, idx int) int64 {
-	var gain int64
-	for i := range plan {
-		i := i
-		{
-			p := &plan[i]
-			if p.shard != idx || p.superseded {
-				continue
-			}
-			_, present := s.tbl.Get(hs[i], p.key)
-			switch {
-			case p.action == engine.ActionSet && !present:
-				gain++
-			case p.action == engine.ActionDelete && present:
-				gain--
-			}
-		}
-	}
-	return gain
 }
 
 // lockOrder returns the distinct shards a batch touches, in a deterministic
@@ -893,6 +1035,11 @@ func (t *Table) Traits() engine.Traits {
 		Ordered:           false,
 		Snapshot:          false,
 		RangeIsConsistent: false,
+		// This table publishes one partition at a time, so a reader walking
+		// between two publications sees the earlier ones changed and the
+		// later ones not. The batch is still indivisible against other
+		// writers; it is readers it is not isolated from.
+		BatchIsolated: false,
 		// Counted from the layout in TestGCPointersPerEntryIsCountedFromTheLayout
 		// rather than copied from another engine: the key and the value string
 		// the swiss entry holds, and the key string the identifier map holds so

@@ -33,8 +33,9 @@
 // the rotation, they are recycled like the rest, and the ring keeps them, so a
 // ring that was starved once holds the number of generations that starvation
 // showed were held at once. That number is worth reading rather than hiding,
-// which is why the count of payloads a ring has built is the measure of how
-// long its readers hold generations for.
+// which is why Generations reports it: a ring never gives a payload back, so
+// what it has built is what the collector goes on marking, and a caller
+// reporting its own garbage-collector cost has to ask rather than assume three.
 //
 // # The state word
 //
@@ -64,10 +65,12 @@
 // before it rechecked. Guards therefore reports an upper bound, and a count of
 // zero is exact.
 //
-// The recheck is what makes the increment safe. The published token only ever
-// moves to a strictly greater generation number, so two loads that return the
-// same token bracket an interval in which the token never changed, and the
-// increment happened inside that interval. Throughout that interval the slot
+// The recheck is what makes the increment safe. The published token moves to a
+// strictly greater generation number on every publication, until the counter
+// wraps and starts again, so two loads that return the same token bracket an
+// interval in which the token never changed, and the reader's increment fell
+// inside that interval. The wrap is the only way that inference fails, and the
+// paragraph on generation numbers below says what reaching it would take. Throughout that interval the slot
 // named by the token held the current generation and had not been retired, so
 // bit zero of its state word was set, so the word was not zero, so no writer
 // could have claimed it. The reader's increment therefore landed on a slot it
@@ -75,12 +78,21 @@
 // word non-zero.
 //
 // Generation numbers occupy the upper forty-eight bits of the token and only
-// increase, so a token is never reused and the recheck cannot be fooled by a
-// slot that was retired and republished in the window. The lower sixteen carry
-// the slot's index, and an index names the same slot for the life of the ring:
-// slots are added but never taken away, so a reader that loaded a token some
-// time ago and looks the slot up now is looking at the slot that token
-// described, whatever the ring has done since.
+// increase until they wrap, so the recheck cannot be fooled by a slot that was
+// retired and republished in the window unless the counter has gone the whole
+// way round inside it. That takes two to the forty-eight publications on one
+// ring, which is three hundred and twenty-six days at ten million a second, all
+// of it between one reader's two loads of the token. The declaration of the
+// fields in rcu.go carries the arithmetic and the reason forty-eight is the
+// right width. The wrap itself is handled rather than assumed away: the
+// generation number skips zero, because a zero generation number in slot zero
+// packs into a published word of zero, and that is the word that means nothing
+// has been published at all.
+//
+// The lower sixteen bits carry the slot's index, and an index names the same
+// slot for the life of the ring: slots are added but never taken away, so a
+// reader that loaded a token some time ago and looks the slot up now is looking
+// at the slot that token described, whatever the ring has done since.
 //
 // # What a writer may do
 //

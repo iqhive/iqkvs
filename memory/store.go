@@ -67,6 +67,22 @@ type store struct {
 func newStore(table engine.Engine, cfg Config) *store {
 	cfg = cfg.defaults()
 
+	// A table that enforces its own bound owns it, and the store's admission
+	// gate must stand down. The two cannot both be right: the gate fires first,
+	// inside the same shard lock and before the table is ever asked to make
+	// room, so a full cache would refuse every new key while a policy sat
+	// underneath it with victims to offer and no way to offer them. Measured
+	// before this was here: a store configured with a policy and a bound of a
+	// thousand returned a capacity error on the thousand-and-first key while
+	// reporting a length of nine hundred and seventy-five.
+	//
+	// Nothing is lost from the caller's view. The limit is still reported in
+	// the descriptor, and the table is the only thing here that can keep it by
+	// evicting rather than by refusing.
+	if table.Traits().MaxEntries > 0 {
+		cfg.MaxEntries = 0
+	}
+
 	s := &store{
 		table:    table,
 		cfg:      cfg,

@@ -15,6 +15,43 @@
 //
 // # What it gives up
 //
+// The read path is no longer free, and that is the whole question this engine
+// is here to answer. RM-B's read writes nothing to shared memory: it loads a
+// pointer, looks a key up and leaves, so the cache line holding the pointer
+// stays shared and clean however many cores are reading it. A read here must
+// first announce itself on the slot's state word, which is a compare-and-swap,
+// and drop out of it afterwards, which is an atomic add. Both are
+// read-modify-writes on one word that every reader of that shard shares, so
+// that line moves between cores on every single read. The announcement is a
+// compare-and-swap rather than a wait-free fetch-add because the ring's guard
+// accounting was fixed to keep an honest count of who holds a slot. This engine
+// pays that cost on every Get, and if the guard turns out to cost more than the
+// collector it replaces, then the answer to criterion 9 is that recycling
+// is not worth it. That is a legitimate result and this package exists to
+// produce it, not to avoid it.
+//
+//	                one thread   eight    thirty-two   sixty-four
+//	recycled          42.7 ns    19.0 ns     7.4 ns       5.2 ns
+//	collected         31.2 ns     4.9 ns     1.3 ns       0.77 ns
+//	ratio              1.4x       3.9x       5.5x         6.7x
+//
+// The parallel figures are wall time per operation across all the threads, so
+// they fall as threads are added; the ratio in each column is the comparison.
+// The machine carried a load average between sixteen and twenty-five from other
+// work throughout, which inflates the absolute numbers and, since both arms ran
+// within seconds of each other in one process, should leave the ratios alone.
+//
+// It is still the wrong thing to worry about. The difference between the two
+// spellings of the announcement is small beside the announcement itself. At
+// sixty-four threads a read here is nearly seven times RM-B's, and the guard is
+// the whole of that gap: about four and a half of the five nanoseconds. Even if
+// a wait-free announcement saved as large a share of it as it does on a single
+// contended ring, which it cannot, since these reads are spread over sixty-four
+// rings and have far less to contend over, the read would still be about five
+// times RM-B's. Recycling loses the read column either way, and the question
+// criterion 9 has to answer is whether it wins enough elsewhere to pay
+// for that.
+//
 // Writers can now wait for readers, which under RM-B they never do. A shard has
 // three generations: one published, and two that a reader may still be walking.
 // A writer that finds all three spoken for yields a bounded number of times,
@@ -57,6 +94,13 @@
 // if its readers ever starved its ring, where RM-B's generations would have
 // been collected. Recycling trades peak memory for garbage, which is the same
 // trade every pool makes.
+//
+// The collector pays for all of them on every cycle, so what this engine
+// reports as its pointers per entry is counted from the generations it is
+// holding at that moment rather than stated as a constant. It was a constant
+// until the bound that made the constant true was removed, and it then reported
+// three generations for a shard that was holding fourteen. [Table.Traits] and
+// [Table.Stats] now count.
 //
 // # What a reader is promised
 //

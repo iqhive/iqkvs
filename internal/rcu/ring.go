@@ -241,6 +241,46 @@ func (r *Ring[T]) grow() (*Slot[T], bool) {
 	return s, true
 }
 
+// Generations returns how many payloads this ring is holding alive.
+//
+// It is the ring's own count of the memory it keeps reachable. Three is the
+// warm figure. A ring never gives a payload back: a slot's payload is built on
+// its first reservation and recycled from then on, and the slots a starved
+// writer adds are appended and never removed, so every payload this ring has
+// ever built is still reachable from it and the collector still marks all of
+// them. That makes this the number a caller reporting garbage-collector cost
+// has to multiply by, rather than the three slots the ring starts with.
+//
+// A caller that reports the figure on a hot path will want a counter of its own
+// rather than this walk; what this is for is holding such a counter to the ring
+// it stands for, so that a ring which ever began releasing payloads is caught
+// by a failing test rather than by a report that flatters the caller. Heap has
+// no counterpart: a heap's superseded generations are live for exactly as long
+// as readers hold them and the collector has not yet swept them, which is not a
+// number anybody can read.
+func (r *Ring[T]) Generations() int {
+	n := 0
+	for i := range r.slots {
+		i := i
+		{
+			if r.slots[i].value.Load() != nil {
+				n++
+			}
+		}
+	}
+	if extra := r.extra.Load(); extra != nil {
+		for _, s := range *extra {
+			s := s
+			{
+				if s.value.Load() != nil {
+					n++
+				}
+			}
+		}
+	}
+	return n
+}
+
 // Publish installs a reserved slot as the current generation and returns the
 // slot it superseded, or nil for the first publication. The caller retires the
 // returned slot once it will not consult it again.
@@ -265,7 +305,7 @@ func (r *Ring[T]) Publish(s *Slot[T]) *Slot[T] {
 		// would then retire the generation it had just published.
 		panic("rcu: Publish of the slot that is already published")
 	}
-	r.published.Store(token(prev>>indexBits+1, s.index))
+	r.published.Store(token(nextGeneration(prev), s.index))
 	if prev == 0 {
 		return nil
 	}

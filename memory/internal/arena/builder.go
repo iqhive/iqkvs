@@ -107,9 +107,21 @@ func (b *Builder) next(n int) (Ref, error) {
 // arena resolves references out of its own buffer and must never expose spare
 // capacity that an append could reach.
 //
-// Publishing therefore costs the next append to this builder one grow and
-// copy. [Reset] is the cheaper way to start the next generation, because it
-// allocates once and keeps the size the last generation needed.
+// Publishing therefore costs the builder every byte of spare capacity it was
+// holding, and a builder that keeps appending afterwards pays for that several
+// times over rather than once. A clipped buffer grows from the length it was
+// published at rather than from the capacity the builder was made with, so a
+// builder that keeps appending reallocates its way back up: made with 64 KiB
+// of room and published a quarter full, it reallocated five times and copied
+// 165121 bytes on the way back to 64 KiB, where the original allocation would
+// have carried it there without copying anything. The number of reallocations
+// belongs to the runtime's growth factor rather than to this package, so
+// TestPublishingCostsTheBuilderItsSpareCapacity measures it rather than
+// asserting it; what does not change is that it is more than one.
+//
+// [Reset] is therefore the way to start the next generation. It allocates once
+// and keeps the size the last generation needed, whereas appending to a
+// published builder pays the whole climb again.
 func (b *Builder) Build() *Arena {
 	b.buf = slices.Clip(b.buf)
 	return &Arena{buf: b.buf}

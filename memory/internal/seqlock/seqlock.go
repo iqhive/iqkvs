@@ -600,7 +600,16 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	for _, idx := range order {
 		idx := idx
 		{
-			t.shards[idx].mu.Lock()
+			s := &t.shards[idx]
+			// Counted the way the single-key path counts it, because a batch that
+			// waited for a shard is the same contention as a write that waited for
+			// it, and taking the lock outright instead made every contention a
+			// batch met invisible in the statistic the comparison ranks lock
+			// behaviour on.
+			if !s.mu.TryLock() {
+				s.contentions.Add(1)
+				s.mu.Lock()
+			}
 		}
 	}
 	defer func() {
@@ -627,6 +636,12 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 		found  bool
 		next   engine.Record
 		action engine.Action
+		// live is whether the key was physically in a slot before the batch
+		// started, and needsSlot is whether this entry is the one that has to
+		// claim a slot the shard has not got. They are what the batch prices
+		// its growth from and what decides which shards it opens a window on.
+		live      bool
+		needsSlot bool
 	}
 	plan := make([]planned, len(keys))
 
@@ -635,21 +650,33 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 		// Only the visible view is planned. What is physically in the slot is
 		// read again when the batch is applied, because an earlier key in the
 		// same batch may have changed it since.
-		_, cur, found := s.currentLocked(hs[i], k)
+		_, cur, live := s.currentLocked(hs[i], k)
+		found := live
 		if found && cur.Expired(now) {
 			cur, found = engine.Record{}, false
 		}
+		// A batch sees its own earlier writes, which the table has not applied
+		// yet, so they are replayed here. The same walk records whether an
+		// earlier entry has already set this key, which is what stops the
+		// growth below counting one slot per set rather than one per key.
+		//
+		// A replayed write is taken as visible without its expiry being tested
+		// against now, so a batch that writes an expiry already in the past and
+		// then reads the same key back sees an entry no reader could see. The
+		// striped table replays a batch the same way, and the front end never
+		// produces such a write because it builds every expiry by adding a
+		// positive duration to the clock, so this is left alone rather than
+		// made to differ from the engine the candidates are measured against.
+		earlierSet := false
 
-		count :=
-			// A batch sees its own earlier writes, which the table has not applied
-			// yet, so they are replayed here.
-			i
+		count := i
 		for j := 0; j < count; j++ {
 
 			if plan[j].key == k {
 				switch plan[j].action {
 				case engine.ActionSet:
 					cur, found = plan[j].next, true
+					earlierSet = true
 				case engine.ActionDelete:
 					cur, found = engine.Record{}, false
 				case engine.ActionNone:
@@ -662,33 +689,67 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 		if err != nil {
 			return results, err
 		}
-		plan[i] = planned{key: k, s: s, h: hs[i], cur: cur, found: found, next: next, action: action}
+		// Whether this entry is the one that has to claim a slot the shard does
+		// not already have, which is what the single-key path asks growth for
+		// and what this asked it for every set, however many of them the shard
+		// already held keys for.
+		//
+		// The single-key path does not ask for room to reuse a tombstone,
+		// because reusing one changes neither the live count nor the dead one.
+		// Here a key in a tombstone is counted anyway, because a rebuild this
+		// batch triggers for some other key drops every tombstone in the shard,
+		// after which the key needs a slot of its own after all.
+		needsSlot := action == engine.ActionSet && !live && !earlierSet
+		plan[i] = planned{
+			key: k, s: s, h: hs[i],
+			cur: cur, found: found, next: next, action: action,
+			live: live, needsSlot: needsSlot,
+		}
 	}
 
 	// Rooms first, then windows. A rebuild opens a window of its own, and a
 	// window opened inside another would let a reader through in the middle of
 	// the batch.
-	for _, idx := range order {
+	//
+	// The same pass decides which shards this batch is going to store anything
+	// in. A shard whose every entry is a no-op is left alone entirely, for the
+	// reason the single-key path returns before opening a window for an update
+	// that did nothing: a window makes every read in flight on that shard
+	// retry, and a batch spreads over as many shards as it has keys.
+	changes := make([]bool, len(order))
+	for oi, idx := range order {
 		idx := idx
 		{
 			s := &t.shards[idx]
 			var extra int64
 			for _, p := range plan {
-				if p.s == s && p.action == engine.ActionSet {
+				if p.s != s {
+					continue
+				}
+				if p.needsSlot {
 					extra++
+				}
+				// A delete of a key that is not there stores nothing, and the only
+				// thing that could put the key there between now and the apply is
+				// a set in this same batch, which is on this same shard and has
+				// already marked it.
+				if p.action == engine.ActionSet || (p.action == engine.ActionDelete && p.live) {
+					changes[oi] = true
 				}
 			}
 			s.ensureRoomLocked(extra)
 		}
 	}
 
-	// Every shard the batch touches is in its window before any of it is
+	// Every shard the batch changes is in its window before any of it is
 	// applied, so a reader of any of those shards either retries or sees the
 	// whole batch.
-	for _, idx := range order {
+	for oi, idx := range order {
 		idx := idx
 		{
-			t.shards[idx].begin()
+			if changes[oi] {
+				t.shards[idx].begin()
+			}
 		}
 	}
 	for i := range plan {
@@ -714,11 +775,12 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 		// window it opened has been closed, so that a deletion made in a batch
 		// gives its key strings back on the same terms as one made on its own.
 		0; position-- {
+		oi, idx := position, items[position]
 
-		idx := items[position]
-		{
+		if changes[oi] {
 			t.shards[idx].end()
 		}
+
 	}
 
 	for _, idx := range order {
@@ -935,6 +997,11 @@ func (t *Table) Traits() engine.Traits {
 		// windows.
 		Snapshot:          false,
 		RangeIsConsistent: false,
+		// This table publishes one partition at a time, so a reader walking
+		// between two publications sees the earlier ones changed and the
+		// later ones not. The batch is still indivisible against other
+		// writers; it is readers it is not isolated from.
+		BatchIsolated: false,
 		// The slot's key, the slot's value pointer and the string that pointer
 		// leads to. TestGCPointersPerEntry counts them from the structure
 		// rather than trusting this number.

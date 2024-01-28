@@ -91,6 +91,17 @@ type Traits struct {
 	// RangeIsConsistent means Range observes one instant rather than walking a
 	// structure that changes underneath it.
 	RangeIsConsistent bool
+	// BatchIsolated means a concurrent reader never observes an atomic batch
+	// half applied.
+	//
+	// It is false for every table that partitions its data and publishes one
+	// partition at a time, which is most of them: the batch is indivisible
+	// against other writers, and a reader walking between two publications
+	// sees the earlier partitions changed and the later ones not. The
+	// descriptor's atomicity is built from this, because a caller who is told
+	// several keys change indivisibly will assume they cannot read half of
+	// them.
+	BatchIsolated bool
 	// GCPointersPerEntry is how many pointers the garbage collector traces per
 	// entry with this layout.
 	//
@@ -128,10 +139,21 @@ type Engine interface {
 
 	// UpdateMany applies fn to several keys.
 	//
-	// When atomic is true, either every update is applied or none is, and the
-	// whole batch is invisible until it completes. Implementations acquire
-	// their locks in a deterministic order so that two concurrent batches
-	// cannot deadlock.
+	// When atomic is true, either every update is applied or none is: no
+	// concurrent writer can interleave with it, and a failure part way through
+	// leaves the table as it was.
+	//
+	// Whether a concurrent READER can observe the batch half applied is a
+	// separate question and is answered per table by Traits.BatchIsolated.
+	// Every table here that partitions its data publishes one partition at a
+	// time, so a batch spanning two of them is visible in pieces to a reader
+	// walking between the publications. The single-lock tables are not. This
+	// used to be stated as though every implementation isolated a batch from
+	// readers, which was a promise that reached a caller through the
+	// descriptor's atomicity field and was not true of the shipping engine.
+	//
+	// Implementations acquire their locks in a deterministic order so that two
+	// concurrent batches cannot deadlock.
 	UpdateMany(hs []uint64, keys []string, now int64, fn func(i int, cur Record, found bool) (Record, Action, error), atomic bool) ([]Result, error)
 
 	// Range visits every live entry until fn returns false.
@@ -158,6 +180,16 @@ type Engine interface {
 	//
 	// The pending expiry lets the sweeper skip shards with nothing to do, which
 	// is what makes sweeping affordable when most entries never expire.
+	//
+	// One goroutine at a time per shard. Sweeping runs concurrently with reads
+	// and writes, and implementations are built for that, but two sweeps of the
+	// same shard at once are not supported: a table that reconciles the pending
+	// expiry against writers who moved it during the walk does so with state
+	// that one sweeper consumes, and a second sweeper holding the same snapshot
+	// finds that state already spent and can publish a hint that strands an
+	// entry for ever. The front end runs a single sweeper over the shards in
+	// turn, and this says so rather than leaving it as something a caller has
+	// to infer from one implementation's comment.
 	SweepShard(shard int, now int64, budget int, onExpire func(key string, r Record)) (reclaimed int, next int64)
 
 	// Traits describes the table.

@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/goutil"
@@ -813,12 +814,12 @@ func TestRandomMixedAtomicBatchesAreAllOrNothing(t *testing.T) {
 					actions := make([]engine.Action, 0, n)
 					vals := make([]string, 0, n)
 
-					for remaining2 := n; remaining2 > 0; remaining2-- {
-
-						keys = append(keys, "k"+strconv.Itoa(rng.Intn(keyspace)))
-						// Sets twice as often as deletes, so that the store spends
+					for remaining2 := n; remaining2 > 0; remaining2-- { // Sets twice as often as deletes, so that the store spends
 						// most of its time at the bound, which is where a batch has
 						// to make room and where the arithmetic matters.
+
+						keys = append(keys, "k"+strconv.Itoa(rng.Intn(keyspace)))
+
 						actions = append(actions, []engine.Action{
 							engine.ActionSet, engine.ActionSet, engine.ActionDelete, engine.ActionNone,
 						}[rng.Intn(4)])
@@ -1083,11 +1084,208 @@ func fill(t *testing.T, e engine.Engine, n int, prefix string) int64 {
 	t.Helper()
 
 	count22 := n
-	for i := 0; i < count22; i++ {
+	for i := 0; i < count22;
+
+	// A batch is priced on what it leaves behind, so a batch that deletes as much as
+	// it adds needs no room and is given none. What it must not do is take the room
+	// anyway while it runs. Running every set in a batch before every delete let one
+	// shard reach twice its bound in the middle of a batch, and the table underneath
+	// grows to hold whatever it is asked to hold and never gives that memory back:
+	// a store of a thousand entries, given one such batch, kept an index sized for
+	// two thousand for the rest of its life. Nothing else in the store said so,
+	// because the entry count came back to the bound as soon as the batch was over.
+	//
+	// Both shapes are here because they fail differently. The first deletes the keys
+	// that were already there, which is the reported one; the second deletes the
+	// keys the batch itself has just added, which is a batch that leaves the store
+	// exactly as it found it and so is the clearest statement that the peak is not
+	// the price.
+	i++ {
 
 		put(t, e, prefix+"k"+strconv.Itoa(i), "v", 0)
 
 	}
 
 	return e.Len()
+}
+
+func TestAnAtomicBatchDoesNotLeaveTheIndexAtItsPeak(t *testing.T) {
+	const capacity = 1000
+	for _, tc := range []struct {
+		name    string
+		deletes func(i int) string
+	}{
+		{"deleting the keys that were there", func(i int) string { return "p" + strconv.Itoa(i) }},
+		{"deleting the keys it just added", func(i int) string { return "n" + strconv.Itoa(i) }},
+	} {
+		tc := tc
+		{
+			t.Run(tc.name, func(t *testing.T) {
+				var evicted int
+				e := bounded.New(bounded.Config{
+					Shards: 1, MaxEntries: capacity, Policy: "fifo",
+					OnEvict: func(string, engine.Record) { evicted++ },
+				})
+
+				count23 := capacity
+				for i := 0; i < count23; i++ {
+
+					put(t, e, "p"+strconv.Itoa(i), "v", 0)
+
+				}
+
+				var before iqkvs.Stats
+				e.Stats(&before)
+
+				// Every set first and every delete after, which is the order that
+				// costs the most and the order a caller is most likely to give.
+				keys := make([]string, 0, 2*capacity)
+
+				count24 := capacity
+				for i := 0; i < count24; i++ {
+
+					keys = append(keys, "n"+strconv.Itoa(i))
+
+				}
+
+				count25 := capacity
+				for i := 0; i < count25; i++ {
+
+					keys = append(keys, tc.deletes(i))
+
+				}
+
+				hs := make([]uint64, len(keys))
+				for i, k := range keys {
+					hs[i] = e.Hash(k)
+				}
+				_, err := e.UpdateMany(hs, keys, 0, func(i int, _ engine.Record, _ bool) (engine.Record, engine.Action, error) {
+					if i < capacity {
+						return engine.Record{Val: "v"}, engine.ActionSet, nil
+					}
+					return engine.Record{}, engine.ActionDelete, nil
+				}, true)
+				if err != nil {
+					t.Fatalf("a batch that deletes as many keys as it adds was refused: %v", err)
+				}
+
+				var after iqkvs.Stats
+				e.Stats(&after)
+				if after.IndexBytes > before.IndexBytes {
+					t.Errorf("the index went from %d bytes to %d for a batch that left the store the size it found it",
+						before.IndexBytes, after.IndexBytes)
+				}
+				if n := e.Len(); n != capacity {
+					t.Errorf("the store holds %d entries with a bound of %d", n, capacity)
+				}
+				if evicted != 0 {
+					t.Errorf("a batch that freed as much room as it took evicted %d entries", evicted)
+				}
+				checkBytesAgainstContents(t, e)
+				if err := e.CheckInvariantsForTest(); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+	}
+}
+
+// Pricing a batch costs the same whether or not the policy's victims are the
+// batch's own keys.
+//
+// The reservation prices the shard, evicts, and prices it again, because the
+// policy may name a victim the batch had counted on finding. Pricing it by
+// reading the whole batch again made that a read of the batch per round of
+// eviction, and a round is a single eviction when every victim is one of the
+// batch's own keys, so the reservation became a read of the batch per entry
+// evicted. It is the write path of a store at its bound, which is the case this
+// engine exists for.
+//
+// The provoking batch overwrites the very keys FIFO is about to discard, so each
+// eviction takes a key the batch had counted on and leaves the shard needing one
+// more. The control is the same size into the same store and evicts the same
+// number of entries, and differs only in that its keys are new, which is a
+// single round. Anything the two have in common cancels.
+//
+// A threshold rather than a number, because a number from this machine is
+// provisional. Measured on a busy sixty-four core machine: the two are within a
+// third of each other with the reservation as it is, and the provoking batch
+// costs between five and ten times the control when the reservation reads the
+// batch again, which is what this used to do.
+func TestPricingABatchDoesNotCostAReadOfItPerEviction(t *testing.T) {
+	// Three is four times clear of the worst reading either way, which is the
+	// margin that keeps this from failing for the wrong reason.
+	const ratioLimit = 3.0
+
+	control := batchCost(t, false)
+	provoking := batchCost(t, true)
+	ratio := float64(provoking) / float64(control)
+	t.Logf("a batch of new keys took %v and a batch of the keys about to be evicted took %v, %.2f times as long",
+		control, provoking, ratio)
+	if ratio > ratioLimit {
+		t.Errorf("pricing a batch whose own keys are evicted cost %.2f times pricing one whose keys are not,"+
+			" against a limit of %.1f", ratio, ratioLimit)
+	}
+}
+
+// batchCost is the fastest one atomic batch of a thousand sets into a full
+// store is, over a fresh store each time.
+//
+// When hostile, the batch's keys are the oldest keys in the store, which under
+// FIFO are exactly the ones eviction is about to take, so every entry the
+// reservation frees is one the batch was relying on. Otherwise they are keys the
+// store has never seen, and one round of eviction settles the whole batch.
+//
+// The fastest rather than the average, for the reason
+// TestWheelStepCostsItsBudgetAndNotItsBacklog gives: a run interrupted by
+// another process is slower and never faster, so the minimum over several
+// samples is the closest reading to the work itself that a busy machine gives.
+func batchCost(t *testing.T, hostile bool) time.Duration {
+	t.Helper()
+	const (
+		capacity = 2048
+		batch    = 1024
+	)
+	best := time.Duration(1) << 62
+
+	for remaining6 := 7; remaining6 > 0; remaining6-- {
+
+		e := bounded.New(bounded.Config{
+			Shards: 1, MaxEntries: capacity, Policy: "fifo",
+			// A seeded hasher and one shard, so that the store's FIFO order is
+			// the order the keys were written and the batch can name it.
+			Hasher: ihash.NewWyHashSeeded(1), ExpectedEntries: capacity,
+		})
+		old := make([]string, capacity)
+		for i := range old {
+			old[i] = "old" + strconv.Itoa(i)
+			put(t, e, old[i], "v", 0)
+		}
+		keys := make([]string, batch)
+		for i := range keys {
+			// One key the store has not got, whatever the shape, so that the
+			// batch needs room at all and the reservation runs.
+			if hostile && i < batch-1 {
+				keys[i] = old[i]
+			} else {
+				keys[i] = "new" + strconv.Itoa(i)
+			}
+		}
+		hs := make([]uint64, batch)
+		for i, k := range keys {
+			hs[i] = e.Hash(k)
+		}
+
+		start := time.Now()
+		_, err := e.UpdateMany(hs, keys, 0, func(int, engine.Record, bool) (engine.Record, engine.Action, error) {
+			return engine.Record{Val: "v"}, engine.ActionSet, nil
+		}, true)
+		best = min(best, time.Since(start))
+		if err != nil {
+			t.Fatalf("a batch of %d keys into a store of %d was refused: %v", batch, capacity, err)
+		}
+
+	}
+
+	return best
 }

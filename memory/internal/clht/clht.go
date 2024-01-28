@@ -1406,7 +1406,12 @@ func (t *Table) Traits() engine.Traits {
 		Snapshot: false,
 		// The walk holds no lock, so it sees one instant per bucket rather than
 		// one instant overall.
-		RangeIsConsistent:  false,
+		RangeIsConsistent: false,
+		// This table publishes one partition at a time, so a reader walking
+		// between two publications sees the earlier ones changed and the
+		// later ones not. The batch is still indivisible against other
+		// writers; it is readers it is not isolated from.
+		BatchIsolated:      false,
 		GCPointersPerEntry: gcPointersPerEntry,
 	}
 }

@@ -1195,6 +1195,11 @@ func (t *Table) Traits() engine.Traits {
 		// Range walks shard by shard, and a write to a shard it has already
 		// passed will not be seen. That is not one instant.
 		RangeIsConsistent: false,
+		// This table publishes one partition at a time, so a reader walking
+		// between two publications sees the earlier ones changed and the
+		// later ones not. The batch is still indivisible against other
+		// writers; it is readers it is not isolated from.
+		BatchIsolated: false,
 		// This is the design's headline claim. An index slot is two integers,
 		// a payload entry is an offset, two lengths, a revision and an expiry,
 		// and a key and a value are byte ranges: there is no pointer anywhere

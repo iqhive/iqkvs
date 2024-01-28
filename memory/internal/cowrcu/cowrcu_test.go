@@ -239,6 +239,33 @@ func TestWritingFromInsideRangeMakesProgress(t *testing.T) {
 // rather than left to the test binary's.
 func TestTwoGoroutinesWritingFromInsideRangeMakeProgress(t *testing.T) {
 	tbl := cowrcu.New(cowrcu.Config{Shards: 1})
+	starveOneShardRing(t, tbl)
+
+	if got := tbl.Len(); got != 8 {
+		t.Errorf("the table holds %d entries, want 8", got)
+	}
+	// The way out of that wait is a generation the ring did not have, and the
+	// count of them is the only report anybody gets that a reader held a
+	// generation long enough to starve a writer. A run that stayed at three
+	// slots here got its liveness from somewhere this test does not describe.
+	if got := tbl.GenerationsAllocated(); got <= rcu.Slots {
+		t.Errorf("the shard allocated %d generations, want more than the %d it starts with, "+
+			"since the second write inside the callback had no slot it could have been given", got, rcu.Slots)
+	}
+}
+
+// starveOneShardRing drives a one-shard table's ring past the three generations
+// it starts with, and returns once it has.
+//
+// It is the interleaving two tests need and neither should describe twice: two
+// goroutines each pinning a generation inside a Range callback while one of them
+// writes twice from inside its own, which is the state in which the ring has no
+// slot left to reserve. It is built by hand rather than raced for because the
+// case is exact. It seeds four keys of its own and adds four more, and a ring
+// that waits for a guard again leaves both goroutines stuck, so the timeout is
+// here rather than left to the test binary's.
+func starveOneShardRing(t *testing.T, tbl *cowrcu.Table) {
+	t.Helper()
 
 	count7 := 4
 	for i := 0; i < count7; i++ {
@@ -304,18 +331,6 @@ func TestTwoGoroutinesWritingFromInsideRangeMakeProgress(t *testing.T) {
 	case <-walked:
 	case <-time.After(30 * time.Second):
 		t.Fatal("two goroutines writing from inside Range never finished: the reservation is waiting for a guard neither of them can drop")
-	}
-
-	if got := tbl.Len(); got != 8 {
-		t.Errorf("the table holds %d entries, want 8", got)
-	}
-	// The way out of that wait is a generation the ring did not have, and the
-	// count of them is the only report anybody gets that a reader held a
-	// generation long enough to starve a writer. A run that stayed at three
-	// slots here got its liveness from somewhere this test does not describe.
-	if got := tbl.GenerationsAllocated(); got <= rcu.Slots {
-		t.Errorf("the shard allocated %d generations, want more than the %d it starts with, "+
-			"since the second write inside the callback had no slot it could have been given", got, rcu.Slots)
 	}
 }
 
@@ -510,9 +525,66 @@ func TestStatsReportPublicationsAndRetention(t *testing.T) {
 	// here read a zero as proof of no leaked guard, which is backwards: a
 	// permanently leaked guard reports zero once two further publications
 	// move the retired pointer past it.
-	if stats.GCPointersPerEntry != 6 {
-		t.Errorf("GCPointersPerEntry = %v, want 6: three generations are permanently "+
-			"reachable from the slot array, so the collector marks all of them", stats.GCPointersPerEntry)
+	// The value itself belongs to the test below. What matters here is that
+	// Stats reports whatever Traits reports: a snapshot that carried a
+	// different number from the engine's own would be the field criterion
+	// 9 is ranked on disagreeing with itself.
+	if stats.GCPointersPerEntry != tbl.Traits().GCPointersPerEntry {
+		t.Errorf("Stats reports GCPointersPerEntry = %v and Traits reports %v",
+			stats.GCPointersPerEntry, tbl.Traits().GCPointersPerEntry)
+	}
+}
+
+// The collector count has to follow the generations the table is actually
+// holding, because the ring no longer holds a fixed number of them.
+//
+// The defect: the trait was the constant six, from the three generations a ring
+// used to be capped at, and the cap went when a starved writer was made to add a
+// generation rather than wait for a guard it might be waiting on itself. A
+// starved shard keeps every generation it grew, for the life of the table, and
+// the collector marks all of them, so the reported figure stayed at six while
+// the real one climbed without limit. This is the column criterion 9 is
+// settled on, and the error was in this engine's own favour.
+//
+// The starvation here is the pattern the deadlock fix exists to permit, so a
+// table that reports six after it has been through it is reporting a cap that
+// the same fix removed.
+func TestTheCollectorCountFollowsTheGenerationsTheTableHolds(t *testing.T) {
+	tbl := cowrcu.New(cowrcu.Config{Shards: 1})
+
+	count17 := 8
+	for i := 0; i <
+
+		// A ring nobody starves: three generations, two pointers an entry in each.
+		count17; i++ {
+
+		set(t, tbl, "warm"+strconv.Itoa(i), "v")
+
+	}
+
+	if got := tbl.GenerationsAllocated(); got != rcu.Slots {
+		t.Fatalf("a warm shard holds %d generations, want %d; the rest of this test is about what happens past that", got, rcu.Slots)
+	}
+	if got, want := tbl.Traits().GCPointersPerEntry, 2*float64(rcu.Slots); got != want {
+		t.Errorf("a warm one-shard table reports GCPointersPerEntry = %v, want %v", got, want)
+	}
+
+	starveOneShardRing(t, tbl)
+
+	generations := tbl.GenerationsAllocated()
+	if generations <= rcu.Slots {
+		t.Fatalf("the ring still holds %d generations, so it was never starved and this test measured nothing", generations)
+	}
+	want := 2 * float64(generations)
+	if got := tbl.Traits().GCPointersPerEntry; got != want {
+		t.Errorf("a shard holding %d generations reports GCPointersPerEntry = %v, want %v: "+
+			"every generation the ring grew is permanently reachable and the collector marks all of them",
+			generations, got, want)
+	}
+	stats := &iqkvs.Stats{}
+	tbl.Stats(stats)
+	if stats.GCPointersPerEntry != want {
+		t.Errorf("Stats reports GCPointersPerEntry = %v, want %v", stats.GCPointersPerEntry, want)
 	}
 }
 

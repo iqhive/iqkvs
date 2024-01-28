@@ -190,6 +190,14 @@ type Config struct {
 	// ten thousand entries is given 13, one of 65 536 is given 32 and one of a
 	// million is given 125.
 	//
+	// The derivation is rounded and floored, so a small store gets more than
+	// its square root: nothing derived is ever below four, because a shard
+	// whose square root is one or two rebuilds on nearly every write and the
+	// overlay copy amortises nothing. A store of 256 entries over 64 shards
+	// computes two and is given four. Since neither the rounding nor the floor
+	// is visible from the configuration, [Table.OverlayLimit] reports what the
+	// table settled on.
+	//
 	// This is the knob the bake-off sweeps, because it is the whole design
 	// expressed as a number. A small overlay merges often, so reads stay fast
 	// and the rebuild cost is paid frequently; a large one merges rarely, so
@@ -811,6 +819,17 @@ func (t *Table) Clear() {
 // Shards returns the number of partitions.
 func (t *Table) Shards() int { return len(t.shards) }
 
+// OverlayLimit returns the merge threshold this table settled on.
+//
+// A caller that leaves [Config.OverlayLimit] at zero gets a derived limit, and
+// the derivation rounds and applies a floor, so what the table uses is not
+// recoverable from what the caller passed in. This is where the difference is
+// visible. It would belong in [iqkvs.Stats] beside the other numbers a bake-off
+// records, since a sweep of this dial has to report the value each run actually
+// used rather than the one it asked for, but that structure is shared by every
+// store and has no field for it.
+func (t *Table) OverlayLimit() int { return t.limit }
+
 // SweepShard reclaims expired entries from one shard.
 //
 // It reclaims them the only way this table can delete anything, by writing
@@ -910,13 +929,35 @@ func (t *Table) Traits() engine.Traits {
 		// Range walks shard by shard, and a write to a shard it has already
 		// passed will not be seen. That is not one instant.
 		RangeIsConsistent: false,
-		// A frozen entry is a string key and a record holding a string, which
-		// is two pointers for the collector to trace. The overlay duplicates
-		// them for the keys it holds, so the true figure is transiently
-		// 2 + 2*OverlayLimit/entries-per-shard; at the default limit and a
-		// shard worth having, that correction is under a percent, and reporting
-		// the steady-state figure keeps the column comparable with the other
-		// map-based tables.
+		// This table publishes one partition at a time, so a reader walking
+		// between two publications sees the earlier ones changed and the
+		// later ones not. The batch is still indivisible against other
+		// writers; it is readers it is not isolated from.
+		BatchIsolated: false,
+		// A frozen entry is a string key and a record holding a string,
+		// which is two pointers for the collector to trace, and an overlay
+		// entry is those same two again for as long as it sits there. A
+		// shard of E entries carrying a full overlay therefore traces
+		// 2 + 2*OverlayLimit/E pointers per entry, which is a fraction
+		// OverlayLimit/E more than the two reported here. The limit is
+		// derived as the square root of E, so that fraction is 1/sqrt(E),
+		// and it is small only for large shards: a full overlay puts the
+		// true count 3.1 per cent above the reported two at the 1 024-entry
+		// shards the derivation is written around, 8.3 per cent above it
+		// for a store of ten thousand entries over the default 64 shards,
+		// and less than one per cent above it only once a shard holds more
+		// than ten thousand. It was described here as under a per cent with
+		// no qualification, which was the arithmetic of a fixed limit of
+		// 256 against a shard of 65 536 and has not been this table's
+		// arithmetic since the limit became a derivation. Those two stores,
+		// filled and left at rest where a shard is part way through its
+		// overlay rather than about to merge, measured 1.5 and 4.0 per cent
+		// above it.
+		//
+		// The steady-state figure is the one reported, because the excess
+		// falls back to zero at every merge and because this column is read
+		// across engines, where the other map-based tables have no overlay
+		// to correct for.
 		GCPointersPerEntry: 2,
 	}
 }

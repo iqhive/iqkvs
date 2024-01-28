@@ -126,7 +126,7 @@ func (f *FIFO) compactLocked() {
 	if !crowded(len(f.q), len(f.live)) {
 		return
 	}
-	f.q, f.head = squeeze(f.q, f.head,
+	f.q, f.head = squeeze(f.q, f.head, len(f.live),
 		func(e fifoEntry) uint64 { return e.id },
 		func(id uint64) bool { _, ok := f.live[id]; return ok })
 }

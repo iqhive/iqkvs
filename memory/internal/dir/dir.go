@@ -296,9 +296,11 @@ func newTable(cfg Config, name string, newSeg func(int) segment) *Table {
 		segSize: segSize,
 		// One throwaway segment, built once here, so that the collector cost of
 		// a segment comes from the segment type rather than from a number
-		// copied into this file. Nothing on the read or the write path reads
-		// this field.
-		segPointers: segmentRefPointers + newSeg(0).gcPointers(),
+		// copied into this file. It is asked about the size the directory
+		// actually builds its segments with, because a map segment's structure
+		// depends on that and a swiss segment's does not. Nothing on the read
+		// or the write path reads this field.
+		segPointers: segmentRefPointers + newSeg(0).gcPointers(segSize),
 		name:        name,
 	}
 	perShard := 0
@@ -858,17 +860,12 @@ func (t *Table) Traits() engine.Traits {
 		// shard but not across them, and a caller can only rely on the weaker
 		// of the two.
 		RangeIsConsistent: false,
-		// Two per entry, the key's data pointer and the stored value's, in
-		// either segment type. The per-segment term on top of that is what a
-		// directory this fine costs the collector over RM-B, and it is where
-		// the two candidates part company: the directory holds an interface
-		// value per segment, which the collector traces as two words, and a
-		// swiss segment reaches a table whose group and entry slice headers are
-		// two further heap pointers, where a map segment reaches nothing this
-		// package can count. Reporting one word per segment for both erased
-		// that difference, which is the difference the pairing exists to
-		// measure. TestGCPointersPerEntryIsCountedFromTheStructure counts every
-		// term of this from the types.
+		// This table publishes one partition at a time, so a reader walking
+		// between two publications sees the earlier ones changed and the
+		// later ones not. The batch is still indivisible against other
+		// writers; it is readers it is not isolated from.
+		BatchIsolated: false,
+
 		GCPointersPerEntry: entryPointers + float64(t.segPointers)/(meanOccupancyShare*float64(t.segSize)),
 	}
 }

@@ -467,6 +467,10 @@ func (t *Table) Traits() engine.Traits {
 		// This is the property sharding costs RM-B and the reason this control
 		// is worth shipping rather than only measuring.
 		RangeIsConsistent: true,
+		// One publication point for the whole table, so a batch becomes
+		// visible in a single atomic store and a reader sees all of it or
+		// none.
+		BatchIsolated: true,
 		// A map entry with a string key and a record holding a string: the
 		// key's data pointer and the value's data pointer. The record's other
 		// two fields are integers, which the collector does not trace.

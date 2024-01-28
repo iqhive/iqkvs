@@ -43,12 +43,25 @@ type wheelPos struct {
 
 // bucket is one slot of one level of the wheel.
 //
-// earliest is a lower bound on the deadlines inside, not the exact minimum. It
-// is lowered when an entry arrives and cleared when the bucket empties, but a
-// removal never raises it, because keeping it exact would mean rescanning the
-// bucket on every Forget. A bound that is too early makes the caller wake for
-// nothing; a bound that is too late makes it sleep through an expiry, so the
-// error is deliberately kept on the harmless side.
+// For the wheel's own slots, earliest is a lower bound on the deadlines inside
+// rather than the exact minimum. It is lowered when an entry arrives and cleared
+// when the bucket empties, but a removal never raises it, because keeping it
+// exact would mean rescanning the bucket on every Forget. A bound that is too
+// early makes the caller wake for nothing; a bound that is too late makes it
+// sleep through an expiry, so the error is deliberately kept on the harmless
+// side.
+//
+// A bound left too early costs one wasted wake-up and no more, because the
+// moment it names is the moment the hand reaches the slot holding it. An entry
+// is filed in a slot the hand has not yet crossed, so the advance that carries
+// the hand to that moment gathers the slot, clears the bound and replaces every
+// entry against the new time. The answer after that step is computed from
+// deadlines that are really there, which is why a forgotten key cannot pin the
+// wheel to a moment it will not act on.
+//
+// The pending list is the exception, since no advance ever gathers it. Its
+// bound is the exact earliest deadline it holds, which it can be because that
+// list is ordered: see [Wheel.pushPending].
 //
 // The bound is needed at all because a bucket's own start time is too blunt to
 // answer with. A bucket begins at or before every deadline it holds, so the
@@ -77,12 +90,26 @@ type WheelConfig struct {
 
 // Wheel is a hierarchical timing wheel.
 //
-// Insertion is O(1): a deadline is turned into a tick, the tick decides a level
-// and a slot by shifting, and the entry is appended there. Expiry is O(1)
-// amortised: advancing the clock cascades the slots it crossed down towards the
-// lowest level, and an entry is touched at most once per level on its way to
-// the bottom. Memory is proportional to the wheel, not to the keys, beyond the
-// entries themselves.
+// Insertion into the wheel proper is O(1): a deadline is turned into a tick, the
+// tick decides a level and a slot by shifting, and the entry is appended there.
+// Cascading is O(1) amortised: advancing the clock moves the slots it crossed
+// down towards the lowest level, and an entry is touched at most once per level
+// on its way to the bottom. Memory is proportional to the wheel, not to the
+// keys, beyond the entries themselves.
+//
+// The last hop costs a sift rather than an append, because the pending list is
+// ordered so that Step reports a moment it will act on. That is not free and
+// the earlier wording here said it was: a sift is logarithmic in the number of
+// entries already pending, so it grows with the number of keys whose deadlines
+// share a tick, not with the whole key set. On a store where expiries are
+// spread the list holds a handful and the sift is nothing; on one where a
+// million keys are written with the same time to live in the same millisecond
+// they arrive in one tick and the last hop costs log of that.
+//
+// The alternative was an unordered list, which made the last hop an append and
+// made Step report a moment it would not act on, so a caller following the
+// documented pattern of sleeping until the reported moment made no progress.
+// The sift is the price of the report being true.
 //
 // Resolution. A deadline is filed under the tick that contains it, one
 // millisecond wide by default, so the entry reaches the pending list at or
@@ -166,8 +193,12 @@ func (w *Wheel) Forget(key string) {
 	w.removeAt(pos)
 }
 
-// push appends an entry to a bucket and records where it went.
+// push puts an entry in a bucket and records where it went.
 func (w *Wheel) push(idx int, e wheelEntry) {
+	if idx == wheelPending {
+		w.pushPending(e)
+		return
+	}
 	b := &w.buckets[idx]
 	b.entries = append(b.entries, e)
 	b.earliest = earlierDeadline(b.earliest, e.deadline)
@@ -180,6 +211,10 @@ func (w *Wheel) push(idx int, e wheelEntry) {
 // The caller has already removed the key from the index, since the moved entry
 // may belong to the same key only when the caller is putting it somewhere else.
 func (w *Wheel) removeAt(pos wheelPos) {
+	if pos.bucket == wheelPending {
+		w.removePendingAt(pos.slot)
+		return
+	}
 	b := &w.buckets[pos.bucket]
 	last := len(b.entries) - 1
 	if pos.slot != last {
@@ -197,6 +232,135 @@ func (w *Wheel) removeAt(pos wheelPos) {
 	}
 }
 
+// pushPending puts an entry into the pending list, which is a binary min-heap
+// on deadline rather than the plain slice the wheel's own slots use.
+//
+// The pending list is the one bucket the wheel is asked about to the nanosecond.
+// A slot of the wheel proper is only ever asked whether it holds anything,
+// because the hand arriving is what makes its contents due; the pending list is
+// asked on every step both what its earliest deadline is and which of its
+// entries have reached theirs. A deadline is filed under the tick that contains
+// it, so an entry joins this list when its tick begins rather than when its
+// deadline passes, and the list therefore holds up to a tick's worth of
+// deadlines that have not arrived yet.
+//
+// Answering either question over an unordered list means walking all of it, and
+// that walk was made on every step. It cost two things. A step cost the length
+// of the list rather than the budget the caller set, which is measurably
+// quadratic in the number of deadlines sharing a tick. And the bound could only
+// ever be lowered, since nothing but a walk could establish that the deadline it
+// named had been drained or forgotten, so the wheel went on naming a moment it
+// would not act on and a caller sleeping until that moment and stepping got
+// nothing back and the same moment again.
+//
+// Ordering answers both in one stroke: the root is the exact earliest deadline,
+// and a root that is not due means nothing behind it is due either, so a step
+// stops in constant time instead of walking. It is paid for with a sift, which
+// is over the deadlines sharing one tick rather than over every key the wheel
+// holds.
+func (w *Wheel) pushPending(e wheelEntry) {
+	b := &w.buckets[wheelPending]
+	b.entries = append(b.entries, e)
+	if !w.siftUpPending(len(b.entries) - 1) {
+		w.setPending(len(b.entries)-1, e)
+	}
+	w.boundPending()
+}
+
+// removePendingAt takes the entry at a position out of the pending heap.
+func (w *Wheel) removePendingAt(slot int) {
+	b := &w.buckets[wheelPending]
+	last := len(b.entries) - 1
+	if slot != last {
+		b.entries[slot] = b.entries[last]
+	}
+	b.entries[last] = wheelEntry{}
+	b.entries = b.entries[:last]
+	if slot < last && !w.siftUpPending(slot) && !w.siftDownPending(slot) {
+		// The entry filling the hole came from the end of the heap, so it can
+		// belong either above or below where it landed and at most one of the
+		// two sifts can move it. If neither did, it belongs exactly where it
+		// fell and only the index has to be told that it moved.
+		w.setPending(slot, b.entries[slot])
+	}
+	w.boundPending()
+}
+
+// siftUpPending carries an entry towards the root and reports whether it moved.
+//
+// The entry travels as a hole rather than as a sequence of swaps, so the index
+// is written once for each entry that actually moves rather than twice for each
+// level crossed. That matters more here than the comparisons do: an index entry
+// is a map write against a string key, and the sift is the price the wheel pays
+// for the pending list being ordered at all.
+func (w *Wheel) siftUpPending(slot int) bool {
+	b := &w.buckets[wheelPending]
+	e := b.entries[slot]
+	moved := false
+	for slot > 0 {
+		parent := (slot - 1) / 2
+		if b.entries[parent].deadline <= e.deadline {
+			break
+		}
+		w.setPending(slot, b.entries[parent])
+		slot = parent
+		moved = true
+	}
+	if moved {
+		w.setPending(slot, e)
+	}
+	return moved
+}
+
+// siftDownPending carries an entry away from the root and reports whether it
+// moved. It travels as a hole for the reason siftUpPending gives.
+func (w *Wheel) siftDownPending(slot int) bool {
+	b := &w.buckets[wheelPending]
+	e := b.entries[slot]
+	from := slot
+	for {
+		left := 2*slot + 1
+		if left >= len(b.entries) {
+			break
+		}
+		child := left
+		if right := left + 1; right < len(b.entries) && b.entries[right].deadline < b.entries[left].deadline {
+			child = right
+		}
+		if e.deadline <= b.entries[child].deadline {
+			break
+		}
+		w.setPending(slot, b.entries[child])
+		slot = child
+	}
+	if slot == from {
+		return false
+	}
+	w.setPending(slot, e)
+	return true
+}
+
+// setPending writes an entry into a slot of the pending heap and keeps the
+// index pointing at where it ended up, since Forget reaches an entry through
+// that index rather than by searching 321 buckets for it.
+func (w *Wheel) setPending(slot int, e wheelEntry) {
+	w.buckets[wheelPending].entries[slot] = e
+	w.index[e.key] = wheelPos{bucket: wheelPending, slot: slot}
+}
+
+// boundPending republishes the pending list's bound from its root.
+//
+// The bound is exact rather than a lower bound, which is what lets a removal
+// raise it. That is the whole reason the list is ordered: see pushPending.
+func (w *Wheel) boundPending() {
+	b := &w.buckets[wheelPending]
+	if len(b.entries) == 0 {
+		b.earliest = 0
+		return
+	}
+	b.earliest = b.entries[0].deadline
+}
+
 // tickFor gives the tick that contains a deadline.
 //
 // Rounding down rather than up is what keeps the wheel's own answer to "when
@@ -206,6 +370,11 @@ func (w *Wheel) removeAt(pos wheelPos) {
 // hand one tick short of the entry, reclaim nothing, and be handed the same
 // moment back. Nothing is reclaimed early as a consequence, because
 // drainPending checks the exact deadline before it offers a key.
+//
+// The price of rounding down is that an entry joins the pending list when its
+// tick begins rather than when its deadline passes, so that list holds up to a
+// tick's worth of deadlines that have not arrived. Keeping it ordered is what
+// stops those costing a walk on every step: see [Wheel.pushPending].
 //
 // Deadlines are positive by the time they reach here, since Record turns
 // anything else into a Forget, so truncating division is a floor.
@@ -334,43 +503,53 @@ func (w *Wheel) flush() {
 }
 
 // drainPending hands due keys to the caller, up to the budget.
+//
+// Every entry is checked against its exact deadline before it is offered, so no
+// tick width can make reclamation early. Here that check is the root
+// comparison: the root is the earliest deadline in the list, so a root that is
+// not due settles the whole list in one comparison, and a step costs the budget
+// the caller set rather than the length of a list it cannot act on.
 func (w *Wheel) drainPending(now int64, budget int, expire func(key string) bool) int {
-	reclaimed, calls := 0, 0
-	for i := 0; i < len(w.buckets[wheelPending].entries) && calls < budget; {
-		e := w.buckets[wheelPending].entries[i]
-		if e.deadline > now {
-			// The tick that contains a deadline can begin fractionally before
-			// the deadline itself, so an entry arrives here up to a tick early.
-			// It stays where it is and is offered again on the next step;
-			// reinserting it would only put it back in this same list.
-			i++
-			continue
+	b := &w.buckets[wheelPending]
+	reclaimed := 0
+
+	for remaining := budget; remaining > 0; remaining-- {
+
+		if len(b.entries) == 0 || b.entries[0].deadline > now {
+			return reclaimed
 		}
-		delete(w.index, e.key)
-		w.removeAt(wheelPos{bucket: wheelPending, slot: i})
-		calls++
-		if expire(e.key) {
+		key := b.entries[0].key
+		delete(w.index, key)
+		w.removePendingAt(0)
+		if expire(key) {
 			reclaimed++
 		}
-		// The index is not advanced: the entry moved into this slot by the
-		// removal has not been looked at yet.
+
 	}
+
 	return reclaimed
 }
 
 // next reports the earliest deadline the wheel knows of.
 //
-// The moment it reports is one the wheel will act on: a step at that moment
-// finds the hand at or past the tick holding the entry, so the entry is in the
-// pending list and its exact deadline has passed. A caller that sleeps until
-// next and steps therefore makes progress rather than spinning.
+// The moment it reports is one the wheel will act on, which takes two arguments
+// because the buckets bound their contents in two different ways. A moment that
+// comes from the pending list is the exact deadline of the entry at that list's
+// root, and a step at it takes that entry: the list is ordered, so nothing can
+// have raised the root's deadline out from under the answer. A moment that
+// comes from one of the wheel's own slots may belong to a key that has since
+// been forgotten, but it is still a moment the wheel acts at, because the hand
+// arriving there gathers the slot and replaces its contents against the new
+// time. The step reclaims nothing and the answer after it is computed from
+// deadlines that are really there, so the caller is moved on rather than handed
+// the same moment for ever.
 //
 // It reads a bound from every bucket rather than tracking a global minimum,
 // because a global minimum would have to be recomputed whenever the key holding
 // it was forgotten, and that recomputation is the walk the wheel exists to
 // avoid. Three hundred and twenty-one contiguous eight-byte reads is a fixed
-// cost that does not grow with the number of keys, which is the property that
-// matters here.
+// cost that does not grow with the number of keys, and that is true of this
+// function whatever the pending list costs a write.
 func (w *Wheel) next() int64 {
 	var best int64
 	for i := range w.buckets {

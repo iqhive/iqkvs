@@ -485,6 +485,11 @@ func (t *Table) Traits() engine.Traits {
 		// capability the descriptor would build from it.
 		Snapshot:          false,
 		RangeIsConsistent: false,
+		// This table publishes one partition at a time, so a reader walking
+		// between two publications sees the earlier ones changed and the
+		// later ones not. The batch is still indivisible against other
+		// writers; it is readers it is not isolated from.
+		BatchIsolated: false,
 		// Eight pointer words per entry in this compiler's read-only map:
 		// two in its key interface, the entry pointer, the entry's value
 		// pointer, two in that boxed interface, and the pointers in the

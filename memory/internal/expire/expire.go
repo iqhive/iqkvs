@@ -11,8 +11,12 @@
 //
 //   - [Incremental] pays a little on every pass and nothing on a write. It never
 //     knows the exact next deadline without walking, so it wakes early.
-//   - [Wheel] pays O(1) on a write and O(1) amortised per expiry, at the cost of
-//     memory proportional to the wheel whether or not any key expires.
+//   - [Wheel] pays O(1) to file a write and O(1) amortised per level an entry
+//     falls through, then a sift logarithmic in the entries already pending on
+//     its last hop, at the cost of memory proportional to the wheel whether or
+//     not any key expires. The sift is what makes the moment it reports a
+//     moment it will act on; without it a caller sleeping until that moment
+//     made no progress.
 //   - [Heap] knows the exact next deadline at all times, and pays for it with a
 //     sift on every write and an occasional compaction.
 //   - [Lazy] pays nothing and reclaims nothing. It is the floor the others have

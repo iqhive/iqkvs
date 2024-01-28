@@ -2,10 +2,144 @@ package memory
 
 import (
 	"github.com/iqhive/iqkvs"
+	"github.com/iqhive/iqkvs/memory/internal/bounded"
+	"github.com/iqhive/iqkvs/memory/internal/clht"
 	"github.com/iqhive/iqkvs/memory/internal/cow"
+	"github.com/iqhive/iqkvs/memory/internal/cowrcu"
+	"github.com/iqhive/iqkvs/memory/internal/cowsingle"
+	"github.com/iqhive/iqkvs/memory/internal/delta"
+	"github.com/iqhive/iqkvs/memory/internal/dir"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
+	"github.com/iqhive/iqkvs/memory/internal/freeze"
+	"github.com/iqhive/iqkvs/memory/internal/hamt"
+	"github.com/iqhive/iqkvs/memory/internal/mutexmap"
+	"github.com/iqhive/iqkvs/memory/internal/rmk"
+	"github.com/iqhive/iqkvs/memory/internal/seqlock"
 	"github.com/iqhive/iqkvs/memory/internal/striped"
+	"github.com/iqhive/iqkvs/memory/internal/swisslock"
+	"github.com/iqhive/iqkvs/memory/internal/syncmaptable"
 )
+
+// newTable builds the table structure a resolved kind names.
+//
+// It is a switch rather than a map from kind to constructor, because a
+// package-level map is mutable global state whatever the intention and a switch
+// is what the compiler can see through anyway. That is the restriction on mutable package state, and it is
+// why adding a candidate means adding a case here rather than registering one
+// from an init function nobody can find.
+//
+// The kind must already have been resolved and validated by
+// [Config.engineKind] and [Config.Validate]; a kind that reaches here without a
+// case is a candidate somebody forgot to finish wiring, and it stops the
+// process rather than silently becoming the default.
+func newTable(kind EngineKind, prepared Config) engine.Engine {
+	switch kind {
+	case EngineCOW:
+		return cow.New(cow.Config{
+			Shards:          prepared.Shards,
+			Hasher:          prepared.Hasher,
+			ExpectedEntries: prepared.ExpectedEntries,
+		})
+	case EngineStriped:
+		return striped.New(striped.Config{
+			Shards:          prepared.Shards,
+			Hasher:          prepared.Hasher,
+			ExpectedEntries: prepared.ExpectedEntries,
+		})
+	case EngineCOWSingle:
+		return cowsingle.New(cowsingle.Config{
+			Shards:          prepared.Shards,
+			Hasher:          prepared.Hasher,
+			ExpectedEntries: prepared.ExpectedEntries,
+		})
+	case EngineDirSwiss:
+		return dir.NewSwiss(dir.Config{
+			Shards:          prepared.Shards,
+			Hasher:          prepared.Hasher,
+			ExpectedEntries: prepared.ExpectedEntries,
+		})
+	case EngineDirMap:
+		return dir.New(dir.Config{
+			Shards:          prepared.Shards,
+			Hasher:          prepared.Hasher,
+			ExpectedEntries: prepared.ExpectedEntries,
+		})
+	case EngineHAMT:
+		return hamt.New(hamt.Config{
+			Shards:          prepared.Shards,
+			Hasher:          prepared.Hasher,
+			ExpectedEntries: prepared.ExpectedEntries,
+		})
+	case EngineFreeze:
+		return freeze.New(freeze.Config{
+			Shards:          prepared.Shards,
+			Hasher:          prepared.Hasher,
+			ExpectedEntries: prepared.ExpectedEntries,
+		})
+	case EngineDelta:
+		return delta.New(delta.Config{
+			Shards:          prepared.Shards,
+			Hasher:          prepared.Hasher,
+			ExpectedEntries: prepared.ExpectedEntries,
+		})
+	case EngineCOWRCU:
+		return cowrcu.New(cowrcu.Config{
+			Shards:          prepared.Shards,
+			Hasher:          prepared.Hasher,
+			ExpectedEntries: prepared.ExpectedEntries,
+		})
+	case EngineRMK:
+		return rmk.New(rmk.Config{
+			Shards:          prepared.Shards,
+			Hasher:          prepared.Hasher,
+			ExpectedEntries: prepared.ExpectedEntries,
+		})
+	case EngineSyncMap:
+		return syncmaptable.New(syncmaptable.Config{
+			Shards:          prepared.Shards,
+			Hasher:          prepared.Hasher,
+			ExpectedEntries: prepared.ExpectedEntries,
+		})
+	case EngineMutexMap:
+		return mutexmap.New(mutexmap.Config{
+			Shards:          prepared.Shards,
+			Hasher:          prepared.Hasher,
+			ExpectedEntries: prepared.ExpectedEntries,
+		})
+	case EngineSwissLock:
+		return swisslock.New(swisslock.Config{
+			Shards:          prepared.Shards,
+			Hasher:          prepared.Hasher,
+			ExpectedEntries: prepared.ExpectedEntries,
+		})
+	case EngineCLHT:
+		return clht.New(clht.Config{
+			Shards:          prepared.Shards,
+			Hasher:          prepared.Hasher,
+			ExpectedEntries: prepared.ExpectedEntries,
+		})
+	case EngineSeqLock:
+		return seqlock.New(seqlock.Config{
+			Shards:          prepared.Shards,
+			Hasher:          prepared.Hasher,
+			ExpectedEntries: prepared.ExpectedEntries,
+		})
+	case EngineBounded:
+		return bounded.New(bounded.Config{
+			Shards:          prepared.Shards,
+			Hasher:          prepared.Hasher,
+			ExpectedEntries: prepared.ExpectedEntries,
+			MaxEntries:      prepared.MaxEntries,
+			Policy:          prepared.Eviction,
+		})
+	case EngineDefault:
+		// Unreachable: [Config.engineKind] resolves the default to the role's
+		// own engine before anything gets here.
+		panic("memory: the default engine was not resolved before construction")
+	default:
+		panic("memory: no table is wired for " + kind.String())
+	}
+}
 
 // ReadMostly is the engine for workloads that read far more than they write.
 //
@@ -31,12 +165,7 @@ func NewReadMostly(cfg Config) *ReadMostly {
 		panic(err.Error())
 	}
 	prepared := cfg.defaults()
-
-	table := cow.New(cow.Config{
-		Shards:          prepared.Shards,
-		Hasher:          prepared.Hasher,
-		ExpectedEntries: prepared.ExpectedEntries,
-	})
+	table := newTable(cfg.engineKind(EngineCOW), prepared)
 	return &ReadMostly{store: newStore(table, cfg)}
 }
 
@@ -78,12 +207,7 @@ func NewBalanced(cfg Config) *Balanced {
 		panic(err.Error())
 	}
 	prepared := cfg.defaults()
-
-	table := striped.New(striped.Config{
-		Shards:          prepared.Shards,
-		Hasher:          prepared.Hasher,
-		ExpectedEntries: prepared.ExpectedEntries,
-	})
+	table := newTable(cfg.engineKind(EngineStriped), prepared)
 	return &Balanced{store: newStore(table, cfg)}
 }
 

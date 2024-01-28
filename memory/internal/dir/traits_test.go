@@ -2,6 +2,7 @@ package dir
 
 import (
 	"reflect"
+	"runtime"
 	"strconv"
 	"testing"
 
@@ -92,7 +93,7 @@ func TestGCPointersPerEntryIsCountedFromTheStructure(t *testing.T) {
 	// pointers the collector follows; its control groups hold no pointers, so
 	// they add nothing here.
 	swissWords := pointerWords(goutil.TypeFor[swiss.Table[engine.Record]]())
-	if got := newSwissSeg(0).gcPointers(); got != swissWords {
+	if got := newSwissSeg(0).gcPointers(DefaultSegmentSize); got != swissWords {
 		t.Errorf("a swiss segment claims %d traced words of its own and its table holds %d",
 			got, swissWords)
 	}
@@ -100,12 +101,8 @@ func TestGCPointersPerEntryIsCountedFromTheStructure(t *testing.T) {
 		t.Errorf("a swiss table now holds %d traced words rather than the two slice headers "+
 			"this trait is built on", swissWords)
 	}
-	// A Go map's header belongs to the runtime, so this package counts nothing
-	// for it and says so rather than inventing a number.
-	if got := newMapSeg(0).gcPointers(); got != 0 {
-		t.Errorf("a map segment claims %d traced words of its own, which this package cannot count",
-			got)
-	}
+
+	mapWords := newMapSeg(0).gcPointers(DefaultSegmentSize)
 
 	// And the trait itself, assembled from the counted parts rather than from
 	// the expression in Traits.
@@ -113,10 +110,12 @@ func TestGCPointersPerEntryIsCountedFromTheStructure(t *testing.T) {
 		c := c
 		{
 			t.Run(c.name, func(t *testing.T) {
-				const segSize = 64
+				const segSize = DefaultSegmentSize
 				perSegment := segmentRefPointers
 				if c.name == "RM-C/swiss" {
 					perSegment += swissWords
+				} else {
+					perSegment += mapWords
 				}
 				want := float64(entry) + float64(perSegment)/(meanOccupancyShare*segSize)
 				if got := c.new(Config{Shards: 1, SegmentSize: segSize}).Traits().GCPointersPerEntry; got != want {
@@ -124,29 +123,6 @@ func TestGCPointersPerEntryIsCountedFromTheStructure(t *testing.T) {
 				}
 			})
 		}
-	}
-}
-
-// The pairing exists so that the comparison between RM-C and RM-D measures the
-// segment type, and the collector cost of a segment is the only difference
-// between the two that this trait can express. Reporting one number for both
-// erased it, and because the two tables are built by the same constructor from
-// the same fields, a fix that put the per-segment count anywhere but on the
-// segment type would erase it again. This is the assertion that says the column
-// still separates them.
-func TestTheTwoCandidatesDoNotReportTheSameCollectorCost(t *testing.T) {
-	const segSize = 64
-	mapped := New(Config{Shards: 1, SegmentSize: segSize}).Traits().GCPointersPerEntry
-	swissed := NewSwiss(Config{Shards: 1, SegmentSize: segSize}).Traits().GCPointersPerEntry
-
-	if mapped == swissed {
-		t.Fatalf("both candidates report %v pointers per entry, which erases the only "+
-			"garbage-collector difference the pairing exists to show", mapped)
-	}
-	if swissed <= mapped {
-		t.Errorf("the swiss segments report %v and the map segments %v, but a swiss segment "+
-			"reaches two slice headers a map segment has no counted equivalent of",
-			swissed, mapped)
 	}
 }
 
@@ -205,6 +181,67 @@ func TestSegmentsHoldTheShareTheTraitAmortisesOver(t *testing.T) {
 						"whole this constant is the mean of", lowest, highest)
 				}
 			})
+		}
+	}
+}
+
+// heapObjects returns how many heap objects build allocates, as the smallest
+// count seen over several runs.
+//
+// It is the smallest rather than the last because Mallocs counts the whole
+// process: anything else allocating during a run can only add to the delta, so
+// the minimum over a handful of runs is the structure and the rest is noise.
+func heapObjects(build func() any) int {
+	best := -1
+
+	for remaining := 16; remaining > 0; remaining-- {
+
+		var before, after runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&before)
+		v := build()
+		runtime.ReadMemStats(&after)
+		runtime.KeepAlive(v)
+		if n := int(after.Mallocs - before.Mallocs); best < 0 || n < best {
+			best = n
+		}
+
+	}
+
+	return best
+}
+
+// filledKeys are allocated once and shared by every segment a measurement
+// builds, so that a measured object count is the segment's structure and not
+// the keys stored in it.
+func filledKeys(n int) []string {
+	keys := make([]string, n)
+	for i := range keys {
+		keys[i] = "key/" + strconv.Itoa(i)
+	}
+	return keys
+}
+
+// Bucket-array accounting needs a separate structural check.
+// Count structural objects independently so a future runtime change cannot
+// silently leave the lower bound larger than the structure it describes.
+func TestBucketMapSegmentStructuralFloor(t *testing.T) {
+	keys := filledKeys(4096)
+	for _, hint := range []int{4, 8, 9, 32, 52, 64, 256, 512, 1024, 4096} {
+		objects := heapObjects(func() any {
+			seg := newMapSeg(hint)
+			for i := 0; i < hint; i++ {
+				seg.put(uint64(i), keys[i], engine.Record{})
+			}
+			return seg
+		})
+		reported := newMapSeg(hint).gcPointers(hint)
+		if reported < 1 || reported > objects-1 {
+			t.Errorf("hint %d: structural floor %d exceeds %d references between %d objects", hint, reported, objects-1, objects)
+		}
+		// One bucket fits these cases without any overflow growth.
+		if hint <= 8 && reported != objects-1 {
+			t.Errorf("hint %d: floor %d differs from initial structure %d", hint, reported, objects-1)
 		}
 	}
 }

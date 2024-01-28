@@ -161,17 +161,25 @@ type Table struct {
 	// rev allocates revisions. It is written only under mu.
 	rev uint64
 
-	// publications counts published roots, and structural counts those that
-	// changed which keys exist rather than only what one of them holds. The
-	// difference is this design's advantage stated as a number: a write here
-	// replaces a path, not a segment.
+	// publications counts published roots, and the three class counters divide
+	// them: structural changed which keys exist, payload replaced one entry's
+	// record, and meta republished a tree holding the same records, which only
+	// the sweeper's expiry hint does. The first difference is this design's
+	// advantage stated as a number, because a write here replaces a path and
+	// not a segment; the third is there so that a sweep cannot be counted as
+	// either kind of write.
 	publications atomic.Uint64
 	structural   atomic.Uint64
 	payload      atomic.Uint64
+	meta         atomic.Uint64
 
 	hasher ihash.Hasher
 
-	_ [cacheLine - (8+8+8+8+8+16)%cacheLine]byte
+	// The writer's fields now fill a cache line exactly, so there is no
+	// trailing padding: adding it would have to be a whole further line, since
+	// a zero-length field at the end of a struct is padded out anyway.
+	// TestTableSeparatesReadersFromWriters holds the table to the size that
+	// makes this true.
 }
 
 // New returns an empty trie.
@@ -418,25 +426,41 @@ func walk(n *node, fn func(*leaf) bool) bool {
 // It is the difference between a publication that moved a key in or out, and so
 // changed the trie's shape, and one that swapped a record for another under the
 // same key. Both copy a path; only the first changes what the path is.
+//
+// The values ascend by how much of the tree the publication changed, which is
+// what lets a batch classify itself with a maximum over its keys: a batch that
+// moved one key is structural however many of its other keys only replaced a
+// record.
 type change uint8
 
 const (
 	// changeNone means the tree is the one it was, so nothing is published.
 	changeNone change = iota
+	// changeMeta means the tree holds the same entries with the same records,
+	// and only the bookkeeping that travels with the root has moved. The
+	// sweeper's expiry hint is the one thing here that can move on its own.
+	changeMeta
 	// changePayload means one entry's record was replaced.
 	changePayload
 	// changeShape means a key was added or removed.
 	changeShape
 )
 
-// publish stores a new generation and counts it.
+// publish stores a new generation and counts it in the class it belongs to.
+//
+// The classes are counted apart because this design's argument is that its
+// write classes cost different amounts, and a column that mixed a record
+// replacement with a sweeper's republished hint would report sweeps as writes.
 func (t *Table) publish(g *generation, c change) {
 	t.published.Store(g)
 	t.publications.Add(1)
-	if c == changeShape {
+	switch c {
+	case changeShape:
 		t.structural.Add(1)
-	} else {
+	case changePayload:
 		t.payload.Add(1)
+	default:
+		t.meta.Add(1)
 	}
 }
 
@@ -690,7 +714,12 @@ func (t *Table) SweepShard(shard int, now int64, budget int, onExpire func(strin
 		return 0, next
 	}
 	g.minExp = next
-	made := changePayload
+	// Reclaiming entries changes which keys exist. Republishing only because
+	// the hint moved changes no entry at all, which happens whenever the entry
+	// that set the hint was deleted rather than expired, so the hint the
+	// deletion left behind is earlier than the true minimum. That is an
+	// ordinary sequence and it must not land in a write column.
+	made := changeMeta
 	if reclaimed > 0 {
 		made = changeShape
 	}
@@ -709,6 +738,10 @@ func (t *Table) Traits() engine.Traits {
 		Snapshot: true,
 		// Range walks one tree that cannot change, so it sees one instant.
 		RangeIsConsistent: true,
+		// One publication point for the whole table, so a batch becomes
+		// visible in a single atomic store and a reader sees all of it or
+		// none.
+		BatchIsolated: true,
 		// Each entry accounts for two pointer fields in the leaf and two in its
 		// parent slot. Each interior node adds three more for its slice and
 		// parent slot. With roughly 0.3 interior nodes per entry in a sparse
@@ -730,6 +763,12 @@ func (t *Table) Stats(dst *iqkvs.Stats) {
 	// two columns compares the two designs.
 	dst.StructuralPublications = t.structural.Load()
 	dst.PayloadPublications = t.payload.Load()
+	// A sweep that reclaims nothing but has to republish the expiry hint stored
+	// a root without replacing any record, so it is counted here rather than as
+	// a payload write. It is the only publication this table makes that carries
+	// no new record, and counting it as one would let a store that is only
+	// being swept report a write rate.
+	dst.MetadataPublications = t.meta.Load()
 	dst.GCPointersPerEntry = t.Traits().GCPointersPerEntry
 }
 

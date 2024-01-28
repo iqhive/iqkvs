@@ -48,25 +48,61 @@ func compact[T any](q []T, head int) ([]T, int) {
 // Len and Cost report that the policy holds nothing. This is the only thing
 // that reclaims those, and it is why the growth is bounded rather than merely
 // slow.
-func squeeze[T any](q []T, head int, id func(T) uint64, live func(uint64) bool) ([]T, int) {
-	seen := make(map[uint64]struct{}, len(q)-head)
+//
+// tracked is how many entries the policy holds in this queue, and it is what
+// keeps the common case off a map. Every entry the policy holds has at least
+// one slot at or after head, because a queue only ever gives up a slot by
+// dropping the entry that owns it, so the survivors of the first pass can
+// never number fewer than tracked. If they number exactly tracked then each
+// entry survived once, there is no second copy of anything, and the pass that
+// hunts for one would find nothing. That is the ordinary case: a duplicate
+// slot exists only for an identifier that was removed and written again before
+// its old slot was reclaimed, and this rebuild is the thing that reclaims it.
+func squeeze[T any](q []T, head, tracked int, id func(T) uint64, live func(uint64) bool) ([]T, int) {
 	kept := 0
 	for i := head; i < len(q); i++ {
-		v := id(q[i])
-		if !live(v) {
+		if !live(id(q[i])) {
 			continue
 		}
+		q[kept] = q[i]
+		kept++
+	}
+	if kept > tracked {
+		kept = dedup(q[:kept], id)
+	}
+	return q[:kept], 0
+}
+
+// dedup drops every copy of an identifier after the first and reports how many
+// elements remain.
+//
+// A queue can hold an identifier more than once, because an entry that is
+// removed and written again is appended a second time. Eviction only ever
+// reaches the first copy, so every later one is as dead as a removed entry and
+// is dropped here for the same reason: keeping it would leave the queue barely
+// under the length that made it rebuild, so it would rebuild again within a few
+// writes and go on doing so. Keeping a later copy instead of the first would
+// change which entry eviction chooses, because eviction reaches the first.
+//
+// This is the only part of a rebuild that needs a map, and it runs only once
+// [squeeze] has established that a duplicate exists. Nothing cheaper is exact:
+// the identifiers are the store's to allocate and are opaque here, so they are
+// neither dense enough for a bitmap nor ordered in a way a scan could exploit.
+// Keeping the map out of the case that has no duplicates is worth roughly forty
+// per cent of the write path of a store that deletes and expires around a
+// resident set, measured by BenchmarkFIFOChurnAround1000 and its S3-FIFO
+// counterpart against the version that built the map every time.
+func dedup[T any](q []T, id func(T) uint64) int {
+	seen := make(map[uint64]struct{}, len(q))
+	kept := 0
+	for i := range q {
+		v := id(q[i])
 		if _, dup := seen[v]; dup {
-			// A queue can hold an identifier more than once, because an entry
-			// that is removed and written again is appended a second time.
-			// Eviction only ever reaches the first copy, so every later one is
-			// as dead as a removed entry and is dropped here for the same
-			// reason: keeping it would change which entry eviction chooses.
 			continue
 		}
 		seen[v] = struct{}{}
 		q[kept] = q[i]
 		kept++
 	}
-	return q[:kept], 0
+	return kept
 }

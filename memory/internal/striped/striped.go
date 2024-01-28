@@ -449,6 +449,11 @@ func (t *Table) Traits() engine.Traits {
 		Ordered:           false,
 		Snapshot:          false,
 		RangeIsConsistent: false,
+		// This table publishes one partition at a time, so a reader walking
+		// between two publications sees the earlier ones changed and the
+		// later ones not. The batch is still indivisible against other
+		// writers; it is readers it is not isolated from.
+		BatchIsolated: false,
 		// As for the copy-on-write table: a string key and a record holding a
 		// string, plus the map's own per-entry overhead.
 		GCPointersPerEntry: 2,

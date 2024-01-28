@@ -203,6 +203,14 @@ func TestArenaResolvesWithoutCopying(t *testing.T) {
 // under test is deliberately not the last one in the arena: the last value ends
 // where the buffer ends, so its capacity equals its length whether the clamp is
 // there or not, and a test that used it would pass with the clamp deleted.
+//
+// The suffix appended is short enough to fit in the bytes that follow the
+// value, which is what makes the neighbour worth reading afterwards. An append
+// too long for the spare capacity reallocates whether the clamp is there or
+// not, so the neighbour survives either way and the assertion the test is
+// named for asserts nothing. That is what this test did with a ten-byte
+// suffix and six spare bytes: deleting the clamp left it passing on every
+// line but the capacity one.
 func TestAppendingToAResolvedValueCannotReachItsNeighbour(t *testing.T) {
 	b := NewBuilder(0)
 	first, err := b.Append([]byte("first"))
@@ -223,8 +231,12 @@ func TestAppendingToAResolvedValueCannotReachItsNeighbour(t *testing.T) {
 		t.Errorf("the result has capacity %d for length %d: an append by a caller would overwrite the next value",
 			cap(got), len(got))
 	}
-	grown := append(got, "!!!!!!!!!!"...) //nolint:gocritic // appending to a resolved value is the hazard under test, so the result is deliberately a different slice
-	if string(grown) != "first!!!!!!!!!!" {
+	spare := a.Size() - int(first.Offset()) - first.Len()
+	if spare < 3 {
+		t.Fatalf("only %d bytes follow the value under test, so an append cannot reach its neighbour whatever Bytes returns", spare)
+	}
+	grown := append(got, "!!!"...) //nolint:gocritic // appending to a resolved value is the hazard under test, so the result is deliberately a different slice
+	if string(grown) != "first!!!" {
 		t.Errorf("appending to a resolved value gave %q", grown)
 	}
 	neighbour, err := a.Bytes(second)
@@ -486,5 +498,59 @@ func TestBuilderRefusesAValueTooLargeToReference(t *testing.T) {
 	}
 	if b.Len() != before {
 		t.Errorf("the builder grew by %d bytes on a refused append", b.Len()-before)
+	}
+}
+
+// Build clips the builder's own buffer as well as the arena's, which is what
+// stops a later append from writing into the array the arena has handed to its
+// readers, and it hands back every byte of spare capacity the builder was
+// holding along with it. A builder that keeps appending after publication
+// therefore grows from the published length rather than from the capacity it
+// was made with, and it reallocates its way back up: this measures that cost
+// rather than repeating a claim about it, because the comment on Build said
+// for one round that publication cost the next append a single grow and copy,
+// and a builder published with room to spare pays far more than that.
+//
+// The bounds are deliberately loose, since the growth factor belongs to the
+// runtime rather than to this package. What the test protects is that the
+// comment on Build is not describing a single reallocation, so it fails if the
+// measurement ever collapses to one and the comment becomes the thing to fix.
+func TestPublishingCostsTheBuilderItsSpareCapacity(t *testing.T) {
+	const room = 64 << 10
+	value := make([]byte, 64)
+
+	b := NewBuilder(room)
+	for b.Len() < room/4 {
+		if _, err := b.Append(value); err != nil {
+			t.Fatalf("Append: %v", err)
+		}
+	}
+	published, publishedAt := b.Build(), b.Len()
+	if spare := cap(b.buf) - len(b.buf); spare != 0 {
+		t.Fatalf("Build left the builder %d bytes of spare capacity, which are the arena's bytes", spare)
+	}
+
+	grows, copied, held := 0, 0, cap(b.buf)
+	for b.Len() < room {
+		if _, err := b.Append(value); err != nil {
+			t.Fatalf("Append after Build: %v", err)
+		}
+		if cap(b.buf) != held {
+			grows++
+			copied += held
+			held = cap(b.buf)
+		}
+	}
+	t.Logf("a builder made with %d bytes of room and published at %d bytes reallocated %d times and copied %d bytes filling back to %d",
+		room, publishedAt, grows, copied, room)
+
+	if grows < 2 {
+		t.Errorf("refilling the builder after publication reallocated %d times; Build's comment describes the cost as more than one grow and no longer matches", grows)
+	}
+	if copied <= room {
+		t.Errorf("refilling copied %d bytes, no more than the %d the buffer holds; Build's comment describes repeated copying and no longer matches", copied, room)
+	}
+	if published.Size() != publishedAt {
+		t.Errorf("the published arena is %d bytes where it was published at %d: the builder is still writing into it", published.Size(), publishedAt)
 	}
 }

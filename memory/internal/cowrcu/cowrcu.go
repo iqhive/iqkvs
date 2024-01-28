@@ -112,6 +112,11 @@ type shard struct {
 type Table struct {
 	shards []shard
 	hasher ihash.Hasher
+
+	// generations is how many generation payloads every ring in this table
+	// holds between them, which is what the collector marks a copy of the
+	// entries for.
+	generations atomic.Uint64
 }
 
 // New returns a recycling copy-on-write table.
@@ -139,6 +144,7 @@ func New(cfg Config) *Table {
 			s := &t.shards[i]
 			s.ring = rcu.NewRing(func() *generation {
 				s.allocations.Add(1)
+				t.generations.Add(1)
 				return &generation{entries: make(map[string]engine.Record, perShard)}
 			})
 			first := s.ring.Reserve()
@@ -635,28 +641,72 @@ func (t *Table) Traits() engine.Traits {
 		// Range walks shard by shard, and a write to a shard it has already
 		// passed will not be seen. That is not one instant.
 		RangeIsConsistent: false,
-		// Two pointers an entry, in three generations that are all permanently
-		// reachable from the slot array, so the collector marks about six per
-		// live entry on every cycle. Six is the figure for a ring nobody
-		// starves; a shard whose readers held generations long enough for the
-		// ring to add one pays for that one too, and GenerationsAllocated is
-		// where that shows.
-		//
-		// The earlier figure here was RM-B's two, on the reasoning that
-		// recycling changes how often entries are created rather than what
-		// each costs to trace. That reasoning inverts the design. RM-B's
-		// superseded generations become unreachable at the next publication
-		// and cost a sweep; a ring holds all three for the life of the table
-		// and pays mark time for every one. A measurement against RM-B on the
-		// same twenty thousand entries put the live heap at 2.46 times, the
-		// ratio short of three only because the key and value bodies are
-		// shared and it is the buckets that are triplicated.
-		//
-		// This is the column criterion 9 turns on, and understating it by three
-		// would have handed the decision to this engine on a number nobody
-		// had measured.
-		GCPointersPerEntry: 6,
+		// This table publishes one partition at a time, so a reader walking
+		// between two publications sees the earlier ones changed and the
+		// later ones not. The batch is still indivisible against other
+		// writers; it is readers it is not isolated from.
+		BatchIsolated: false,
+		// Counted from the generations this table is holding right now, not
+		// stated as a constant. The reasoning is at gcPointersPerEntry.
+		GCPointersPerEntry: t.gcPointersPerEntry(),
 	}
+}
+
+// pointersPerEntryPerGeneration is what one live entry costs the collector in
+// one generation: the key string's data pointer and the value string's data
+// pointer, held in the map's buckets. It is RM-B's whole figure, because RM-B
+// keeps one generation reachable, and it is the figure this table multiplies by
+// the number of generations it keeps.
+const pointersPerEntryPerGeneration = 2
+
+// gcPointersPerEntry counts what the collector traces per live entry, from the
+// generations the table is holding at this moment.
+//
+// It is a measurement rather than a constant, and the constant it replaces was
+// wrong twice over. It was first RM-B's two, on the reasoning that recycling
+// changes how often entries are created rather than what each costs to trace,
+// which inverts the design: RM-B's superseded generations become unreachable at
+// the next publication and cost a sweep, while a ring holds every generation it
+// has ever built for the life of the table and pays mark time for all of them.
+// It was then six, from the three generations a ring used to be capped at. That
+// cap is gone. A writer that finds every slot held now adds a generation rather
+// than wait, which is what stopped the deadlock two goroutines writing from
+// inside Range used to reach, and the ring never gives an added generation
+// back, so the live count per shard is bounded by how many readers ever held a
+// generation at once and by nothing else. Measured on this tree: twenty
+// thousand entries in one shard sit in three generations and 6.1 MB when the
+// table is quiet, and in fourteen generations and 26.4 MB after twelve
+// goroutines have run Range with a writing callback over it, which is the very
+// pattern the deadlock fix was made to permit. A constant six would have
+// reported the same number for both.
+//
+// Bounding the ring instead was the alternative, and it is the wrong one. A
+// bound that made a starved writer wait is the deadlock again. A bound that
+// released grown slots once they fell idle would restore the constant only for
+// a quiet table, and would leave it understating the cost during the starvation
+// itself, which is exactly when the memory is there to be worried about.
+// Reporting nothing was the other alternative, and it throws away a figure that
+// is exactly knowable and correct in the ordinary case, in the one column
+// criterion 9 turns on.
+//
+// The average over shards assumes entries are spread evenly across them, which
+// is what the hasher is for. It is one atomic load and a division rather than a
+// walk of the rings, because a front end asks a table for its traits from
+// inside a scan's callback and would otherwise pay for every shard on every
+// entry.
+//
+// [iqkvs.Stats] says of this field that it is computed from the layout rather
+// than observed at run time, and it still is. What one entry costs in one
+// generation is counted from the types by
+// TestPointersPerEntryPerGenerationAreCountedFromTheLayout. What is not a
+// property of the layout, and is the whole difference between this engine and
+// RM-B, is how many generations there are, because for this engine that is not
+// a fixed number.
+func (t *Table) gcPointersPerEntry() float64 {
+	if len(t.shards) == 0 {
+		return 0
+	}
+	return pointersPerEntryPerGeneration * float64(t.generations.Load()) / float64(len(t.shards))
 }
 
 // Stats adds this table's counters to a snapshot.
@@ -713,6 +763,10 @@ func (t *Table) Stats(dst *iqkvs.Stats) {
 //
 // It says nothing about whether an ordinary publication allocates, which is a
 // different claim and is measured directly by TestAPublicationAllocatesNothing.
+//
+// It is also the multiplier behind Traits().GCPointersPerEntry, since every
+// generation counted here is one the collector goes on marking a copy of the
+// shard's entries for.
 func (t *Table) GenerationsAllocated() uint64 {
 	var n uint64
 	for i := range t.shards {

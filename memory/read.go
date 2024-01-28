@@ -18,35 +18,7 @@ import (
 // issued once the address is known would be too late anyway, so batching is how
 // the same effect is had portably.
 func (s *store) GetMany(ctx context.Context, keys []string, dst []iqkvs.GetResult) ([]iqkvs.GetResult, error) {
-	if err := s.check(ctx, iqkvs.OpGetMany); err != nil {
-		return dst, err
-	}
-
-	s.batches.Add(1)
-	s.batchKeys.Add(uint64(len(keys)))
-	now := s.nowIfNeeded()
-
-	// Phase one: hash every key. This is pure arithmetic and touches no memory
-	// the store owns, so it runs at full speed.
-	hashes := make([]uint64, len(keys))
-	for i, k := range keys {
-		hashes[i] = s.table.Hash(k)
-	}
-
-	// Phase two: the lookups, with every address already known.
-	for i, k := range keys {
-		r, ok := s.table.Get(hashes[i], k, now)
-		result := iqkvs.GetResult{Key: k, Found: ok}
-		if ok {
-			result.Value = []byte(r.Val)
-		}
-		dst = append(dst, result)
-	}
-
-	if s.cfg.Stats == StatsExact {
-		s.gets.Add(uint64(len(keys)))
-	}
-	return dst, nil
+	return s.getMany(ctx, keys, dst)
 }
 
 // SetMany stores several items.
@@ -218,6 +190,13 @@ func (s *store) collect(o iqkvs.ScanOptions) []iqkvs.ScanEntry {
 		limit = 0
 	}
 
+	// Read once, outside the walk. Traits describes the table and does not
+	// change during a scan, but it was being called per entry, and on an engine
+	// whose pointer count is computed rather than constant that turned a
+	// description into an atomic load and a division on the tail of every
+	// bounded forward scan.
+	ordered := s.table.Traits().Ordered
+
 	var out []iqkvs.ScanEntry
 	s.table.Range(now, func(key string, r engine.Record) bool {
 		if o.Prefix != "" && !hasPrefix(key, o.Prefix) {
@@ -242,10 +221,10 @@ func (s *store) collect(o iqkvs.ScanOptions) []iqkvs.ScanEntry {
 		// The limit is applied after ordering when the caller asked for an
 		// order, since taking the first N of an unordered walk and then sorting
 		// them is not the first N in order.
-		return limit == 0 || o.Direction == iqkvs.Reverse || len(out) < limit || s.table.Traits().Ordered
+		return limit == 0 || o.Direction == iqkvs.Reverse || len(out) < limit || ordered
 	})
 
-	if o.Direction == iqkvs.Reverse || s.table.Traits().Ordered {
+	if o.Direction == iqkvs.Reverse || ordered {
 		slices.SortFunc(out, func(a, b iqkvs.ScanEntry) int {
 			switch {
 			case a.Key < b.Key:

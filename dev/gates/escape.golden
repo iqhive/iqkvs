@@ -103,6 +103,13 @@ internal/sequtil/sequtil.go: moved to heap: sequtil.failure
 internal/sequtil/sequtil.go: moved to heap: sequtil.panicked
 internal/sequtil/sequtil.go: moved to heap: sequtil.started
 internal/sequtil/sequtil.go: moved to heap: sequtil.stopped
+internal/rcu/ring.go: "rcu: Publish of a slot that does not belong to this ring" escapes to heap
+internal/rcu/ring.go: "rcu: Publish of a slot that is not reserved" escapes to heap
+internal/rcu/ring.go: "rcu: Publish of the slot that is already published" escapes to heap
+internal/rcu/ring.go: "rcu: Retire of a slot that does not belong to this ring" escapes to heap
+internal/rcu/ring.go: "rcu: Retire of a slot that was not reserved or was already retired" escapes to heap
+internal/rcu/ring.go: "rcu: Retire of the generation that is currently published" escapes to heap
+internal/rcu/ring.go: moved to heap: rcu.grown
 internal/sliceutil/backward.go: func literal escapes to heap
 internal/unsafeutil/convert_safe.go: ([]byte)(s) escapes to heap
 internal/unsafeutil/convert_safe.go: []byte{} escapes to heap
@@ -120,14 +127,29 @@ mapkeys.go: "mapkeys(" + mapper.Name() + ")" escapes to heap
 mapkeys.go: &MappedStore{...} escapes to heap
 mapkeys.go: &OpError{...} escapes to heap
 mapkeys.go: func literal escapes to heap
+memory/bounded.go: "memory: Engine is " + ~R0 + ", which never evicts, but this constructor builds a cache" escapes to heap
+memory/bounded.go: &BalancedCache{...} escapes to heap
+memory/bounded.go: &ReadMostlyCache{...} escapes to heap
+memory/bounded.go: &cache{...} escapes to heap
+memory/bounded.go: ([]byte)(r.Val) escapes to heap
+memory/bounded.go: c.evicted escapes to heap
+memory/bounded.go: err.Error() escapes to heap
+memory/config.go: "Engine is " + ~R0 + ", which discards entries, so Eviction must name the policy that chooses them" escapes to heap
+memory/config.go: "Engine is " + ~R0 + ", which discards entries, so MaxEntries must set the bound it keeps" escapes to heap
+memory/config.go: "Eviction " + ~R0 + " is not one of EvictionPolicies()" escapes to heap
+memory/config.go: "Eviction is " + ~R0 + " but MaxEntries is zero, so there is no bound for the policy to keep" escapes to heap
 memory/config.go: "memory: " + e.msg escapes to heap
-memory/config.go: "this store is balanced, so Engine must be EngineDefault or EngineStriped, not " + ~R0 escapes to heap
-memory/config.go: "this store is read-mostly, so Engine must be EngineDefault or EngineCOW, not " + ~R0 escapes to heap
 memory/config.go: &iqkvs.OpError{...} escapes to heap
+memory/config.go: []EngineKind{...} escapes to heap
+memory/config.go: []string{...} escapes to heap
 memory/config.go: configError{...} escapes to heap
+memory/config.go: how + ", but this store is " + ~R0 + ", and a " + ~R0 + " store promises a snapshot of itself while " + ~R0 + " has none" escapes to heap
+memory/config.go: make([]byte, 0, 3 * len(strconv.s) / 2) escapes to heap
 memory/descriptor.go: kind + " (" + traits.Name + ")" escapes to heap
 memory/descriptor.go: map[iqkvs.Capability]iqkvs.SupportLevel{} escapes to heap
 memory/descriptor.go: s.cfg.Name + ": " + implementation escapes to heap
+memory/engines.go: "memory: no table is wired for " + ~R0 escapes to heap
+memory/engines.go: "memory: the default engine was not resolved before construction" escapes to heap
 memory/engines.go: &Balanced{...} escapes to heap
 memory/engines.go: &ReadMostly{...} escapes to heap
 memory/engines.go: &Snapshot{...} escapes to heap
@@ -136,6 +158,28 @@ memory/engines.go: err.Error() escapes to heap
 memory/engines.go: func literal escapes to heap
 memory/expiry.go: ([]byte)(r.Val) escapes to heap
 memory/expiry.go: func literal escapes to heap
+memory/getmany.go: "cannot be negative" escapes to heap
+memory/getmany.go: ([]byte)(records[i].Val) escapes to heap
+memory/getmany.go: make([]bool, batchWindow) escapes to heap
+memory/getmany.go: make([]engine.Record, batchWindow) escapes to heap
+memory/getmany.go: make([]go.shape.struct { Key string; Value []uint8; Found bool; Err error }, slices.n) escapes to heap
+memory/getmany.go: make([]uint64, batchWindow) escapes to heap
+memory/image.go: &arena.Arena{...} escapes to heap
+memory/image.go: &iqkvs.OpError{...} escapes to heap
+memory/image.go: contentEnd escapes to heap
+memory/image.go: func literal escapes to heap
+memory/image.go: head.Entries escapes to heap
+memory/image.go: make([]arena.Ref, 0, 2 * len(entries)) escapes to heap
+memory/image.go: make([]byte, 1, arena.room) escapes to heap
+memory/image.go: make([]imageEntry, 0, head.Entries) escapes to heap
+memory/image.go: make([]string, 0, len(entries)) escapes to heap
+memory/image.go: make([]uint64, len(keys)) escapes to heap
+memory/image.go: make(map[string]struct {}, head.Entries) escapes to heap
+memory/image.go: moved to heap: aborted
+memory/image.go: moved to heap: keys
+memory/image.go: moved to heap: out
+memory/image.go: size escapes to heap
+memory/image.go: string(bytes) escapes to heap
 memory/internal/cow/cow.go: &Table{...} escapes to heap
 memory/internal/cow/cow.go: &snapshot{...} escapes to heap
 memory/internal/cow/cow.go: func literal escapes to heap
@@ -162,6 +206,12 @@ memory/internal/striped/striped.go: make([]shard, shards) escapes to heap
 memory/internal/striped/striped.go: make(map[string]engine.Record) escapes to heap
 memory/internal/striped/striped.go: make(map[string]engine.Record, perShard) escapes to heap
 memory/internal/striped/striped.go: sort.IntSlice(sort.x) escapes to heap
+memory/internal/swiss/swiss.go: "iqkvs: swiss: a table cannot hold more than MaxEntries entries" escapes to heap
+memory/internal/swiss/swiss.go: "iqkvs: swiss: a table has between one group and maxGroups groups" escapes to heap
+memory/internal/swiss/swiss.go: "iqkvs: swiss: entry index past MaxEntries" escapes to heap
+memory/internal/swiss/swiss.go: "iqkvs: swiss: no free slot, so the load bound has been broken" escapes to heap
+memory/internal/swiss/swiss.go: &swiss.Table[go.shape.struct { Val string; Ver uint64; Exp int64 }]{...} escapes to heap
+memory/internal/swiss/swiss.go: make([]swiss.group, swiss.groups) escapes to heap
 memory/read.go: &iqkvs.OpError{...} escapes to heap
 memory/read.go: &iqkvs.seqIterator{...} escapes to heap
 memory/read.go: &iqkvs.wrappedError{...} escapes to heap

@@ -30,20 +30,41 @@ const (
 
 // The published token packs the index of the slot holding the current
 // generation into its lowest bits and the generation number into the rest. The
-// generation number is what makes a token unique for all time, so a reader that
-// sees the same token twice knows the slot did not change underneath it.
+// generation number is what makes a token unique, so a reader that sees the
+// same token twice knows the slot did not change underneath it.
 //
 // Sixteen bits of index is far more than the three slots a ring starts with,
 // because a starved ring adds slots and every one of them has to be nameable by
 // a token. It is also more than any ring can plausibly reach: an index is spent
 // only by a generation that was held while the writer wanted to publish twice,
 // and a table with sixty-five thousand of those has run out of memory long
-// before it runs out of indexes. The forty-eight bits left for the generation
-// number are what stops a token from ever repeating; at ten million
-// publications a second they last for eight hundred years.
+// before it runs out of indexes.
+//
+// That leaves forty-eight bits for the generation number, which is what stops a
+// reader's recheck from being fooled. The right measure of those bits is not
+// how long a process runs. It is how long one reader can be off the processor
+// between loading the token and rechecking it, because the recheck is fooled
+// only if the token has returned to the value that reader loaded, and the token
+// returns to a value only after the counter has wrapped all the way round. Two
+// to the forty-eight publications on one ring is three hundred and twenty-six
+// days at ten million publications a second, so a reader would have to be
+// descheduled for the better part of a year, on a ring being published to at
+// that rate throughout, before its recheck could accept a slot that had moved.
+//
+// An earlier version of this comment said eight hundred years, which is the
+// figure for eleven thousand publications a second rather than ten million. The
+// conclusion survives the correction, and forty-eight bits stay, because the
+// only place to take more bits from is the index and the index is what a
+// starved ring spends: a ring that runs out of indexes cannot grow, and a
+// writer that cannot grow the ring is back in the unbounded wait that Reserve
+// exists to avoid. Bits that buy a longer descheduling window nobody can reach
+// are not worth buying with a bound on liveness.
 const (
 	indexBits = 16
 	indexMask = 1<<indexBits - 1
+
+	genBits = 64 - indexBits
+	genMask = 1<<genBits - 1
 
 	// Slots and indexBits are separate decisions with no link the compiler can
 	// see, so this declaration supplies one: it fails to compile if a slot
@@ -51,12 +72,39 @@ const (
 	// would otherwise pack a truncated index and a corrupted generation into a
 	// token that nothing checks.
 	_ = uint(indexMask + 1 - Slots)
+
+	// The two fields have to fill the word exactly. A gap would leave bits that
+	// a generation number could carry and does not, and an overlap would let a
+	// generation number reach into the index and rename the slot the token
+	// points at. Neither is visible at the point where the packing is written,
+	// so both are refused here instead.
+	_ = uint(indexBits + genBits - 64)
+	_ = uint(64 - indexBits - genBits)
 )
 
 // token packs a generation number and a slot index into the word a reader
 // rechecks. It is a function rather than a table because the packing is
 // arithmetic and a table would be package-level state.
-func token(generation, index uint64) uint64 { return generation<<indexBits | index }
+func token(generation, index uint64) uint64 { return (generation&genMask)<<indexBits | index }
+
+// nextGeneration returns the generation number that follows the one packed in
+// tok, skipping zero.
+//
+// Zero is skipped because a token of zero is how the ring says nothing has been
+// published, and the generation number wraps: the counter is forty-eight bits
+// wide and the publication after the last one it can hold starts again at the
+// bottom. A wrap that landed on generation zero in slot zero would produce a
+// published word of zero, and every reader would then be told the ring is
+// empty, which for a table whose read path expects a published generation is a
+// dereference of nothing rather than a stale answer. Skipping one value costs a
+// comparison on the publication path and nothing at all on the read path.
+func nextGeneration(tok uint64) uint64 {
+	gen := (tok>>indexBits + 1) & genMask
+	if gen == 0 {
+		gen = 1
+	}
+	return gen
+}
 
 // Guard marks a generation in use for the duration of one read.
 //

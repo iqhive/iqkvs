@@ -6,6 +6,7 @@ import (
 	"unsafe"
 
 	"github.com/iqhive/iqkvs/internal/goutil"
+	"github.com/iqhive/iqkvs/memory/internal/engine"
 )
 
 // ShardTypeForTest exposes the shard's layout to the package's external test,
@@ -63,5 +64,60 @@ func TestGenerationIsTwoWords(t *testing.T) {
 	}
 	if got := unsafe.Offsetof(generation{}.seq); got != 8 {
 		t.Errorf("seq is at offset %d, want 8", got)
+	}
+}
+
+// countPointers returns how many pointer-shaped words the collector traces for
+// a value of typ. It exists so that the per-entry figure this engine reports is
+// counted from the types the map actually holds rather than restated from
+// RM-B's comment beside a different layout.
+func countPointers(typ reflect.Type) int {
+	switch typ.Kind() {
+	case reflect.String, reflect.Map, reflect.Chan, reflect.Func, reflect.Pointer, reflect.UnsafePointer:
+		// A string and a map are a header with exactly one pointer in it; the
+		// rest of the header is length and capacity, which the collector does
+		// not follow.
+		return 1
+	case reflect.Slice:
+		// A slice header is a pointer, a length and a capacity.
+		return 1
+	case reflect.Interface:
+		// Both words of an interface value are pointers the collector follows,
+		// the type descriptor and the data.
+		return 2
+	case reflect.Struct:
+		n := 0
+		{
+			fieldType := typ
+
+			for fieldIndex, fieldCount := 0, fieldType.NumField(); fieldIndex < fieldCount; fieldIndex++ {
+				f := fieldType.Field(fieldIndex)
+
+				n += countPointers(f.Type)
+
+			}
+
+		}
+		return n
+	case reflect.Array:
+		return typ.Len() * countPointers(typ.Elem())
+	default:
+		return 0
+	}
+}
+
+// The per-entry pointer count has to be counted from the layout, because it is
+// the column criterion 9 is settled on and a number nobody counts is a
+// number that drifts. This is the per-generation half of it: what one live
+// entry costs the collector in one generation. The other half, how many
+// generations the table is holding, is not a constant at all and is measured at
+// run time by TestTheCollectorCountFollowsTheGenerationsTheTableHolds.
+func TestPointersPerEntryPerGenerationAreCountedFromTheLayout(t *testing.T) {
+	inKey := countPointers(goutil.TypeFor[string]())
+	inRecord := countPointers(goutil.TypeFor[engine.Record]())
+	if counted := inKey + inRecord; counted != pointersPerEntryPerGeneration {
+		t.Errorf("a map entry holds %d pointers, %d in the key and %d in the record, "+
+			"and this engine prices a generation at %d per entry",
+			counted, inKey, inRecord, pointersPerEntryPerGeneration)
 	}
 }

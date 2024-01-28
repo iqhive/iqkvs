@@ -50,17 +50,25 @@ type segment interface {
 	indexBytes() int64
 	// gcPointers returns how many words the collector traces to walk this
 	// segment's own structure, not counting the entries in it and not counting
-	// the directory's reference to it.
+	// the directory's reference to it. The argument is the hint the directory
+	// builds its segments with, because one of the two segment types has a
+	// structure that depends on it and the other does not, and that asymmetry
+	// is a real difference between the candidates rather than a wart.
 	//
 	// It is on the interface because it is the only garbage-collector
 	// difference between RM-C and RM-D, and everything else about the two is
 	// deliberately the same code. A number kept in the shared table instead
 	// would be the same number for both by construction, which is exactly the
 	// mistake this method exists to make impossible.
-	gcPointers() int
+	gcPointers(hint int) int
 	// clone returns an independent copy, which is what a write publishes.
 	clone() segment
 }
+
+// mapGroupSlots is how many entries the Go runtime fits in one group, which is
+// the size below which a map keeps its entries directly under its header and
+// above which it grows a table to hold them.
+const mapGroupSlots = 8
 
 // mapSeg is a segment backed by a plain Go map, which is RM-D.
 //
@@ -94,14 +102,18 @@ func (m mapSeg) len() int { return len(m) }
 // compares what is knowable, not what is there.
 func (m mapSeg) indexBytes() int64 { return 0 }
 
-// gcPointers returns zero for the same reason indexBytes does: a Go map's
-// header belongs to the runtime, its shape has changed between releases, and a
-// count invented here would be a guess in a column the bake-off ranks on. The
-// entries the map holds are counted per entry rather than here.
-//
-// The map segment therefore reports the directory's reference alone, so the
-// gap this trait shows between RM-D and RM-C is a lower bound on the real one.
-func (m mapSeg) gcPointers() int { return 0 }
+// gcPointers reports a lower bound for the runtime's bucket map.
+// A nonempty map reaches its bucket array. Above the runtime's B=4
+// preallocation threshold it also allocates mapextra for overflow tracking.
+// References inside buckets and repeated edges to overflow storage are not
+// included. This is a structural floor, not an exact runtime pointer count.
+// The heap-object test checks the floor against the selected SDK.
+func (m mapSeg) gcPointers(hint int) int {
+	if hint <= 52 {
+		return 1
+	}
+	return 2
+}
 
 func (m mapSeg) rang(fn func(string, engine.Record) bool) bool {
 	for k, r := range m {
@@ -146,7 +158,11 @@ func (s swissSeg) indexBytes() int64 { return s.tbl.IndexBytes() }
 // reference to the segment. The control groups themselves hold no pointers, so
 // the index this segment type adds is invisible to the collector and does not
 // offset the two.
-func (s swissSeg) gcPointers() int { return 2 }
+//
+// The hint is ignored because a swiss table is one struct with two slices at
+// every size, which is the whole of the difference between this count and the
+// map segment's: this one cannot grow a structure the collector has to walk.
+func (s swissSeg) gcPointers(int) int { return 2 }
 
 func (s swissSeg) rang(fn func(string, engine.Record) bool) bool {
 	complete := true

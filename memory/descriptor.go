@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
+	"github.com/iqhive/iqkvs/memory/internal/engine"
 )
 
 // descriptor builds the store's honest description of itself.
@@ -22,7 +23,8 @@ func (s *store) descriptor(kind string) iqkvs.Descriptor {
 		iqkvs.CapLen | iqkvs.CapExactLen | iqkvs.CapBytes | iqkvs.CapExactBytes |
 		iqkvs.CapClear | iqkvs.CapFlush | iqkvs.CapView |
 		iqkvs.CapEmptyKey | iqkvs.CapBinaryKey |
-		iqkvs.CapPrefixDelete | iqkvs.CapPrefixLen
+		iqkvs.CapPrefixDelete | iqkvs.CapPrefixLen |
+		iqkvs.CapImage
 
 	expiration := iqkvs.ExpirationUnsupported
 	ttl := iqkvs.TTLDescriptor{}
@@ -60,18 +62,20 @@ func (s *store) descriptor(kind string) iqkvs.Descriptor {
 		implementation = s.cfg.Name + ": " + implementation
 	}
 
+	// A bound alone is not eviction. A store that rejects at its bound loses
+	// nothing it accepted, so a caller who required no eviction should still be
+	// given it; a store that discards to make room does lose things, and that
+	// caller must be refused. The two are told apart by whether a policy was
+	// named, not by whether a bound was set.
 	retention := iqkvs.NoEviction
-	if s.cfg.MaxEntries > 0 {
-		// A bounded store rejects rather than evicting, so nothing disappears
-		// on its own and this is still NoEviction. Saying otherwise would make
-		// a caller who requires no eviction reject a store that never evicts.
-		retention = iqkvs.NoEviction
+	if s.cfg.Eviction != "" {
+		retention = iqkvs.MayEvict
 	}
 
 	return iqkvs.Descriptor{
 		Driver:          "memory",
 		Implementation:  implementation,
-		Profile:         iqkvs.ProfileVolatileKV,
+		Profile:         profileOf(s.cfg),
 		Capabilities:    caps,
 		Support:         support,
 		Probed:          true,
@@ -86,7 +90,7 @@ func (s *store) descriptor(kind string) iqkvs.Descriptor {
 		// strongest an in-process store can offer and says nothing about any
 		// other process.
 		Consistency: iqkvs.ProcessLinearizable,
-		Atomicity:   iqkvs.MultiKey,
+		Atomicity:   atomicityOf(traits),
 		Ordering:    orderingOf(traits.Ordered),
 		Expiration:  expiration,
 		TTL:         ttl,
@@ -112,6 +116,38 @@ func (s *store) descriptor(kind string) iqkvs.Descriptor {
 			MaxEntries:    s.cfg.MaxEntries,
 		},
 	}
+}
+
+// atomicityOf reports what a multi-key write actually promises.
+//
+// An atomic batch here is indivisible against other writers on every engine.
+// Whether a concurrent reader can observe it half applied depends on the
+// table: one that partitions its data publishes one partition at a time, so a
+// reader walking between two publications sees the earlier ones changed and
+// the later ones not.
+//
+// This used to be MultiKey unconditionally. That is a promise to a caller,
+// through a field whose documentation says several keys change indivisibly
+// regardless of placement, and it was not true of the shipping engine.
+// MultiKeyScoped is the honest answer for a partitioned table: the scope is the
+// shard, and a batch inside one shard is indivisible to everybody.
+func atomicityOf(traits engine.Traits) iqkvs.Atomicity {
+	if traits.BatchIsolated {
+		return iqkvs.MultiKey
+	}
+	return iqkvs.MultiKeyScoped
+}
+
+// profileOf summarises what kind of store this is in one word.
+//
+// A store that discards entries to make room is a cache and says so, because
+// the profile is the first thing a caller reads and "volatile key-value" reads
+// as "nothing disappears unless you delete it".
+func profileOf(cfg Config) iqkvs.Profile {
+	if cfg.Eviction != "" {
+		return iqkvs.ProfileCache
+	}
+	return iqkvs.ProfileVolatileKV
 }
 
 func orderingOf(ordered bool) iqkvs.Ordering {

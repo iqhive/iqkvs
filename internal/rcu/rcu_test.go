@@ -927,3 +927,185 @@ func TestASlotTheRingAddedIsAsSafeAsTheOnesItStartedWith(t *testing.T) {
 	}
 	t.Logf("one writer and %d readers grew the ring from %d generations to %d", readers, Slots, grown)
 }
+
+// TestGenerationsCountsThePayloadsTheRingKeepsAlive protects the number a table
+// above the ring reports its garbage-collector cost from.
+//
+// The count has to be the payloads the ring is holding now, not the three slots
+// it starts with. A ring builds a payload on a slot's first reservation and
+// never releases one, and a starved writer appends slots that are never removed,
+// so the figure climbs and stays climbed. A count that answered Slots however
+// far the ring had grown would tell a caller that a starved shard costs the
+// collector what a quiet one costs, which is the mistake this method exists to
+// stop.
+func TestGenerationsCountsThePayloadsTheRingKeepsAlive(t *testing.T) {
+	r := NewRing[generation](nil)
+	if got := r.Generations(); got != 0 {
+		t.Errorf("a ring that has never been reserved from holds %d generations, want 0: payloads are built on first use", got)
+	}
+
+	var id uint64
+	publish := func() {
+		s := r.Reserve()
+		id++
+		fill(s.Value(), id)
+		r.Retire(r.Publish(s))
+	}
+
+	for want := 1; want <= Slots; want++ {
+		publish()
+		if got := r.Generations(); got != want {
+			t.Fatalf("after %d publications the ring holds %d generations, want %d", want, got, want)
+		}
+	}
+
+	for remaining8 := 20; remaining8 > 0; remaining8-- {
+
+		publish()
+
+	}
+
+	if got := r.Generations(); got != Slots {
+		t.Errorf("a ring nobody starves holds %d generations after twenty-three publications, want the %d it starts with", got, Slots)
+	}
+
+	// Two guards held on two different generations and the third published is
+	// the state that refuses a reservation, so the next publication has to add
+	// a slot, and the payload it adds is one more the collector marks for ever.
+	var first, second Guard
+	r.Acquire(&first)
+	publish()
+	r.Acquire(&second)
+	publish()
+	if _, ok := r.TryReserve(); ok {
+		t.Fatal("the ring had a free slot, so the publication below will not have to grow it")
+	}
+	publish()
+	if got := r.Generations(); got != Slots+1 {
+		t.Errorf("a ring that was starved into growing holds %d generations, want %d", got, Slots+1)
+	}
+	r.Release(&first)
+	r.Release(&second)
+}
+
+// TestTheGenerationNumberSurvivesItsWrap covers the one thing that breaks when
+// the token's generation field runs out.
+//
+// The field is forty-eight bits wide and it wraps. The publication after the
+// last number it can hold used to start again at zero, and a generation number
+// of zero in slot zero packs into a published word of zero, which is the value
+// that means nothing has ever been published. Every reader of that ring is then
+// told the ring is empty, and a table whose read path expects a published
+// generation dereferences nothing rather than reading a stale answer. Two to
+// the forty-eight publications cannot be performed in a test, so the counter is
+// wound to its last value by hand and the publication that follows it is the
+// one under examination.
+func TestTheGenerationNumberSurvivesItsWrap(t *testing.T) {
+	r := NewRing[generation](nil)
+	var id uint64
+	publish := func(s *Slot[generation]) {
+		id++
+		fill(s.Value(), id)
+		r.Retire(r.Publish(s))
+	}
+
+	// The wrap has to land on slot zero, because a zero index is what lets a
+	// zero generation number make the whole word zero.
+	var wrapping *Slot[generation]
+	for {
+		s := r.Reserve()
+		if s.index == 0 && r.published.Load() != 0 {
+			wrapping = s
+			break
+		}
+		publish(s)
+	}
+
+	// The last generation number the token can carry, on whichever slot is
+	// published now, so that everything the publication below checks about the
+	// previous token still holds.
+	cur := r.published.Load()
+	r.published.Store(token(genMask, cur&indexMask))
+	publish(wrapping)
+
+	if tok := r.published.Load(); tok == 0 {
+		t.Fatal("the publication after the last generation number the token can hold left a published word of zero, which every reader reads as a ring that has published nothing")
+	}
+	var g Guard
+	v := r.Acquire(&g)
+	if v == nil {
+		t.Fatal("Acquire found nothing published after the generation number wrapped")
+	}
+	if v.id != id {
+		t.Errorf("Acquire returned generation %d, want the %d that was just published", v.id, id)
+	}
+	r.Release(&g)
+
+	// The recheck depends on consecutive tokens differing, so the wrap must not
+	// leave the counter stuck on the value it landed on either.
+	before := r.published.Load()
+	publish(r.Reserve())
+	if after := r.published.Load(); after == before {
+		t.Error("the token did not change across the publication after the wrap")
+	}
+}
+
+// acquireByAddition is the announcement the ring made before its guard
+// accounting was fixed: a wait-free addition to the slot's state word rather
+// than the conditional compare and swap Acquire uses now.
+//
+// It is here rather than in the package because it is not a variant anybody may
+// call. It raises the guard count of a slot the writer has already retired, so
+// a writer is told a generation nobody is walking is still in use, which is the
+// accounting the fix was made for. It exists only so that BenchmarkAnnounce can
+// price what that fix costs a reader, beside the thing it replaced, in one run.
+func (r *Ring[T]) acquireByAddition(g *Guard) *T {
+	for {
+		tok := r.published.Load()
+		if tok == 0 {
+			return nil
+		}
+		s := r.slot(tok & indexMask)
+		s.state.Add(guardUnit)
+		if r.published.Load() == tok {
+			g.token.Store(tok)
+			return s.value.Load()
+		}
+		s.state.Add(dropGuard)
+	}
+}
+
+// BenchmarkAnnounce prices the read path's announcement against the wait-free
+// one it replaced.
+func BenchmarkAnnounce(b *testing.B) {
+	for _, c := range []struct {
+		name    string
+		acquire func(*Ring[generation], *Guard) *generation
+	}{
+		{"compare-and-swap", (*Ring[generation]).Acquire},
+		{"fetch-add", (*Ring[generation]).acquireByAddition},
+	} {
+		c := c
+		{
+			b.Run(c.name, func(b *testing.B) {
+				r := NewRing[generation](nil)
+				s := r.Reserve()
+				fill(s.Value(), 1)
+				r.Retire(r.Publish(s))
+				b.ReportAllocs()
+				b.RunParallel(func(pb *testing.PB) {
+					var g Guard
+					var seen, rounds uint64
+					for pb.Next() {
+						seen += c.acquire(r, &g).id
+						r.Release(&g)
+						rounds++
+					}
+					if seen != rounds {
+						b.Errorf("the loop read %d over %d rounds, want one per round", seen, rounds)
+					}
+				})
+			})
+		}
+	}
+}

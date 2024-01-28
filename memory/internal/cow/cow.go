@@ -538,6 +538,11 @@ func (t *Table) Traits() engine.Traits {
 		// Range walks shard by shard, and a write to a shard it has already
 		// passed will not be seen. That is not one instant.
 		RangeIsConsistent: false,
+		// This table publishes one partition at a time, so a reader walking
+		// between two publications sees the earlier ones changed and the
+		// later ones not. The batch is still indivisible against other
+		// writers; it is readers it is not isolated from.
+		BatchIsolated: false,
 		// A map entry with a string key and a record holding a string: the
 		// key's data pointer, the value's data pointer, and the map's own
 		// bucket overhead, which the collector traces per entry.

@@ -5,15 +5,31 @@
 # Documentation is excluded on purpose: a comment change is not an API change.
 #
 # Regenerate with: go run ./dev/tools/cmd/apisnapshot --update --pkg ./memory --out dev/gates/api-memory.txt
+const EngineBounded
+const EngineCLHT
 const EngineCOW
+const EngineCOWRCU
+const EngineCOWSingle
 const EngineDefault EngineKind
+const EngineDelta
+const EngineDirMap
+const EngineDirSwiss
+const EngineFreeze
+const EngineHAMT
+const EngineMutexMap
+const EngineRMK
+const EngineSeqLock
 const EngineStriped
+const EngineSwissLock
+const EngineSyncMap
 const StatsExact
 const StatsOff StatsMode
 field Balanced.*store (embedded)
+field BalancedCache.*cache (embedded)
 field Config.CheckContext *bool
 field Config.Clock Clock
 field Config.Engine EngineKind
+field Config.Eviction string
 field Config.ExpectedEntries int
 field Config.Expiration ExpirationConfig
 field Config.Hasher Hasher
@@ -29,9 +45,12 @@ field ExpirationConfig.Disabled bool
 field ExpirationConfig.SweepBudget int
 field ExpirationConfig.SweepInterval time.Duration
 field ReadMostly.*store (embedded)
+field ReadMostlyCache.*cache (embedded)
 func (*Balanced) Descriptor() (iqkvs.Descriptor)
+func (*BalancedCache) Descriptor() (iqkvs.Descriptor)
 func (*ReadMostly) Descriptor() (iqkvs.Descriptor)
 func (*ReadMostly) Snapshot() (*Snapshot)
+func (*ReadMostlyCache) Descriptor() (iqkvs.Descriptor)
 func (*Snapshot) Get(key string) ([]byte, bool)
 func (*Snapshot) Len() (int64)
 func (*Snapshot) LoadString(key string) (string, bool)
@@ -40,14 +59,20 @@ func (*Snapshot) Release()
 func (Config) Validate(forEngine EngineKind) (error)
 func (EngineKind) String() (string)
 func (StatsMode) String() (string)
+func EngineKinds() ([]EngineKind)
+func EvictionPolicies() ([]string)
 func NewBalanced(cfg Config) (*Balanced)
+func NewBalancedCache(cfg Config) (*BalancedCache)
 func NewReadMostly(cfg Config) (*ReadMostly)
+func NewReadMostlyCache(cfg Config) (*ReadMostlyCache)
 type Balanced struct
+type BalancedCache struct
 type Clock = clock.Clock
 type Config struct
 type EngineKind uint8
 type ExpirationConfig struct
 type Hasher = hash.Hasher
 type ReadMostly struct
+type ReadMostlyCache struct
 type Snapshot struct
 type StatsMode uint8
