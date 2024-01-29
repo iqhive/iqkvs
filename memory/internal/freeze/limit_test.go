@@ -40,3 +40,29 @@ func TestAnExplicitOverlayLimitIsTakenAsGiven(t *testing.T) {
 		}
 	}
 }
+
+// A benchmark needs the effective threshold. Rounding and the minimum
+// threshold can both affect the value reported for a small shard.
+func TestATableReportsTheLimitItSettledOn(t *testing.T) {
+	cases := []struct {
+		expected int
+		shards   int
+		want     int
+	}{
+		{expected: 256, shards: 64, want: minOverlayLimit},
+		{expected: 10_000, shards: 64, want: 13},
+		{expected: 0, shards: 64, want: DefaultOverlayLimit},
+	}
+	for _, c := range cases {
+		got := New(Config{Shards: c.shards, ExpectedEntries: c.expected}).OverlayLimit()
+		if got != c.want {
+			t.Errorf("a store of %d entries over %d shards reports an overlay limit of %d, want %d",
+				c.expected, c.shards, got, c.want)
+		}
+	}
+	// An explicit limit is reported as it was given, so that the accessor can
+	// be read the same way whether or not the caller chose the number.
+	if got := New(Config{Shards: 4, OverlayLimit: 9}).OverlayLimit(); got != 9 {
+		t.Errorf("an explicit limit of 9 is reported as %d", got)
+	}
+}

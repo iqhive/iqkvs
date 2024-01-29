@@ -46,6 +46,17 @@ func erase(e engine.Engine, key string) bool {
 	return err == nil
 }
 
+// setExpiring writes a key that expires at exp, where zero is permanent.
+func setExpiring(t *testing.T, e engine.Engine, key, value string, exp int64) {
+	t.Helper()
+	_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+		return engine.Record{Val: value, Exp: exp}, engine.ActionSet, nil
+	})
+	if err != nil {
+		t.Fatalf("writing %q: %v", key, err)
+	}
+}
+
 func remove(t *testing.T, e engine.Engine, key string) {
 	t.Helper()
 	_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
@@ -456,5 +467,149 @@ func TestTraitsDescribeTheTable(t *testing.T) {
 	}
 	if traits.MaxEntries != 0 {
 		t.Errorf("MaxEntries is %d; the tree has no structural limit", traits.MaxEntries)
+	}
+}
+
+// An atomic batch is one publication, so it has one class, and that class is
+// the largest change any key in it made rather than the one the last key
+// happened to make. A batch that moved a key in and then overwrote another
+// changed the shape of the tree, and a batch counted by its last key would
+// report it in the column that means no key moved. The shape and payload
+// columns are the pair this design's whole argument rests on, so a batch must
+// not be able to hide a shape change in the payload column by ending with an
+// overwrite.
+func TestAnAtomicBatchTakesTheLargestChangeItMade(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		keys []string
+	}{
+		{"the shape change first", []string{"fresh", "existing"}},
+		{"the shape change last", []string{"existing", "fresh"}},
+	} {
+		tc := tc
+		{
+			t.Run(tc.name, func(t *testing.T) {
+				e := hamt.New(hamt.Config{})
+				set(t, e, "existing", "v")
+
+				before := &iqkvs.Stats{}
+				e.Stats(before)
+
+				hs := make([]uint64, len(tc.keys))
+				for i, k := range tc.keys {
+					hs[i] = e.Hash(k)
+				}
+				if _, err := e.UpdateMany(hs, tc.keys, 0, func(int, engine.Record, bool) (engine.Record, engine.Action, error) {
+					return engine.Record{Val: "written"}, engine.ActionSet, nil
+				}, true); err != nil {
+					t.Fatalf("applying the batch: %v", err)
+				}
+
+				after := &iqkvs.Stats{}
+				e.Stats(after)
+				if got := after.Publications - before.Publications; got != 1 {
+					t.Fatalf("the batch published %d roots, want 1", got)
+				}
+				if got := after.StructuralPublications - before.StructuralPublications; got != 1 {
+					t.Errorf("the batch counted %d structural publications, want 1: it moved a "+
+						"key into the tree, whichever key it ended on", got)
+				}
+				if got := after.PayloadPublications - before.PayloadPublications; got != 0 {
+					t.Errorf("the batch counted %d payload publications: a batch that added a "+
+						"key was classified by its last key rather than by the most it did", got)
+				}
+			})
+		}
+	}
+}
+
+// The other half of the same rule: a batch that only replaced records must stay
+// in the payload column. Taking the largest change a batch made must not become
+// calling every batch structural, which would erase the distinction just as
+// thoroughly from the other side.
+func TestAnAtomicBatchOfOverwritesStaysPayload(t *testing.T) {
+	e := hamt.New(hamt.Config{})
+	keys := []string{"a", "b", "c"}
+	for _, k := range keys {
+		set(t, e, k, "v")
+	}
+
+	before := &iqkvs.Stats{}
+	e.Stats(before)
+
+	hs := make([]uint64, len(keys))
+	for i, k := range keys {
+		hs[i] = e.Hash(k)
+	}
+	if _, err := e.UpdateMany(hs, keys, 0, func(int, engine.Record, bool) (engine.Record, engine.Action, error) {
+		return engine.Record{Val: "written"}, engine.ActionSet, nil
+	}, true); err != nil {
+		t.Fatalf("applying the batch: %v", err)
+	}
+
+	after := &iqkvs.Stats{}
+	e.Stats(after)
+	if got := after.PayloadPublications - before.PayloadPublications; got != 1 {
+		t.Errorf("a batch of overwrites counted %d payload publications, want 1", got)
+	}
+	if got := after.StructuralPublications - before.StructuralPublications; got != 0 {
+		t.Errorf("a batch that moved no key counted %d structural publications", got)
+	}
+}
+
+// A sweep that reclaims nothing and republishes only because the expiry hint
+// moved stored a tree in which no record changed and no key moved, so it
+// belongs in neither write column. It reaches this case whenever the entry that
+// set the hint was deleted rather than expired, because a deletion leaves the
+// hint earlier than the true minimum, which is an ordinary sequence rather than
+// a corner: a hundred entries deleted earliest-first and swept once each
+// produced ninety-nine payload publications against no write that replaced a
+// record at all. The payload column is documented as a write that replaced one
+// entry's record, and a bake-off reading it would be reading sweeps.
+func TestASweepThatOnlyMovesTheHintIsNotCountedAsAWrite(t *testing.T) {
+	e := hamt.New(hamt.Config{})
+	setExpiring(t, e, "early", "v", 1000)
+	setExpiring(t, e, "late", "v", 3000)
+	// Deleting the earliest-expiring entry leaves the published hint naming an
+	// instant nothing expires at any more.
+	remove(t, e, "early")
+
+	before := &iqkvs.Stats{}
+	e.Stats(before)
+
+	reclaimed, next := e.SweepShard(0, 2000, 128, nil)
+	if reclaimed != 0 {
+		t.Fatalf("the sweep reclaimed %d entries; the test needs a sweep that reclaims none", reclaimed)
+	}
+	if next != 3000 {
+		t.Fatalf("the sweep reports the next expiry as %d, want 3000", next)
+	}
+
+	after := &iqkvs.Stats{}
+	e.Stats(after)
+	if got := after.Publications - before.Publications; got != 1 {
+		t.Fatalf("the sweep published %d roots, want 1: it has a corrected hint to store", got)
+	}
+	if got := after.PayloadPublications - before.PayloadPublications; got != 0 {
+		t.Errorf("the sweep counted %d payload publications; it replaced no record, and the "+
+			"payload column means a write that did", got)
+	}
+	if got := after.StructuralPublications - before.StructuralPublications; got != 0 {
+		t.Errorf("the sweep counted %d structural publications; it moved no key", got)
+	}
+	if got := after.MetadataPublications - before.MetadataPublications; got != 1 {
+		t.Errorf("the sweep counted %d metadata publications, want 1: a republished hint is "+
+			"bookkeeping and the store has a column for it", got)
+	}
+
+	// The corrected hint is the point of publishing at all: the next sweep at
+	// the same instant takes the cheap path and publishes nothing.
+	if reclaimed, _ := e.SweepShard(0, 2000, 128, nil); reclaimed != 0 {
+		t.Fatalf("the second sweep reclaimed %d entries", reclaimed)
+	}
+	final := &iqkvs.Stats{}
+	e.Stats(final)
+	if got := final.Publications - after.Publications; got != 0 {
+		t.Errorf("a sweep after the hint was corrected published %d roots, want none", got)
 	}
 }

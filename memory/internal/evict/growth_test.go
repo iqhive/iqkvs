@@ -108,3 +108,149 @@ func TestSampledLFUFrequencyDoesNotWrap(t *testing.T) {
 			got, uint32(math.MaxUint32))
 	}
 }
+
+// A caller that deletes a key and writes it again leaves the key's old queue
+// slot behind, and the key is live, so the rebuild cannot decide that slot is
+// dead by asking whether the entry is still there. Every rewrite adds a slot
+// for an entry that already has one, and a store that rewrites the same
+// thousand keys for a week would carry a queue of every rewrite it had ever
+// done while reporting a length of a thousand.
+//
+// This is the case the rebuild's map exists for. With the duplicate slots left
+// in, a queue comes out of a rebuild barely under the length that made it
+// rebuild, so it rebuilds again almost at once: sixty-four keys rewritten eight
+// thousand times took eight thousand two hundred and sixty-six rebuilds instead
+// of two hundred and four, one every four writes rather than one every hundred
+// and sixty, and each of them a walk of every slot the policy holds. What the
+// queue must come back to is one slot per live entry, so that is what this
+// asserts.
+func TestQueuesDoNotGrowWhenTheSameKeysAreRewritten(t *testing.T) {
+	const (
+		keys     = 64
+		rewrites = 1 << 14
+	)
+
+	f := NewFIFO(Config{Capacity: 1 << 30})
+	s := NewS3FIFO(Config{Capacity: 1 << 30})
+
+	count3 := uint64(rewrites)
+	for i := uint64(0); i < count3; i++ {
+
+		id := i%keys + 1
+		f.Remove(id)
+		f.Insert(id, 1)
+		s.Remove(id)
+		s.Insert(id, 1)
+
+	}
+
+	if f.Len() != keys || s.Len() != keys {
+		t.Fatalf("FIFO tracks %d entries and S3-FIFO %d after rewriting %d keys, want %d each",
+			f.Len(), s.Len(), keys, keys)
+	}
+	// Twice the live entries plus the slack is what the rebuild rule allows a
+	// queue to reach before it rebuilds, so it is what the queue must stay
+	// under afterwards.
+	limit := 2*keys + queueSlack
+	fifoIDs := make([]uint64, 0, len(f.q))
+	for _, e := range f.q[f.head:] {
+		fifoIDs = append(fifoIDs, e.id)
+	}
+	for _, q := range []struct {
+		name string
+		ids  []uint64
+	}{
+		{"FIFO's", fifoIDs},
+		{"S3-FIFO's small", s.small[s.smallHead:]},
+		{"S3-FIFO's main", s.main[s.mainHead:]},
+	} {
+		if len(q.ids) > limit {
+			t.Errorf("%s queue holds %d slots for %d live entries after %d rewrites, want no more than %d",
+				q.name, len(q.ids), keys, rewrites, limit)
+		}
+		seen := make(map[uint64]int, len(q.ids))
+		for _, id := range q.ids {
+			seen[id]++
+			if seen[id] > 1 {
+				t.Errorf("%s queue holds %d slots for %d live entries and lists identifier %d twice, so a rebuild will not shorten it below the length that made it rebuild",
+					q.name, len(q.ids), keys, id)
+				break
+			}
+		}
+	}
+}
+
+// The rebuild has to keep every live entry, and exactly one slot for each.
+// Nothing else records what the policy holds in order, so a rebuild that
+// dropped a live entry would lose an entry the store never evicted and never
+// deleted, and Len would go on reporting it until somebody asked for it.
+//
+// It runs against rewrites specifically, because a rewritten key is the one
+// case where a queue holds an identifier twice and the rebuild has to choose
+// which copy survives. It is also the case the map-free first pass rests on:
+// that pass decides there is no duplicate to hunt for when the slots it kept
+// number exactly the entries the policy is tracking, which is only sound while
+// every live entry has a slot the pass can keep.
+//
+// What it deliberately does not assert is where a rewritten key comes back in
+// the order. A key that is deleted and written again keeps its old place if its
+// old slot is still there and goes to the back if a rebuild has already
+// reclaimed it, so its position depends on when the rebuild happened to run.
+// That is a real wrinkle in the rebuild and it is recorded rather than pinned:
+// pinning it would pin the rebuild's timing, which is not a promise this
+// package makes.
+func TestRebuildKeepsEveryLiveEntry(t *testing.T) {
+	const (
+		keys     = 64
+		rewrites = 1 << 12
+	)
+
+	f := NewFIFO(Config{Capacity: 1 << 30})
+	s := NewS3FIFO(Config{Capacity: 1 << 30})
+
+	count4 := uint64(rewrites)
+	for i := uint64(0); i < count4; i++ {
+
+		id := i%keys + 1
+		f.Remove(id)
+		f.Insert(id, 1)
+		s.Remove(id)
+		s.Insert(id, 1)
+
+	}
+
+	// Churning keys that are not the ones under test forces further rebuilds
+	// while the sixty-four sit still. Without this the test could not tell a
+	// rebuild that drops a live entry from one that keeps it, because the next
+	// rewrite of that key would put it back.
+	for id := uint64(1_000_001); id <= 1_000_500; id++ {
+		f.Insert(id, 1)
+		f.Remove(id)
+		s.Insert(id, 1)
+		s.Remove(id)
+	}
+
+	for _, p := range []struct {
+		name   string
+		policy Policy
+	}{{"FIFO", f}, {"S3-FIFO", s}} {
+		victims := p.policy.Evict(1 << 30)
+		seen := make(map[uint64]int, keys)
+		for _, id := range victims {
+			seen[id]++
+		}
+		if len(victims) != keys || len(seen) != keys {
+			t.Errorf("%s evicted %d entries covering %d identifiers, want %d of each: a rebuild must not lose a live entry or hand one back twice",
+				p.name, len(victims), len(seen), keys)
+		}
+		for id := uint64(1); id <= keys; id++ {
+			if seen[id] != 1 {
+				t.Errorf("%s handed back entry %d %d times, want once", p.name, id, seen[id])
+			}
+		}
+		if p.policy.Len() != 0 || p.policy.Cost() != 0 {
+			t.Errorf("%s is tracking %d entries costing %d after evicting every one",
+				p.name, p.policy.Len(), p.policy.Cost())
+		}
+	}
+}

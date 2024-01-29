@@ -326,16 +326,25 @@ func TestOverwritingOneKeyDoesNotGrowForEver(t *testing.T) {
 // what this checks: twenty thousand insert and delete pairs leave nothing
 // behind.
 //
-// It reaches the byte trigger, not the orphan one. Its comment used to claim
-// otherwise, that deleting a key whose value is empty "wastes no bytes at all,
-// so the byte trigger never fires", and that this was therefore the workload
-// that reached the orphan trigger. That premise is false: a delete charges the
-// whole pair to waste, the key as well as the value, because the entry names
-// both with one offset, so an empty value still wastes its key's bytes. The
-// orphan trigger and the accounting that feeds it were untested behind that
-// claim, and either could be deleted with the suite green.
-// TestSmallDeletionsAmongLargeEntriesCompactOnTheOrphanCount is the test that
-// reaches the orphan trigger and only the orphan trigger.
+// It reaches the orphan trigger and never the byte one, which this comment has
+// now had wrong in both directions and which was measured before it was
+// written this time. Instrumenting the two clauses of needsCompaction on this
+// exact workload counts nineteen orphan trips and no byte trips at all.
+//
+// The round before last said that deleting a key whose value is empty "wastes
+// no bytes at all, so the byte trigger never fires". That premise is false: a
+// delete charges the whole pair to waste, the key as well as the value,
+// because the entry names both with one offset. The last round took the
+// premise being false to mean the conclusion was, and wrote that the workload
+// reached the byte trigger instead. Both floors are crossed by the same
+// deletes, but not at the same rate: the keys here are a few bytes each, so
+// the delete that crosses the orphan floor of a thousand slots has accumulated
+// around six kibibytes of waste, a tenth of the sixty-four kibibyte floor the
+// byte clause needs, and the compaction it triggers returns both to zero. The
+// most waste any generation in the whole run held is 6144 bytes.
+// TestChurningEmptyValuesReachesTheOrphanTriggerAndNotTheByteOne asserts it,
+// and lives in the internal test file because the floors it measures against
+// are not exported.
 func TestChurningEmptyValuesStillReclaimsPayloadSlots(t *testing.T) {
 	e := rmk.New(rmk.Config{Shards: 1})
 

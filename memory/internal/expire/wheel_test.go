@@ -7,20 +7,18 @@ import (
 	"github.com/iqhive/iqkvs/memory/internal/expire"
 )
 
-// A caller does not poll a sweeper; it sleeps until the moment the sweeper
-// names and then steps. That loop only drains anything if stepping at the named
-// moment makes progress, and this test drives the wheel with nothing but its
-// own answers, so the deadline in it is never compared against a tick boundary
-// worked out by hand.
+// A deadline is filed under the tick that contains it, so the wheel could
+// reclaim at the end of that tick and still be within the lateness its
+// resolution advertises. It does not: the moment it names is the deadline
+// itself and it acts there. This pins that promptness, which is the reason
+// tickFor rounds down, and it drives the wheel with nothing but its own answers
+// so that the deadline in it is never compared against a tick boundary worked
+// out by hand.
 //
-// The defect this protects against is a wheel that files a deadline under the
-// tick AFTER it while still reporting the deadline itself: the hand is then one
-// tick short of the entry at the moment the caller was told to wake, nothing is
-// reclaimed, the identical moment comes back, and the caller spins on a lock it
-// takes for nothing until the tick expires. A test that computes the boundary
-// itself and steps there cannot see that, because it supplies the very
-// correction the wheel failed to make.
-func TestWheelMakesProgressAtTheMomentItReports(t *testing.T) {
+// A test that computes the boundary itself and steps there cannot see the
+// difference, because it supplies the very correction the wheel would have
+// failed to make.
+func TestWheelReclaimsAtTheDeadlineAndNotAtTheNextTick(t *testing.T) {
 	t.Parallel()
 
 	const resolution = 10 * time.Millisecond
@@ -65,7 +63,7 @@ func TestWheelMakesProgressAtTheMomentItReports(t *testing.T) {
 		t.Fatalf("the wheel offered the key %d times while the caller followed the moments it named; expected exactly once", offered)
 	}
 	if now > deadline {
-		t.Errorf("the caller was carried to %d to reclaim a key due at %d, so the wheel named a moment it would not act on",
+		t.Errorf("the caller was carried to %d to reclaim a key due at %d, so the wheel deferred the expiry to a boundary of its own rather than acting at the moment it named",
 			now, deadline)
 	}
 }

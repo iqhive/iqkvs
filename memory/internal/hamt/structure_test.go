@@ -196,6 +196,17 @@ func setKey(t *testing.T, tbl *Table, key, value string) {
 	}
 }
 
+// setExpiringKey writes a key that expires at exp, where zero is permanent.
+func setExpiringKey(t *testing.T, tbl *Table, key, value string, exp int64) {
+	t.Helper()
+	_, err := tbl.Update(tbl.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+		return engine.Record{Val: value, Exp: exp}, engine.ActionSet, nil
+	})
+	if err != nil {
+		t.Fatalf("writing %q: %v", key, err)
+	}
+}
+
 func deleteKey(t *testing.T, tbl *Table, key string) {
 	t.Helper()
 	_, err := tbl.Update(tbl.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
@@ -525,5 +536,98 @@ func TestPointerCountMatchesTheTreeItDescribes(t *testing.T) {
 			t.Errorf("at %d entries the tree holds %d interior nodes, which costs %.2f "+
 				"pointers an entry; Traits reports %.2f", n, len(nodes), want, got)
 		}
+	}
+}
+
+// An entry that has expired but that the sweeper has not reached yet is absent
+// to every read, and it must still be deletable. The delete path looks the key
+// up and proceeds on whether the leaf is there rather than on whether its
+// record has expired, which is deliberate: guarding it with the same expiry
+// check the read path uses would turn such a delete into a no-op, after which
+// Len goes on counting an entry no caller can see and no Delete can remove
+// until the sweeper reaches it. On a table that sweeps one partition at the
+// front end's budget, that is a wait measured in seconds per hundred entries.
+func TestDeletingAnExpiredEntryStillRemovesIt(t *testing.T) {
+	tbl := New(Config{})
+	setExpiringKey(t, tbl, "gone", "value", 1000)
+	setExpiringKey(t, tbl, "stays", "v", 0)
+
+	const now = 2000
+	if _, ok := tbl.Get(tbl.Hash("gone"), "gone", now); ok {
+		t.Fatal("the entry has not expired, so this test is not exercising the case it names")
+	}
+
+	saw := false
+	_, err := tbl.Update(tbl.Hash("gone"), "gone", now, func(_ engine.Record, found bool) (engine.Record, engine.Action, error) {
+		saw = found
+		return engine.Record{}, engine.ActionDelete, nil
+	})
+	if err != nil {
+		t.Fatalf("deleting an expired entry: %v", err)
+	}
+	if saw {
+		t.Error("the update function was told an expired entry is present")
+	}
+
+	left := checkTree(t, tbl)
+	if _, ok := left["gone"]; ok {
+		t.Error("the expired entry is still in the tree after being deleted, so nothing but " +
+			"the sweeper can remove it")
+	}
+	if got, want := tbl.Len(), int64(1); got != want {
+		t.Errorf("Len is %d after deleting an expired entry, want %d: the entry is still "+
+			"being counted", got, want)
+	}
+	if got, want := tbl.Bytes(), int64(len("stays")+len("v")); got != want {
+		t.Errorf("Bytes is %d, want %d: the deleted entry's key and value are still counted", got, want)
+	}
+	if reclaimed, _ := tbl.SweepShard(0, now, 128, nil); reclaimed != 0 {
+		t.Errorf("the sweeper reclaimed %d entries that a delete had already removed", reclaimed)
+	}
+}
+
+// A sweep that reclaims nothing and computes the hint that is already published
+// has no new tree to publish, and must publish none. The tree it would store is
+// the one already stored, so publishing it costs an allocation and a
+// publication on every pass and makes the counter that exists to expose write
+// cost report the sweeper instead. A zero budget is the sweep that reaches this
+// case: the hint says entries are due, and the pass is allowed to remove none
+// of them.
+func TestASweepThatReclaimsNothingPublishesNothing(t *testing.T) {
+	tbl := New(Config{})
+
+	count9 := 20
+	for i := 0; i < count9; i++ {
+
+		setExpiringKey(t, tbl, "key"+strconv.Itoa(i), "v", 1000)
+
+	}
+
+	before := tbl.published.Load()
+	publications := tbl.publications.Load()
+
+	for remaining2 := 10; remaining2 > 0; remaining2-- {
+
+		reclaimed, next := tbl.SweepShard(0, 2000, 0, nil)
+		if reclaimed != 0 {
+			t.Fatalf("a sweep with no budget reclaimed %d entries", reclaimed)
+		}
+		if next != 1000 {
+			t.Fatalf("the sweep reports the next expiry as %d, want 1000", next)
+		}
+
+	}
+
+	if got := tbl.published.Load(); got != before {
+		t.Error("a sweep that reclaimed nothing published a new root for a tree identical " +
+			"to the one already published")
+	}
+	if got := tbl.publications.Load(); got != publications {
+		t.Errorf("ten sweeps that reclaimed nothing published %d roots, want none: the "+
+			"publication counters would report the sweeper rather than the writers",
+			got-publications)
+	}
+	if got, want := tbl.Len(), int64(20); got != want {
+		t.Errorf("Len is %d after sweeps that reclaimed nothing, want %d", got, want)
 	}
 }

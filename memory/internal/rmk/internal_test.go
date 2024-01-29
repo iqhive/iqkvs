@@ -113,3 +113,84 @@ func put(t *testing.T, tbl *Table, key, value string, exp int64) {
 		t.Fatalf("writing %q: %v", key, err)
 	}
 }
+
+// TestChurningEmptyValuesStillReclaimsPayloadSlots says which of the two
+// compaction triggers its workload reaches, and the claim has been wrong in
+// both directions across two rounds because nobody instrumented it. This is
+// the assertion that makes it checkable rather than believable, and it is here
+// rather than beside that test because both floors are unexported.
+//
+// The byte clause cannot fire unless the generation being published holds more
+// dead bytes than the floor. Every generation this workload publishes is
+// sampled, and the one being published when publish asks is a sampled
+// generation plus at most what a single write charges, which for a delete is
+// its key and its empty value. So a run whose sampled worst plus its widest
+// key stays under the floor is a run in which the byte clause never held, and
+// a compaction in that run came from the orphan count and nothing else.
+//
+// Deleting the orphan clause, or the increment that feeds it, was tried, and
+// the failure is the waste assertion rather than the compaction count: the
+// shard still compacts eventually, on the byte clause, after letting the waste
+// reach 65540 bytes and the payload vector hold 12774 orphaned slots where the
+// orphan clause reclaims at 1025. That is the property being protected. It is
+// not that the shard compacts, which the byte clause would eventually do on
+// almost any workload, but that this one is bounded by the orphan count long
+// before the bytes get anywhere near their floor.
+func TestChurningEmptyValuesReachesTheOrphanTriggerAndNotTheByteOne(t *testing.T) {
+	const pairs = 20000
+
+	// The premise first, because the whole suite passed with a delete
+	// charging nothing to waste at all. An entry names its key and its value
+	// with one offset, so a delete abandons both, and a key deleted with an
+	// empty value still wastes the bytes of the key.
+	{
+		const key = "a key of a known length"
+		tbl := New(Config{Shards: 1})
+		put(t, tbl, key, "", 0)
+		before := tbl.shards[0].gen.Load().dead
+		drop(t, tbl, key)
+		if got := tbl.shards[0].gen.Load().dead - before; got != int64(len(key)) {
+			t.Errorf("deleting a %d byte key with an empty value wasted %d bytes; a delete that "+
+				"charges less than the pair it abandons under-reports what a compaction reclaims",
+				len(key), got)
+		}
+	}
+
+	tbl := New(Config{Shards: 1})
+	var worstDead, widestCharge int64
+	sample := func(key string) {
+		g := tbl.shards[0].gen.Load()
+		worstDead = max(worstDead, g.dead)
+		widestCharge = max(widestCharge, int64(len(key)))
+	}
+
+	count3 := pairs
+	for i := 0; i < count3; i++ {
+
+		k := "k" + strconv.Itoa(i)
+		put(t, tbl, k, "", 0)
+		sample(k)
+		drop(t, tbl, k)
+		sample(k)
+
+	}
+
+	if tbl.shards[0].compactions.Load() == 0 {
+		t.Fatalf("%d insert and delete pairs compacted nothing, so the payload slots they orphaned "+
+			"are never reclaimed and the vector grows for as long as the store runs", pairs)
+	}
+	if peak := worstDead + widestCharge; peak > compactFloorBytes {
+		t.Errorf("the run reached %d dead bytes against a floor of %d, so the byte clause may have "+
+			"fired and this workload no longer shows that the orphan count is what reclaims it",
+			peak, compactFloorBytes)
+	}
+}
+
+func drop(t *testing.T, tbl *Table, key string) {
+	t.Helper()
+	if _, err := tbl.Update(tbl.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+		return engine.Record{}, engine.ActionDelete, nil
+	}); err != nil {
+		t.Fatalf("deleting %q: %v", key, err)
+	}
+}

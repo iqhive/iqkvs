@@ -298,3 +298,98 @@ func TestAnEmptiedShardStopsHoldingItsKeyStrings(t *testing.T) {
 			held, grown, 100*held/grown)
 	}
 }
+
+// The third of the three places a deletion can reach a rebuild, and the one the
+// suite did not hold. Removing the rebuild from the end of an atomic batch left
+// every test in this package passing while the original defect was reproduced
+// in full on the batch path: a shard emptied by AtomicDeleteMany kept every
+// tombstone, and with it every key string, until some later write happened to
+// need a slot the shard did not have. Removing either of the other two call
+// sites fails a test, so the gap was the batch path and only the batch path.
+//
+// The assertions are the ones TestDeletingEveryKeyGivesTheSlotArrayBack makes
+// for the same deletions one at a time, except that a batch takes its entries
+// together, so a shard emptied in one goes all the way down rather than
+// stopping at the floor of [minTombs].
+func TestABatchDeletionGivesTheSlotArrayBack(t *testing.T) {
+	const keys = 2000
+	tbl := New(Config{Shards: 1})
+	s := &tbl.shards[0]
+
+	ks := make([]string, keys)
+
+	count9 := keys
+	for i := 0; i < count9; i++ {
+
+		ks[i] = "k" + strconv.Itoa(i)
+		setForTest(t, tbl, ks[i], "v")
+
+	}
+
+	if grown := len(s.tab.Load().slots); grown <= minSlots {
+		t.Fatalf("the shard array is %d slots after %d writes, so this test grew nothing", grown, keys)
+	}
+
+	batchDeleteForTest(t, tbl, ks)
+
+	if tbl.Len() != 0 || tbl.Bytes() != 0 {
+		t.Fatalf("the table reports Len=%d Bytes=%d after a batch deleted every key", tbl.Len(), tbl.Bytes())
+	}
+	if got := s.tombs.Load(); got != 0 {
+		t.Errorf("%d tombstones survived the batch that emptied the shard, and each one holds its key string "+
+			"resident until a rebuild that nothing will ever ask for", got)
+	}
+	if got := len(s.tab.Load().slots); got != minSlots {
+		t.Errorf("the empty shard still holds an array of %d slots, want the smallest array of %d: "+
+			"%d bytes of index for nothing", got, minSlots, got*slotBytes)
+	}
+}
+
+// The rebuild a batch reaches copies every live entry into a new array and
+// rehashes nothing, exactly as the one a single deletion reaches does, so it is
+// held to the same thing: the survivors survive it. A batch deletes many keys
+// at once, so it reaches that rebuild with far more dead slots in hand than a
+// single deletion ever does.
+func TestACompactionInsideABatchKeepsEveryLiveEntry(t *testing.T) {
+	const keys = 2000
+	tbl := New(Config{Shards: 1})
+	s := &tbl.shards[0]
+
+	count10 := keys
+	for i := 0; i < count10; i++ {
+
+		setForTest(t, tbl, "k"+strconv.Itoa(i), "v"+strconv.Itoa(i))
+
+	}
+
+	grown := s.resizes.Load()
+
+	// Half the keys go, in one batch, which cannot grow anything, so a rebuild
+	// after this point is one the batch's deletions asked for.
+	doomed := make([]string, 0, keys/2)
+	for i := 0; i < keys; i += 2 {
+		doomed = append(doomed, "k"+strconv.Itoa(i))
+	}
+	batchDeleteForTest(t, tbl, doomed)
+	if s.resizes.Load() == grown {
+		t.Fatal("deleting half the shard in one batch rebuilt it not once, so the batch path never gives a " +
+			"dead key back and this test proves nothing")
+	}
+
+	for i := 1; i < keys; i += 2 {
+		k := "k" + strconv.Itoa(i)
+		r, ok := tbl.Get(tbl.Hash(k), k, 0)
+		if !ok || r.Val != "v"+strconv.Itoa(i) {
+			t.Fatalf("%q reads back as %q found=%v after a batch deletion rebuilt the shard", k, r.Val, ok)
+		}
+	}
+	for i := 0; i < keys; i += 2 {
+		k := "k" + strconv.Itoa(i)
+		if _, ok := tbl.Get(tbl.Hash(k), k, 0); ok {
+			t.Fatalf("%q was deleted by the batch and reads back as present after a rebuild", k)
+		}
+	}
+	if got := tbl.Len(); got != keys/2 {
+		t.Errorf("the table holds %d entries, want the %d the batch did not delete", got, keys/2)
+	}
+}
