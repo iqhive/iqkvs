@@ -3,6 +3,7 @@ go 1.21.0
 use (
 	.
 	./dev
+	./middleware/validate
 )
 
 replace github.com/iqhive/iqkvs v0.0.0 => ./

@@ -658,6 +658,7 @@ var known = map[string]string{
 	"null":      modulePath + "/null",
 	"file":      modulePath + "/driver/file",
 	// Aliases avoid collisions with instrumented package names.
+	"validate": modulePath + "/middleware/validate",
 
 	// The standard library, as far as the documentation uses it.
 	"bytes":    "bytes",

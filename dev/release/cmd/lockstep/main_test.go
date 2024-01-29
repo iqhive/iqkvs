@@ -131,7 +131,7 @@ func TestReleasable(t *testing.T) {
 		"dev/consumer/memory": false,
 		"examples":            false,
 		"driver/sample":       true,
-		"middleware/probe":    true,
+		"middleware/validate": true,
 	} {
 		if got := releasable(dir); got != want {
 			t.Errorf("releasable(%q) = %v, want %v", dir, got, want)
