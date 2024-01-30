@@ -28,12 +28,28 @@ for module in "$@"; do
     (
       cd "$module"
       printf 'race: module=%s tags=%s width=%s\n' "$module" "$tags" "$width"
-      GOMAXPROCS=$width "$runner" test -p 1 -race -shuffle=on -count=1 -tags "$tags" ./...
+      packages=(./...)
+      if [[ $module == . && -d memory/internal/seqlock ]]; then
+        # The spin readers can occupy every P while their writer is preempted.
+        # Run this package separately with the whole bounded job below.
+        package_text=$(GOMAXPROCS=$width "$runner" list -tags "$tags" ./...)
+        packages=()
+        while IFS= read -r package; do
+          [[ $package == */memory/internal/seqlock ]] || packages+=("$package")
+        done <<< "$package_text"
+      fi
+      GOMAXPROCS=$width "$runner" test -p 1 -race -shuffle=on -count=1 -tags "$tags" "${packages[@]}"
     ) &
     pids+=("$!")
     if ((${#pids[@]} >= workers)); then finish_batch; fi
   done
   finish_batch
+  if [[ $module == . && -d memory/internal/seqlock ]]; then
+    for tags in '' iqkvs_safe iqkvs_unsafe iqkvs_testhooks iqkvs_safe,iqkvs_testhooks iqkvs_unsafe,iqkvs_testhooks; do
+      printf 'race: module=%s tags=%s width=%s package=seqlock\n' "$module" "$tags" "$budget"
+      if GOMAXPROCS=$budget "$runner" test -p 1 -race -shuffle=on -count=1 -tags "$tags" ./memory/internal/seqlock; then :; else failed=1; fi
+    done
+  fi
 done
 finish_batch
 exit "$failed"
