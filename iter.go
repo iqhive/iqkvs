@@ -191,3 +191,64 @@ func ScanError(err error) PairVisitor[ScanEntry, error] { return scanError(err) 
 
 // KeyScanError returns a key sequence that yields only err.
 func KeyScanError(err error) PairVisitor[string, error] { return keyScanError(err) }
+
+// ScannerOf returns the enumeration a feature set offers, whichever shape it
+// takes.
+//
+// CapScan is implied by a sequence or by an iterator, and a store may have
+// either. A wrapper that builds its own enumeration on the sequence alone
+// therefore advertises a scan it cannot perform over a store that offers only
+// an iterator, which [CheckDescriptorConsistency] reports and which no store in
+// this repository happens to be. Asking here instead of at each wrapper keeps
+// the two shapes one question.
+func ScannerOf(f FeatureSet) (Scanner, bool) {
+	if sc, ok := f.Scanner(); ok {
+		return sc, true
+	}
+	if it, ok := f.IteratorScanner(); ok {
+		return scansByIterator{it}, true
+	}
+	return nil, false
+}
+
+// scansByIterator presents an [IteratorScanner] as a [Scanner].
+type scansByIterator struct{ inner IteratorScanner }
+
+// Scan yields the entries of an iterator as a sequence.
+func (a scansByIterator) Scan(ctx context.Context, o ScanOptions) PairVisitor[ScanEntry, error] {
+	it, err := a.inner.NewIterator(ctx, o)
+	if err != nil {
+		return ScanError(err)
+	}
+	return SeqIter(ctx, it)
+}
+
+// Keys yields the keys of an iterator as a sequence.
+//
+// Values are not asked for, because a caller who wanted them asked Scan, and an
+// iterator built to carry them reads what this sequence then throws away.
+func (a scansByIterator) Keys(ctx context.Context, o ScanOptions) PairVisitor[string, error] {
+	o.Values = false
+	it, err := a.inner.NewIterator(ctx, o)
+	if err != nil {
+		return KeyScanError(err)
+	}
+	return func(yield func(string, error) bool) {
+
+		advance3, finish3 := sequtil.Pull2(SeqIter(ctx, it))
+		defer finish3()
+		for {
+			entry, err, available3 := advance3()
+			if !available3 {
+				break
+			}
+
+			if !yield(entry.Key, err) {
+				return
+			}
+
+		}
+		finish3()
+
+	}
+}

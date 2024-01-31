@@ -7,8 +7,9 @@ import "strings"
 // The bitmask is one of five views of the same underlying fact, all derived
 // from a single description per driver: a type assertion on an optional
 // interface, a [FeatureSet] accessor, this mask, a [Requirements] check, and the
-// full [Descriptor]. The named flags are checked against descriptors and optional interfaces.
-// Conformance must check each published flag before a store can advertise it.
+// full [Descriptor]. They exist together because they answer different
+// questions cheaply, and they can never disagree: the conformance suite fails
+// any store whose answers differ.
 type Capability uint64
 
 // The capabilities. Each corresponds to an optional interface, an operation, or
@@ -70,7 +71,8 @@ const (
 	CapView
 	// CapPersistent means data outlives the process.
 	CapPersistent
-	_ // Reserved property bit.
+	// CapDistributed means data is shared with other processes.
+	CapDistributed
 	// CapEmptyKey means the empty string is a valid key.
 	CapEmptyKey
 	// CapBinaryKey means keys may contain arbitrary bytes.
@@ -123,6 +125,7 @@ func capabilityEntries() []capabilityEntry {
 		{CapTxn, "txn"},
 		{CapView, "view"},
 		{CapPersistent, "persistent"},
+		{CapDistributed, "distributed"},
 		{CapEmptyKey, "empty_key"},
 		{CapBinaryKey, "binary_key"},
 		{CapPrefixDelete, "prefix_delete"},

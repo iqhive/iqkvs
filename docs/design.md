@@ -43,3 +43,6 @@ results; passing correctness tests is not performance evidence.
 | 11 | Statistics accounting and sampling costs |
 | 12 | Capacity estimation and migration costs. Criterion 12a compares shard resize strategies in the open-addressed table. |
 | 13 | Overlapping independent lookups in batched memory reads |
+## 1 Credential handling
+
+Redact credentials from diagnostics and logs.

@@ -307,6 +307,244 @@ func (f FeatureSet) Without(drop Capability) FeatureSet {
 	return out
 }
 
+// Within returns the features of f that the store beneath can serve.
+//
+// A wrapper forwards interface by interface, so a method whose counterpart
+// beneath is missing can only refuse. [FeatureSet.Without] works a capability
+// at a time and cannot see that, because one capability covers several
+// interfaces: CapTTL covers five, CapBatch two, CapVersion three and CapScan
+// two, and a store may read in batches without writing in them, or set expiries
+// without touching them, and advertise the capability for the half it has. A
+// wrapper built with Without alone then hands a caller a Toucher or a
+// BatchWriter whose every call refuses, which is the same defect as a
+// descriptor advertising what nothing implements, in the place a caller looks
+// second.
+//
+// [CheckDescriptorConsistency] cannot see it either, because it compares
+// capability bits, so this is what a wrapper has instead of a check. The
+// prescribed pair is
+//
+//	s.features = FeatureSetOf(s).Without(^s.desc.Capabilities).Within(inner, 0)
+//
+// where inner is the feature set of the store being wrapped.
+//
+// A wrapper that serves a capability itself rather than forwarding it, as an
+// emulating wrapper does, names it in composed and keeps its interfaces
+// whatever the store beneath has. A wrapper that forwards everything passes
+// zero.
+//
+// The enumeration is the one pair this decides for itself. A sequence and an
+// iterator are interchangeable through [SeqIter] and [IterSeq], and a store
+// implies CapScan by having either, so a wrapper that reaches its enumeration
+// through [ScannerOf] serves both shapes over a store with either.
+func (f FeatureSet) Within(under FeatureSet, composed Capability) FeatureSet {
+	for _, field := range featureFields() {
+		if field.cap != 0 && composed&field.cap != 0 {
+			continue
+		}
+		if !field.servedBy(under) {
+			field.clear(&f)
+		}
+	}
+	return f
+}
+
+// featureField is one interface a [FeatureSet] holds, the capability it implies,
+// and the two questions asked about it.
+type featureField struct {
+	// name is the field's name in FeatureSet, which a test compares with the
+	// type so that a field added and forgotten here is found.
+	name string
+	// cap is the capability this interface implies, or zero for one that
+	// implies none, such as the string and append fast paths.
+	cap Capability
+	// servedBy reports whether a store can serve this interface.
+	servedBy func(FeatureSet) bool
+	// clear removes it from a set.
+	clear func(*FeatureSet)
+}
+
+// featureFields returns one entry per field of [FeatureSet].
+//
+// It is a list rather than a run of statements so that a test can hold it to
+// the type: a field added to FeatureSet and forgotten here would be offered by
+// every wrapper over every store, refusing on each call, and nothing else in
+// the repository would notice.
+func featureFields() []featureField {
+	// The enumeration's two fields ask one question, because a wrapper reaching
+	// its enumeration through ScannerOf serves either shape from either.
+	enumeration := func(f FeatureSet) bool {
+		_, ok := ScannerOf(f)
+		return ok
+	}
+
+	return []featureField{
+		{
+			"appendReader", 0,
+			func(f FeatureSet) bool { return f.appendReader != nil },
+			func(f *FeatureSet) { f.appendReader = nil },
+		},
+		{
+			"immutableReader", 0,
+			func(f FeatureSet) bool { return f.immutableReader != nil },
+			func(f *FeatureSet) { f.immutableReader = nil },
+		},
+		{
+			"stringWriter", 0,
+			func(f FeatureSet) bool { return f.stringWriter != nil },
+			func(f *FeatureSet) { f.stringWriter = nil },
+		},
+		{
+			"viewer", CapView,
+			func(f FeatureSet) bool { return f.viewer != nil },
+			func(f *FeatureSet) { f.viewer = nil },
+		},
+		{
+			"ttlWriter", CapTTL,
+			func(f FeatureSet) bool { return f.ttlWriter != nil },
+			func(f *FeatureSet) { f.ttlWriter = nil },
+		},
+		{
+			"toucher", CapTTL,
+			func(f FeatureSet) bool { return f.toucher != nil },
+			func(f *FeatureSet) { f.toucher = nil },
+		},
+		{
+			"persister", CapTTL,
+			func(f FeatureSet) bool { return f.persister != nil },
+			func(f *FeatureSet) { f.persister = nil },
+		},
+		{
+			"getToucher", CapTTL,
+			func(f FeatureSet) bool { return f.getToucher != nil },
+			func(f *FeatureSet) { f.getToucher = nil },
+		},
+		{
+			"expirationReader", CapTTL,
+			func(f FeatureSet) bool { return f.expirationReader != nil },
+			func(f *FeatureSet) { f.expirationReader = nil },
+		},
+		{
+			"conditional", CapConditional,
+			func(f FeatureSet) bool { return f.conditional != nil },
+			func(f *FeatureSet) { f.conditional = nil },
+		},
+		{
+			"versionedReader", CapVersion,
+			func(f FeatureSet) bool { return f.versionedReader != nil },
+			func(f *FeatureSet) { f.versionedReader = nil },
+		},
+		{
+			"cas", CapVersion,
+			func(f FeatureSet) bool { return f.cas != nil },
+			func(f *FeatureSet) { f.cas = nil },
+		},
+		{
+			"valueCAS", CapValueCAS,
+			func(f FeatureSet) bool { return f.valueCAS != nil },
+			func(f *FeatureSet) { f.valueCAS = nil },
+		},
+		{
+			"numericVersion", CapVersion,
+			func(f FeatureSet) bool { return f.numericVersion != nil },
+			func(f *FeatureSet) { f.numericVersion = nil },
+		},
+		{
+			"batchReader", CapBatch,
+			func(f FeatureSet) bool { return f.batchReader != nil },
+			func(f *FeatureSet) { f.batchReader = nil },
+		},
+		{
+			"batchWriter", CapBatch,
+			func(f FeatureSet) bool { return f.batchWriter != nil },
+			func(f *FeatureSet) { f.batchWriter = nil },
+		},
+		{
+			"atomicBatcher", CapAtomicBatch,
+			func(f FeatureSet) bool { return f.atomicBatcher != nil },
+			func(f *FeatureSet) { f.atomicBatcher = nil },
+		},
+		{
+			"scanner", CapScan, enumeration,
+			func(f *FeatureSet) { f.scanner = nil },
+		},
+		{
+			"iteratorScanner", CapScan, enumeration,
+			func(f *FeatureSet) { f.iteratorScanner = nil },
+		},
+		{
+			"watcher", CapWatch,
+			func(f FeatureSet) bool { return f.watcher != nil },
+			func(f *FeatureSet) { f.watcher = nil },
+		},
+		{
+			"exister", CapExists,
+			func(f FeatureSet) bool { return f.exister != nil },
+			func(f *FeatureSet) { f.exister = nil },
+		},
+		{
+			"counter", CapCounter,
+			func(f FeatureSet) bool { return f.counter != nil },
+			func(f *FeatureSet) { f.counter = nil },
+		},
+		{
+			"swapper", CapSwap,
+			func(f FeatureSet) bool { return f.swapper != nil },
+			func(f *FeatureSet) { f.swapper = nil },
+		},
+		{
+			"pinger", 0,
+			func(f FeatureSet) bool { return f.pinger != nil },
+			func(f *FeatureSet) { f.pinger = nil },
+		},
+		{
+			"sizer", CapLen | CapBytes,
+			func(f FeatureSet) bool { return f.sizer != nil },
+			func(f *FeatureSet) { f.sizer = nil },
+		},
+		{
+			"clearer", CapClear,
+			func(f FeatureSet) bool { return f.clearer != nil },
+			func(f *FeatureSet) { f.clearer = nil },
+		},
+		{
+			"flusher", CapFlush,
+			func(f FeatureSet) bool { return f.flusher != nil },
+			func(f *FeatureSet) { f.flusher = nil },
+		},
+		{
+			"statser", 0,
+			func(f FeatureSet) bool { return f.statser != nil },
+			func(f *FeatureSet) { f.statser = nil },
+		},
+		{
+			"transactor", CapTxn,
+			func(f FeatureSet) bool { return f.transactor != nil },
+			func(f *FeatureSet) { f.transactor = nil },
+		},
+		{
+			"imager", CapImage,
+			func(f FeatureSet) bool { return f.imager != nil },
+			func(f *FeatureSet) { f.imager = nil },
+		},
+		{
+			"prefixDeleter", CapPrefixDelete,
+			func(f FeatureSet) bool { return f.prefixDeleter != nil },
+			func(f *FeatureSet) { f.prefixDeleter = nil },
+		},
+		{
+			"prefixCounter", CapPrefixLen,
+			func(f FeatureSet) bool { return f.prefixCounter != nil },
+			func(f *FeatureSet) { f.prefixCounter = nil },
+		},
+		{
+			"managed", 0,
+			func(f FeatureSet) bool { return f.managed != nil },
+			func(f *FeatureSet) { f.managed = nil },
+		},
+	}
+}
+
 // Capabilities returns the capability bits implied by the interfaces present.
 //
 // It is what the conformance suite compares against the descriptor. A
@@ -369,7 +607,9 @@ const interfaceImpliedCapabilities = CapTTL | CapExists | CapBatch | CapAtomicBa
 //     descriptor while still forwarding the method has made its own descriptor
 //     a lie.
 //
-// The conformance suite calls this for every store and every wrapper stack. A
+// The conformance suite calls this for every store it is given, and the
+// repository's wrapper gate gives it every wrapper constructor over several
+// different stores; a stack of wrappers is checked where a test builds it. A
 // store may legitimately implement a method and advertise the capability as
 // [Unknown] or as emulated; only presence is compared here, since how well
 // something works is not visible in a method set.
