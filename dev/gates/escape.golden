@@ -76,8 +76,11 @@ errors.go: string(buf[i:]) escapes to heap
 features.go: "strings: illegal use of non-zero Builder copied by value" escapes to heap
 features.go: &OpError{...} escapes to heap
 features.go: &wrappedError{...} escapes to heap
+features.go: []featureField{...} escapes to heap
 features.go: e.name + " is advertised in the descriptor but the store implements no method for it" escapes to heap
 features.go: e.name + " is implemented by the store but missing from the descriptor" escapes to heap
+features.go: func literal escapes to heap
+features.go: moved to heap: f
 helpers.go: "Update gave up after " + ~R0 + " attempts" escapes to heap
 helpers.go: "the key contains a carriage return at byte " + ~R0 escapes to heap
 helpers.go: "the key contains a control character at byte " + ~R0 escapes to heap
@@ -121,6 +124,7 @@ iter.go: &wrappedError{...} escapes to heap
 iter.go: func literal escapes to heap
 iter.go: make([]ScanEntry, 0, min(limit, 1024)) escapes to heap
 iter.go: make([]string, 0, min(limit, 1024)) escapes to heap
+iter.go: scansByIterator{...} escapes to heap
 mapkeys.go: "iqkvs: MapKeys requires a mapper" escapes to heap
 mapkeys.go: "iqkvs: MapKeys requires a store" escapes to heap
 mapkeys.go: "mapkeys(" + mapper.Name() + ")" escapes to heap

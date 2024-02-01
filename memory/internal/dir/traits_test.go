@@ -228,20 +228,23 @@ func filledKeys(n int) []string {
 func TestBucketMapSegmentStructuralFloor(t *testing.T) {
 	keys := filledKeys(4096)
 	for _, hint := range []int{4, 8, 9, 32, 52, 64, 256, 512, 1024, 4096} {
-		objects := heapObjects(func() any {
-			seg := newMapSeg(hint)
-			for i := 0; i < hint; i++ {
-				seg.put(uint64(i), keys[i], engine.Record{})
+		hint := hint
+		{
+			objects := heapObjects(func() any {
+				seg := newMapSeg(hint)
+				for i := 0; i < hint; i++ {
+					seg.put(uint64(i), keys[i], engine.Record{})
+				}
+				return seg
+			})
+			reported := newMapSeg(hint).gcPointers(hint)
+			if reported < 1 || reported > objects-1 {
+				t.Errorf("hint %d: structural floor %d exceeds %d references between %d objects", hint, reported, objects-1, objects)
 			}
-			return seg
-		})
-		reported := newMapSeg(hint).gcPointers(hint)
-		if reported < 1 || reported > objects-1 {
-			t.Errorf("hint %d: structural floor %d exceeds %d references between %d objects", hint, reported, objects-1, objects)
-		}
-		// One bucket fits these cases without any overflow growth.
-		if hint <= 8 && reported != objects-1 {
-			t.Errorf("hint %d: floor %d differs from initial structure %d", hint, reported, objects-1)
+			// One bucket fits these cases without any overflow growth.
+			if hint <= 8 && reported != objects-1 {
+				t.Errorf("hint %d: floor %d differs from initial structure %d", hint, reported, objects-1)
+			}
 		}
 	}
 }

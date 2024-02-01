@@ -428,3 +428,21 @@ func (f *Fake) Ping(ctx context.Context) error { return f.model.Ping(ctx) }
 
 // Stats returns the fake's counters.
 func (f *Fake) Stats() iqkvs.Stats { return f.model.Stats() }
+
+// GetString returns the value stored under key as a string.
+func (f *Fake) GetString(ctx context.Context, key string) (string, bool, error) {
+	return f.model.GetString(ctx, key)
+}
+
+// Append appends the value stored under key to dst.
+func (f *Fake) Append(ctx context.Context, key string, dst []byte) ([]byte, bool, error) {
+	return f.model.Append(ctx, key, dst)
+}
+
+// SetString stores value under key, within the limits [Fake.Set] applies.
+func (f *Fake) SetString(ctx context.Context, key, value string) error {
+	if err := f.validate(iqkvs.OpSet, key, []byte(value)); err != nil {
+		return err
+	}
+	return f.model.SetString(ctx, key, value)
+}

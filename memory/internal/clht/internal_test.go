@@ -141,13 +141,32 @@ func TestEveryOperationCrossesAHalfMigratedTable(t *testing.T) {
 // because such a write would be discarded with the old array and the batch would
 // report success for a key nobody can read.
 func TestAnAtomicBatchRetriesRatherThanWritingIntoAFrozenBucket(t *testing.T) {
-	tbl := New(Config{Shards: 1})
+	// Sized for the keys, so that writing them starts no move of the table's
+	// own. A table that grew while being filled has a successor already and
+	// some of its buckets already frozen, and the arrangement below would then
+	// publish a second successor over the first and freeze the rest into it:
+	// the entries the table had already moved would be in the successor this
+	// test threw away, and the batch would be graded on a table missing a third
+	// of its keys. Whether that happened depended on where the keys fell, which
+	// a randomly seeded hash decides, so it failed about one run in a hundred
+	// and passed every time anybody looked into it.
 	keys := keyList(64)
+	tbl := New(Config{Shards: 1, ExpectedEntries: len(keys) * 4})
 	for _, k := range keys {
 		setKey(t, tbl, k, "before")
 	}
 
 	g := tbl.cur.Load()
+	if g.next.Load() != nil {
+		t.Fatal("the table is already moving, so this arrangement would discard its successor")
+	}
+	for i := range g.buckets {
+		if g.buckets[i].moved() {
+			t.Fatalf("bucket %d is already frozen, so the entries in it are in a successor "+
+				"this test is about to replace", i)
+		}
+	}
+
 	next := newGeneration(len(g.buckets)*2, false)
 	g.next.Store(next)
 	g.claimed.Store(int64(len(g.buckets)))
