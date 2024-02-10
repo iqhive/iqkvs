@@ -241,16 +241,14 @@ func TestEveryWaiterSeesTheSameFailure(t *testing.T) {
 	errs := make([]error, 16)
 	for i := range errs {
 		i := i
-		{
-			done.Add(1)
-			go func() {
-				defer done.Done()
-				_, _, errs[i] = g.Do(context.Background(), "k", detached, func(context.Context) (int, error) {
-					<-release
-					return 0, want
-				})
-			}()
-		}
+		done.Add(1)
+		go func() {
+			defer done.Done()
+			_, _, errs[i] = g.Do(context.Background(), "k", detached, func(context.Context) (int, error) {
+				<-release
+				return 0, want
+			})
+		}()
 	}
 	time.Sleep(20 * time.Millisecond)
 	close(release)

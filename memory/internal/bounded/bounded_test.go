@@ -39,13 +39,11 @@ func TestSingleShardTable(t *testing.T) {
 func TestEveryPolicyPassesTheEngineSuite(t *testing.T) {
 	for _, name := range bounded.PolicyNames() {
 		name := name
-		{
-			t.Run(name, func(t *testing.T) {
-				enginetest.Run(t, func(_ *testing.T) engine.Engine {
-					return bounded.New(bounded.Config{Shards: 4, Policy: name})
-				})
+		t.Run(name, func(t *testing.T) {
+			enginetest.Run(t, func(_ *testing.T) engine.Engine {
+				return bounded.New(bounded.Config{Shards: 4, Policy: name})
 			})
-		}
+		})
 	}
 }
 
@@ -393,56 +391,54 @@ func TestRangeDoesNotPromote(t *testing.T) {
 func TestTheBoundIsKeptUnderChurn(t *testing.T) {
 	for _, name := range bounded.PolicyNames() {
 		name := name
-		{
-			t.Run(name, func(t *testing.T) {
-				const (
-					capacity = 128
-					keys     = 512
-					rounds   = 20
-				)
-				e := bounded.New(bounded.Config{Shards: 4, MaxEntries: capacity, Policy: name})
+		t.Run(name, func(t *testing.T) {
+			const (
+				capacity = 128
+				keys     = 512
+				rounds   = 20
+			)
+			e := bounded.New(bounded.Config{Shards: 4, MaxEntries: capacity, Policy: name})
 
-				count5 := rounds
-				for round := 0; round < count5; round++ {
+			count5 := rounds
+			for round := 0; round < count5; round++ {
 
-					count6 := keys
-					for i := 0; i < count6; i++ {
+				count6 := keys
+				for i := 0; i < count6; i++ {
 
-						k := "k" + strconv.Itoa((round*7+i*13)%keys)
+					k := "k" + strconv.Itoa((round*7+i*13)%keys)
+					_, err := e.Update(e.Hash(k), k, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+						return engine.Record{Val: "v"}, engine.ActionSet, nil
+					})
+					// The reject policy refuses once it is full, which is not a
+					// failure but the whole of its behaviour.
+					if err != nil && name != "reject" {
+						t.Fatalf("write failed: %v", err)
+					}
+					if i%5 == 0 {
+						e.Get(e.Hash(k), k, 0)
+					}
+					if i%17 == 0 {
 						_, err := e.Update(e.Hash(k), k, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
-							return engine.Record{Val: "v"}, engine.ActionSet, nil
+							return engine.Record{}, engine.ActionDelete, nil
 						})
-						// The reject policy refuses once it is full, which is not a
-						// failure but the whole of its behaviour.
-						if err != nil && name != "reject" {
-							t.Fatalf("write failed: %v", err)
+						if err != nil {
+							t.Fatalf("delete failed: %v", err)
 						}
-						if i%5 == 0 {
-							e.Get(e.Hash(k), k, 0)
-						}
-						if i%17 == 0 {
-							_, err := e.Update(e.Hash(k), k, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
-								return engine.Record{}, engine.ActionDelete, nil
-							})
-							if err != nil {
-								t.Fatalf("delete failed: %v", err)
-							}
-						}
-
 					}
-
-					if n := e.Len(); n > capacity {
-						t.Fatalf("round %d: the store holds %d entries with a bound of %d", round, n, capacity)
-					}
-					if err := e.CheckInvariantsForTest(); err != nil {
-						t.Fatalf("round %d: %v", round, err)
-					}
-					checkBytesAgainstContents(t, e)
 
 				}
 
-			})
-		}
+				if n := e.Len(); n > capacity {
+					t.Fatalf("round %d: the store holds %d entries with a bound of %d", round, n, capacity)
+				}
+				if err := e.CheckInvariantsForTest(); err != nil {
+					t.Fatalf("round %d: %v", round, err)
+				}
+				checkBytesAgainstContents(t, e)
+
+			}
+
+		})
 	}
 }
 
@@ -772,109 +768,107 @@ func TestRandomMixedAtomicBatchesAreAllOrNothing(t *testing.T) {
 	)
 	for _, name := range bounded.PolicyNames() {
 		name := name
-		{
-			t.Run(name, func(t *testing.T) {
-				var evicted []string
-				e := bounded.New(bounded.Config{
-					Shards:     4,
-					MaxEntries: capacity,
-					Policy:     name,
-					PolicySeed: 1,
-					// A seeded hasher, so that a batch that breaks this can be
-					// replayed: which shard a key lands in decides which shard has
-					// to make room.
-					Hasher:  ihash.NewWyHashSeeded(1),
-					OnEvict: func(k string, _ engine.Record) { evicted = append(evicted, k) },
-				})
+		t.Run(name, func(t *testing.T) {
+			var evicted []string
+			e := bounded.New(bounded.Config{
+				Shards:     4,
+				MaxEntries: capacity,
+				Policy:     name,
+				PolicySeed: 1,
+				// A seeded hasher, so that a batch that breaks this can be
+				// replayed: which shard a key lands in decides which shard has
+				// to make room.
+				Hasher:  ihash.NewWyHashSeeded(1),
+				OnEvict: func(k string, _ engine.Record) { evicted = append(evicted, k) },
+			})
 
-				count16 :=
-					// The prefill tolerates a refusal, because a store of twenty-four
-					// over four shards with a policy that never evicts fills some
-					// shards before others and the starting state is not what this test
-					// is about.
-					keyspace
-				for i := 0; i < count16; i++ {
+			count16 :=
+				// The prefill tolerates a refusal, because a store of twenty-four
+				// over four shards with a policy that never evicts fills some
+				// shards before others and the starting state is not what this test
+				// is about.
+				keyspace
+			for i := 0; i < count16; i++ {
 
-					k := "k" + strconv.Itoa(i)
-					if _, err := e.Update(e.Hash(k), k, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
-						return engine.Record{Val: "v0"}, engine.ActionSet, nil
-					}); err != nil && !errors.Is(err, iqkvs.ErrCapacity) {
-						t.Fatalf("filling with %q: %v", k, err)
-					}
+				k := "k" + strconv.Itoa(i)
+				if _, err := e.Update(e.Hash(k), k, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+					return engine.Record{Val: "v0"}, engine.ActionSet, nil
+				}); err != nil && !errors.Is(err, iqkvs.ErrCapacity) {
+					t.Fatalf("filling with %q: %v", k, err)
+				}
+
+			}
+
+			rng := rand.New(rand.NewSource(int64(1)))
+
+			count17 := rounds
+			for round := 0; round < count17; round++ {
+
+				n := rng.Intn(6) + 1
+				keys := make([]string, 0, n)
+				actions := make([]engine.Action, 0, n)
+				vals := make([]string, 0, n)
+
+				for remaining2 := n; remaining2 > 0; remaining2-- { // Sets twice as often as deletes, so that the store spends
+					// most of its time at the bound, which is where a batch has
+					// to make room and where the arithmetic matters.
+
+					keys = append(keys, "k"+strconv.Itoa(rng.Intn(keyspace)))
+
+					actions = append(actions, []engine.Action{
+						engine.ActionSet, engine.ActionSet, engine.ActionDelete, engine.ActionNone,
+					}[rng.Intn(4)])
+					vals = append(vals, "v"+strconv.Itoa(round))
 
 				}
 
-				rng := rand.New(rand.NewSource(int64(1)))
+				hs := make([]uint64, len(keys))
+				for i, k := range keys {
+					hs[i] = e.Hash(k)
+				}
 
-				count17 := rounds
-				for round := 0; round < count17; round++ {
+				before := contents(e)
+				evicted = evicted[:0]
+				_, err := e.UpdateMany(hs, keys, 0, func(i int, _ engine.Record, _ bool) (engine.Record, engine.Action, error) {
+					return engine.Record{Val: vals[i]}, actions[i], nil
+				}, true)
+				refused := err != nil
+				if refused && !errors.Is(err, iqkvs.ErrCapacity) {
+					t.Fatalf("round %d: batch %v returned %v", round, keys, err)
+				}
 
-					n := rng.Intn(6) + 1
-					keys := make([]string, 0, n)
-					actions := make([]engine.Action, 0, n)
-					vals := make([]string, 0, n)
-
-					for remaining2 := n; remaining2 > 0; remaining2-- { // Sets twice as often as deletes, so that the store spends
-						// most of its time at the bound, which is where a batch has
-						// to make room and where the arithmetic matters.
-
-						keys = append(keys, "k"+strconv.Itoa(rng.Intn(keyspace)))
-
-						actions = append(actions, []engine.Action{
-							engine.ActionSet, engine.ActionSet, engine.ActionDelete, engine.ActionNone,
-						}[rng.Intn(4)])
-						vals = append(vals, "v"+strconv.Itoa(round))
-
-					}
-
-					hs := make([]uint64, len(keys))
+				// The eviction comes first because it is what made room for the
+				// batch, so a key the policy discarded and the batch then wrote
+				// is there at the end.
+				want := before
+				for _, k := range evicted {
+					delete(want, k)
+				}
+				if !refused {
 					for i, k := range keys {
-						hs[i] = e.Hash(k)
-					}
-
-					before := contents(e)
-					evicted = evicted[:0]
-					_, err := e.UpdateMany(hs, keys, 0, func(i int, _ engine.Record, _ bool) (engine.Record, engine.Action, error) {
-						return engine.Record{Val: vals[i]}, actions[i], nil
-					}, true)
-					refused := err != nil
-					if refused && !errors.Is(err, iqkvs.ErrCapacity) {
-						t.Fatalf("round %d: batch %v returned %v", round, keys, err)
-					}
-
-					// The eviction comes first because it is what made room for the
-					// batch, so a key the policy discarded and the batch then wrote
-					// is there at the end.
-					want := before
-					for _, k := range evicted {
-						delete(want, k)
-					}
-					if !refused {
-						for i, k := range keys {
-							switch actions[i] {
-							case engine.ActionSet:
-								want[k] = vals[i]
-							case engine.ActionDelete:
-								delete(want, k)
-							case engine.ActionNone:
-							}
+						switch actions[i] {
+						case engine.ActionSet:
+							want[k] = vals[i]
+						case engine.ActionDelete:
+							delete(want, k)
+						case engine.ActionNone:
 						}
 					}
-					if got := contents(e); !maps.Equal(got, want) {
-						t.Fatalf("round %d: batch %v with actions %v (refused=%v, evicted %v) left %v, want %v",
-							round, keys, actions, refused, evicted, got, want)
-					}
-					if n := e.Len(); n > capacity {
-						t.Fatalf("round %d: the store holds %d entries with a bound of %d", round, n, capacity)
-					}
-					if err := e.CheckInvariantsForTest(); err != nil {
-						t.Fatalf("round %d: %v", round, err)
-					}
-
+				}
+				if got := contents(e); !maps.Equal(got, want) {
+					t.Fatalf("round %d: batch %v with actions %v (refused=%v, evicted %v) left %v, want %v",
+						round, keys, actions, refused, evicted, got, want)
+				}
+				if n := e.Len(); n > capacity {
+					t.Fatalf("round %d: the store holds %d entries with a bound of %d", round, n, capacity)
+				}
+				if err := e.CheckInvariantsForTest(); err != nil {
+					t.Fatalf("round %d: %v", round, err)
 				}
 
-			})
-		}
+			}
+
+		})
 	}
 }
 
@@ -1119,74 +1113,72 @@ func TestAnAtomicBatchDoesNotLeaveTheIndexAtItsPeak(t *testing.T) {
 		{"deleting the keys it just added", func(i int) string { return "n" + strconv.Itoa(i) }},
 	} {
 		tc := tc
-		{
-			t.Run(tc.name, func(t *testing.T) {
-				var evicted int
-				e := bounded.New(bounded.Config{
-					Shards: 1, MaxEntries: capacity, Policy: "fifo",
-					OnEvict: func(string, engine.Record) { evicted++ },
-				})
-
-				count23 := capacity
-				for i := 0; i < count23; i++ {
-
-					put(t, e, "p"+strconv.Itoa(i), "v", 0)
-
-				}
-
-				var before iqkvs.Stats
-				e.Stats(&before)
-
-				// Every set first and every delete after, which is the order that
-				// costs the most and the order a caller is most likely to give.
-				keys := make([]string, 0, 2*capacity)
-
-				count24 := capacity
-				for i := 0; i < count24; i++ {
-
-					keys = append(keys, "n"+strconv.Itoa(i))
-
-				}
-
-				count25 := capacity
-				for i := 0; i < count25; i++ {
-
-					keys = append(keys, tc.deletes(i))
-
-				}
-
-				hs := make([]uint64, len(keys))
-				for i, k := range keys {
-					hs[i] = e.Hash(k)
-				}
-				_, err := e.UpdateMany(hs, keys, 0, func(i int, _ engine.Record, _ bool) (engine.Record, engine.Action, error) {
-					if i < capacity {
-						return engine.Record{Val: "v"}, engine.ActionSet, nil
-					}
-					return engine.Record{}, engine.ActionDelete, nil
-				}, true)
-				if err != nil {
-					t.Fatalf("a batch that deletes as many keys as it adds was refused: %v", err)
-				}
-
-				var after iqkvs.Stats
-				e.Stats(&after)
-				if after.IndexBytes > before.IndexBytes {
-					t.Errorf("the index went from %d bytes to %d for a batch that left the store the size it found it",
-						before.IndexBytes, after.IndexBytes)
-				}
-				if n := e.Len(); n != capacity {
-					t.Errorf("the store holds %d entries with a bound of %d", n, capacity)
-				}
-				if evicted != 0 {
-					t.Errorf("a batch that freed as much room as it took evicted %d entries", evicted)
-				}
-				checkBytesAgainstContents(t, e)
-				if err := e.CheckInvariantsForTest(); err != nil {
-					t.Error(err)
-				}
+		t.Run(tc.name, func(t *testing.T) {
+			var evicted int
+			e := bounded.New(bounded.Config{
+				Shards: 1, MaxEntries: capacity, Policy: "fifo",
+				OnEvict: func(string, engine.Record) { evicted++ },
 			})
-		}
+
+			count23 := capacity
+			for i := 0; i < count23; i++ {
+
+				put(t, e, "p"+strconv.Itoa(i), "v", 0)
+
+			}
+
+			var before iqkvs.Stats
+			e.Stats(&before)
+
+			// Every set first and every delete after, which is the order that
+			// costs the most and the order a caller is most likely to give.
+			keys := make([]string, 0, 2*capacity)
+
+			count24 := capacity
+			for i := 0; i < count24; i++ {
+
+				keys = append(keys, "n"+strconv.Itoa(i))
+
+			}
+
+			count25 := capacity
+			for i := 0; i < count25; i++ {
+
+				keys = append(keys, tc.deletes(i))
+
+			}
+
+			hs := make([]uint64, len(keys))
+			for i, k := range keys {
+				hs[i] = e.Hash(k)
+			}
+			_, err := e.UpdateMany(hs, keys, 0, func(i int, _ engine.Record, _ bool) (engine.Record, engine.Action, error) {
+				if i < capacity {
+					return engine.Record{Val: "v"}, engine.ActionSet, nil
+				}
+				return engine.Record{}, engine.ActionDelete, nil
+			}, true)
+			if err != nil {
+				t.Fatalf("a batch that deletes as many keys as it adds was refused: %v", err)
+			}
+
+			var after iqkvs.Stats
+			e.Stats(&after)
+			if after.IndexBytes > before.IndexBytes {
+				t.Errorf("the index went from %d bytes to %d for a batch that left the store the size it found it",
+					before.IndexBytes, after.IndexBytes)
+			}
+			if n := e.Len(); n != capacity {
+				t.Errorf("the store holds %d entries with a bound of %d", n, capacity)
+			}
+			if evicted != 0 {
+				t.Errorf("a batch that freed as much room as it took evicted %d entries", evicted)
+			}
+			checkBytesAgainstContents(t, e)
+			if err := e.CheckInvariantsForTest(); err != nil {
+				t.Error(err)
+			}
+		})
 	}
 }
 

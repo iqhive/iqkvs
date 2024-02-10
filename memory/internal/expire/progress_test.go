@@ -169,47 +169,45 @@ func TestWheelActsAtEveryMomentItNames(t *testing.T) {
 
 	for _, tc := range cases {
 		tc := tc
-		{
-			t.Run(tc.name, func(t *testing.T) {
-				t.Parallel()
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 
-				w := expire.NewWheel(expire.WheelConfig{Resolution: tc.resolution})
-				// One step with no budget before anything is recorded, so that the
-				// hand is set and a deadline is filed in the slot its tick calls
-				// for. Recording into a wheel that has not been told the time puts
-				// everything in the pending list instead, which is a different
-				// structure with a different bound and would leave the buckets
-				// these cases are about empty.
-				if _, next := w.Step(baseNanos, 0, func(key string) bool {
-					t.Errorf("a step with no budget offered %q", key)
-					return false
-				}); next != 0 {
-					t.Fatalf("an empty wheel named %d", next)
-				}
-				held := tc.build(w)
-				want := len(held)
+			w := expire.NewWheel(expire.WheelConfig{Resolution: tc.resolution})
+			// One step with no budget before anything is recorded, so that the
+			// hand is set and a deadline is filed in the slot its tick calls
+			// for. Recording into a wheel that has not been told the time puts
+			// everything in the pending list instead, which is a different
+			// structure with a different bound and would leave the buckets
+			// these cases are about empty.
+			if _, next := w.Step(baseNanos, 0, func(key string) bool {
+				t.Errorf("a step with no budget offered %q", key)
+				return false
+			}); next != 0 {
+				t.Fatalf("an empty wheel named %d", next)
+			}
+			held := tc.build(w)
+			want := len(held)
 
-				// A budget well below the number of keys, so that draining takes
-				// several steps and the wheel cannot finish by luck on the first.
-				// A copy, since the offer callback empties held.
-				deadlines := maps.Clone(held)
-				steps := drive(t, w, baseNanos, 2, 512, deadlines, func(key string, now int64) {
-					deadline, ok := held[key]
-					if !ok {
-						t.Errorf("the wheel offered %q, which it does not hold", key)
-						return
-					}
-					if now < deadline {
-						t.Errorf("the wheel offered %q at %d, before its deadline %d", key, now, deadline)
-					}
-					delete(held, key)
-				})
-				if len(held) != 0 {
-					t.Fatalf("the wheel stopped naming moments with %d of %d keys unreclaimed", len(held), want)
+			// A budget well below the number of keys, so that draining takes
+			// several steps and the wheel cannot finish by luck on the first.
+			// A copy, since the offer callback empties held.
+			deadlines := maps.Clone(held)
+			steps := drive(t, w, baseNanos, 2, 512, deadlines, func(key string, now int64) {
+				deadline, ok := held[key]
+				if !ok {
+					t.Errorf("the wheel offered %q, which it does not hold", key)
+					return
 				}
-				t.Logf("%d keys drained in %d steps at a budget of 2", want, steps)
+				if now < deadline {
+					t.Errorf("the wheel offered %q at %d, before its deadline %d", key, now, deadline)
+				}
+				delete(held, key)
 			})
-		}
+			if len(held) != 0 {
+				t.Fatalf("the wheel stopped naming moments with %d of %d keys unreclaimed", len(held), want)
+			}
+			t.Logf("%d keys drained in %d steps at a budget of 2", want, steps)
+		})
 	}
 }
 

@@ -85,20 +85,18 @@ func TestNewRefRefusesWhatItCannotEncode(t *testing.T) {
 	}
 	for _, c := range cases {
 		c := c
-		{
-			t.Run(c.name, func(t *testing.T) {
-				ref, err := NewRef(c.offset, c.length)
-				if err == nil {
-					t.Fatalf("NewRef(%d, %d) = %#016x, want an error", c.offset, c.length, uint64(ref))
-				}
-				if !errors.Is(err, c.want) {
-					t.Errorf("error is %v, want one wrapping %v", err, c.want)
-				}
-				if ref != 0 {
-					t.Errorf("a refused NewRef returned %#016x; a caller ignoring the error must not get a usable reference", uint64(ref))
-				}
-			})
-		}
+		t.Run(c.name, func(t *testing.T) {
+			ref, err := NewRef(c.offset, c.length)
+			if err == nil {
+				t.Fatalf("NewRef(%d, %d) = %#016x, want an error", c.offset, c.length, uint64(ref))
+			}
+			if !errors.Is(err, c.want) {
+				t.Errorf("error is %v, want one wrapping %v", err, c.want)
+			}
+			if ref != 0 {
+				t.Errorf("a refused NewRef returned %#016x; a caller ignoring the error must not get a usable reference", uint64(ref))
+			}
+		})
 	}
 }
 
@@ -272,14 +270,12 @@ func TestEntryExpiry(t *testing.T) {
 		{"an expiry before the epoch has passed", -5, 0, true},
 	} {
 		c := c
-		{
-			t.Run(c.name, func(t *testing.T) {
-				e := Entry{Key: 1, Val: 2, Ver: 3, Exp: c.exp}
-				if got := e.Expired(c.now); got != c.want {
-					t.Errorf("Entry{Exp: %d}.Expired(%d) = %v, want %v", c.exp, c.now, got, c.want)
-				}
-			})
-		}
+		t.Run(c.name, func(t *testing.T) {
+			e := Entry{Key: 1, Val: 2, Ver: 3, Exp: c.exp}
+			if got := e.Expired(c.now); got != c.want {
+				t.Errorf("Entry{Exp: %d}.Expired(%d) = %v, want %v", c.exp, c.now, got, c.want)
+			}
+		})
 	}
 }
 
@@ -305,21 +301,19 @@ func TestArenaRefusesAReferenceBeyondItsBytes(t *testing.T) {
 		{"the last byte plus one", size - 1, 2},
 	} {
 		c := c
-		{
-			t.Run(c.name, func(t *testing.T) {
-				ref, err := NewRef(c.offset, c.length)
-				if err != nil {
-					t.Fatalf("NewRef: %v", err)
-				}
-				got, err := a.Bytes(ref)
-				if err == nil {
-					t.Fatalf("Bytes returned %q for a reference outside the arena", got)
-				}
-				if !errors.Is(err, iqkvs.ErrCorrupt) {
-					t.Errorf("error is %v, want one wrapping %v", err, iqkvs.ErrCorrupt)
-				}
-			})
-		}
+		t.Run(c.name, func(t *testing.T) {
+			ref, err := NewRef(c.offset, c.length)
+			if err != nil {
+				t.Fatalf("NewRef: %v", err)
+			}
+			got, err := a.Bytes(ref)
+			if err == nil {
+				t.Fatalf("Bytes returned %q for a reference outside the arena", got)
+			}
+			if !errors.Is(err, iqkvs.ErrCorrupt) {
+				t.Errorf("error is %v, want one wrapping %v", err, iqkvs.ErrCorrupt)
+			}
+		})
 	}
 }
 
@@ -436,22 +430,20 @@ func TestResetKeepsThePaddingByte(t *testing.T) {
 func TestBuilderHoldsTheCapacityItWasAskedFor(t *testing.T) {
 	for _, capacity := range []int{0, 1, 7, 1024, 4096} {
 		capacity := capacity
-		{
-			t.Run(strconv.Itoa(capacity), func(t *testing.T) {
-				b := NewBuilder(capacity)
-				array := unsafe.SliceData(b.buf)
-				if _, err := b.Append(make([]byte, capacity)); err != nil {
-					t.Fatalf("Append of %d bytes: %v", capacity, err)
-				}
-				if unsafe.SliceData(b.buf) != array {
-					t.Errorf("a builder asked for %d bytes grew while taking exactly that many", capacity)
-				}
-				if b.Len() != capacity+1 {
-					t.Errorf("the builder holds %d bytes, want %d: the padding byte and %d appended",
-						b.Len(), capacity+1, capacity)
-				}
-			})
-		}
+		t.Run(strconv.Itoa(capacity), func(t *testing.T) {
+			b := NewBuilder(capacity)
+			array := unsafe.SliceData(b.buf)
+			if _, err := b.Append(make([]byte, capacity)); err != nil {
+				t.Fatalf("Append of %d bytes: %v", capacity, err)
+			}
+			if unsafe.SliceData(b.buf) != array {
+				t.Errorf("a builder asked for %d bytes grew while taking exactly that many", capacity)
+			}
+			if b.Len() != capacity+1 {
+				t.Errorf("the builder holds %d bytes, want %d: the padding byte and %d appended",
+					b.Len(), capacity+1, capacity)
+			}
+		})
 	}
 	// A capacity no allocation could honour is a caller's mistake, not a
 	// reason to panic before the arena has a padding byte to its name.

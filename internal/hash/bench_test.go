@@ -39,51 +39,47 @@ func benchKeySizes() []int { return []int{8, 16, 64, 256} }
 func BenchmarkHasher(b *testing.B) {
 	for _, c := range benchHashers() {
 		c := c
-		{
-			b.Run(c.name, func(b *testing.B) {
-				for _, n := range benchKeySizes() {
-					n := n
-					{
-						key := make([]byte, n)
-						for i := range key {
-							key[i] = byte(i*31 + 7)
-						}
-						s := string(key)
-
-						b.Run("bytes/"+itoa(n), func(b *testing.B) {
-							b.SetBytes(int64(n))
-							b.ReportAllocs()
-							var sink uint64
-
-							for remaining := b.N; remaining > 0; remaining-- {
-
-								sink += c.h.Bytes(key)
-
-							}
-
-							runtime.KeepAlive(sink)
-						})
-						// The string path is measured separately because it is the one
-						// the engines use most and the one that would show a hidden
-						// conversion: a hasher that copies its argument to a slice
-						// allocates here and nowhere else.
-						b.Run("string/"+itoa(n), func(b *testing.B) {
-							b.SetBytes(int64(n))
-							b.ReportAllocs()
-							var sink uint64
-
-							for remaining2 := b.N; remaining2 > 0; remaining2-- {
-
-								sink += c.h.String(s)
-
-							}
-
-							runtime.KeepAlive(sink)
-						})
-					}
+		b.Run(c.name, func(b *testing.B) {
+			for _, n := range benchKeySizes() {
+				n := n
+				key := make([]byte, n)
+				for i := range key {
+					key[i] = byte(i*31 + 7)
 				}
-			})
-		}
+				s := string(key)
+
+				b.Run("bytes/"+itoa(n), func(b *testing.B) {
+					b.SetBytes(int64(n))
+					b.ReportAllocs()
+					var sink uint64
+
+					for remaining := b.N; remaining > 0; remaining-- {
+
+						sink += c.h.Bytes(key)
+
+					}
+
+					runtime.KeepAlive(sink)
+				})
+				// The string path is measured separately because it is the one
+				// the engines use most and the one that would show a hidden
+				// conversion: a hasher that copies its argument to a slice
+				// allocates here and nowhere else.
+				b.Run("string/"+itoa(n), func(b *testing.B) {
+					b.SetBytes(int64(n))
+					b.ReportAllocs()
+					var sink uint64
+
+					for remaining2 := b.N; remaining2 > 0; remaining2-- {
+
+						sink += c.h.String(s)
+
+					}
+
+					runtime.KeepAlive(sink)
+				})
+			}
+		})
 	}
 }
 

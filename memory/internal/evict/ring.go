@@ -87,24 +87,21 @@ func (r *readRing) push(id uint64) {
 // concentrated.
 func (r *readRing) drain(fn func(id uint64)) {
 	for s := range r.pos {
-		s := s
-		{
-			n := r.pos[s].n.Load()
-			last := r.drained[s]
-			if n == last {
-				continue
-			}
-			// More reads arrived than the stripe can hold, so the oldest are gone
-			// and only the last stripeful is still there to be read.
-			if n-last > ringPerStripe {
-				last = n - ringPerStripe
-			}
-			for i := last; i < n; i++ {
-				if id := r.slots[s*ringPerStripe+int(i&ringSlotMask)].Load(); id != 0 {
-					fn(id)
-				}
-			}
-			r.drained[s] = n
+		n := r.pos[s].n.Load()
+		last := r.drained[s]
+		if n == last {
+			continue
 		}
+		// More reads arrived than the stripe can hold, so the oldest are gone
+		// and only the last stripeful is still there to be read.
+		if n-last > ringPerStripe {
+			last = n - ringPerStripe
+		}
+		for i := last; i < n; i++ {
+			if id := r.slots[s*ringPerStripe+int(i&ringSlotMask)].Load(); id != 0 {
+				fn(id)
+			}
+		}
+		r.drained[s] = n
 	}
 }

@@ -150,17 +150,14 @@ func TestAMergeNeverHidesAKeyFromAConcurrentReader(t *testing.T) {
 				default:
 				}
 				for i, k := range w.keys {
-					i := i
-					{
-						before := w.committed[i].Load()
-						r, ok := e.Get(e.Hash(k), k, 0)
-						l, s := w.check(before, r.Val, ok)
-						if l {
-							lost.Add(1)
-						}
-						if s {
-							stale.Add(1)
-						}
+					before := w.committed[i].Load()
+					r, ok := e.Get(e.Hash(k), k, 0)
+					l, s := w.check(before, r.Val, ok)
+					if l {
+						lost.Add(1)
+					}
+					if s {
+						stale.Add(1)
 					}
 				}
 			}
@@ -222,10 +219,7 @@ func TestRangeSeesEveryKeyExactlyOnceWhileMergesRun(t *testing.T) {
 				default:
 				}
 				for i := range before {
-					i := i
-					{
-						before[i] = w.committed[i].Load()
-					}
+					before[i] = w.committed[i].Load()
 				}
 				clear(seen)
 				clear(count)
@@ -301,10 +295,7 @@ func TestASnapshotNeverShowsAValueOlderThanACompletedWrite(t *testing.T) {
 				default:
 				}
 				for i := range before {
-					i := i
-					{
-						before[i] = w.committed[i].Load()
-					}
+					before[i] = w.committed[i].Load()
 				}
 				view := e.Snapshot()
 				for i, k := range w.keys {

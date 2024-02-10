@@ -287,31 +287,29 @@ func TestAllModesAreRaceFree(t *testing.T) {
 
 	for _, c := range modes() {
 		c := c
-		{
-			var wg sync.WaitGroup
-			wg.Add(8)
+		var wg sync.WaitGroup
+		wg.Add(8)
 
-			for remaining6 := 8; remaining6 > 0; remaining6-- {
+		for remaining6 := 8; remaining6 > 0; remaining6-- {
 
-				go func() {
-					defer wg.Done()
+			go func() {
+				defer wg.Done()
 
-					for remaining7 := 1000; remaining7 > 0; remaining7-- {
+				for remaining7 := 1000; remaining7 > 0; remaining7-- {
 
-						c.Hit()
-						c.Miss()
-						c.Write()
+					c.Hit()
+					c.Miss()
+					c.Write()
 
-					}
+				}
 
-					var dst iqkvs.Stats
-					c.Snapshot(&dst)
-				}()
+				var dst iqkvs.Stats
+				c.Snapshot(&dst)
+			}()
 
-			}
-
-			wg.Wait()
 		}
+
+		wg.Wait()
 	}
 }
 
@@ -323,40 +321,36 @@ func TestAllModesAreRaceFree(t *testing.T) {
 func BenchmarkHit(b *testing.B) {
 	for _, name := range []string{"off", "exact", "sampled"} {
 		name := name
-		{
-			b.Run(name, func(b *testing.B) {
-				c := counterNamed(name)
-				b.ReportAllocs()
-				b.ResetTimer()
+		b.Run(name, func(b *testing.B) {
+			c := counterNamed(name)
+			b.ReportAllocs()
+			b.ResetTimer()
 
-				for remaining8 := b.N; remaining8 > 0; remaining8-- { // BenchmarkHitParallel is the same measurement with every processor counting,
-					// which is where a counter on one shared line stops scaling and a striped one
-					// does not.
+			for remaining8 := b.N; remaining8 > 0; remaining8-- { // BenchmarkHitParallel is the same measurement with every processor counting,
+				// which is where a counter on one shared line stops scaling and a striped one
+				// does not.
 
-					c.Hit()
+				c.Hit()
 
-				}
+			}
 
-			})
-		}
+		})
 	}
 }
 
 func BenchmarkHitParallel(b *testing.B) {
 	for _, name := range []string{"off", "exact", "sampled"} {
 		name := name
-		{
-			b.Run(name, func(b *testing.B) {
-				c := counterNamed(name)
-				b.ReportAllocs()
-				b.ResetTimer()
-				b.RunParallel(func(pb *testing.PB) {
-					for pb.Next() {
-						c.Hit()
-					}
-				})
+		b.Run(name, func(b *testing.B) {
+			c := counterNamed(name)
+			b.ReportAllocs()
+			b.ResetTimer()
+			b.RunParallel(func(pb *testing.PB) {
+				for pb.Next() {
+					c.Hit()
+				}
 			})
-		}
+		})
 	}
 }
 

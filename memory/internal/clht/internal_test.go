@@ -217,11 +217,8 @@ func TestClearFreezesTheOldArrayRatherThanAbandoningIt(t *testing.T) {
 		t.Fatal("Clear reused the array in place, so an operation already inside it would write into a live table")
 	}
 	for i := range before.buckets {
-		i := i
-		{
-			if !before.buckets[i].moved() {
-				t.Fatalf("bucket %d of the cleared array was not frozen, so a writer could still land in it", i)
-			}
+		if !before.buckets[i].moved() {
+			t.Fatalf("bucket %d of the cleared array was not frozen, so a writer could still land in it", i)
 		}
 	}
 	// A walk that started before the Clear descends into the successor and finds

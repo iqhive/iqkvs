@@ -99,24 +99,22 @@ func TestAnEncodingThatFailsLeavesTheBufferAsItWas(t *testing.T) {
 	}
 	for _, c := range cases {
 		c := c
-		{
-			t.Run(c.name, func(t *testing.T) {
-				dst := []byte("kept")
-				got, err := c.encode(dst)
-				if err == nil {
-					t.Fatalf("the encoding succeeded with %d bytes", len(got))
-				}
-				if !strings.Contains(err.Error(), c.want) {
-					t.Errorf("the encoding failed with %v, which does not say %q", err, c.want)
-				}
-				if c.is != nil && !errors.Is(err, c.is) {
-					t.Errorf("the encoding failed with %v, which does not wrap %v", err, c.is)
-				}
-				if string(got) != "kept" {
-					t.Errorf("the buffer came back as %q, want the %q it was given", got, "kept")
-				}
-			})
-		}
+		t.Run(c.name, func(t *testing.T) {
+			dst := []byte("kept")
+			got, err := c.encode(dst)
+			if err == nil {
+				t.Fatalf("the encoding succeeded with %d bytes", len(got))
+			}
+			if !strings.Contains(err.Error(), c.want) {
+				t.Errorf("the encoding failed with %v, which does not say %q", err, c.want)
+			}
+			if c.is != nil && !errors.Is(err, c.is) {
+				t.Errorf("the encoding failed with %v, which does not wrap %v", err, c.is)
+			}
+			if string(got) != "kept" {
+				t.Errorf("the buffer came back as %q, want the %q it was given", got, "kept")
+			}
+		})
 	}
 }
 

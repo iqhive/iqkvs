@@ -137,15 +137,11 @@ func (r *Ring[T]) TryReserve() (*Slot[T], bool) {
 		count += uint64(len(*extra))
 	}
 	start := r.next.Load()
-
-	count2 := count
-	for offset := uint64(0);
-	// The wrap is a subtraction rather than a modulo because the count is
-	// no longer a constant the compiler can turn into a multiplication, and
-	// a division here would be a real instruction on the write path bought
-	// for nothing: both operands are already less than the count.
-	offset < count2; offset++ {
-
+	for offset := range count {
+		// The wrap is a subtraction rather than a modulo because the count is
+		// no longer a constant the compiler can turn into a multiplication, and
+		// a division here would be a real instruction on the write path bought
+		// for nothing: both operands are already less than the count.
 		index := start + offset
 		if index >= count {
 			index -= count
@@ -163,9 +159,7 @@ func (r *Ring[T]) TryReserve() (*Slot[T], bool) {
 			s.value.Store(r.alloc())
 		}
 		return s, true
-
 	}
-
 	return nil, false
 }
 
@@ -261,20 +255,14 @@ func (r *Ring[T]) grow() (*Slot[T], bool) {
 func (r *Ring[T]) Generations() int {
 	n := 0
 	for i := range r.slots {
-		i := i
-		{
-			if r.slots[i].value.Load() != nil {
-				n++
-			}
+		if r.slots[i].value.Load() != nil {
+			n++
 		}
 	}
 	if extra := r.extra.Load(); extra != nil {
 		for _, s := range *extra {
-			s := s
-			{
-				if s.value.Load() != nil {
-					n++
-				}
+			if s.value.Load() != nil {
+				n++
 			}
 		}
 	}

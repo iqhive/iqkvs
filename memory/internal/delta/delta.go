@@ -180,14 +180,12 @@ func (v *view) find(h uint64, key string) (engine.Record, bool) {
 	for l := v.top; l != nil; l = l.next {
 		for i := range l.ents {
 			i := i
-			{
-				e := &l.ents[i]
-				if e.h == h && e.key == key {
-					if e.tomb {
-						return engine.Record{}, false
-					}
-					return e.rec, true
+			e := &l.ents[i]
+			if e.h == h && e.key == key {
+				if e.tomb {
+					return engine.Record{}, false
 				}
+				return e.rec, true
 			}
 		}
 	}
@@ -221,14 +219,12 @@ func (v *view) collapse() map[string]engine.Record {
 		{
 			for i := range l.ents {
 				i := i
-				{
-					e := &l.ents[i]
-					if e.tomb {
-						delete(m, e.key)
-						continue
-					}
-					m[e.key] = e.rec
+				e := &l.ents[i]
+				if e.tomb {
+					delete(m, e.key)
+					continue
 				}
+				m[e.key] = e.rec
 			}
 		}
 	}
@@ -260,18 +256,16 @@ func (v *view) visit(now int64, fn func(string, engine.Record) bool) bool {
 	for l := v.top; l != nil; l = l.next {
 		for i := range l.ents {
 			i := i
-			{
-				e := &l.ents[i]
-				if _, dup := shadowed[e.key]; dup {
-					continue
-				}
-				shadowed[e.key] = struct{}{}
-				if e.tomb || e.rec.Expired(now) {
-					continue
-				}
-				if !fn(e.key, e.rec) {
-					return false
-				}
+			e := &l.ents[i]
+			if _, dup := shadowed[e.key]; dup {
+				continue
+			}
+			shadowed[e.key] = struct{}{}
+			if e.tomb || e.rec.Expired(now) {
+				continue
+			}
+			if !fn(e.key, e.rec) {
+				return false
 			}
 		}
 	}
@@ -392,10 +386,7 @@ func New(cfg Config) *Table {
 		perShard = cfg.ExpectedEntries/shards + 1
 	}
 	for i := range t.shards {
-		i := i
-		{
-			t.shards[i].head.Store(&view{base: make(map[string]engine.Record, perShard)})
-		}
+		t.shards[i].head.Store(&view{base: make(map[string]engine.Record, perShard)})
 	}
 	return t
 }
@@ -559,15 +550,13 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	if !atomicBatch {
 		for i, k := range keys {
 			i := i
-			{
-				r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
-					return fn(i, cur, found)
-				})
-				if err != nil {
-					return results, err
-				}
-				results[i] = r
+			r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
+				return fn(i, cur, found)
+			})
+			if err != nil {
+				return results, err
 			}
+			results[i] = r
 		}
 		return results, nil
 	}
@@ -577,10 +566,7 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	// other needs.
 	order := t.lockOrder(hs)
 	for _, idx := range order {
-		idx := idx
-		{
-			t.shards[idx].mu.Lock()
-		}
+		t.shards[idx].mu.Lock()
 	}
 	defer func() {
 		items2 := order
@@ -597,10 +583,7 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 
 	views := make(map[int]*view, len(order))
 	for _, idx := range order {
-		idx := idx
-		{
-			views[idx] = t.shards[idx].head.Load()
-		}
+		views[idx] = t.shards[idx].head.Load()
 	}
 
 	// Two passes: decide everything first, so that a rejected batch has
@@ -691,42 +674,38 @@ func (t *Table) applyBatchLocked(plan []planned, views map[int]*view, results []
 
 	for i := range plan {
 		i := i
-		{
-			p := &plan[i]
-			s := &t.shards[p.sidx]
+		p := &plan[i]
+		s := &t.shards[p.sidx]
 
-			// Each case adds its own entry, so an action this table does not
-			// recognise contributes nothing rather than a zero-valued entry that
-			// would delete some other key.
-			switch p.action {
-			case engine.ActionSet:
-				s.rev++
-				p.next.Ver = s.rev
-				results[i].Next = p.next
-				count, delta := setDeltas(p.key, p.next, p.prev, p.present)
-				counts[p.sidx] += count
-				bytes[p.sidx] += delta
-				widenExpiry(s, p.next.Exp)
-				ents[p.sidx] = upsert(ents[p.sidx], ent{key: p.key, rec: p.next, h: p.h})
-			case engine.ActionDelete:
-				if !p.present {
-					continue
-				}
-				counts[p.sidx]--
-				bytes[p.sidx] -= int64(len(p.key) + len(p.prev.Val))
-				ents[p.sidx] = upsert(ents[p.sidx], ent{key: p.key, h: p.h, tomb: true})
-			case engine.ActionNone:
+		// Each case adds its own entry, so an action this table does not
+		// recognise contributes nothing rather than a zero-valued entry that
+		// would delete some other key.
+		switch p.action {
+		case engine.ActionSet:
+			s.rev++
+			p.next.Ver = s.rev
+			results[i].Next = p.next
+			count, delta := setDeltas(p.key, p.next, p.prev, p.present)
+			counts[p.sidx] += count
+			bytes[p.sidx] += delta
+			widenExpiry(s, p.next.Exp)
+			ents[p.sidx] = upsert(ents[p.sidx], ent{key: p.key, rec: p.next, h: p.h})
+		case engine.ActionDelete:
+			if !p.present {
+				continue
 			}
+			counts[p.sidx]--
+			bytes[p.sidx] -= int64(len(p.key) + len(p.prev.Val))
+			ents[p.sidx] = upsert(ents[p.sidx], ent{key: p.key, h: p.h, tomb: true})
+		case engine.ActionNone:
 		}
 	}
 
 	for idx, list := range ents {
 		idx := idx
-		{
-			s := &t.shards[idx]
-			s.bytes.Add(bytes[idx])
-			t.appendManyLocked(s, views[idx], list, counts[idx])
-		}
+		s := &t.shards[idx]
+		s.bytes.Add(bytes[idx])
+		t.appendManyLocked(s, views[idx], list, counts[idx])
 	}
 }
 
@@ -778,11 +757,8 @@ func (t *Table) lockOrder(hs []uint64) []int {
 // across the table, which is why the traits do not claim a consistent range.
 func (t *Table) Range(now int64, fn func(string, engine.Record) bool) {
 	for i := range t.shards {
-		i := i
-		{
-			if !t.shards[i].head.Load().visit(now, fn) {
-				return
-			}
+		if !t.shards[i].head.Load().visit(now, fn) {
+			return
 		}
 	}
 }
@@ -794,10 +770,7 @@ func (t *Table) Range(now int64, fn func(string, engine.Record) bool) {
 func (t *Table) Len() int64 {
 	var n int64
 	for i := range t.shards {
-		i := i
-		{
-			n += t.shards[i].head.Load().count
-		}
+		n += t.shards[i].head.Load().count
 	}
 	return n
 }
@@ -806,10 +779,7 @@ func (t *Table) Len() int64 {
 func (t *Table) Bytes() int64 {
 	var n int64
 	for i := range t.shards {
-		i := i
-		{
-			n += t.shards[i].bytes.Load()
-		}
+		n += t.shards[i].bytes.Load()
 	}
 	return n
 }
@@ -818,16 +788,14 @@ func (t *Table) Bytes() int64 {
 func (t *Table) Clear() {
 	for i := range t.shards {
 		i := i
-		{
-			s := &t.shards[i]
-			s.mu.Lock()
-			s.bytes.Store(0)
-			s.minExp.Store(0)
-			s.pending.Store(0)
-			s.structural.Add(1)
-			s.publishLocked(&view{base: make(map[string]engine.Record)})
-			s.mu.Unlock()
-		}
+		s := &t.shards[i]
+		s.mu.Lock()
+		s.bytes.Store(0)
+		s.minExp.Store(0)
+		s.pending.Store(0)
+		s.structural.Add(1)
+		s.publishLocked(&view{base: make(map[string]engine.Record)})
+		s.mu.Unlock()
 	}
 }
 
@@ -940,13 +908,11 @@ func (t *Table) Stats(dst *iqkvs.Stats) {
 	)
 	for i := range t.shards {
 		i := i
-		{
-			s := &t.shards[i]
-			publications += s.publications.Load()
-			structural += s.structural.Load()
-			collapses += s.collapses.Load()
-			pending += s.pending.Load()
-		}
+		s := &t.shards[i]
+		publications += s.publications.Load()
+		structural += s.structural.Load()
+		collapses += s.collapses.Load()
+		pending += s.pending.Load()
 	}
 
 	dst.Publications = publications
@@ -977,10 +943,7 @@ func (t *Table) Close() {}
 func (t *Table) Snapshot() engine.Snapshot {
 	views := make([]*view, len(t.shards))
 	for i := range t.shards {
-		i := i
-		{
-			views[i] = t.shards[i].head.Load()
-		}
+		views[i] = t.shards[i].head.Load()
 	}
 	return &snapshot{views: views, shards: len(t.shards)}
 }

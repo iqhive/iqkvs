@@ -405,51 +405,49 @@ func TestCompactOfANilVectorStillHonoursTheRemapContract(t *testing.T) {
 func TestRangeAndCompactSeeExactlyWhatGetSees(t *testing.T) {
 	for _, size := range []int{64, 512} {
 		size := size
-		{
-			v := fill(t, newVector(t, size), 2*size+5)
+		v := fill(t, newVector(t, size), 2*size+5)
 
-			// Rewrite a scattering of entries first, so that the vector is spread
-			// over pages of several ages rather than the run of pages Append made.
-			for id := pages.ID(1); int(id) <= v.Len(); id += 7 {
-				next, err := v.With(id, entry(uint64(id)+700_000))
-				if err != nil {
-					t.Fatalf("page size %d: With(%d): %v", size, id, err)
-				}
-				v = next
+		// Rewrite a scattering of entries first, so that the vector is spread
+		// over pages of several ages rather than the run of pages Append made.
+		for id := pages.ID(1); int(id) <= v.Len(); id += 7 {
+			next, err := v.With(id, entry(uint64(id)+700_000))
+			if err != nil {
+				t.Fatalf("page size %d: With(%d): %v", size, id, err)
 			}
+			v = next
+		}
 
-			var seen int
-			v.Range(func(id pages.ID, e pages.Entry) bool {
-				seen++
-				if id != pages.ID(seen) {
-					t.Fatalf("page size %d: Range visited id %d at position %d", size, id, seen)
-				}
-				if got, ok := v.Get(id); !ok || got != e {
-					t.Fatalf("page size %d: Range gives %+v for id %d, but Get gives %+v ok=%v",
-						size, e, id, got, ok)
-				}
-				return true
-			})
-			if seen != v.Len() {
-				t.Fatalf("page size %d: Range visited %d of %d entries", size, seen, v.Len())
+		var seen int
+		v.Range(func(id pages.ID, e pages.Entry) bool {
+			seen++
+			if id != pages.ID(seen) {
+				t.Fatalf("page size %d: Range visited id %d at position %d", size, id, seen)
 			}
+			if got, ok := v.Get(id); !ok || got != e {
+				t.Fatalf("page size %d: Range gives %+v for id %d, but Get gives %+v ok=%v",
+					size, e, id, got, ok)
+			}
+			return true
+		})
+		if seen != v.Len() {
+			t.Fatalf("page size %d: Range visited %d of %d entries", size, seen, v.Len())
+		}
 
-			compacted, remap := v.Compact(func(id pages.ID, e pages.Entry) bool {
-				if got, ok := v.Get(id); !ok || got != e {
-					t.Fatalf("page size %d: Compact shows %+v for id %d, but Get gives %+v ok=%v",
-						size, e, id, got, ok)
-				}
-				return id%2 == 1
-			})
-			for id := pages.ID(1); int(id) <= v.Len(); id++ {
-				if remap[id] == 0 {
-					continue
-				}
-				want, _ := v.Get(id)
-				if got, ok := compacted.Get(remap[id]); !ok || got != want {
-					t.Fatalf("page size %d: id %d became %d, which reads %+v ok=%v, want %+v",
-						size, id, remap[id], got, ok, want)
-				}
+		compacted, remap := v.Compact(func(id pages.ID, e pages.Entry) bool {
+			if got, ok := v.Get(id); !ok || got != e {
+				t.Fatalf("page size %d: Compact shows %+v for id %d, but Get gives %+v ok=%v",
+					size, e, id, got, ok)
+			}
+			return id%2 == 1
+		})
+		for id := pages.ID(1); int(id) <= v.Len(); id++ {
+			if remap[id] == 0 {
+				continue
+			}
+			want, _ := v.Get(id)
+			if got, ok := compacted.Get(remap[id]); !ok || got != want {
+				t.Fatalf("page size %d: id %d became %d, which reads %+v ok=%v, want %+v",
+					size, id, remap[id], got, ok, want)
 			}
 		}
 	}

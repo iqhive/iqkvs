@@ -64,12 +64,9 @@ func TestNoOverlayOutgrowsTheLimitUnderOrdinaryWrites(t *testing.T) {
 			t.Fatalf("writing %q: %v", k, err)
 		}
 		for j := range tb.shards {
-			j := j
-			{
-				if n := len(*tb.shards[j].overlay.Load()); n >= tb.limit {
-					t.Fatalf("shard %d holds %d overlay entries against a limit of %d after %d writes",
-						j, n, tb.limit, i+1)
-				}
+			if n := len(*tb.shards[j].overlay.Load()); n >= tb.limit {
+				t.Fatalf("shard %d holds %d overlay entries against a limit of %d after %d writes",
+					j, n, tb.limit, i+1)
 			}
 		}
 

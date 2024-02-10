@@ -174,16 +174,14 @@ func TestAGobMessageMayNotStateMoreThanFollowsIt(t *testing.T) {
 	}
 	for _, c := range claims {
 		c := c
-		{
-			_ = c.decode(c.src) // fills gob's type caches, which are paid for once
-			var err error
-			grew := allocated(func() { err = c.decode(c.src) })
-			if !errors.Is(err, iqkvs.ErrCorrupt) {
-				t.Errorf("%s stating more than follows it gave err=%v", c.name, err)
-			}
-			if bound := decodeBound(len(c.src)); grew > bound {
-				t.Errorf("%s stating more than follows it: %d bytes allocated %d, over the bound of %d", c.name, len(c.src), grew, bound)
-			}
+		_ = c.decode(c.src) // fills gob's type caches, which are paid for once
+		var err error
+		grew := allocated(func() { err = c.decode(c.src) })
+		if !errors.Is(err, iqkvs.ErrCorrupt) {
+			t.Errorf("%s stating more than follows it gave err=%v", c.name, err)
+		}
+		if bound := decodeBound(len(c.src)); grew > bound {
+			t.Errorf("%s stating more than follows it: %d bytes allocated %d, over the bound of %d", c.name, len(c.src), grew, bound)
 		}
 	}
 }
@@ -286,16 +284,14 @@ func TestAGobValueMayNotStateAnInnerCountLargerThanFollowsIt(t *testing.T) {
 		{"a map count in a struct field", withInnerCount(t, gobInner{Flags: map[string]bool{"k": true}}, 2), decodeAs[gobInner]},
 	} {
 		c := c
-		{
-			_ = c.decode(c.src) // fills gob's type caches, which are paid for once
-			var err error
-			grew := allocated(func() { err = c.decode(c.src) })
-			if !errors.Is(err, iqkvs.ErrCorrupt) {
-				t.Errorf("%s stating more than follows it gave err=%v", c.name, err)
-			}
-			if bound := decodeBound(len(c.src)); grew > bound {
-				t.Errorf("%s: %d bytes allocated %d, over the bound of %d", c.name, len(c.src), grew, bound)
-			}
+		_ = c.decode(c.src) // fills gob's type caches, which are paid for once
+		var err error
+		grew := allocated(func() { err = c.decode(c.src) })
+		if !errors.Is(err, iqkvs.ErrCorrupt) {
+			t.Errorf("%s stating more than follows it gave err=%v", c.name, err)
+		}
+		if bound := decodeBound(len(c.src)); grew > bound {
+			t.Errorf("%s: %d bytes allocated %d, over the bound of %d", c.name, len(c.src), grew, bound)
 		}
 	}
 }
@@ -663,19 +659,17 @@ func TestGobSkipsAFieldAsGobSkipsIt(t *testing.T) {
 		{"an empty name, in a field the reader has an unexported one for", gobSkipStream('x', empty)},
 	} {
 		c := c
-		{
-			if err := gobReads[gobSkips](c.src); err == nil {
-				t.Fatalf("%s: gob read the stream, so refusing it is not what gob does", c.name)
-			}
-			_ = decodeAs[gobSkips](c.src) // fills gob's type caches, which are paid for once
-			var err error
-			grew := allocated(func() { err = decodeAs[gobSkips](c.src) })
-			if !errors.Is(err, iqkvs.ErrCorrupt) {
-				t.Errorf("%s gave err=%v", c.name, err)
-			}
-			if bound := decodeBound(len(c.src)); grew > bound {
-				t.Errorf("%s: %d bytes allocated %d, over the bound of %d", c.name, len(c.src), grew, bound)
-			}
+		if err := gobReads[gobSkips](c.src); err == nil {
+			t.Fatalf("%s: gob read the stream, so refusing it is not what gob does", c.name)
+		}
+		_ = decodeAs[gobSkips](c.src) // fills gob's type caches, which are paid for once
+		var err error
+		grew := allocated(func() { err = decodeAs[gobSkips](c.src) })
+		if !errors.Is(err, iqkvs.ErrCorrupt) {
+			t.Errorf("%s gave err=%v", c.name, err)
+		}
+		if bound := decodeBound(len(c.src)); grew > bound {
+			t.Errorf("%s: %d bytes allocated %d, over the bound of %d", c.name, len(c.src), grew, bound)
 		}
 	}
 }
@@ -964,21 +958,19 @@ func TestGobRefusesStructTypesChainedPastItsLimit(t *testing.T) {
 		},
 	} {
 		c := c
-		{
-			if err := c.decode(c.atLimit); err != nil {
-				t.Errorf("%s: the first was refused: %v", c.name, err)
-			}
-			var err error
-			grew := allocated(func() { err = c.decode(c.past) })
-			if !errors.Is(err, iqkvs.ErrCorrupt) || !strings.Contains(err.Error(), "10,000 decoders") {
-				t.Errorf("%s: the second gave err=%v", c.name, err)
-			}
-			if bound := decodeBound(len(c.past)); grew > bound {
-				t.Errorf("%s: the second, %d bytes, allocated %d, over the bound of %d", c.name, len(c.past), grew, bound)
-			}
-			if err := c.gob(c.past); err != nil {
-				t.Errorf("%s: gob no longer reads the second, so the documentation's reason is wrong: %v", c.name, err)
-			}
+		if err := c.decode(c.atLimit); err != nil {
+			t.Errorf("%s: the first was refused: %v", c.name, err)
+		}
+		var err error
+		grew := allocated(func() { err = c.decode(c.past) })
+		if !errors.Is(err, iqkvs.ErrCorrupt) || !strings.Contains(err.Error(), "10,000 decoders") {
+			t.Errorf("%s: the second gave err=%v", c.name, err)
+		}
+		if bound := decodeBound(len(c.past)); grew > bound {
+			t.Errorf("%s: the second, %d bytes, allocated %d, over the bound of %d", c.name, len(c.past), grew, bound)
+		}
+		if err := c.gob(c.past); err != nil {
+			t.Errorf("%s: gob no longer reads the second, so the documentation's reason is wrong: %v", c.name, err)
 		}
 	}
 }

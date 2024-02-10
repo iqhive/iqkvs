@@ -277,15 +277,13 @@ func (t *Table) UpdateMany(_ []uint64, keys []string, now int64, fn func(int, en
 	if !atomicBatch {
 		for i, k := range keys {
 			i := i
-			{
-				r, err := t.Update(0, k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
-					return fn(i, cur, found)
-				})
-				if err != nil {
-					return results, err
-				}
-				results[i] = r
+			r, err := t.Update(0, k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
+				return fn(i, cur, found)
+			})
+			if err != nil {
+				return results, err
 			}
+			results[i] = r
 		}
 		return results, nil
 	}

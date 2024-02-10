@@ -64,35 +64,31 @@ func keyLengths() []string {
 func TestStringAndBytesAgree(t *testing.T) {
 	for name, h := range hashers() {
 		h := h
-		{
-			t.Run(name, func(t *testing.T) {
-				for _, s := range keyLengths() {
-					if h.String(s) != h.Bytes([]byte(s)) {
-						t.Errorf("String and Bytes disagree on %q", s)
-					}
+		t.Run(name, func(t *testing.T) {
+			for _, s := range keyLengths() {
+				if h.String(s) != h.Bytes([]byte(s)) {
+					t.Errorf("String and Bytes disagree on %q", s)
 				}
-			})
-		}
+			}
+		})
 	}
 }
 
 func TestHashingIsDeterministicWithinAnInstance(t *testing.T) {
 	for name, h := range hashers() {
 		h := h
-		{
-			t.Run(name, func(t *testing.T) {
-				first := h.String("stable")
+		t.Run(name, func(t *testing.T) {
+			first := h.String("stable")
 
-				for remaining := 100; remaining > 0; remaining-- {
+			for remaining := 100; remaining > 0; remaining-- {
 
-					if h.String("stable") != first {
-						t.Fatal("the same key hashed differently within one instance")
-					}
-
+				if h.String("stable") != first {
+					t.Fatal("the same key hashed differently within one instance")
 				}
 
-			})
-		}
+			}
+
+		})
 	}
 }
 
@@ -165,31 +161,27 @@ func TestDistributionIsNotClustered(t *testing.T) {
 
 	for name, h := range hashers() {
 		h := h
-		{
-			t.Run(name, func(t *testing.T) {
-				for _, shape := range keyShapes() {
-					shape := shape
-					{
-						t.Run(shape.name, func(t *testing.T) {
-							counts := make([]int, buckets)
+		t.Run(name, func(t *testing.T) {
+			for _, shape := range keyShapes() {
+				shape := shape
+				t.Run(shape.name, func(t *testing.T) {
+					counts := make([]int, buckets)
 
-							count3 := keys
-							for i := 0; i < count3; i++ {
+					count3 := keys
+					for i := 0; i < count3; i++ {
 
-								counts[hash.Shard(h.String(shape.key(i)), buckets)]++
+						counts[hash.Shard(h.String(shape.key(i)), buckets)]++
 
-							}
-
-							chi := chiSquared(counts, float64(keys)/buckets)
-							if chi > upper || chi < lower {
-								t.Errorf("chi-squared %.1f over %d buckets is outside [%.1f, %.1f], the interval a fair hash stays inside with probability 1-%g",
-									chi, buckets, lower, upper, distributionAlpha)
-							}
-						})
 					}
-				}
-			})
-		}
+
+					chi := chiSquared(counts, float64(keys)/buckets)
+					if chi > upper || chi < lower {
+						t.Errorf("chi-squared %.1f over %d buckets is outside [%.1f, %.1f], the interval a fair hash stays inside with probability 1-%g",
+							chi, buckets, lower, upper, distributionAlpha)
+					}
+				})
+			}
+		})
 	}
 }
 
@@ -265,29 +257,27 @@ func chiSquaredCritical(df int, z float64) float64 {
 func TestEveryInputBitChangesTheHash(t *testing.T) {
 	for name, h := range hashers() {
 		h := h
-		{
-			t.Run(name, func(t *testing.T) {
-				for _, n := range []int{1, 7, 8, 9, 16, 17, 33, 64, 129, 250, 1100} {
-					key := make([]byte, n)
-					for i := range key {
-						key[i] = byte(i*31 + 7)
+		t.Run(name, func(t *testing.T) {
+			for _, n := range []int{1, 7, 8, 9, 16, 17, 33, 64, 129, 250, 1100} {
+				key := make([]byte, n)
+				for i := range key {
+					key[i] = byte(i*31 + 7)
+				}
+				want := h.Bytes(key)
+
+				count4 := n * 8
+				for bit := 0; bit < count4; bit++ {
+
+					key[bit/8] ^= 1 << (bit % 8)
+					if h.Bytes(key) == want {
+						t.Errorf("flipping bit %d of a %d-byte key left the hash unchanged", bit, n)
 					}
-					want := h.Bytes(key)
-
-					count4 := n * 8
-					for bit := 0; bit < count4; bit++ {
-
-						key[bit/8] ^= 1 << (bit % 8)
-						if h.Bytes(key) == want {
-							t.Errorf("flipping bit %d of a %d-byte key left the hash unchanged", bit, n)
-						}
-						key[bit/8] ^= 1 << (bit % 8)
-
-					}
+					key[bit/8] ^= 1 << (bit % 8)
 
 				}
-			})
-		}
+
+			}
+		})
 	}
 }
 

@@ -299,28 +299,26 @@ func TestOverlappingBatchesDoNotDeadlock(t *testing.T) {
 		var wg sync.WaitGroup
 		for _, order := range [][]string{keys, reversed} {
 			order := order
-			{
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
 
-					for remaining2 := 200; remaining2 > 0; remaining2-- {
+				for remaining2 := 200; remaining2 > 0; remaining2-- {
 
-						hs := make([]uint64, len(order))
-						for i, k := range order {
-							hs[i] = e.Hash(k)
-						}
-						if _, err := e.UpdateMany(hs, order, 0, func(_ int, _ engine.Record, _ bool) (engine.Record, engine.Action, error) {
-							return engine.Record{Val: "v"}, engine.ActionSet, nil
-						}, true); err != nil {
-							t.Error(err)
-							return
-						}
-
+					hs := make([]uint64, len(order))
+					for i, k := range order {
+						hs[i] = e.Hash(k)
+					}
+					if _, err := e.UpdateMany(hs, order, 0, func(_ int, _ engine.Record, _ bool) (engine.Record, engine.Action, error) {
+						return engine.Record{Val: "v"}, engine.ActionSet, nil
+					}, true); err != nil {
+						t.Error(err)
+						return
 					}
 
-				}()
-			}
+				}
+
+			}()
 		}
 		wg.Wait()
 	}()

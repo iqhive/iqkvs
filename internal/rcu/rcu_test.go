@@ -316,39 +316,37 @@ func TestBothStrategiesPublishTheSameWay(t *testing.T) {
 	}
 	for _, strategy := range strategies {
 		strategy := strategy
-		{
-			t.Run(strategy.name, func(t *testing.T) {
-				r := strategy.make()
-				var g Guard
-				if v := r.Acquire(&g); v != nil {
-					t.Errorf("Acquire returned %v before anything was published, want nil", v)
+		t.Run(strategy.name, func(t *testing.T) {
+			r := strategy.make()
+			var g Guard
+			if v := r.Acquire(&g); v != nil {
+				t.Errorf("Acquire returned %v before anything was published, want nil", v)
+			}
+			r.Release(&g)
+
+			count2 := uint64(8)
+			for id := uint64(0); id < count2; id++ {
+
+				s, ok := r.TryReserve()
+				if !ok {
+					t.Fatalf("TryReserve found no free slot at generation %d", id+1)
+				}
+				fill(s.Value(), id+1)
+				superseded := r.Publish(s)
+				if (superseded == nil) != (id == 0) {
+					t.Fatalf("generation %d superseded %v, want a slot only after the first", id+1, superseded)
+				}
+
+				v := r.Acquire(&g)
+				if v == nil || v.id != id+1 {
+					t.Fatalf("Acquire returned %v, want generation %d", v, id+1)
 				}
 				r.Release(&g)
+				r.Retire(superseded)
 
-				count2 := uint64(8)
-				for id := uint64(0); id < count2; id++ {
+			}
 
-					s, ok := r.TryReserve()
-					if !ok {
-						t.Fatalf("TryReserve found no free slot at generation %d", id+1)
-					}
-					fill(s.Value(), id+1)
-					superseded := r.Publish(s)
-					if (superseded == nil) != (id == 0) {
-						t.Fatalf("generation %d superseded %v, want a slot only after the first", id+1, superseded)
-					}
-
-					v := r.Acquire(&g)
-					if v == nil || v.id != id+1 {
-						t.Fatalf("Acquire returned %v, want generation %d", v, id+1)
-					}
-					r.Release(&g)
-					r.Retire(superseded)
-
-				}
-
-			})
-		}
+		})
 	}
 }
 
@@ -567,24 +565,19 @@ func TestAResumedAcquisitionDoesNotMakeAFreeSlotLookBusy(t *testing.T) {
 	// point in an acquisition where a reader touches a slot it may turn out not
 	// to be entitled to.
 	for _, tok := range stalled {
-		tok := tok
-		{
-			if r.slots[tok&indexMask].announce() {
-				t.Errorf("a reader announced itself on generation %d, which the ring had already reclaimed", tok>>indexBits)
-			}
+		if r.slots[tok&indexMask].announce() {
+			t.Errorf("a reader announced itself on generation %d, which the ring had already reclaimed", tok>>indexBits)
 		}
 	}
 
 	for i, tok := range stalled {
 		tok := tok
-		{
-			s := &r.slots[tok&indexMask]
-			if got := s.Guards(); got != 0 {
-				t.Errorf("the slot that held generation %d reports %d guards, want 0 because no reader holds it", i+1, got)
-			}
-			if !s.Reusable() {
-				t.Errorf("the slot that held generation %d is not reusable, though no reader holds it", i+1)
-			}
+		s := &r.slots[tok&indexMask]
+		if got := s.Guards(); got != 0 {
+			t.Errorf("the slot that held generation %d reports %d guards, want 0 because no reader holds it", i+1, got)
+		}
+		if !s.Reusable() {
+			t.Errorf("the slot that held generation %d is not reusable, though no reader holds it", i+1)
 		}
 	}
 	if got := len(reserveAll(r)); got != Slots-1 {
@@ -1086,26 +1079,24 @@ func BenchmarkAnnounce(b *testing.B) {
 		{"fetch-add", (*Ring[generation]).acquireByAddition},
 	} {
 		c := c
-		{
-			b.Run(c.name, func(b *testing.B) {
-				r := NewRing[generation](nil)
-				s := r.Reserve()
-				fill(s.Value(), 1)
-				r.Retire(r.Publish(s))
-				b.ReportAllocs()
-				b.RunParallel(func(pb *testing.PB) {
-					var g Guard
-					var seen, rounds uint64
-					for pb.Next() {
-						seen += c.acquire(r, &g).id
-						r.Release(&g)
-						rounds++
-					}
-					if seen != rounds {
-						b.Errorf("the loop read %d over %d rounds, want one per round", seen, rounds)
-					}
-				})
+		b.Run(c.name, func(b *testing.B) {
+			r := NewRing[generation](nil)
+			s := r.Reserve()
+			fill(s.Value(), 1)
+			r.Retire(r.Publish(s))
+			b.ReportAllocs()
+			b.RunParallel(func(pb *testing.PB) {
+				var g Guard
+				var seen, rounds uint64
+				for pb.Next() {
+					seen += c.acquire(r, &g).id
+					r.Release(&g)
+					rounds++
+				}
+				if seen != rounds {
+					b.Errorf("the loop read %d over %d rounds, want one per round", seen, rounds)
+				}
 			})
-		}
+		})
 	}
 }

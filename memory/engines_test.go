@@ -43,32 +43,30 @@ func configFor(kind memory.EngineKind, clock *kvtest.Clock) memory.Config {
 func TestEveryEngineKindConforms(t *testing.T) {
 	for _, kind := range memory.EngineKinds() {
 		kind := kind
-		{
-			t.Run(kind.String(), func(t *testing.T) {
-				ran := false
-				if configFor(kind, kvtest.NewClock()).Validate(memory.EngineCOW) == nil {
-					ran = true
-					t.Run("read-mostly", func(t *testing.T) {
-						clock := kvtest.NewClock()
-						kvtest.Conformance(t, func(tb testing.TB) iqkvs.Store {
-							return memory.NewReadMostly(configFor(kind, clock))
-						}, kvtest.WithClock(clock))
-					})
-				}
-				if configFor(kind, kvtest.NewClock()).Validate(memory.EngineStriped) == nil {
-					ran = true
-					t.Run("balanced", func(t *testing.T) {
-						clock := kvtest.NewClock()
-						kvtest.Conformance(t, func(tb testing.TB) iqkvs.Store {
-							return memory.NewBalanced(configFor(kind, clock))
-						}, kvtest.WithClock(clock))
-					})
-				}
-				if !ran {
-					t.Fatal("this kind is registered but can serve neither front end, so nothing can ever select it")
-				}
-			})
-		}
+		t.Run(kind.String(), func(t *testing.T) {
+			ran := false
+			if configFor(kind, kvtest.NewClock()).Validate(memory.EngineCOW) == nil {
+				ran = true
+				t.Run("read-mostly", func(t *testing.T) {
+					clock := kvtest.NewClock()
+					kvtest.Conformance(t, func(tb testing.TB) iqkvs.Store {
+						return memory.NewReadMostly(configFor(kind, clock))
+					}, kvtest.WithClock(clock))
+				})
+			}
+			if configFor(kind, kvtest.NewClock()).Validate(memory.EngineStriped) == nil {
+				ran = true
+				t.Run("balanced", func(t *testing.T) {
+					clock := kvtest.NewClock()
+					kvtest.Conformance(t, func(tb testing.TB) iqkvs.Store {
+						return memory.NewBalanced(configFor(kind, clock))
+					}, kvtest.WithClock(clock))
+				})
+			}
+			if !ran {
+				t.Fatal("this kind is registered but can serve neither front end, so nothing can ever select it")
+			}
+		})
 	}
 }
 
@@ -79,26 +77,24 @@ func TestEveryEngineKindConforms(t *testing.T) {
 func TestEngineSnapshotClaimsMatchTheTables(t *testing.T) {
 	for _, kind := range memory.EngineKinds() {
 		kind := kind
-		{
-			if kind == memory.EngineDefault {
-				// The default names a different table in each role, so there is no
-				// one table here to compare the rule against. Every table it can
-				// resolve to is covered under its own kind.
-				continue
-			}
-			t.Run(kind.String(), func(t *testing.T) {
-				cfg := configFor(kind, kvtest.NewClock())
-				s := memory.NewBalanced(cfg)
-				t.Cleanup(func() { _ = s.Close() })
-
-				hasSnapshot := s.Descriptor().Capabilities&iqkvs.CapSnapshot != 0
-				allowed := cfg.Validate(memory.EngineCOW) == nil
-				if hasSnapshot != allowed {
-					t.Errorf("the table can snapshot: %t, but a read-mostly store accepts it: %t; "+
-						"one of EngineKind.snapshots and the table's traits is wrong", hasSnapshot, allowed)
-				}
-			})
+		if kind == memory.EngineDefault {
+			// The default names a different table in each role, so there is no
+			// one table here to compare the rule against. Every table it can
+			// resolve to is covered under its own kind.
+			continue
 		}
+		t.Run(kind.String(), func(t *testing.T) {
+			cfg := configFor(kind, kvtest.NewClock())
+			s := memory.NewBalanced(cfg)
+			t.Cleanup(func() { _ = s.Close() })
+
+			hasSnapshot := s.Descriptor().Capabilities&iqkvs.CapSnapshot != 0
+			allowed := cfg.Validate(memory.EngineCOW) == nil
+			if hasSnapshot != allowed {
+				t.Errorf("the table can snapshot: %t, but a read-mostly store accepts it: %t; "+
+					"one of EngineKind.snapshots and the table's traits is wrong", hasSnapshot, allowed)
+			}
+		})
 	}
 }
 
@@ -109,30 +105,28 @@ func TestEngineSnapshotClaimsMatchTheTables(t *testing.T) {
 func TestAnInvalidEngineAndRolePairPanics(t *testing.T) {
 	for _, kind := range memory.EngineKinds() {
 		kind := kind
-		{
-			if (memory.Config{Engine: kind}).Validate(memory.EngineCOW) == nil {
-				continue
-			}
-			t.Run(kind.String(), func(t *testing.T) {
-				defer func() {
-					r := recover()
-					if r == nil {
-						t.Fatal("a read-mostly store was built from an engine that cannot serve one")
-					}
-					msg, ok := r.(string)
-					if !ok {
-						t.Fatalf("the panic value was %T, not the error text", r)
-					}
-					if !strings.Contains(msg, kind.String()) {
-						t.Errorf("the panic does not name the engine: %s", msg)
-					}
-					if !strings.Contains(msg, "read-mostly") {
-						t.Errorf("the panic does not name the role: %s", msg)
-					}
-				}()
-				memory.NewReadMostly(memory.Config{Engine: kind})
-			})
+		if (memory.Config{Engine: kind}).Validate(memory.EngineCOW) == nil {
+			continue
 		}
+		t.Run(kind.String(), func(t *testing.T) {
+			defer func() {
+				r := recover()
+				if r == nil {
+					t.Fatal("a read-mostly store was built from an engine that cannot serve one")
+				}
+				msg, ok := r.(string)
+				if !ok {
+					t.Fatalf("the panic value was %T, not the error text", r)
+				}
+				if !strings.Contains(msg, kind.String()) {
+					t.Errorf("the panic does not name the engine: %s", msg)
+				}
+				if !strings.Contains(msg, "read-mostly") {
+					t.Errorf("the panic does not name the role: %s", msg)
+				}
+			}()
+			memory.NewReadMostly(memory.Config{Engine: kind})
+		})
 	}
 }
 
@@ -176,15 +170,13 @@ func TestTheNewConfigFieldsRefuseWhatCannotWork(t *testing.T) {
 	}
 	for name, cfg := range cases {
 		cfg := cfg
-		{
-			t.Run(name, func(t *testing.T) {
-				if err := cfg.Validate(memory.EngineStriped); err == nil {
-					t.Error("the configuration was accepted")
-				} else if !errors.Is(err, iqkvs.ErrInvalidArgument) {
-					t.Errorf("the error was %v, which does not unwrap to ErrInvalidArgument", err)
-				}
-			})
-		}
+		t.Run(name, func(t *testing.T) {
+			if err := cfg.Validate(memory.EngineStriped); err == nil {
+				t.Error("the configuration was accepted")
+			} else if !errors.Is(err, iqkvs.ErrInvalidArgument) {
+				t.Errorf("the error was %v, which does not unwrap to ErrInvalidArgument", err)
+			}
+		})
 	}
 
 	// And the defaults are the ones documented: unbounded, no eviction, no

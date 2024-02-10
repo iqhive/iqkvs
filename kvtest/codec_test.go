@@ -26,17 +26,15 @@ func TestTheIdentityCheckRefusesACodecThatIsNotOne(t *testing.T) {
 		{"one that overwrites the caller's buffer", overwritingCodec{}, "overwrote the buffer"},
 	} {
 		c := c
-		{
-			t.Run(c.name, func(t *testing.T) {
-				complaints := CheckIdentityCodec(c.name, c.codec)
-				if len(complaints) == 0 {
-					t.Fatal("the check passed a codec that declares identity and is not one")
-				}
-				if !strings.Contains(strings.Join(complaints, "\n"), c.says) {
-					t.Errorf("the complaints should say %q: %q", c.says, complaints)
-				}
-			})
-		}
+		t.Run(c.name, func(t *testing.T) {
+			complaints := CheckIdentityCodec(c.name, c.codec)
+			if len(complaints) == 0 {
+				t.Fatal("the check passed a codec that declares identity and is not one")
+			}
+			if !strings.Contains(strings.Join(complaints, "\n"), c.says) {
+				t.Errorf("the complaints should say %q: %q", c.says, complaints)
+			}
+		})
 	}
 
 	// And a codec that does not declare identity is not held to it, because a

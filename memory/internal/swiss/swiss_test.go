@@ -85,38 +85,36 @@ func checkTable[V any](tb testing.TB, t *Table[V]) {
 	seen := make(map[string]bool, len(t.entries))
 	for i := range t.entries {
 		i := i
-		{
-			e := &t.entries[i]
-			if seen[e.key] {
-				tb.Fatalf("key %q is stored twice", e.key)
-			}
-			seen[e.key] = true
+		e := &t.entries[i]
+		if seen[e.key] {
+			tb.Fatalf("key %q is stored twice", e.key)
+		}
+		seen[e.key] = true
 
-			g, s := uint64(e.pos)/GroupSize, int(e.pos%GroupSize)
-			if g >= uint64(len(t.groups)) {
-				tb.Fatalf("entry %d says it is at slot %d, past the %d slots there are", i, e.pos, len(t.groups)*GroupSize)
-			}
-			if got, want := ctrlAt(t.groups[g].ctrl, s), ctrlFull(e.hash); got != want {
-				tb.Fatalf("entry %d sits in a slot whose control value is %#08b, want the fingerprint %#08b", i, got, want)
-			}
-			if got := t.groups[g].ids[s]; got != uint32(i) {
-				tb.Fatalf("entry %d sits in a slot that points at entry %d", i, got)
-			}
+		g, s := uint64(e.pos)/GroupSize, int(e.pos%GroupSize)
+		if g >= uint64(len(t.groups)) {
+			tb.Fatalf("entry %d says it is at slot %d, past the %d slots there are", i, e.pos, len(t.groups)*GroupSize)
+		}
+		if got, want := ctrlAt(t.groups[g].ctrl, s), ctrlFull(e.hash); got != want {
+			tb.Fatalf("entry %d sits in a slot whose control value is %#08b, want the fingerprint %#08b", i, got, want)
+		}
+		if got := t.groups[g].ids[s]; got != uint32(i) {
+			tb.Fatalf("entry %d sits in a slot that points at entry %d", i, got)
+		}
 
-			// The rule every probe depends on: no empty slot between the group a
-			// key hashes to and the group it sits in, or the probe stops short.
-			home := t.groupIndex(e.hash)
-			for d := uint64(1); d < t.distance(home, g); d++ {
-				q := (home + d) & t.mask
-				if matchEmpty(t.groups[q].ctrl) != 0 {
-					tb.Fatalf("key %q hashes to group %d and sits in group %d, but group %d has an empty slot: a probe stops before reaching it",
-						e.key, home, g, q)
-				}
+		// The rule every probe depends on: no empty slot between the group a
+		// key hashes to and the group it sits in, or the probe stops short.
+		home := t.groupIndex(e.hash)
+		for d := uint64(1); d < t.distance(home, g); d++ {
+			q := (home + d) & t.mask
+			if matchEmpty(t.groups[q].ctrl) != 0 {
+				tb.Fatalf("key %q hashes to group %d and sits in group %d, but group %d has an empty slot: a probe stops before reaching it",
+					e.key, home, g, q)
 			}
+		}
 
-			if id, ok := t.find(e.hash, e.key); !ok || id != uint32(i) {
-				tb.Fatalf("key %q is stored as entry %d but a lookup found (%d, %v)", e.key, i, id, ok)
-			}
+		if id, ok := t.find(e.hash, e.key); !ok || id != uint32(i) {
+			tb.Fatalf("key %q is stored as entry %d but a lookup found (%d, %v)", e.key, i, id, ok)
 		}
 	}
 }

@@ -31,13 +31,11 @@ func builders() []builder {
 func TestTable(t *testing.T) {
 	for _, b := range builders() {
 		b := b
-		{
-			t.Run(b.name, func(t *testing.T) {
-				enginetest.Run(t, func(*testing.T) engine.Engine {
-					return b.new(dir.Config{Shards: 4})
-				})
+		t.Run(b.name, func(t *testing.T) {
+			enginetest.Run(t, func(*testing.T) engine.Engine {
+				return b.new(dir.Config{Shards: 4})
 			})
-		}
+		})
 	}
 }
 
@@ -48,13 +46,11 @@ func TestTable(t *testing.T) {
 func TestTinySegments(t *testing.T) {
 	for _, b := range builders() {
 		b := b
-		{
-			t.Run(b.name, func(t *testing.T) {
-				enginetest.Run(t, func(*testing.T) engine.Engine {
-					return b.new(dir.Config{Shards: 1, SegmentSize: 1})
-				})
+		t.Run(b.name, func(t *testing.T) {
+			enginetest.Run(t, func(*testing.T) engine.Engine {
+				return b.new(dir.Config{Shards: 1, SegmentSize: 1})
 			})
-		}
+		})
 	}
 }
 
@@ -63,13 +59,11 @@ func TestTinySegments(t *testing.T) {
 func TestPresizedDirectory(t *testing.T) {
 	for _, b := range builders() {
 		b := b
-		{
-			t.Run(b.name, func(t *testing.T) {
-				enginetest.Run(t, func(*testing.T) engine.Engine {
-					return b.new(dir.Config{Shards: 4, SegmentSize: 8, ExpectedEntries: 4096})
-				})
+		t.Run(b.name, func(t *testing.T) {
+			enginetest.Run(t, func(*testing.T) engine.Engine {
+				return b.new(dir.Config{Shards: 4, SegmentSize: 8, ExpectedEntries: 4096})
 			})
-		}
+		})
 	}
 }
 
@@ -83,86 +77,84 @@ func TestPresizedDirectory(t *testing.T) {
 func TestAnOldDirectoryKeepsReadingWhatItRead(t *testing.T) {
 	for _, b := range builders() {
 		b := b
-		{
-			t.Run(b.name, func(t *testing.T) {
-				const keys = 200
+		t.Run(b.name, func(t *testing.T) {
+			const keys = 200
 
-				// Small segments and one shard mean the writers below replace
-				// segments constantly and resize the directory repeatedly, which is
-				// what the held generation has to survive.
-				e := b.new(dir.Config{Shards: 1, SegmentSize: 4})
+			// Small segments and one shard mean the writers below replace
+			// segments constantly and resize the directory repeatedly, which is
+			// what the held generation has to survive.
+			e := b.new(dir.Config{Shards: 1, SegmentSize: 4})
 
-				count := keys
-				for i := 0; i < count; i++ {
+			count := keys
+			for i := 0; i < count; i++ {
 
-					set(t, e, key(i), "original")
+				set(t, e, key(i), "original")
 
-				}
+			}
 
-				view := e.Snapshot()
-				defer view.Release()
-				wantLen := view.Len()
+			view := e.Snapshot()
+			defer view.Release()
+			wantLen := view.Len()
 
-				var writers sync.WaitGroup
-				stop := make(chan struct{})
+			var writers sync.WaitGroup
+			stop := make(chan struct{})
 
-				count2 := 2
-				for w := 0; w < count2; w++ {
-					w := w
-					writers.Add(1)
-					go func() {
-						defer writers.Done()
+			count2 := 2
+			for w := 0; w < count2; w++ {
+				w := w
+				writers.Add(1)
+				go func() {
+					defer writers.Done()
 
-						count3 := 200
-						for round := 0; round < count3; round++ {
+					count3 := 200
+					for round := 0; round < count3; round++ {
 
-							count4 := keys
-							for i := 0; i < count4;
+						count4 := keys
+						for i := 0; i < count4;
 
-							// Inserting keeps the directory growing, so the reader
-							// is holding a generation of a shape the writer has
-							// already left behind.
-							i++ {
+						// Inserting keeps the directory growing, so the reader
+						// is holding a generation of a shape the writer has
+						// already left behind.
+						i++ {
 
-								set(t, e, key(i), "round-"+strconv.Itoa(round))
-
-							}
-
-							set(t, e, "extra-"+strconv.Itoa(w)+"-"+strconv.Itoa(round), "v")
+							set(t, e, key(i), "round-"+strconv.Itoa(round))
 
 						}
 
-					}()
+						set(t, e, "extra-"+strconv.Itoa(w)+"-"+strconv.Itoa(round), "v")
 
-				}
+					}
 
-				var readers sync.WaitGroup
+				}()
 
-				for remaining := 4; remaining > 0; remaining-- {
-					readers.Add(1)
-					go func() {
-						defer readers.Done()
-						for {
-							select {
-							case <-stop:
+			}
+
+			var readers sync.WaitGroup
+
+			for remaining := 4; remaining > 0; remaining-- {
+				readers.Add(1)
+				go func() {
+					defer readers.Done()
+					for {
+						select {
+						case <-stop:
+							return
+						default:
+							if !checkView(t, e, view, keys, wantLen) {
 								return
-							default:
-								if !checkView(t, e, view, keys, wantLen) {
-									return
-								}
 							}
 						}
-					}()
+					}
+				}()
 
-				}
+			}
 
-				writers.Wait()
-				close(stop)
-				readers.Wait()
+			writers.Wait()
+			close(stop)
+			readers.Wait()
 
-				checkView(t, e, view, keys, wantLen)
-			})
-		}
+			checkView(t, e, view, keys, wantLen)
+		})
 	}
 }
 
@@ -203,58 +195,56 @@ func checkView(t *testing.T, e *dir.Table, view engine.Snapshot, keys int, wantL
 func TestGrowthKeepsEveryEntry(t *testing.T) {
 	for _, b := range builders() {
 		b := b
-		{
-			t.Run(b.name, func(t *testing.T) {
-				const keys = 5000
-				e := b.new(dir.Config{Shards: 2, SegmentSize: 4})
+		t.Run(b.name, func(t *testing.T) {
+			const keys = 5000
+			e := b.new(dir.Config{Shards: 2, SegmentSize: 4})
 
-				var wantBytes int64
+			var wantBytes int64
 
-				count6 := keys
-				for i := 0; i < count6; i++ {
+			count6 := keys
+			for i := 0; i < count6; i++ {
 
-					set(t, e, key(i), "value-"+strconv.Itoa(i))
-					wantBytes += int64(len(key(i)) + len("value-"+strconv.Itoa(i)))
+				set(t, e, key(i), "value-"+strconv.Itoa(i))
+				wantBytes += int64(len(key(i)) + len("value-"+strconv.Itoa(i)))
 
+			}
+
+			if e.Len() != keys {
+				t.Errorf("Len = %d after %d insertions", e.Len(), keys)
+			}
+			if e.Bytes() != wantBytes {
+				t.Errorf("Bytes = %d, want %d", e.Bytes(), wantBytes)
+			}
+
+			count7 := keys
+			for i := 0; i < count7; i++ {
+
+				k := key(i)
+				r, ok := e.Get(e.Hash(k), k, 0)
+				if !ok || r.Val != "value-"+strconv.Itoa(i) {
+					t.Fatalf("%q reads %q found=%v after the directory grew", k, r.Val, ok)
 				}
 
-				if e.Len() != keys {
-					t.Errorf("Len = %d after %d insertions", e.Len(), keys)
-				}
-				if e.Bytes() != wantBytes {
-					t.Errorf("Bytes = %d, want %d", e.Bytes(), wantBytes)
-				}
+			}
 
-				count7 := keys
-				for i := 0; i < count7; i++ {
-
-					k := key(i)
-					r, ok := e.Get(e.Hash(k), k, 0)
-					if !ok || r.Val != "value-"+strconv.Itoa(i) {
-						t.Fatalf("%q reads %q found=%v after the directory grew", k, r.Val, ok)
-					}
-
-				}
-
-				seen := 0
-				e.Range(0, func(string, engine.Record) bool {
-					seen++
-					return true
-				})
-				if seen != keys {
-					t.Errorf("Range visited %d entries, want %d", seen, keys)
-				}
-
-				stats := &iqkvs.Stats{}
-				e.Stats(stats)
-				if stats.Resizes == 0 {
-					t.Error("no directory doubling was recorded, so this test did not exercise growth")
-				}
-				if stats.IndexBytes == 0 {
-					t.Error("the directory reports no size, so its cost cannot be watched")
-				}
+			seen := 0
+			e.Range(0, func(string, engine.Record) bool {
+				seen++
+				return true
 			})
-		}
+			if seen != keys {
+				t.Errorf("Range visited %d entries, want %d", seen, keys)
+			}
+
+			stats := &iqkvs.Stats{}
+			e.Stats(stats)
+			if stats.Resizes == 0 {
+				t.Error("no directory doubling was recorded, so this test did not exercise growth")
+			}
+			if stats.IndexBytes == 0 {
+				t.Error("the directory reports no size, so its cost cannot be watched")
+			}
+		})
 	}
 }
 
@@ -265,37 +255,35 @@ func TestGrowthKeepsEveryEntry(t *testing.T) {
 func TestWritesPublishDirectories(t *testing.T) {
 	for _, b := range builders() {
 		b := b
-		{
-			t.Run(b.name, func(t *testing.T) {
-				e := b.new(dir.Config{Shards: 4, SegmentSize: 64})
+		t.Run(b.name, func(t *testing.T) {
+			e := b.new(dir.Config{Shards: 4, SegmentSize: 64})
 
-				count8 := 10
-				for i := 0; i < count8; i++ {
+			count8 := 10
+			for i := 0; i < count8; i++ {
 
-					set(t, e, key(i), "v")
+				set(t, e, key(i), "v")
 
-				}
+			}
 
-				stats := &iqkvs.Stats{}
-				e.Stats(stats)
-				if stats.Publications != 10 {
-					t.Errorf("Publications = %d after ten writes", stats.Publications)
-				}
-				if stats.StructuralPublications != stats.Publications {
-					t.Errorf("StructuralPublications = %d, Publications = %d; every write here is structural",
-						stats.StructuralPublications, stats.Publications)
-				}
+			stats := &iqkvs.Stats{}
+			e.Stats(stats)
+			if stats.Publications != 10 {
+				t.Errorf("Publications = %d after ten writes", stats.Publications)
+			}
+			if stats.StructuralPublications != stats.Publications {
+				t.Errorf("StructuralPublications = %d, Publications = %d; every write here is structural",
+					stats.StructuralPublications, stats.Publications)
+			}
 
-				// Deleting a key that is not there changes nothing, so publishing a
-				// generation for it would cost a directory clone and tell readers
-				// nothing.
-				del(t, e, "absent")
-				e.Stats(stats)
-				if stats.Publications != 10 {
-					t.Errorf("Publications = %d after deleting an absent key", stats.Publications)
-				}
-			})
-		}
+			// Deleting a key that is not there changes nothing, so publishing a
+			// generation for it would cost a directory clone and tell readers
+			// nothing.
+			del(t, e, "absent")
+			e.Stats(stats)
+			if stats.Publications != 10 {
+				t.Errorf("Publications = %d after deleting an absent key", stats.Publications)
+			}
+		})
 	}
 }
 
@@ -304,50 +292,48 @@ func TestWritesPublishDirectories(t *testing.T) {
 func TestTraitsDescribeWhatIsActuallyTrue(t *testing.T) {
 	for _, b := range builders() {
 		b := b
-		{
-			t.Run(b.name, func(t *testing.T) {
-				e := b.new(dir.Config{Shards: 4, SegmentSize: 128})
-				tr := e.Traits()
+		t.Run(b.name, func(t *testing.T) {
+			e := b.new(dir.Config{Shards: 4, SegmentSize: 128})
+			tr := e.Traits()
 
-				if tr.Name == "" {
-					t.Error("the table has no name for the descriptor")
-				}
-				if tr.Ordered {
-					t.Error("Ordered is reported, but neither segment type keeps keys in bytewise order")
-				}
-				if !tr.Snapshot {
-					t.Error("Snapshot is not reported, but the table implements Snapshotter")
-				}
-				if _, ok := any(e).(engine.Snapshotter); !ok {
-					t.Error("the table does not implement Snapshotter")
-				}
-				if tr.RangeIsConsistent {
-					t.Error("RangeIsConsistent is reported, but Range walks the shards one after another")
-				}
-				// Two per entry for the key and the value, plus what the
-				// directory and the segment cost the collector, amortised over
-				// what a segment actually holds. The exact figure is counted from
-				// the types by TestGCPointersPerEntryIsCountedFromTheStructure,
-				// which is inside the package; from out here the assertion worth
-				// making is the one the old restatement of the formula could not
-				// make, that a directory of segments costs the collector more per
-				// entry than the two words the entry itself holds.
-				if tr.GCPointersPerEntry <= 2 {
-					t.Errorf("GCPointersPerEntry = %v, but the directory traces a reference per "+
-						"segment on top of each entry's two words", tr.GCPointersPerEntry)
-				}
-				if tr.GCPointersPerEntry >= 2.5 {
-					t.Errorf("GCPointersPerEntry = %v: at 128 entries a segment the per-segment "+
-						"term should be small, so this is no longer amortised", tr.GCPointersPerEntry)
-				}
-				stats := &iqkvs.Stats{}
-				e.Stats(stats)
-				if stats.GCPointersPerEntry != tr.GCPointersPerEntry {
-					t.Errorf("Stats reports %v pointers per entry and Traits reports %v",
-						stats.GCPointersPerEntry, tr.GCPointersPerEntry)
-				}
-			})
-		}
+			if tr.Name == "" {
+				t.Error("the table has no name for the descriptor")
+			}
+			if tr.Ordered {
+				t.Error("Ordered is reported, but neither segment type keeps keys in bytewise order")
+			}
+			if !tr.Snapshot {
+				t.Error("Snapshot is not reported, but the table implements Snapshotter")
+			}
+			if _, ok := any(e).(engine.Snapshotter); !ok {
+				t.Error("the table does not implement Snapshotter")
+			}
+			if tr.RangeIsConsistent {
+				t.Error("RangeIsConsistent is reported, but Range walks the shards one after another")
+			}
+			// Two per entry for the key and the value, plus what the
+			// directory and the segment cost the collector, amortised over
+			// what a segment actually holds. The exact figure is counted from
+			// the types by TestGCPointersPerEntryIsCountedFromTheStructure,
+			// which is inside the package; from out here the assertion worth
+			// making is the one the old restatement of the formula could not
+			// make, that a directory of segments costs the collector more per
+			// entry than the two words the entry itself holds.
+			if tr.GCPointersPerEntry <= 2 {
+				t.Errorf("GCPointersPerEntry = %v, but the directory traces a reference per "+
+					"segment on top of each entry's two words", tr.GCPointersPerEntry)
+			}
+			if tr.GCPointersPerEntry >= 2.5 {
+				t.Errorf("GCPointersPerEntry = %v: at 128 entries a segment the per-segment "+
+					"term should be small, so this is no longer amortised", tr.GCPointersPerEntry)
+			}
+			stats := &iqkvs.Stats{}
+			e.Stats(stats)
+			if stats.GCPointersPerEntry != tr.GCPointersPerEntry {
+				t.Errorf("Stats reports %v pointers per entry and Traits reports %v",
+					stats.GCPointersPerEntry, tr.GCPointersPerEntry)
+			}
+		})
 	}
 }
 
@@ -357,37 +343,35 @@ func TestTraitsDescribeWhatIsActuallyTrue(t *testing.T) {
 func TestClearShrinksTheDirectory(t *testing.T) {
 	for _, b := range builders() {
 		b := b
-		{
-			t.Run(b.name, func(t *testing.T) {
-				e := b.new(dir.Config{Shards: 1, SegmentSize: 4})
+		t.Run(b.name, func(t *testing.T) {
+			e := b.new(dir.Config{Shards: 1, SegmentSize: 4})
 
-				count9 := 2000
-				for i := 0; i < count9; i++ {
+			count9 := 2000
+			for i := 0; i < count9; i++ {
 
-					set(t, e, key(i), "v")
+				set(t, e, key(i), "v")
 
-				}
+			}
 
-				grown := &iqkvs.Stats{}
-				e.Stats(grown)
+			grown := &iqkvs.Stats{}
+			e.Stats(grown)
 
-				e.Clear()
-				cleared := &iqkvs.Stats{}
-				e.Stats(cleared)
+			e.Clear()
+			cleared := &iqkvs.Stats{}
+			e.Stats(cleared)
 
-				if cleared.IndexBytes >= grown.IndexBytes {
-					t.Errorf("the directory is %d bytes after Clear and was %d before it",
-						cleared.IndexBytes, grown.IndexBytes)
-				}
-				if e.Len() != 0 || e.Bytes() != 0 {
-					t.Errorf("after Clear, Len=%d Bytes=%d", e.Len(), e.Bytes())
-				}
-				set(t, e, "after", "v")
-				if _, ok := e.Get(e.Hash("after"), "after", 0); !ok {
-					t.Error("the table is unusable after Clear")
-				}
-			})
-		}
+			if cleared.IndexBytes >= grown.IndexBytes {
+				t.Errorf("the directory is %d bytes after Clear and was %d before it",
+					cleared.IndexBytes, grown.IndexBytes)
+			}
+			if e.Len() != 0 || e.Bytes() != 0 {
+				t.Errorf("after Clear, Len=%d Bytes=%d", e.Len(), e.Bytes())
+			}
+			set(t, e, "after", "v")
+			if _, ok := e.Get(e.Hash("after"), "after", 0); !ok {
+				t.Error("the table is unusable after Clear")
+			}
+		})
 	}
 }
 
@@ -396,61 +380,59 @@ func TestClearShrinksTheDirectory(t *testing.T) {
 func TestSweepLeavesLiveEntriesAlone(t *testing.T) {
 	for _, b := range builders() {
 		b := b
-		{
-			t.Run(b.name, func(t *testing.T) {
-				const keys = 400
-				e := b.new(dir.Config{Shards: 2, SegmentSize: 4})
-				wantReclaimed := 0
+		t.Run(b.name, func(t *testing.T) {
+			const keys = 400
+			e := b.new(dir.Config{Shards: 2, SegmentSize: 4})
+			wantReclaimed := 0
 
-				count10 := keys
-				for i := 0; i < count10; i++ {
+			count10 := keys
+			for i := 0; i < count10; i++ {
 
-					exp := int64(0)
-					switch i % 3 {
-					case 1:
-						exp = 1000
-						wantReclaimed++
-					case 2:
-						exp = 5000
-					}
-					setExp(t, e, key(i), "v", exp)
+				exp := int64(0)
+				switch i % 3 {
+				case 1:
+					exp = 1000
+					wantReclaimed++
+				case 2:
+					exp = 5000
+				}
+				setExp(t, e, key(i), "v", exp)
 
+			}
+
+			var reclaimed int
+			var next int64
+
+			count11 := e.Shards()
+			for i := 0; i < count11; i++ {
+
+				n, hint := e.SweepShard(i, 2000, 1000, nil)
+				reclaimed += n
+				if hint != 0 && (next == 0 || hint < next) {
+					next = hint
 				}
 
-				var reclaimed int
-				var next int64
+			}
 
-				count11 := e.Shards()
-				for i := 0; i < count11; i++ {
+			if reclaimed != wantReclaimed {
+				t.Errorf("the sweep reclaimed %d entries, want %d", reclaimed, wantReclaimed)
+			}
+			if next != 5000 {
+				t.Errorf("the sweep reports the next expiry as %d, want 5000", next)
+			}
 
-					n, hint := e.SweepShard(i, 2000, 1000, nil)
-					reclaimed += n
-					if hint != 0 && (next == 0 || hint < next) {
-						next = hint
-					}
+			count12 := keys
+			for i := 0; i < count12; i++ {
 
+				k := key(i)
+				_, ok := e.Get(e.Hash(k), k, 2000)
+				if want := i%3 != 1; ok != want {
+					t.Fatalf("%q found=%v after the sweep, want %v", k, ok, want)
 				}
 
-				if reclaimed != wantReclaimed {
-					t.Errorf("the sweep reclaimed %d entries, want %d", reclaimed, wantReclaimed)
-				}
-				if next != 5000 {
-					t.Errorf("the sweep reports the next expiry as %d, want 5000", next)
-				}
+			}
 
-				count12 := keys
-				for i := 0; i < count12; i++ {
-
-					k := key(i)
-					_, ok := e.Get(e.Hash(k), k, 2000)
-					if want := i%3 != 1; ok != want {
-						t.Fatalf("%q found=%v after the sweep, want %v", k, ok, want)
-					}
-
-				}
-
-			})
-		}
+		})
 	}
 }
 

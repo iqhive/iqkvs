@@ -1,10 +1,9 @@
 package iqkvs
 
 import (
+	"maps"
 	"strings"
 	"time"
-
-	"maps"
 )
 
 // Profile is a one-word summary of what kind of store this is. It is a

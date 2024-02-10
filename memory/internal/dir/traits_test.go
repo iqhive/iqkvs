@@ -108,21 +108,19 @@ func TestGCPointersPerEntryIsCountedFromTheStructure(t *testing.T) {
 	// the expression in Traits.
 	for _, c := range candidates() {
 		c := c
-		{
-			t.Run(c.name, func(t *testing.T) {
-				const segSize = DefaultSegmentSize
-				perSegment := segmentRefPointers
-				if c.name == "RM-C/swiss" {
-					perSegment += swissWords
-				} else {
-					perSegment += mapWords
-				}
-				want := float64(entry) + float64(perSegment)/(meanOccupancyShare*segSize)
-				if got := c.new(Config{Shards: 1, SegmentSize: segSize}).Traits().GCPointersPerEntry; got != want {
-					t.Errorf("GCPointersPerEntry = %v, and the structure comes to %v", got, want)
-				}
-			})
-		}
+		t.Run(c.name, func(t *testing.T) {
+			const segSize = DefaultSegmentSize
+			perSegment := segmentRefPointers
+			if c.name == "RM-C/swiss" {
+				perSegment += swissWords
+			} else {
+				perSegment += mapWords
+			}
+			want := float64(entry) + float64(perSegment)/(meanOccupancyShare*segSize)
+			if got := c.new(Config{Shards: 1, SegmentSize: segSize}).Traits().GCPointersPerEntry; got != want {
+				t.Errorf("GCPointersPerEntry = %v, and the structure comes to %v", got, want)
+			}
+		})
 	}
 }
 
@@ -147,41 +145,39 @@ func TestSegmentsHoldTheShareTheTraitAmortisesOver(t *testing.T) {
 
 	for _, c := range candidates() {
 		c := c
-		{
-			t.Run(c.name, func(t *testing.T) {
-				tbl := c.new(Config{Shards: 1, SegmentSize: segSize})
-				var (
-					sum         float64
-					samples     int
-					lowest      = 1.0
-					highest     float64
-					measureFrom = start
-				)
-				for i := 1; i <= total; i++ {
-					write(t, tbl, "key-"+strconv.Itoa(i), "v")
-					if i <= measureFrom {
-						continue
-					}
-					d := tbl.shards[0].dir.Load()
-					share := float64(d.n) / float64(len(d.segs)*segSize)
-					sum += share
-					samples++
-					lowest = min(lowest, share)
-					highest = max(highest, share)
+		t.Run(c.name, func(t *testing.T) {
+			tbl := c.new(Config{Shards: 1, SegmentSize: segSize})
+			var (
+				sum         float64
+				samples     int
+				lowest      = 1.0
+				highest     float64
+				measureFrom = start
+			)
+			for i := 1; i <= total; i++ {
+				write(t, tbl, "key-"+strconv.Itoa(i), "v")
+				if i <= measureFrom {
+					continue
 				}
+				d := tbl.shards[0].dir.Load()
+				share := float64(d.n) / float64(len(d.segs)*segSize)
+				sum += share
+				samples++
+				lowest = min(lowest, share)
+				highest = max(highest, share)
+			}
 
-				mean := sum / float64(samples)
-				if mean < meanOccupancyShare-0.02 || mean > meanOccupancyShare+0.02 {
-					t.Errorf("segments held %.4f of the configured size on average over %d writes, "+
-						"and the trait amortises over %.4f", mean, samples, meanOccupancyShare)
-				}
-				// The sweep itself, so that a failure above says which end moved.
-				if lowest > 0.55 || highest < 0.95 {
-					t.Errorf("occupancy swept %.4f to %.4f of the configured size, not the half to "+
-						"whole this constant is the mean of", lowest, highest)
-				}
-			})
-		}
+			mean := sum / float64(samples)
+			if mean < meanOccupancyShare-0.02 || mean > meanOccupancyShare+0.02 {
+				t.Errorf("segments held %.4f of the configured size on average over %d writes, "+
+					"and the trait amortises over %.4f", mean, samples, meanOccupancyShare)
+			}
+			// The sweep itself, so that a failure above says which end moved.
+			if lowest > 0.55 || highest < 0.95 {
+				t.Errorf("occupancy swept %.4f to %.4f of the configured size, not the half to "+
+					"whole this constant is the mean of", lowest, highest)
+			}
+		})
 	}
 }
 
@@ -229,22 +225,20 @@ func TestBucketMapSegmentStructuralFloor(t *testing.T) {
 	keys := filledKeys(4096)
 	for _, hint := range []int{4, 8, 9, 32, 52, 64, 256, 512, 1024, 4096} {
 		hint := hint
-		{
-			objects := heapObjects(func() any {
-				seg := newMapSeg(hint)
-				for i := 0; i < hint; i++ {
-					seg.put(uint64(i), keys[i], engine.Record{})
-				}
-				return seg
-			})
-			reported := newMapSeg(hint).gcPointers(hint)
-			if reported < 1 || reported > objects-1 {
-				t.Errorf("hint %d: structural floor %d exceeds %d references between %d objects", hint, reported, objects-1, objects)
+		objects := heapObjects(func() any {
+			seg := newMapSeg(hint)
+			for i := 0; i < hint; i++ {
+				seg.put(uint64(i), keys[i], engine.Record{})
 			}
-			// One bucket fits these cases without any overflow growth.
-			if hint <= 8 && reported != objects-1 {
-				t.Errorf("hint %d: floor %d differs from initial structure %d", hint, reported, objects-1)
-			}
+			return seg
+		})
+		reported := newMapSeg(hint).gcPointers(hint)
+		if reported < 1 || reported > objects-1 {
+			t.Errorf("hint %d: structural floor %d exceeds %d references between %d objects", hint, reported, objects-1, objects)
+		}
+		// One bucket fits these cases without any overflow growth.
+		if hint <= 8 && reported != objects-1 {
+			t.Errorf("hint %d: floor %d differs from initial structure %d", hint, reported, objects-1)
 		}
 	}
 }

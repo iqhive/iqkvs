@@ -181,25 +181,20 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	if !atomicBatch {
 		for i, k := range keys {
 			i := i
-			{
-				r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
-					return fn(i, cur, found)
-				})
-				if err != nil {
-					return results, err
-				}
-				results[i] = r
+			r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
+				return fn(i, cur, found)
+			})
+			if err != nil {
+				return results, err
 			}
+			results[i] = r
 		}
 		return results, nil
 	}
 
 	order := t.lockOrder(hs)
 	for _, idx := range order {
-		idx := idx
-		{
-			t.shards[idx].mu.Lock()
-		}
+		t.shards[idx].mu.Lock()
 	}
 	defer func() {
 		items :=
@@ -323,27 +318,25 @@ func (t *Table) lockOrder(hs []uint64) []int {
 func (t *Table) Range(now int64, fn func(string, engine.Record) bool) {
 	for i := range t.shards {
 		i := i
-		{
-			s := &t.shards[i]
-			s.mu.RLock()
-			// Collected under the lock and yielded outside it, so that a callback
-			// which touches the store cannot deadlock against the walk.
-			type kv struct {
-				k string
-				r engine.Record
+		s := &t.shards[i]
+		s.mu.RLock()
+		// Collected under the lock and yielded outside it, so that a callback
+		// which touches the store cannot deadlock against the walk.
+		type kv struct {
+			k string
+			r engine.Record
+		}
+		batch := make([]kv, 0, len(s.entries))
+		for k, r := range s.entries {
+			if !r.Expired(now) {
+				batch = append(batch, kv{k, r})
 			}
-			batch := make([]kv, 0, len(s.entries))
-			for k, r := range s.entries {
-				if !r.Expired(now) {
-					batch = append(batch, kv{k, r})
-				}
-			}
-			s.mu.RUnlock()
+		}
+		s.mu.RUnlock()
 
-			for _, e := range batch {
-				if !fn(e.k, e.r) {
-					return
-				}
+		for _, e := range batch {
+			if !fn(e.k, e.r) {
+				return
 			}
 		}
 	}
@@ -354,12 +347,10 @@ func (t *Table) Len() int64 {
 	var n int64
 	for i := range t.shards {
 		i := i
-		{
-			s := &t.shards[i]
-			s.mu.RLock()
-			n += int64(len(s.entries))
-			s.mu.RUnlock()
-		}
+		s := &t.shards[i]
+		s.mu.RLock()
+		n += int64(len(s.entries))
+		s.mu.RUnlock()
 	}
 	return n
 }
@@ -369,12 +360,10 @@ func (t *Table) Bytes() int64 {
 	var n int64
 	for i := range t.shards {
 		i := i
-		{
-			s := &t.shards[i]
-			s.mu.RLock()
-			n += s.bytes
-			s.mu.RUnlock()
-		}
+		s := &t.shards[i]
+		s.mu.RLock()
+		n += s.bytes
+		s.mu.RUnlock()
 	}
 	return n
 }
@@ -383,14 +372,12 @@ func (t *Table) Bytes() int64 {
 func (t *Table) Clear() {
 	for i := range t.shards {
 		i := i
-		{
-			s := &t.shards[i]
-			s.mu.Lock()
-			s.entries = make(map[string]engine.Record)
-			s.bytes = 0
-			s.minExp = 0
-			s.mu.Unlock()
-		}
+		s := &t.shards[i]
+		s.mu.Lock()
+		s.entries = make(map[string]engine.Record)
+		s.bytes = 0
+		s.minExp = 0
+		s.mu.Unlock()
 	}
 }
 
@@ -464,10 +451,7 @@ func (t *Table) Traits() engine.Traits {
 func (t *Table) Stats(dst *iqkvs.Stats) {
 	var contentions uint64
 	for i := range t.shards {
-		i := i
-		{
-			contentions += t.shards[i].contentions.Load()
-		}
+		contentions += t.shards[i].contentions.Load()
 	}
 	// The number that says whether the shard count is right: writers waiting
 	// for a shard lock is the failure mode this design has, and counting it is

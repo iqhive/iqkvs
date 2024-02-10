@@ -309,10 +309,7 @@ func newTable(cfg Config, name string, newSeg func(int) segment) *Table {
 	}
 	t.initial = segmentsFor(perShard, segSize)
 	for i := range t.shards {
-		i := i
-		{
-			t.shards[i].dir.Store(t.emptyDirectory())
-		}
+		t.shards[i].dir.Store(t.emptyDirectory())
 	}
 	return t
 }
@@ -563,15 +560,13 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	if !atomicBatch {
 		for i, k := range keys {
 			i := i
-			{
-				r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
-					return fn(i, cur, found)
-				})
-				if err != nil {
-					return results, err
-				}
-				results[i] = r
+			r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
+				return fn(i, cur, found)
+			})
+			if err != nil {
+				return results, err
 			}
+			results[i] = r
 		}
 		return results, nil
 	}
@@ -581,10 +576,7 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	// other needs.
 	order := t.lockOrder(hs)
 	for _, idx := range order {
-		idx := idx
-		{
-			t.shards[idx].mu.Lock()
-		}
+		t.shards[idx].mu.Lock()
 	}
 	defer func() {
 		items := order
@@ -654,38 +646,34 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	muts := make(map[int]*mutation, len(order))
 	for i, p := range plan {
 		p := p
-		{
-			results[i] = engine.Result{Action: p.action, Prev: p.cur, PrevFound: p.found}
-			if p.action == engine.ActionNone || (p.action == engine.ActionDelete && !p.present) {
-				continue
-			}
-			s := &t.shards[p.shard]
-			m, ok := muts[p.shard]
-			if !ok {
-				started := begin(s.dir.Load())
-				m = &started
-				muts[p.shard] = m
-			}
+		results[i] = engine.Result{Action: p.action, Prev: p.cur, PrevFound: p.found}
+		if p.action == engine.ActionNone || (p.action == engine.ActionDelete && !p.present) {
+			continue
+		}
+		s := &t.shards[p.shard]
+		m, ok := muts[p.shard]
+		if !ok {
+			started := begin(s.dir.Load())
+			m = &started
+			muts[p.shard] = m
+		}
 
-			switch p.action {
-			case engine.ActionSet:
-				s.rev++
-				p.next.Ver = s.rev
-				results[i].Next = p.next
-				m.set(p.idx, p.h, p.key, p.next, p.prev, p.present)
-				s.noteExpiry(p.next.Exp)
-			case engine.ActionDelete:
-				m.remove(p.idx, p.h, p.key, p.prev)
-			case engine.ActionNone:
-			}
+		switch p.action {
+		case engine.ActionSet:
+			s.rev++
+			p.next.Ver = s.rev
+			results[i].Next = p.next
+			m.set(p.idx, p.h, p.key, p.next, p.prev, p.present)
+			s.noteExpiry(p.next.Exp)
+		case engine.ActionDelete:
+			m.remove(p.idx, p.h, p.key, p.prev)
+		case engine.ActionNone:
 		}
 	}
 
 	for si, m := range muts {
 		si := si
-		{
-			t.publish(&t.shards[si], m)
-		}
+		t.publish(&t.shards[si], m)
 	}
 	return results, nil
 }
@@ -709,22 +697,19 @@ func (t *Table) lockOrder(hs []uint64) []int {
 // Range visits every live entry.
 func (t *Table) Range(now int64, fn func(string, engine.Record) bool) {
 	for i := range t.shards {
-		i := i
-		{
-			// One directory per shard, loaded once, so a key present throughout
-			// cannot be missed by a concurrent write moving it: writes replace
-			// segments, they never move an entry between them.
-			d := t.shards[i].dir.Load()
-			for _, seg := range d.segs {
-				done := seg.rang(func(k string, r engine.Record) bool {
-					if r.Expired(now) {
-						return true
-					}
-					return fn(k, r)
-				})
-				if !done {
-					return
+		// One directory per shard, loaded once, so a key present throughout
+		// cannot be missed by a concurrent write moving it: writes replace
+		// segments, they never move an entry between them.
+		d := t.shards[i].dir.Load()
+		for _, seg := range d.segs {
+			done := seg.rang(func(k string, r engine.Record) bool {
+				if r.Expired(now) {
+					return true
 				}
+				return fn(k, r)
+			})
+			if !done {
+				return
 			}
 		}
 	}
@@ -734,10 +719,7 @@ func (t *Table) Range(now int64, fn func(string, engine.Record) bool) {
 func (t *Table) Len() int64 {
 	var n int64
 	for i := range t.shards {
-		i := i
-		{
-			n += t.shards[i].dir.Load().n
-		}
+		n += t.shards[i].dir.Load().n
 	}
 	return n
 }
@@ -746,10 +728,7 @@ func (t *Table) Len() int64 {
 func (t *Table) Bytes() int64 {
 	var n int64
 	for i := range t.shards {
-		i := i
-		{
-			n += t.shards[i].dir.Load().bytes
-		}
+		n += t.shards[i].dir.Load().bytes
 	}
 	return n
 }
@@ -763,14 +742,12 @@ func (t *Table) Bytes() int64 {
 func (t *Table) Clear() {
 	for i := range t.shards {
 		i := i
-		{
-			s := &t.shards[i]
-			s.mu.Lock()
-			s.dir.Store(t.emptyDirectory())
-			s.minExp.Store(0)
-			s.publications.Add(1)
-			s.mu.Unlock()
-		}
+		s := &t.shards[i]
+		s.mu.Lock()
+		s.dir.Store(t.emptyDirectory())
+		s.minExp.Store(0)
+		s.publications.Add(1)
+		s.mu.Unlock()
 	}
 }
 
@@ -806,24 +783,22 @@ func (t *Table) SweepShard(idx int, now int64, budget int, onExpire func(string,
 	)
 	for si, seg := range published.segs {
 		si := si
-		{
-			seg.rang(func(k string, r engine.Record) bool {
-				if r.Exp == 0 {
-					return true
-				}
-				if r.Expired(now) && len(victims) < budget {
-					//nolint:gosec // si indexes a slice bounded by maxSegments.
-					victims = append(victims, victim{seg: uint64(si), key: k, rec: r})
-					return true
-				}
-				// Either not expired, or expired but past the budget: both are
-				// reasons for the sweeper to come back, so both belong in the hint.
-				if next == 0 || r.Exp < next {
-					next = r.Exp
-				}
+		seg.rang(func(k string, r engine.Record) bool {
+			if r.Exp == 0 {
 				return true
-			})
-		}
+			}
+			if r.Expired(now) && len(victims) < budget {
+				//nolint:gosec // si indexes a slice bounded by maxSegments.
+				victims = append(victims, victim{seg: uint64(si), key: k, rec: r})
+				return true
+			}
+			// Either not expired, or expired but past the budget: both are
+			// reasons for the sweeper to come back, so both belong in the hint.
+			if next == 0 || r.Exp < next {
+				next = r.Exp
+			}
+			return true
+		})
 	}
 
 	if len(victims) == 0 {
@@ -878,21 +853,18 @@ func (t *Table) Stats(dst *iqkvs.Stats) {
 		index        int64
 	)
 	for i := range t.shards {
-		i := i
-		{
-			publications += t.shards[i].publications.Load()
-			resizes += t.shards[i].resizes.Load()
-			// The directory's own pointer array, and then what each segment's index
-			// costs on top of it. Reporting the directory alone made this column
-			// mean one thing for the swiss segments and another for RM-K: measured
-			// on two hundred thousand entries the swiss control groups were
-			// sixty-four times what the directory was, so the number a candidate
-			// was ranked on omitted almost all of its index.
-			d := t.shards[i].dir.Load()
-			index += int64(len(d.segs)) * segmentRefBytes
-			for _, seg := range d.segs {
-				index += seg.indexBytes()
-			}
+		publications += t.shards[i].publications.Load()
+		resizes += t.shards[i].resizes.Load()
+		// The directory's own pointer array, and then what each segment's index
+		// costs on top of it. Reporting the directory alone made this column
+		// mean one thing for the swiss segments and another for RM-K: measured
+		// on two hundred thousand entries the swiss control groups were
+		// sixty-four times what the directory was, so the number a candidate
+		// was ranked on omitted almost all of its index.
+		d := t.shards[i].dir.Load()
+		index += int64(len(d.segs)) * segmentRefBytes
+		for _, seg := range d.segs {
+			index += seg.indexBytes()
 		}
 	}
 	dst.Publications = publications
@@ -928,10 +900,7 @@ func (t *Table) Close() {}
 func (t *Table) Snapshot() engine.Snapshot {
 	dirs := make([]*directory, len(t.shards))
 	for i := range t.shards {
-		i := i
-		{
-			dirs[i] = t.shards[i].dir.Load()
-		}
+		dirs[i] = t.shards[i].dir.Load()
 	}
 	return &snapshot{dirs: dirs, shards: len(t.shards)}
 }

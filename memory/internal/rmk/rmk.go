@@ -309,10 +309,7 @@ func New(cfg Config) *Table {
 		perShard = min(cfg.ExpectedEntries/shards+1, maxPreallocEntries)
 	}
 	for i := range t.shards {
-		i := i
-		{
-			t.shards[i].reset(perShard, t.pageSize, 0)
-		}
+		t.shards[i].reset(perShard, t.pageSize, 0)
 	}
 	return t
 }
@@ -874,15 +871,13 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	if !atomicBatch {
 		for i, k := range keys {
 			i := i
-			{
-				r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
-					return fn(i, cur, found)
-				})
-				if err != nil {
-					return results, err
-				}
-				results[i] = r
+			r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
+				return fn(i, cur, found)
+			})
+			if err != nil {
+				return results, err
 			}
+			results[i] = r
 		}
 		return results, nil
 	}
@@ -892,10 +887,7 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	// other needs.
 	order := t.lockOrder(hs)
 	for _, idx := range order {
-		idx := idx
-		{
-			t.shards[idx].mu.Lock()
-		}
+		t.shards[idx].mu.Lock()
 	}
 	defer func() {
 		items := order
@@ -971,11 +963,9 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	marks := make(map[*shard]int, len(order))
 	for _, p := range plan {
 		p := p
-		{
-			if _, ok := working[p.s]; !ok {
-				working[p.s] = p.s.gen.Load()
-				marks[p.s] = len(p.s.buf)
-			}
+		if _, ok := working[p.s]; !ok {
+			working[p.s] = p.s.gen.Load()
+			marks[p.s] = len(p.s.buf)
 		}
 	}
 
@@ -1000,12 +990,10 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 
 	for s, g := range working {
 		s := s
-		{
-			if g == s.gen.Load() {
-				continue
-			}
-			t.publish(s, g)
+		if g == s.gen.Load() {
+			continue
 		}
+		t.publish(s, g)
 	}
 	return results, nil
 }
@@ -1029,14 +1017,11 @@ func (t *Table) lockOrder(hs []uint64) []int {
 // Range visits every live entry.
 func (t *Table) Range(now int64, fn func(string, engine.Record) bool) {
 	for i := range t.shards {
-		i := i
-		{
-			// One generation per shard, and a generation is a fixed set of
-			// entries, so this walks a snapshot of the shard even while it is
-			// being written. It is not one instant across shards.
-			if !t.shards[i].gen.Load().rangeLive(now, fn) {
-				return
-			}
+		// One generation per shard, and a generation is a fixed set of
+		// entries, so this walks a snapshot of the shard even while it is
+		// being written. It is not one instant across shards.
+		if !t.shards[i].gen.Load().rangeLive(now, fn) {
+			return
 		}
 	}
 }
@@ -1074,10 +1059,7 @@ func (g *generation) rangeLive(now int64, fn func(string, engine.Record) bool) b
 func (t *Table) Len() int64 {
 	var n int64
 	for i := range t.shards {
-		i := i
-		{
-			n += t.shards[i].gen.Load().entries
-		}
+		n += t.shards[i].gen.Load().entries
 	}
 	return n
 }
@@ -1086,10 +1068,7 @@ func (t *Table) Len() int64 {
 func (t *Table) Bytes() int64 {
 	var n int64
 	for i := range t.shards {
-		i := i
-		{
-			n += t.shards[i].gen.Load().bytes
-		}
+		n += t.shards[i].gen.Load().bytes
 	}
 	return n
 }
@@ -1098,15 +1077,13 @@ func (t *Table) Bytes() int64 {
 func (t *Table) Clear() {
 	for i := range t.shards {
 		i := i
-		{
-			s := &t.shards[i]
-			s.mu.Lock()
-			// The revision counter carries over, so that a key written after the
-			// clear still outranks the same key written before it.
-			s.reset(0, t.pageSize, s.gen.Load().rev)
-			s.publications.Add(1)
-			s.mu.Unlock()
-		}
+		s := &t.shards[i]
+		s.mu.Lock()
+		// The revision counter carries over, so that a key written after the
+		// clear still outranks the same key written before it.
+		s.reset(0, t.pageSize, s.gen.Load().rev)
+		s.publications.Add(1)
+		s.mu.Unlock()
 	}
 }
 
@@ -1221,19 +1198,17 @@ func (t *Table) Stats(dst *iqkvs.Stats) {
 	var indexBytes, arenaBytes, waste int64
 	for i := range t.shards {
 		i := i
-		{
-			s := &t.shards[i]
-			publications += s.publications.Load()
-			structural += s.structural.Load()
-			payload += s.payload.Load()
-			metadata += s.metadata.Load()
-			compactions += s.compactions.Load()
+		s := &t.shards[i]
+		publications += s.publications.Load()
+		structural += s.structural.Load()
+		payload += s.payload.Load()
+		metadata += s.metadata.Load()
+		compactions += s.compactions.Load()
 
-			g := s.gen.Load()
-			indexBytes += g.idx.bytes()
-			arenaBytes += int64(g.arn.Size())
-			waste += g.dead
-		}
+		g := s.gen.Load()
+		indexBytes += g.idx.bytes()
+		arenaBytes += int64(g.arn.Size())
+		waste += g.dead
 	}
 	// Publications counts what was stored; the three class counters count
 	// writes. They differ for a batch, which applies many writes to one shard
@@ -1266,10 +1241,7 @@ func (t *Table) Close() {}
 func (t *Table) Snapshot() engine.Snapshot {
 	published := make([]*generation, len(t.shards))
 	for i := range t.shards {
-		i := i
-		{
-			published[i] = t.shards[i].gen.Load()
-		}
+		published[i] = t.shards[i].gen.Load()
 	}
 	return &snapshot{gens: published, shards: len(t.shards)}
 }

@@ -336,12 +336,10 @@ func TestSweepersAgreeOnWhichKeysAreLive(t *testing.T) {
 
 	for _, tc := range cases {
 		tc := tc
-		{
-			t.Run(tc.name, func(t *testing.T) {
-				t.Parallel()
-				runProgram(t, tc.ops)
-			})
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			runProgram(t, tc.ops)
+		})
 	}
 }
 
@@ -353,46 +351,44 @@ func TestOnlyLazyLeavesExpiredKeysBehind(t *testing.T) {
 
 	for _, sw := range expire.NewAll() {
 		sw := sw
-		{
-			t.Run(sw.Name(), func(t *testing.T) {
-				t.Parallel()
+		t.Run(sw.Name(), func(t *testing.T) {
+			t.Parallel()
 
-				h := newHarness(t, sw)
-				now := baseNanos
+			h := newHarness(t, sw)
+			now := baseNanos
 
-				count3 := 200
-				for i := 0; i < count3; i++ {
+			count3 := 200
+			for i := 0; i < count3; i++ {
 
-					key := "k" + strconv.Itoa(i)
-					deadline := now + int64(i+1)*msNanos
-					h.live[key] = deadline
-					sw.Record(key, deadline)
+				key := "k" + strconv.Itoa(i)
+				deadline := now + int64(i+1)*msNanos
+				h.live[key] = deadline
+				sw.Record(key, deadline)
 
+			}
+
+			now += 500 * msNanos
+
+			for remaining2 := 40; remaining2 > 0; remaining2-- {
+
+				h.step(now, 32)
+
+			}
+
+			held := len(h.live)
+			if knowsDeadlines(sw) {
+				if held != 0 {
+					t.Errorf("%s left %d expired keys unreclaimed after forty generous steps", sw.Name(), held)
 				}
-
-				now += 500 * msNanos
-
-				for remaining2 := 40; remaining2 > 0; remaining2-- {
-
-					h.step(now, 32)
-
+				if _, next := sw.Step(now, 32, func(string) bool { return false }); next != 0 {
+					t.Errorf("%s still reports a next deadline of %d with nothing left to expire", sw.Name(), next)
 				}
-
-				held := len(h.live)
-				if knowsDeadlines(sw) {
-					if held != 0 {
-						t.Errorf("%s left %d expired keys unreclaimed after forty generous steps", sw.Name(), held)
-					}
-					if _, next := sw.Step(now, 32, func(string) bool { return false }); next != 0 {
-						t.Errorf("%s still reports a next deadline of %d with nothing left to expire", sw.Name(), next)
-					}
-					return
-				}
-				if held != 200 {
-					t.Errorf("the lazy sweeper reclaimed %d keys; it is meant to reclaim none", 200-held)
-				}
-			})
-		}
+				return
+			}
+			if held != 200 {
+				t.Errorf("the lazy sweeper reclaimed %d keys; it is meant to reclaim none", 200-held)
+			}
+		})
 	}
 }
 
@@ -404,32 +400,30 @@ func TestResetForgetsEverything(t *testing.T) {
 
 	for _, sw := range expire.NewAll() {
 		sw := sw
-		{
-			t.Run(sw.Name(), func(t *testing.T) {
-				t.Parallel()
+		t.Run(sw.Name(), func(t *testing.T) {
+			t.Parallel()
 
-				now := baseNanos
+			now := baseNanos
 
-				count4 := 50
-				for i := 0; i < count4; i++ {
+			count4 := 50
+			for i := 0; i < count4; i++ {
 
-					sw.Record("k"+strconv.Itoa(i), now+int64(i+1)*msNanos)
+				sw.Record("k"+strconv.Itoa(i), now+int64(i+1)*msNanos)
 
-				}
+			}
 
-				sw.Reset()
+			sw.Reset()
 
-				reclaimed, next := sw.Step(now+time.Minute.Nanoseconds(), 100, func(key string) bool {
-					t.Errorf("%s offered %q after a reset", sw.Name(), key)
-					return false
-				})
-				if reclaimed != 0 {
-					t.Errorf("%s reclaimed %d keys after a reset", sw.Name(), reclaimed)
-				}
-				if next != 0 {
-					t.Errorf("%s reports next %d after a reset", sw.Name(), next)
-				}
+			reclaimed, next := sw.Step(now+time.Minute.Nanoseconds(), 100, func(key string) bool {
+				t.Errorf("%s offered %q after a reset", sw.Name(), key)
+				return false
 			})
-		}
+			if reclaimed != 0 {
+				t.Errorf("%s reclaimed %d keys after a reset", sw.Name(), reclaimed)
+			}
+			if next != 0 {
+				t.Errorf("%s reports next %d after a reset", sw.Name(), next)
+			}
+		})
 	}
 }

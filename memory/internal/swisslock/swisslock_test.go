@@ -35,13 +35,11 @@ func strategies() []struct {
 func TestTable(t *testing.T) {
 	for _, c := range strategies() {
 		c := c
-		{
-			t.Run(c.name, func(t *testing.T) {
-				enginetest.Run(t, func(*testing.T) engine.Engine {
-					return New(Config{Shards: 4, Resize: c.kind, ExpectedEntries: 256})
-				})
+		t.Run(c.name, func(t *testing.T) {
+			enginetest.Run(t, func(*testing.T) engine.Engine {
+				return New(Config{Shards: 4, Resize: c.kind, ExpectedEntries: 256})
 			})
-		}
+		})
 	}
 }
 
@@ -52,18 +50,16 @@ func TestTable(t *testing.T) {
 func TestTableWhileResizing(t *testing.T) {
 	for _, c := range strategies() {
 		c := c
-		{
-			if c.kind == Fixed {
-				// Fixed cannot be undersized on purpose: refusing writes is what it
-				// does when it is, and the suite reads that as a failure.
-				continue
-			}
-			t.Run(c.name, func(t *testing.T) {
-				enginetest.Run(t, func(*testing.T) engine.Engine {
-					return New(Config{Shards: 1, Resize: c.kind, ExpectedEntries: 1, MigrationBudget: 1})
-				})
-			})
+		if c.kind == Fixed {
+			// Fixed cannot be undersized on purpose: refusing writes is what it
+			// does when it is, and the suite reads that as a failure.
+			continue
 		}
+		t.Run(c.name, func(t *testing.T) {
+			enginetest.Run(t, func(*testing.T) engine.Engine {
+				return New(Config{Shards: 1, Resize: c.kind, ExpectedEntries: 1, MigrationBudget: 1})
+			})
+		})
 	}
 }
 
@@ -72,31 +68,29 @@ func TestTableWhileResizing(t *testing.T) {
 func TestTraitsSayWhatTheTableDoes(t *testing.T) {
 	for _, c := range strategies() {
 		c := c
-		{
-			t.Run(c.name, func(t *testing.T) {
-				e := New(Config{Shards: 4, Resize: c.kind, ExpectedEntries: 64})
-				tr := e.Traits()
+		t.Run(c.name, func(t *testing.T) {
+			e := New(Config{Shards: 4, Resize: c.kind, ExpectedEntries: 64})
+			tr := e.Traits()
 
-				if tr.Name == "" {
-					t.Error("the descriptor would carry an empty implementation name")
-				}
-				if tr.Snapshot {
-					t.Error("Snapshot is claimed")
-				}
-				if _, ok := any(e).(engine.Snapshotter); ok != tr.Snapshot {
-					t.Errorf("Snapshot is reported as %v but Snapshotter is implemented as %v", tr.Snapshot, ok)
-				}
-				if tr.Ordered {
-					// The entry vector is in swap order, so asserting the claim is
-					// false is cheaper and more honest than pretending to check an
-					// ordering that does not exist.
-					t.Error("Ordered is claimed, but the entry vector is in neither insertion nor key order")
-				}
-				if tr.RangeIsConsistent {
-					t.Error("RangeIsConsistent is claimed, but Range takes one shard lock at a time")
-				}
-			})
-		}
+			if tr.Name == "" {
+				t.Error("the descriptor would carry an empty implementation name")
+			}
+			if tr.Snapshot {
+				t.Error("Snapshot is claimed")
+			}
+			if _, ok := any(e).(engine.Snapshotter); ok != tr.Snapshot {
+				t.Errorf("Snapshot is reported as %v but Snapshotter is implemented as %v", tr.Snapshot, ok)
+			}
+			if tr.Ordered {
+				// The entry vector is in swap order, so asserting the claim is
+				// false is cheaper and more honest than pretending to check an
+				// ordering that does not exist.
+				t.Error("Ordered is claimed, but the entry vector is in neither insertion nor key order")
+			}
+			if tr.RangeIsConsistent {
+				t.Error("RangeIsConsistent is claimed, but Range takes one shard lock at a time")
+			}
+		})
 	}
 }
 

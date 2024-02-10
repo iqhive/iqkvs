@@ -22,97 +22,95 @@ func TestNextIsNeverLaterThanAHeldDeadline(t *testing.T) {
 
 	for _, sw := range expire.NewAll() {
 		sw := sw
-		{
-			if !knowsDeadlines(sw) {
-				continue
-			}
-			t.Run(sw.Name(), func(t *testing.T) {
-				t.Parallel()
-
-				now := baseNanos
-				held := make(map[string]int64)
-
-				// Deadlines are recorded out of order and at wildly different
-				// distances, so that a structure which only ever tracks the last
-				// deadline it was told about, or only the first, is caught.
-				offsets := []int64{5000, 3, 900, 1, 70000, 12, 250, 40, 8, 6000000}
-				for i, off := range offsets {
-					key := "k" + strconv.Itoa(i)
-					deadline := now + off*msNanos
-					held[key] = deadline
-					sw.Record(key, deadline)
-				}
-
-				check := func(stage string) {
-					t.Helper()
-					_, next := sw.Step(now, 0, func(key string) bool {
-						t.Errorf("a step with no budget offered %q", key)
-						return false
-					})
-					if next == 0 {
-						if len(held) != 0 {
-							t.Fatalf("%s: next is zero while holding %d deadlines", stage, len(held))
-						}
-						return
-					}
-					for key, deadline := range held {
-						if next > deadline {
-							t.Fatalf("%s: next is %d, after the deadline %d held for %q",
-								stage, next, deadline, key)
-						}
-					}
-				}
-
-				check("after recording")
-
-				// Taking the earliest deadline away is the case that catches a
-				// cached minimum which is never recomputed.
-				sw.Forget("k3")
-				delete(held, "k3")
-				check("after forgetting the earliest")
-
-				// Pulling a deadline in ahead of every other one is the mirror case.
-				held["k4"] = now + 2*msNanos
-				sw.Record("k4", held["k4"])
-				check("after pulling one in")
-
-				// Then run the clock forward and reclaim, checking after each step,
-				// because the bound is easiest to get wrong just after the structure
-				// has been rearranged by an expiry.
-
-				for remaining := 32; remaining > 0; remaining-- {
-
-					now += 400 * msNanos
-					reclaimed, next := sw.Step(now, 3, func(key string) bool {
-						deadline, ok := held[key]
-						if !ok {
-							t.Errorf("offered %q, which is not held", key)
-							return false
-						}
-						if now < deadline {
-							t.Errorf("offered %q at %d, before its deadline %d", key, now, deadline)
-							return false
-						}
-						delete(held, key)
-						return true
-					})
-					if reclaimed > 3 {
-						t.Fatalf("reclaimed %d on a budget of 3", reclaimed)
-					}
-					for key, deadline := range held {
-						if next != 0 && next > deadline {
-							t.Fatalf("at %d next is %d, after the deadline %d held for %q",
-								now, next, deadline, key)
-						}
-						if next == 0 {
-							t.Fatalf("at %d next is zero while %q is held until %d", now, key, deadline)
-						}
-					}
-
-				}
-
-			})
+		if !knowsDeadlines(sw) {
+			continue
 		}
+		t.Run(sw.Name(), func(t *testing.T) {
+			t.Parallel()
+
+			now := baseNanos
+			held := make(map[string]int64)
+
+			// Deadlines are recorded out of order and at wildly different
+			// distances, so that a structure which only ever tracks the last
+			// deadline it was told about, or only the first, is caught.
+			offsets := []int64{5000, 3, 900, 1, 70000, 12, 250, 40, 8, 6000000}
+			for i, off := range offsets {
+				key := "k" + strconv.Itoa(i)
+				deadline := now + off*msNanos
+				held[key] = deadline
+				sw.Record(key, deadline)
+			}
+
+			check := func(stage string) {
+				t.Helper()
+				_, next := sw.Step(now, 0, func(key string) bool {
+					t.Errorf("a step with no budget offered %q", key)
+					return false
+				})
+				if next == 0 {
+					if len(held) != 0 {
+						t.Fatalf("%s: next is zero while holding %d deadlines", stage, len(held))
+					}
+					return
+				}
+				for key, deadline := range held {
+					if next > deadline {
+						t.Fatalf("%s: next is %d, after the deadline %d held for %q",
+							stage, next, deadline, key)
+					}
+				}
+			}
+
+			check("after recording")
+
+			// Taking the earliest deadline away is the case that catches a
+			// cached minimum which is never recomputed.
+			sw.Forget("k3")
+			delete(held, "k3")
+			check("after forgetting the earliest")
+
+			// Pulling a deadline in ahead of every other one is the mirror case.
+			held["k4"] = now + 2*msNanos
+			sw.Record("k4", held["k4"])
+			check("after pulling one in")
+
+			// Then run the clock forward and reclaim, checking after each step,
+			// because the bound is easiest to get wrong just after the structure
+			// has been rearranged by an expiry.
+
+			for remaining := 32; remaining > 0; remaining-- {
+
+				now += 400 * msNanos
+				reclaimed, next := sw.Step(now, 3, func(key string) bool {
+					deadline, ok := held[key]
+					if !ok {
+						t.Errorf("offered %q, which is not held", key)
+						return false
+					}
+					if now < deadline {
+						t.Errorf("offered %q at %d, before its deadline %d", key, now, deadline)
+						return false
+					}
+					delete(held, key)
+					return true
+				})
+				if reclaimed > 3 {
+					t.Fatalf("reclaimed %d on a budget of 3", reclaimed)
+				}
+				for key, deadline := range held {
+					if next != 0 && next > deadline {
+						t.Fatalf("at %d next is %d, after the deadline %d held for %q",
+							now, next, deadline, key)
+					}
+					if next == 0 {
+						t.Fatalf("at %d next is zero while %q is held until %d", now, key, deadline)
+					}
+				}
+
+			}
+
+		})
 	}
 }
 
@@ -134,65 +132,63 @@ func TestSteppingAtTheMomentReportedDrainsEverySweeper(t *testing.T) {
 
 	for _, sw := range expire.NewAll() {
 		sw := sw
-		{
-			if !knowsDeadlines(sw) {
-				continue
-			}
-			t.Run(sw.Name(), func(t *testing.T) {
-				t.Parallel()
-
-				now := baseNanos
-				held := make(map[string]int64)
-				// Deadlines at very different distances, and deliberately not on
-				// any sweeper's internal boundary, so that a structure which rounds
-				// its answer to a coarser grid than it acts on is caught.
-				offsets := []int64{7, 1500, 3, 90, 40000, 12}
-				for i, off := range offsets {
-					key := "k" + strconv.Itoa(i)
-					deadline := now + off*msNanos + 1
-					held[key] = deadline
-					sw.Record(key, deadline)
-				}
-
-				// A budget smaller than the number of keys, so that draining takes
-				// several steps and a sweeper cannot finish by luck on the first.
-				// The cap is far above the handful of passes this needs; a stuck
-				// sweeper reaches it having reclaimed nothing for most of them.
-				const maxSteps = 128
-				for steps := 0; len(held) > 0; steps++ {
-					if steps == maxSteps {
-						t.Fatalf("%d steps driven by nothing but the moments %s named left %d deadlines unreclaimed, the clock stuck at %d",
-							maxSteps, sw.Name(), len(held), now)
-					}
-					_, next := sw.Step(now, 2, func(key string) bool {
-						deadline, ok := held[key]
-						if !ok {
-							t.Errorf("offered %q, which is not held", key)
-							return false
-						}
-						if now < deadline {
-							t.Errorf("offered %q at %d, before its deadline %d", key, now, deadline)
-							return false
-						}
-						delete(held, key)
-						return true
-					})
-					if len(held) == 0 {
-						break
-					}
-					if next == 0 {
-						t.Fatalf("%s named no next deadline at %d while %d are still held, so the caller stops driving it",
-							sw.Name(), now, len(held))
-					}
-					// A moment already past is not a promise the caller can sleep
-					// on, but it is not a livelock either as long as the step that
-					// produced it moved the sweeper on, so the clock simply stays
-					// where it is and the step count is what catches a sweeper
-					// going nowhere.
-					now = max(now, next)
-				}
-			})
+		if !knowsDeadlines(sw) {
+			continue
 		}
+		t.Run(sw.Name(), func(t *testing.T) {
+			t.Parallel()
+
+			now := baseNanos
+			held := make(map[string]int64)
+			// Deadlines at very different distances, and deliberately not on
+			// any sweeper's internal boundary, so that a structure which rounds
+			// its answer to a coarser grid than it acts on is caught.
+			offsets := []int64{7, 1500, 3, 90, 40000, 12}
+			for i, off := range offsets {
+				key := "k" + strconv.Itoa(i)
+				deadline := now + off*msNanos + 1
+				held[key] = deadline
+				sw.Record(key, deadline)
+			}
+
+			// A budget smaller than the number of keys, so that draining takes
+			// several steps and a sweeper cannot finish by luck on the first.
+			// The cap is far above the handful of passes this needs; a stuck
+			// sweeper reaches it having reclaimed nothing for most of them.
+			const maxSteps = 128
+			for steps := 0; len(held) > 0; steps++ {
+				if steps == maxSteps {
+					t.Fatalf("%d steps driven by nothing but the moments %s named left %d deadlines unreclaimed, the clock stuck at %d",
+						maxSteps, sw.Name(), len(held), now)
+				}
+				_, next := sw.Step(now, 2, func(key string) bool {
+					deadline, ok := held[key]
+					if !ok {
+						t.Errorf("offered %q, which is not held", key)
+						return false
+					}
+					if now < deadline {
+						t.Errorf("offered %q at %d, before its deadline %d", key, now, deadline)
+						return false
+					}
+					delete(held, key)
+					return true
+				})
+				if len(held) == 0 {
+					break
+				}
+				if next == 0 {
+					t.Fatalf("%s named no next deadline at %d while %d are still held, so the caller stops driving it",
+						sw.Name(), now, len(held))
+				}
+				// A moment already past is not a promise the caller can sleep
+				// on, but it is not a livelock either as long as the step that
+				// produced it moved the sweeper on, so the clock simply stays
+				// where it is and the step count is what catches a sweeper
+				// going nowhere.
+				now = max(now, next)
+			}
+		})
 	}
 }
 

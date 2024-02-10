@@ -405,17 +405,15 @@ func (n *node) shrunk(pos int, bit uint32, depth uint) (replacement *node, pull 
 func walk(n *node, fn func(*leaf) bool) bool {
 	for i := range n.children {
 		i := i
-		{
-			c := &n.children[i]
-			if c.leaf != nil {
-				if !fn(c.leaf) {
-					return false
-				}
-				continue
-			}
-			if !walk(c.sub, fn) {
+		c := &n.children[i]
+		if c.leaf != nil {
+			if !fn(c.leaf) {
 				return false
 			}
+			continue
+		}
+		if !walk(c.sub, fn) {
+			return false
 		}
 	}
 	return true
@@ -564,15 +562,13 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	if !atomicBatch {
 		for i, k := range keys {
 			i := i
-			{
-				r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
-					return fn(i, cur, found)
-				})
-				if err != nil {
-					return results, err
-				}
-				results[i] = r
+			r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
+				return fn(i, cur, found)
+			})
+			if err != nil {
+				return results, err
 			}
+			results[i] = r
 		}
 		return results, nil
 	}
@@ -584,18 +580,16 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	batch := changeNone
 	for i, k := range keys {
 		i := i
-		{
-			next, res, made, err := t.applyLocked(g, hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
-				return fn(i, cur, found)
-			})
-			if err != nil {
-				return results, err
-			}
-			// A later key in the batch sees what an earlier one did, because it is
-			// applied to the tree the earlier one produced.
-			g, results[i] = next, res
-			batch = max(batch, made)
+		next, res, made, err := t.applyLocked(g, hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
+			return fn(i, cur, found)
+		})
+		if err != nil {
+			return results, err
 		}
+		// A later key in the batch sees what an earlier one did, because it is
+		// applied to the tree the earlier one produced.
+		g, results[i] = next, res
+		batch = max(batch, made)
 	}
 	if batch != changeNone {
 		t.publish(&g, batch)

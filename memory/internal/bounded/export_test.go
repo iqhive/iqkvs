@@ -33,31 +33,29 @@ const ClaimedGCPointersPerEntry = gcPointersPerEntry
 func (t *Table) CheckInvariantsForTest() error {
 	for i := range t.shards {
 		i := i
-		{
-			s := &t.shards[i]
-			s.mu.RLock()
-			n, keys, pol, capacity := s.tbl.Len(), len(s.keys), s.pol.Len(), s.capacity
-			var missing string
-			s.tbl.Range(func(k string, e entry) bool {
-				o, ok := s.keys[e.id]
-				if !ok || o.key != k {
-					missing = k
-					return false
-				}
-				return true
-			})
-			s.mu.RUnlock()
-
-			switch {
-			case n != keys:
-				return fmt.Errorf("shard %d holds %d entries and %d identifiers", i, n, keys)
-			case n != pol:
-				return fmt.Errorf("shard %d holds %d entries and its policy tracks %d", i, n, pol)
-			case int64(n) > capacity:
-				return fmt.Errorf("shard %d holds %d entries with a capacity of %d", i, n, capacity)
-			case missing != "":
-				return fmt.Errorf("shard %d holds key %q under an identifier the map does not resolve", i, missing)
+		s := &t.shards[i]
+		s.mu.RLock()
+		n, keys, pol, capacity := s.tbl.Len(), len(s.keys), s.pol.Len(), s.capacity
+		var missing string
+		s.tbl.Range(func(k string, e entry) bool {
+			o, ok := s.keys[e.id]
+			if !ok || o.key != k {
+				missing = k
+				return false
 			}
+			return true
+		})
+		s.mu.RUnlock()
+
+		switch {
+		case n != keys:
+			return fmt.Errorf("shard %d holds %d entries and %d identifiers", i, n, keys)
+		case n != pol:
+			return fmt.Errorf("shard %d holds %d entries and its policy tracks %d", i, n, pol)
+		case int64(n) > capacity:
+			return fmt.Errorf("shard %d holds %d entries with a capacity of %d", i, n, capacity)
+		case missing != "":
+			return fmt.Errorf("shard %d holds key %q under an identifier the map does not resolve", i, missing)
 		}
 	}
 	return nil

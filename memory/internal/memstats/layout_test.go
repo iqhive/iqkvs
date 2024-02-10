@@ -69,12 +69,10 @@ func TestStripeArrayIsCacheLineAligned(t *testing.T) {
 		e := NewExact(Config{Stripes: n})
 		for i := range e.stripes {
 			i := i
-			{
-				addr := uintptr(unsafe.Pointer(&e.stripes[i]))
-				if addr%cacheLine != 0 {
-					t.Fatalf("stripes=%d: stripe %d starts at %#x, which is not on a %d-byte boundary",
-						n, i, addr, cacheLine)
-				}
+			addr := uintptr(unsafe.Pointer(&e.stripes[i]))
+			if addr%cacheLine != 0 {
+				t.Fatalf("stripes=%d: stripe %d starts at %#x, which is not on a %d-byte boundary",
+					n, i, addr, cacheLine)
 			}
 		}
 	}

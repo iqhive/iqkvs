@@ -40,6 +40,5 @@ func Bytes(s string) []byte {
 	if len(s) == 0 {
 		return []byte{}
 	}
-	b := []byte(s)
-	return slices.Clip(b)
+	return slices.Clip([]byte(s))
 }

@@ -332,36 +332,34 @@ func TestRejectNeverEvicts(t *testing.T) {
 func TestOverwriteUpdatesCostAndKeepsPosition(t *testing.T) {
 	for _, f := range factories() {
 		f := f
-		{
-			if f.name == "reject" {
-				// The policy that never evicts has no ordering to disturb.
-				continue
-			}
-			t.Run(f.name, func(t *testing.T) {
-				p := f.make(evict.Config{Capacity: 100, Seed: 3})
-
-				count12 := uint64(3)
-				for id := uint64(0); id < count12; id++ {
-
-					p.Insert(id, 1)
-
-				}
-
-				p.Insert(0, 2)
-
-				if p.Len() != 3 || p.Cost() != 4 {
-					t.Fatalf("holding %d entries costing %d after rewriting one of three at twice the cost, want 3 costing 4",
-						p.Len(), p.Cost())
-				}
-				victims := p.Evict(1)
-				if len(victims) != 1 || victims[0] != 0 {
-					t.Fatalf("evicted %v, want entry 0: rewriting it changed its cost and nothing else", victims)
-				}
-				if p.Cost() != 2 {
-					t.Fatalf("holding a cost of %d after discarding the rewritten entry, want 2", p.Cost())
-				}
-			})
+		if f.name == "reject" {
+			// The policy that never evicts has no ordering to disturb.
+			continue
 		}
+		t.Run(f.name, func(t *testing.T) {
+			p := f.make(evict.Config{Capacity: 100, Seed: 3})
+
+			count12 := uint64(3)
+			for id := uint64(0); id < count12; id++ {
+
+				p.Insert(id, 1)
+
+			}
+
+			p.Insert(0, 2)
+
+			if p.Len() != 3 || p.Cost() != 4 {
+				t.Fatalf("holding %d entries costing %d after rewriting one of three at twice the cost, want 3 costing 4",
+					p.Len(), p.Cost())
+			}
+			victims := p.Evict(1)
+			if len(victims) != 1 || victims[0] != 0 {
+				t.Fatalf("evicted %v, want entry 0: rewriting it changed its cost and nothing else", victims)
+			}
+			if p.Cost() != 2 {
+				t.Fatalf("holding a cost of %d after discarding the rewritten entry, want 2", p.Cost())
+			}
+		})
 	}
 }
 
@@ -412,57 +410,55 @@ func TestFIFOKeepsInsertionOrderAcrossARebuild(t *testing.T) {
 func TestAccessIsSafeAlongsideWrites(t *testing.T) {
 	for _, f := range factories() {
 		f := f
-		{
-			t.Run(f.name, func(t *testing.T) {
-				t.Parallel()
+		t.Run(f.name, func(t *testing.T) {
+			t.Parallel()
 
-				const (
-					readers = 4
-					steps   = 2000
-				)
-				p := f.make(evict.Config{Capacity: 200, Seed: 5})
+			const (
+				readers = 4
+				steps   = 2000
+			)
+			p := f.make(evict.Config{Capacity: 200, Seed: 5})
 
-				var (
-					wg   sync.WaitGroup
-					stop atomic.Bool
-				)
+			var (
+				wg   sync.WaitGroup
+				stop atomic.Bool
+			)
 
-				count15 := uint64(readers)
-				for r := uint64(0); r < count15; r++ {
-					r := r
-					wg.Add(1)
-					go func() {
-						defer wg.Done()
-						rng := rand.New(rand.NewSource(int64(r + 1)))
-						for !stop.Load() {
-							p.Access(uint64(rng.Intn(64)))
-						}
-					}()
-
-				}
-
-				rng := rand.New(rand.NewSource(int64(99)))
-
-				for remaining6 := steps; remaining6 > 0; remaining6-- {
-
-					id := uint64(rng.Intn(64))
-					p.Insert(id, int64(rng.Intn(4))+1)
-					if p.Cost() > 200 {
-						p.Evict(p.Cost() - 200)
+			count15 := uint64(readers)
+			for r := uint64(0); r < count15; r++ {
+				r := r
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					rng := rand.New(rand.NewSource(int64(r + 1)))
+					for !stop.Load() {
+						p.Access(uint64(rng.Intn(64)))
 					}
-					if rng.Intn(8) == 0 {
-						p.Remove(uint64(rng.Intn(64)))
-					}
+				}()
 
+			}
+
+			rng := rand.New(rand.NewSource(int64(99)))
+
+			for remaining6 := steps; remaining6 > 0; remaining6-- {
+
+				id := uint64(rng.Intn(64))
+				p.Insert(id, int64(rng.Intn(4))+1)
+				if p.Cost() > 200 {
+					p.Evict(p.Cost() - 200)
+				}
+				if rng.Intn(8) == 0 {
+					p.Remove(uint64(rng.Intn(64)))
 				}
 
-				stop.Store(true)
-				wg.Wait()
+			}
 
-				if p.Cost() < 0 || p.Len() < 0 {
-					t.Fatalf("accounting went negative: %d entries costing %d", p.Len(), p.Cost())
-				}
-			})
-		}
+			stop.Store(true)
+			wg.Wait()
+
+			if p.Cost() < 0 || p.Len() < 0 {
+				t.Fatalf("accounting went negative: %d entries costing %d", p.Len(), p.Cost())
+			}
+		})
 	}
 }

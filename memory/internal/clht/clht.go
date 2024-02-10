@@ -898,15 +898,13 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	if !atomicBatch {
 		for i, k := range keys {
 			i := i
-			{
-				r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
-					return fn(i, cur, found)
-				})
-				if err != nil {
-					return results, err
-				}
-				results[i] = r
+			r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
+				return fn(i, cur, found)
+			})
+			if err != nil {
+				return results, err
 			}
+			results[i] = r
 		}
 		return results, nil
 	}
@@ -915,20 +913,14 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	for {
 		order := lockOrder(g, hs)
 		for _, idx := range order {
-			idx := idx
-			{
-				g.buckets[idx].lock(t.stripeAt(idx))
-			}
+			g.buckets[idx].lock(t.stripeAt(idx))
 		}
 
 		moved := false
 		for _, idx := range order {
-			idx := idx
-			{
-				if g.buckets[idx].moved() {
-					moved = true
-					break
-				}
+			if g.buckets[idx].moved() {
+				moved = true
+				break
 			}
 		}
 		if moved {
@@ -1023,86 +1015,82 @@ func (t *Table) applyBatchLocked(g *generation, hs []uint64, keys []string, now 
 
 	for i, k := range keys {
 		i := i
-		{
-			head := &g.buckets[hs[i]&g.mask]
-			_, _, old, _ := findLocked(head, hs[i], k, ihash.Fingerprint(hs[i]))
+		head := &g.buckets[hs[i]&g.mask]
+		_, _, old, _ := findLocked(head, hs[i], k, ihash.Fingerprint(hs[i]))
 
-			var cur engine.Record
-			found := old != nil
-			if found {
-				cur = old.rec
-			}
-			if found && cur.Expired(now) {
-				cur, found = engine.Record{}, false
-			}
-
-			count5 :=
-				// A batch sees its own earlier writes, so the state fn is shown is the
-				// state after everything already planned for this key.
-				i
-			for j := 0; j < count5; j++ {
-
-				if keys[j] != k {
-					continue
-				}
-				switch plan[j].action {
-				case engine.ActionSet:
-					cur, found = plan[j].next, true
-				case engine.ActionDelete:
-					cur, found = engine.Record{}, false
-				case engine.ActionNone:
-				}
-
-			}
-
-			next, action, err := fn(i, cur, found)
-			if err != nil {
-				return err
-			}
-			plan[i] = planned{cur: cur, next: next, found: found, action: action}
+		var cur engine.Record
+		found := old != nil
+		if found {
+			cur = old.rec
 		}
+		if found && cur.Expired(now) {
+			cur, found = engine.Record{}, false
+		}
+
+		count5 :=
+			// A batch sees its own earlier writes, so the state fn is shown is the
+			// state after everything already planned for this key.
+			i
+		for j := 0; j < count5; j++ {
+
+			if keys[j] != k {
+				continue
+			}
+			switch plan[j].action {
+			case engine.ActionSet:
+				cur, found = plan[j].next, true
+			case engine.ActionDelete:
+				cur, found = engine.Record{}, false
+			case engine.ActionNone:
+			}
+
+		}
+
+		next, action, err := fn(i, cur, found)
+		if err != nil {
+			return err
+		}
+		plan[i] = planned{cur: cur, next: next, found: found, action: action}
 	}
 
 	for i, k := range keys {
 		k := k
-		{
-			h := hs[i]
-			st := t.stripeFor(h)
-			head := &g.buckets[h&g.mask]
-			results[i] = engine.Result{Action: plan[i].action, Prev: plan[i].cur, PrevFound: plan[i].found}
+		h := hs[i]
+		st := t.stripeFor(h)
+		head := &g.buckets[h&g.mask]
+		results[i] = engine.Result{Action: plan[i].action, Prev: plan[i].cur, PrevFound: plan[i].found}
 
-			switch plan[i].action {
-			case engine.ActionSet:
-				// Looked up again rather than remembered, because an earlier entry
-				// in this batch may have created or removed this very key.
-				holder, slot, old, _ := findLocked(head, h, k, ihash.Fingerprint(h))
-				rec := plan[i].next
-				rec.Ver = st.rev.Add(1)
-				fresh := &entry{key: k, rec: rec, hash: h}
-				if old != nil {
-					fresh.key = old.key
-					holder.slots[slot].Store(fresh)
-					st.bytes.Add(int64(len(rec.Val)) - int64(len(old.rec.Val)))
-				} else {
-					placeLocked(g, head, fresh)
-					st.n.Add(1)
-					st.bytes.Add(int64(len(k) + len(rec.Val)))
-				}
-				results[i].Next = rec
-				if rec.Exp != 0 {
-					st.noteExpiry(rec.Exp)
-				}
-
-			case engine.ActionDelete:
-				holder, slot, old, _ := findLocked(head, h, k, ihash.Fingerprint(h))
-				if old != nil {
-					clearLocked(holder, slot)
-					st.n.Add(-1)
-					st.bytes.Add(-int64(len(old.key) + len(old.rec.Val)))
-				}
-
-			case engine.ActionNone:
+		switch plan[i].action {
+		case engine.ActionSet:
+			// Looked up again rather than remembered, because an earlier entry
+			// in this batch may have created or removed this very key.
+			holder, slot, old, _ := findLocked(head, h, k, ihash.Fingerprint(h))
+			rec := plan[i].next
+			rec.Ver = st.rev.Add(1)
+			fresh := &entry{key: k, rec: rec, hash: h}
+			if old != nil {
+				fresh.key = old.key
+				holder.slots[slot].Store(fresh)
+				st.bytes.Add(int64(len(rec.Val)) - int64(len(old.rec.Val)))
+			} else {
+				placeLocked(g, head, fresh)
+				st.n.Add(1)
+				st.bytes.Add(int64(len(k) + len(rec.Val)))
 			}
+			results[i].Next = rec
+			if rec.Exp != 0 {
+				st.noteExpiry(rec.Exp)
+			}
+
+		case engine.ActionDelete:
+			holder, slot, old, _ := findLocked(head, h, k, ihash.Fingerprint(h))
+			if old != nil {
+				clearLocked(holder, slot)
+				st.n.Add(-1)
+				st.bytes.Add(-int64(len(old.key) + len(old.rec.Val)))
+			}
+
+		case engine.ActionNone:
 		}
 	}
 	return nil
@@ -1178,10 +1166,7 @@ func (t *Table) rangeBucket(g *generation, i int, now int64, fn func(string, eng
 func (t *Table) Len() int64 {
 	var n int64
 	for i := range t.stripes {
-		i := i
-		{
-			n += t.stripes[i].n.Load()
-		}
+		n += t.stripes[i].n.Load()
 	}
 	return n
 }
@@ -1190,10 +1175,7 @@ func (t *Table) Len() int64 {
 func (t *Table) Bytes() int64 {
 	var n int64
 	for i := range t.stripes {
-		i := i
-		{
-			n += t.stripes[i].bytes.Load()
-		}
+		n += t.stripes[i].bytes.Load()
 	}
 	return n
 }
@@ -1425,11 +1407,8 @@ func (t *Table) Traits() engine.Traits {
 func (t *Table) Stats(dst *iqkvs.Stats) {
 	var contentions, probes uint64
 	for i := range t.stripes {
-		i := i
-		{
-			contentions += t.stripes[i].contentions.Load()
-			probes += t.stripes[i].probes.Load()
-		}
+		contentions += t.stripes[i].contentions.Load()
+		probes += t.stripes[i].probes.Load()
 	}
 	dst.ShardLockContentions = contentions
 	dst.ProbeLengthSum = probes

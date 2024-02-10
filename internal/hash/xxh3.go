@@ -102,17 +102,12 @@ func NewXXH3Seeded(seed uint64) *XXH3 {
 	// A zero seed leaves the secret alone, which is what makes a zero-seeded
 	// XXH3 identical to the unseeded XXH3_64bits of the reference.
 	if seed != 0 {
-
-		count2 := xxh3SecretSize / 16
-		for i := 0; i < count2; i++ {
-
+		for i := range xxh3SecretSize / 16 {
 			lo := binary.LittleEndian.Uint64(h.base[16*i:]) + seed
 			hi := binary.LittleEndian.Uint64(h.base[16*i+8:]) - seed
 			binary.LittleEndian.PutUint64(h.secret[16*i:], lo)
 			binary.LittleEndian.PutUint64(h.secret[16*i+8:], hi)
-
 		}
-
 	}
 	return h
 }
@@ -291,14 +286,9 @@ func xxh3Len17to128[T byteSource](d T, seed uint64, s *[xxh3SecretSize]byte) uin
 func xxh3Len129to240[T byteSource](d T, seed uint64, s *[xxh3SecretSize]byte) uint64 {
 	n := len(d)
 	acc := uint64(n) * xxh3Prime64x1
-
-	count3 := 8
-	for i := 0; i < count3; i++ {
-
+	for i := range 8 {
 		acc += xxh3Mix16(d, 16*i, s, 16*i, seed)
-
 	}
-
 	acc = xxh3Avalanche(acc)
 	for i := 8; i < n/16; i++ {
 		acc += xxh3Mix16(d, 16*i, s, 16*(i-8)+xxh3MidStart, seed)
@@ -322,15 +312,10 @@ func xxh3Long[T byteSource](d T, s *[xxh3SecretSize]byte) uint64 {
 	// last byte, so the block count is taken over n-1 rather than n. A key of
 	// exactly one block is therefore one partial block, not one whole one.
 	blocks := (n - 1) / xxh3BlockLen
-
-	count4 := blocks
-	for i := 0; i < count4; i++ {
-
+	for i := range blocks {
 		xxh3Accumulate(&acc, d, i*xxh3BlockLen, s, xxh3StripesPerBlock)
 		xxh3Scramble(&acc, s)
-
 	}
-
 	stripes := ((n - 1) - xxh3BlockLen*blocks) / xxh3Stripe
 	xxh3Accumulate(&acc, d, blocks*xxh3BlockLen, s, stripes)
 	// The final stripe re-reads bytes the loop above has already consumed when
@@ -344,14 +329,9 @@ func xxh3Long[T byteSource](d T, s *[xxh3SecretSize]byte) uint64 {
 // xxh3Accumulate consumes count stripes, advancing through the secret by eight
 // bytes per stripe so that consecutive stripes are keyed differently.
 func xxh3Accumulate[T byteSource](acc *[8]uint64, d T, off int, s *[xxh3SecretSize]byte, count int) {
-
-	count5 := count
-	for i := 0; i < count5; i++ {
-
+	for i := range count {
 		xxh3Accumulate512(acc, d, off+i*xxh3Stripe, s, i*8)
-
 	}
-
 }
 
 // xxh3Accumulate512 consumes one 64-byte stripe.
@@ -360,50 +340,35 @@ func xxh3Accumulate[T byteSource](acc *[8]uint64, d T, off int, s *[xxh3SecretSi
 // product of the two halves of its keyed word to its own. The crossover is what
 // stops the eight lanes from being eight independent 8-byte hashes.
 func xxh3Accumulate512[T byteSource](acc *[8]uint64, d T, off int, s *[xxh3SecretSize]byte, so int) {
-
-	count6 := 8
-	for i := 0; i < count6; i++ {
-
+	for i := range 8 {
 		val := readLE64(d, off+8*i)
 		key := val ^ xxh3Secret64(s, so+8*i)
 		acc[i^1] += val
 		acc[i] += (key & 0xffffffff) * (key >> 32)
-
 	}
-
 }
 
 // xxh3Scramble breaks up the accumulators between blocks, so that the additions
 // above cannot accumulate a bias over a long input.
 func xxh3Scramble(acc *[8]uint64, s *[xxh3SecretSize]byte) {
-
-	count7 := 8
-	for i := 0; i < count7; i++ {
-
+	for i := range 8 {
 		v := acc[i]
 		v ^= v >> 47
 		v ^= xxh3Secret64(s, xxh3SecretSize-xxh3Stripe+8*i)
 		v *= xxh3Prime32x1
 		acc[i] = v
-
 	}
-
 }
 
 // xxh3MergeAccs folds the eight accumulators into one result, pairwise, through
 // the same 128-bit multiply the short paths use.
 func xxh3MergeAccs(acc *[8]uint64, s *[xxh3SecretSize]byte, start uint64) uint64 {
 	result := start
-
-	count8 := 4
-	for i := 0; i < count8; i++ {
-
+	for i := range 4 {
 		result += xxh3MulFold(
 			acc[2*i]^xxh3Secret64(s, xxh3MergeAccsStart+16*i),
 			acc[2*i+1]^xxh3Secret64(s, xxh3MergeAccsStart+16*i+8),
 		)
-
 	}
-
 	return xxh3Avalanche(result)
 }

@@ -487,39 +487,37 @@ func TestAnAtomicBatchTakesTheLargestChangeItMade(t *testing.T) {
 		{"the shape change last", []string{"existing", "fresh"}},
 	} {
 		tc := tc
-		{
-			t.Run(tc.name, func(t *testing.T) {
-				e := hamt.New(hamt.Config{})
-				set(t, e, "existing", "v")
+		t.Run(tc.name, func(t *testing.T) {
+			e := hamt.New(hamt.Config{})
+			set(t, e, "existing", "v")
 
-				before := &iqkvs.Stats{}
-				e.Stats(before)
+			before := &iqkvs.Stats{}
+			e.Stats(before)
 
-				hs := make([]uint64, len(tc.keys))
-				for i, k := range tc.keys {
-					hs[i] = e.Hash(k)
-				}
-				if _, err := e.UpdateMany(hs, tc.keys, 0, func(int, engine.Record, bool) (engine.Record, engine.Action, error) {
-					return engine.Record{Val: "written"}, engine.ActionSet, nil
-				}, true); err != nil {
-					t.Fatalf("applying the batch: %v", err)
-				}
+			hs := make([]uint64, len(tc.keys))
+			for i, k := range tc.keys {
+				hs[i] = e.Hash(k)
+			}
+			if _, err := e.UpdateMany(hs, tc.keys, 0, func(int, engine.Record, bool) (engine.Record, engine.Action, error) {
+				return engine.Record{Val: "written"}, engine.ActionSet, nil
+			}, true); err != nil {
+				t.Fatalf("applying the batch: %v", err)
+			}
 
-				after := &iqkvs.Stats{}
-				e.Stats(after)
-				if got := after.Publications - before.Publications; got != 1 {
-					t.Fatalf("the batch published %d roots, want 1", got)
-				}
-				if got := after.StructuralPublications - before.StructuralPublications; got != 1 {
-					t.Errorf("the batch counted %d structural publications, want 1: it moved a "+
-						"key into the tree, whichever key it ended on", got)
-				}
-				if got := after.PayloadPublications - before.PayloadPublications; got != 0 {
-					t.Errorf("the batch counted %d payload publications: a batch that added a "+
-						"key was classified by its last key rather than by the most it did", got)
-				}
-			})
-		}
+			after := &iqkvs.Stats{}
+			e.Stats(after)
+			if got := after.Publications - before.Publications; got != 1 {
+				t.Fatalf("the batch published %d roots, want 1", got)
+			}
+			if got := after.StructuralPublications - before.StructuralPublications; got != 1 {
+				t.Errorf("the batch counted %d structural publications, want 1: it moved a "+
+					"key into the tree, whichever key it ended on", got)
+			}
+			if got := after.PayloadPublications - before.PayloadPublications; got != 0 {
+				t.Errorf("the batch counted %d payload publications: a batch that added a "+
+					"key was classified by its last key rather than by the most it did", got)
+			}
+		})
 	}
 }
 

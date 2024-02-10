@@ -326,30 +326,28 @@ func (t *Table) UpdateMany(_ []uint64, keys []string, now int64, fn func(int, en
 	updated := maps.Clone(current)
 	for i := range plan {
 		i := i
-		{
-			p := &plan[i]
-			results[i] = engine.Result{Action: p.action, Prev: p.cur, PrevFound: p.found}
-			switch p.action {
-			case engine.ActionSet:
-				p.next.Ver = t.rev.Add(1)
-				updated[p.key] = p.next
-				results[i].Next = p.next
+		p := &plan[i]
+		results[i] = engine.Result{Action: p.action, Prev: p.cur, PrevFound: p.found}
+		switch p.action {
+		case engine.ActionSet:
+			p.next.Ver = t.rev.Add(1)
+			updated[p.key] = p.next
+			results[i].Next = p.next
 
-				delta := int64(len(p.next.Val)) - int64(len(p.prev.Val))
-				if !p.present {
-					delta += int64(len(p.key))
-				}
-				t.bytes.Add(delta)
-				t.noteExpiry(p.next.Exp)
-
-			case engine.ActionDelete:
-				if p.present {
-					delete(updated, p.key)
-					t.bytes.Add(-int64(len(p.key) + len(p.prev.Val)))
-				}
-
-			case engine.ActionNone:
+			delta := int64(len(p.next.Val)) - int64(len(p.prev.Val))
+			if !p.present {
+				delta += int64(len(p.key))
 			}
+			t.bytes.Add(delta)
+			t.noteExpiry(p.next.Exp)
+
+		case engine.ActionDelete:
+			if p.present {
+				delete(updated, p.key)
+				t.bytes.Add(-int64(len(p.key) + len(p.prev.Val)))
+			}
+
+		case engine.ActionNone:
 		}
 	}
 

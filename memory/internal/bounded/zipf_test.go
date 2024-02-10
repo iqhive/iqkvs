@@ -164,27 +164,25 @@ func (x *external) put(key string) {
 func TestHitRatioMatchesThePolicyDrivenExternally(t *testing.T) {
 	for _, name := range bounded.PolicyNames() {
 		name := name
-		{
-			t.Run(name, func(t *testing.T) {
-				// A seeded hasher rather than the default randomly seeded one, so
-				// that the numbers this test logs are the same on every run and a
-				// change in them is a change in the policy.
-				hasher := ihash.NewWyHashSeeded(zipfSeed)
-				inside := runIntegrated(t, name, 1, hasher)
-				outside := runExternal(name, hasher)
-				sharded := runIntegrated(t, name, 8, hasher)
+		t.Run(name, func(t *testing.T) {
+			// A seeded hasher rather than the default randomly seeded one, so
+			// that the numbers this test logs are the same on every run and a
+			// change in them is a change in the policy.
+			hasher := ihash.NewWyHashSeeded(zipfSeed)
+			inside := runIntegrated(t, name, 1, hasher)
+			outside := runExternal(name, hasher)
+			sharded := runIntegrated(t, name, 8, hasher)
 
-				t.Logf("hit ratio: integrated on one shard %.4f, driven externally %.4f, integrated on eight shards %.4f",
-					inside, outside, sharded)
-				t.Logf("integration cost in hit ratio: %+.4f on one shard, %+.4f on eight",
-					inside-outside, sharded-outside)
+			t.Logf("hit ratio: integrated on one shard %.4f, driven externally %.4f, integrated on eight shards %.4f",
+				inside, outside, sharded)
+			t.Logf("integration cost in hit ratio: %+.4f on one shard, %+.4f on eight",
+				inside-outside, sharded-outside)
 
-				if math.Abs(inside-outside) > 0.005 {
-					t.Errorf("the integrated policy reached %.4f and the same policy driven externally reached %.4f: "+
-						"integrating it changed which entries it admits", inside, outside)
-				}
-			})
-		}
+			if math.Abs(inside-outside) > 0.005 {
+				t.Errorf("the integrated policy reached %.4f and the same policy driven externally reached %.4f: "+
+					"integrating it changed which entries it admits", inside, outside)
+			}
+		})
 	}
 }
 

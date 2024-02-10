@@ -276,9 +276,7 @@ func New(cfg Config) *Table {
 	}
 	for i := range t.shards {
 		i := i
-		{
-			t.reset(&t.shards[i])
-		}
+		t.reset(&t.shards[i])
 	}
 	t.capacity = t.shards[0].limit
 	return t
@@ -505,25 +503,20 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	if !atomicBatch {
 		for i, k := range keys {
 			i := i
-			{
-				r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
-					return fn(i, cur, found)
-				})
-				if err != nil {
-					return results, err
-				}
-				results[i] = r
+			r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
+				return fn(i, cur, found)
+			})
+			if err != nil {
+				return results, err
 			}
+			results[i] = r
 		}
 		return results, nil
 	}
 
 	order := t.lockOrder(hs)
 	for _, idx := range order {
-		idx := idx
-		{
-			t.shards[idx].mu.Lock()
-		}
+		t.shards[idx].mu.Lock()
 	}
 	defer func() {
 		items :=
@@ -562,10 +555,8 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	}
 	for _, idx := range order {
 		idx := idx
-		{
-			if err := t.ensureRoom(&t.shards[idx], need[idx]); err != nil {
-				return results, err
-			}
+		if err := t.ensureRoom(&t.shards[idx], need[idx]); err != nil {
+			return results, err
 		}
 	}
 
@@ -651,9 +642,7 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	// batches would keep a migration open for ever.
 	for _, idx := range order {
 		idx := idx
-		{
-			t.advance(&t.shards[idx])
-		}
+		t.advance(&t.shards[idx])
 	}
 	return results, nil
 }
@@ -690,30 +679,28 @@ func (t *Table) Range(now int64, fn func(string, engine.Record) bool) {
 
 	for i := range t.shards {
 		i := i
-		{
-			s := &t.shards[i]
-			s.mu.RLock()
-			// Collected under the lock and yielded outside it, so that a callback
-			// which touches the store cannot deadlock against the walk. Under
-			// Cooperative that is not a nicety: a callback that reads would take
-			// the write lock to promote, on a shard this walk was still holding.
-			batch := make([]kv, 0, s.entryCount())
-			collect := func(k string, r engine.Record) bool {
-				if !r.Expired(now) {
-					batch = append(batch, kv{k, r})
-				}
-				return true
+		s := &t.shards[i]
+		s.mu.RLock()
+		// Collected under the lock and yielded outside it, so that a callback
+		// which touches the store cannot deadlock against the walk. Under
+		// Cooperative that is not a nicety: a callback that reads would take
+		// the write lock to promote, on a shard this walk was still holding.
+		batch := make([]kv, 0, s.entryCount())
+		collect := func(k string, r engine.Record) bool {
+			if !r.Expired(now) {
+				batch = append(batch, kv{k, r})
 			}
-			s.cur.Range(collect)
-			if s.old != nil {
-				s.old.Range(collect)
-			}
-			s.mu.RUnlock()
+			return true
+		}
+		s.cur.Range(collect)
+		if s.old != nil {
+			s.old.Range(collect)
+		}
+		s.mu.RUnlock()
 
-			for _, e := range batch {
-				if !fn(e.k, e.r) {
-					return
-				}
+		for _, e := range batch {
+			if !fn(e.k, e.r) {
+				return
 			}
 		}
 	}
@@ -734,12 +721,10 @@ func (t *Table) Len() int64 {
 	var n int64
 	for i := range t.shards {
 		i := i
-		{
-			s := &t.shards[i]
-			s.mu.RLock()
-			n += int64(s.entryCount())
-			s.mu.RUnlock()
-		}
+		s := &t.shards[i]
+		s.mu.RLock()
+		n += int64(s.entryCount())
+		s.mu.RUnlock()
 	}
 	return n
 }
@@ -749,12 +734,10 @@ func (t *Table) Bytes() int64 {
 	var n int64
 	for i := range t.shards {
 		i := i
-		{
-			s := &t.shards[i]
-			s.mu.RLock()
-			n += s.bytes
-			s.mu.RUnlock()
-		}
+		s := &t.shards[i]
+		s.mu.RLock()
+		n += s.bytes
+		s.mu.RUnlock()
 	}
 	return n
 }
@@ -763,12 +746,10 @@ func (t *Table) Bytes() int64 {
 func (t *Table) Clear() {
 	for i := range t.shards {
 		i := i
-		{
-			s := &t.shards[i]
-			s.mu.Lock()
-			t.reset(s)
-			s.mu.Unlock()
-		}
+		s := &t.shards[i]
+		s.mu.Lock()
+		t.reset(s)
+		s.mu.Unlock()
 	}
 }
 
@@ -902,20 +883,18 @@ func (t *Table) Stats(dst *iqkvs.Stats) {
 	)
 	for i := range t.shards {
 		i := i
-		{
-			s := &t.shards[i]
-			contentions += s.contentions.Load()
-			s.mu.RLock()
-			// Both kinds of rebuild are reported, because a caller comparing
-			// strategies wants the number of times a shard was rebuilt at all, not
-			// the number of times this package chose to.
-			resizes += s.resizes + s.rebuilds
-			index += s.cur.IndexBytes()
-			if s.old != nil {
-				index += s.old.IndexBytes()
-			}
-			s.mu.RUnlock()
+		s := &t.shards[i]
+		contentions += s.contentions.Load()
+		s.mu.RLock()
+		// Both kinds of rebuild are reported, because a caller comparing
+		// strategies wants the number of times a shard was rebuilt at all, not
+		// the number of times this package chose to.
+		resizes += s.resizes + s.rebuilds
+		index += s.cur.IndexBytes()
+		if s.old != nil {
+			index += s.old.IndexBytes()
 		}
+		s.mu.RUnlock()
 	}
 	// The number that says whether the shard count is right: writers waiting
 	// for a shard lock is the failure mode this design has, and counting it is

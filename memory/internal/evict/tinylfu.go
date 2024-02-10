@@ -268,21 +268,16 @@ func (t *TinyLFU) maybeReset() {
 
 	for i := range t.sketch {
 		i := i
-		{
-			w := &t.sketch[i]
-			for {
-				old := w.Load()
-				if w.CompareAndSwap(old, (old>>1)&tinyHalveMask) {
-					break
-				}
+		w := &t.sketch[i]
+		for {
+			old := w.Load()
+			if w.CompareAndSwap(old, (old>>1)&tinyHalveMask) {
+				break
 			}
 		}
 	}
 	for i := range t.door {
-		i := i
-		{
-			t.door[i].Store(0)
-		}
+		t.door[i].Store(0)
 	}
 	t.additions.Store(0)
 }

@@ -38,64 +38,62 @@ func TestAWriteClonesOneSegmentAndSharesTheRest(t *testing.T) {
 		{"RM-C/swiss", NewSwiss},
 	} {
 		build := build
-		{
-			t.Run(build.name, func(t *testing.T) {
-				// One shard, so every write lands in the directory under test, and
-				// small segments, so there are many of them to share.
-				tbl := build.new(Config{Shards: 1, SegmentSize: 4})
+		t.Run(build.name, func(t *testing.T) {
+			// One shard, so every write lands in the directory under test, and
+			// small segments, so there are many of them to share.
+			tbl := build.new(Config{Shards: 1, SegmentSize: 4})
 
-				count := 64
-				for i := 0; i < count; i++ {
+			count := 64
+			for i := 0; i < count; i++ {
 
-					write(t, tbl, "key-"+strconv.Itoa(i), "original")
+				write(t, tbl, "key-"+strconv.Itoa(i), "original")
 
-				}
+			}
 
-				before := tbl.shards[0].dir.Load()
-				if len(before.segs) < 8 {
-					t.Fatalf("the directory holds %d segments, which is too few for this test to mean anything",
-						len(before.segs))
+			before := tbl.shards[0].dir.Load()
+			if len(before.segs) < 8 {
+				t.Fatalf("the directory holds %d segments, which is too few for this test to mean anything",
+					len(before.segs))
+			}
+			identities := make([]uintptr, len(before.segs))
+			for i, s := range before.segs {
+				identities[i] = segIdentity(s)
+				if identities[i] == 0 {
+					t.Fatal("a segment has no identity, so this test cannot tell sharing from copying")
 				}
-				identities := make([]uintptr, len(before.segs))
-				for i, s := range before.segs {
-					identities[i] = segIdentity(s)
-					if identities[i] == 0 {
-						t.Fatal("a segment has no identity, so this test cannot tell sharing from copying")
-					}
-				}
+			}
 
-				// Overwriting an existing key changes no counter, so the directory
-				// cannot double underneath the measurement.
-				write(t, tbl, "key-7", "replaced")
+			// Overwriting an existing key changes no counter, so the directory
+			// cannot double underneath the measurement.
+			write(t, tbl, "key-7", "replaced")
 
-				after := tbl.shards[0].dir.Load()
-				if len(after.segs) != len(before.segs) {
-					t.Fatalf("the directory changed size from %d to %d segments on an overwrite",
-						len(before.segs), len(after.segs))
-				}
-				if reflect.ValueOf(before.segs).Pointer() == reflect.ValueOf(after.segs).Pointer() {
-					t.Error("the write published the same directory array it read, so a reader holding the old generation could see it change")
-				}
+			after := tbl.shards[0].dir.Load()
+			if len(after.segs) != len(before.segs) {
+				t.Fatalf("the directory changed size from %d to %d segments on an overwrite",
+					len(before.segs), len(after.segs))
+			}
+			if reflect.ValueOf(before.segs).Pointer() == reflect.ValueOf(after.segs).Pointer() {
+				t.Error("the write published the same directory array it read, so a reader holding the old generation could see it change")
+			}
 
-				changed := 0
-				for i, s := range after.segs {
-					if segIdentity(s) != identities[i] {
-						changed++
-					}
+			changed := 0
+			for i, s := range after.segs {
+				if segIdentity(s) != identities[i] {
+					changed++
 				}
-				if changed != 1 {
-					t.Errorf("a one-key write replaced %d of %d segments, want exactly 1",
-						changed, len(after.segs))
-				}
+			}
+			if changed != 1 {
+				t.Errorf("a one-key write replaced %d of %d segments, want exactly 1",
+					changed, len(after.segs))
+			}
 
-				// The old generation must still read what it read, which is what
-				// sharing is only safe because of.
-				r, ok := before.segs[before.index(tbl.Hash("key-7"))].get(tbl.Hash("key-7"), "key-7")
-				if !ok || r.Val != "original" {
-					t.Errorf("the superseded generation now reads %q found=%v for the overwritten key", r.Val, ok)
-				}
-			})
-		}
+			// The old generation must still read what it read, which is what
+			// sharing is only safe because of.
+			r, ok := before.segs[before.index(tbl.Hash("key-7"))].get(tbl.Hash("key-7"), "key-7")
+			if !ok || r.Val != "original" {
+				t.Errorf("the superseded generation now reads %q found=%v for the overwritten key", r.Val, ok)
+			}
+		})
 	}
 }
 

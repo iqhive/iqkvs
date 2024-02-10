@@ -298,16 +298,13 @@ func New(cfg Config) *Table {
 		perShard = cfg.ExpectedEntries/shards + 1
 	}
 	for i := range t.shards {
-		i := i
-		{
-			// The overlay starts empty rather than sized to the limit: a write
-			// copies it into a map sized for the copy, so pre-sizing this one would
-			// hold memory for every shard of a store that is never written to.
-			f := make(frozenMap, perShard)
-			o := make(overlayMap)
-			t.shards[i].frozen.Store(&f)
-			t.shards[i].overlay.Store(&o)
-		}
+		// The overlay starts empty rather than sized to the limit: a write
+		// copies it into a map sized for the copy, so pre-sizing this one would
+		// hold memory for every shard of a store that is never written to.
+		f := make(frozenMap, perShard)
+		o := make(overlayMap)
+		t.shards[i].frozen.Store(&f)
+		t.shards[i].overlay.Store(&o)
 	}
 	return t
 }
@@ -525,15 +522,13 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	if !atomicBatch {
 		for i, k := range keys {
 			i := i
-			{
-				r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
-					return fn(i, cur, found)
-				})
-				if err != nil {
-					return results, err
-				}
-				results[i] = r
+			r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
+				return fn(i, cur, found)
+			})
+			if err != nil {
+				return results, err
 			}
+			results[i] = r
 		}
 		return results, nil
 	}
@@ -543,10 +538,7 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	// other needs.
 	order := t.lockOrder(hs)
 	for _, idx := range order {
-		idx := idx
-		{
-			t.shards[idx].mu.Lock()
-		}
+		t.shards[idx].mu.Lock()
 	}
 	defer func() {
 		items :=
@@ -630,46 +622,42 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	clones := make(map[*shard]overlayMap, len(order))
 	for _, p := range plan {
 		p := p
-		{
-			if p.action == engine.ActionNone || (p.action == engine.ActionDelete && !p.present) {
-				continue
-			}
-			if _, ok := clones[p.s]; !ok {
-				cur := *p.s.overlay.Load()
-				c := make(overlayMap, len(cur)+len(keys))
-				maps.Copy(c, cur)
-				clones[p.s] = c
-			}
+		if p.action == engine.ActionNone || (p.action == engine.ActionDelete && !p.present) {
+			continue
+		}
+		if _, ok := clones[p.s]; !ok {
+			cur := *p.s.overlay.Load()
+			c := make(overlayMap, len(cur)+len(keys))
+			maps.Copy(c, cur)
+			clones[p.s] = c
 		}
 	}
 
 	for i, p := range plan {
 		p := p
-		{
-			results[i] = engine.Result{Action: p.action, Prev: p.cur, PrevFound: p.found}
-			if p.action == engine.ActionNone || (p.action == engine.ActionDelete && !p.present) {
-				continue
+		results[i] = engine.Result{Action: p.action, Prev: p.cur, PrevFound: p.found}
+		if p.action == engine.ActionNone || (p.action == engine.ActionDelete && !p.present) {
+			continue
+		}
+		m := clones[p.s]
+		switch p.action {
+		case engine.ActionSet:
+			m[p.key] = slot{rec: p.next}
+			results[i].Next = p.next
+			if p.present {
+				p.s.bytes.Add(int64(len(p.next.Val)) - int64(len(p.held.Val)))
+			} else {
+				p.s.bytes.Add(int64(len(p.key)) + int64(len(p.next.Val)))
 			}
-			m := clones[p.s]
-			switch p.action {
-			case engine.ActionSet:
-				m[p.key] = slot{rec: p.next}
-				results[i].Next = p.next
-				if p.present {
-					p.s.bytes.Add(int64(len(p.next.Val)) - int64(len(p.held.Val)))
-				} else {
-					p.s.bytes.Add(int64(len(p.key)) + int64(len(p.next.Val)))
-				}
-				p.s.noteExpiryLocked(p.next.Exp)
-			case engine.ActionDelete:
-				if _, inFrozen := (*p.s.frozen.Load())[p.key]; inFrozen {
-					m[p.key] = slot{dead: true}
-				} else {
-					delete(m, p.key)
-				}
-				p.s.bytes.Add(-(int64(len(p.key)) + int64(len(p.held.Val))))
-			case engine.ActionNone:
+			p.s.noteExpiryLocked(p.next.Exp)
+		case engine.ActionDelete:
+			if _, inFrozen := (*p.s.frozen.Load())[p.key]; inFrozen {
+				m[p.key] = slot{dead: true}
+			} else {
+				delete(m, p.key)
 			}
+			p.s.bytes.Add(-(int64(len(p.key)) + int64(len(p.held.Val))))
+		case engine.ActionNone:
 		}
 	}
 
@@ -718,29 +706,26 @@ func (t *Table) lockOrder(hs []uint64) []int {
 // written since the previous merge would be missed.
 func (t *Table) Range(now int64, fn func(string, engine.Record) bool) {
 	for i := range t.shards {
-		i := i
-		{
-			overlay := *t.shards[i].overlay.Load()
-			frozen := *t.shards[i].frozen.Load()
+		overlay := *t.shards[i].overlay.Load()
+		frozen := *t.shards[i].frozen.Load()
 
-			for k, e := range overlay {
-				if e.dead || e.rec.Expired(now) {
-					continue
-				}
-				if !fn(k, e.rec) {
-					return
-				}
+		for k, e := range overlay {
+			if e.dead || e.rec.Expired(now) {
+				continue
 			}
-			for k, r := range frozen {
-				if _, shadowed := overlay[k]; shadowed {
-					continue
-				}
-				if r.Expired(now) {
-					continue
-				}
-				if !fn(k, r) {
-					return
-				}
+			if !fn(k, e.rec) {
+				return
+			}
+		}
+		for k, r := range frozen {
+			if _, shadowed := overlay[k]; shadowed {
+				continue
+			}
+			if r.Expired(now) {
+				continue
+			}
+			if !fn(k, r) {
+				return
 			}
 		}
 	}
@@ -756,23 +741,20 @@ func (t *Table) Range(now int64, fn func(string, engine.Record) bool) {
 func (t *Table) Len() int64 {
 	var n int64
 	for i := range t.shards {
-		i := i
-		{
-			overlay := *t.shards[i].overlay.Load()
-			frozen := *t.shards[i].frozen.Load()
+		overlay := *t.shards[i].overlay.Load()
+		frozen := *t.shards[i].frozen.Load()
 
-			n += int64(len(frozen))
-			for k, e := range overlay {
-				_, inFrozen := frozen[k]
-				// Both adjustments are conditioned on the frozen table, so a merge
-				// between the two loads costs nothing: the merged frozen table
-				// already reflects this overlay, and both conditions then fail.
-				switch {
-				case e.dead && inFrozen:
-					n--
-				case !e.dead && !inFrozen:
-					n++
-				}
+		n += int64(len(frozen))
+		for k, e := range overlay {
+			_, inFrozen := frozen[k]
+			// Both adjustments are conditioned on the frozen table, so a merge
+			// between the two loads costs nothing: the merged frozen table
+			// already reflects this overlay, and both conditions then fail.
+			switch {
+			case e.dead && inFrozen:
+				n--
+			case !e.dead && !inFrozen:
+				n++
 			}
 		}
 	}
@@ -783,10 +765,7 @@ func (t *Table) Len() int64 {
 func (t *Table) Bytes() int64 {
 	var n int64
 	for i := range t.shards {
-		i := i
-		{
-			n += t.shards[i].bytes.Load()
-		}
+		n += t.shards[i].bytes.Load()
 	}
 	return n
 }
@@ -801,18 +780,16 @@ func (t *Table) Bytes() int64 {
 func (t *Table) Clear() {
 	for i := range t.shards {
 		i := i
-		{
-			s := &t.shards[i]
-			s.mu.Lock()
-			f := make(frozenMap)
-			o := make(overlayMap)
-			s.frozen.Store(&f)
-			s.overlay.Store(&o)
-			s.bytes.Store(0)
-			s.minExp.Store(0)
-			s.publications.Add(1)
-			s.mu.Unlock()
-		}
+		s := &t.shards[i]
+		s.mu.Lock()
+		f := make(frozenMap)
+		o := make(overlayMap)
+		s.frozen.Store(&f)
+		s.overlay.Store(&o)
+		s.bytes.Store(0)
+		s.minExp.Store(0)
+		s.publications.Add(1)
+		s.mu.Unlock()
 	}
 }
 
@@ -973,14 +950,12 @@ func (t *Table) Stats(dst *iqkvs.Stats) {
 	)
 	for i := range t.shards {
 		i := i
-		{
-			s := &t.shards[i]
-			publications += s.publications.Load()
-			merges += s.merges.Load()
-			rebuildTotal += s.rebuildNanos.Load()
-			rebuildMax = max(rebuildMax, s.rebuildNanosMax.Load())
-			overlay += uint64(len(*s.overlay.Load()))
-		}
+		s := &t.shards[i]
+		publications += s.publications.Load()
+		merges += s.merges.Load()
+		rebuildTotal += s.rebuildNanos.Load()
+		rebuildMax = max(rebuildMax, s.rebuildNanosMax.Load())
+		overlay += uint64(len(*s.overlay.Load()))
 	}
 
 	dst.Publications = publications
@@ -1013,13 +988,10 @@ func (t *Table) Close() {}
 func (t *Table) Snapshot() engine.Snapshot {
 	views := make([]shardView, len(t.shards))
 	for i := range t.shards {
-		i := i
-		{
-			// The same order as every other reader, for the same reason: a merge
-			// that overtakes this loop must not be able to hide a key from it.
-			views[i].overlay = *t.shards[i].overlay.Load()
-			views[i].frozen = *t.shards[i].frozen.Load()
-		}
+		// The same order as every other reader, for the same reason: a merge
+		// that overtakes this loop must not be able to hide a key from it.
+		views[i].overlay = *t.shards[i].overlay.Load()
+		views[i].frozen = *t.shards[i].frozen.Load()
 	}
 	return &snapshot{views: views, shards: len(t.shards)}
 }

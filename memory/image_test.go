@@ -248,40 +248,38 @@ func TestACorruptImageLeavesTheStoreExactlyAsItWas(t *testing.T) {
 
 	for name, image := range cases {
 		image := image
-		{
-			t.Run(name, func(t *testing.T) {
-				target := newImageStore(t, imageConfig(clock))
-				if err := target.SetString(ctx, "existing", "original"); err != nil {
-					t.Fatal(err)
-				}
-				if err := target.SetTTL(ctx, "expiring", []byte("original"), time.Hour); err != nil {
-					t.Fatal(err)
-				}
-				before := contentsOf(t, target)
+		t.Run(name, func(t *testing.T) {
+			target := newImageStore(t, imageConfig(clock))
+			if err := target.SetString(ctx, "existing", "original"); err != nil {
+				t.Fatal(err)
+			}
+			if err := target.SetTTL(ctx, "expiring", []byte("original"), time.Hour); err != nil {
+				t.Fatal(err)
+			}
+			before := contentsOf(t, target)
 
-				err := target.LoadImage(ctx, bytes.NewReader(image))
-				if err == nil {
-					t.Fatal("a corrupt image was accepted")
-				}
-				if !errors.Is(err, iqkvs.ErrCorrupt) {
-					t.Errorf("a corrupt image reported %v, which is not ErrCorrupt", err)
-				}
-				opErr, ok := errutil.AsType[*iqkvs.OpError](err)
-				if !ok {
-					t.Fatalf("a corrupt image reported %T rather than an *iqkvs.OpError", err)
-				}
-				if opErr.Operation != iqkvs.OpLoadImage || opErr.Kind != iqkvs.KindCorrupt {
-					t.Errorf("a corrupt image reported operation %v kind %v", opErr.Operation, opErr.Kind)
-				}
+			err := target.LoadImage(ctx, bytes.NewReader(image))
+			if err == nil {
+				t.Fatal("a corrupt image was accepted")
+			}
+			if !errors.Is(err, iqkvs.ErrCorrupt) {
+				t.Errorf("a corrupt image reported %v, which is not ErrCorrupt", err)
+			}
+			opErr, ok := errutil.AsType[*iqkvs.OpError](err)
+			if !ok {
+				t.Fatalf("a corrupt image reported %T rather than an *iqkvs.OpError", err)
+			}
+			if opErr.Operation != iqkvs.OpLoadImage || opErr.Kind != iqkvs.KindCorrupt {
+				t.Errorf("a corrupt image reported operation %v kind %v", opErr.Operation, opErr.Kind)
+			}
 
-				if after := contentsOf(t, target); !maps.Equal(after, before) {
-					t.Errorf("a failed load changed the store from %d entries to %d", len(before), len(after))
-				}
-				if entries := target.Stats().Entries; entries != 2 {
-					t.Errorf("a failed load left %d entries in the table, not the 2 that were there", entries)
-				}
-			})
-		}
+			if after := contentsOf(t, target); !maps.Equal(after, before) {
+				t.Errorf("a failed load changed the store from %d entries to %d", len(before), len(after))
+			}
+			if entries := target.Stats().Entries; entries != 2 {
+				t.Errorf("a failed load left %d entries in the table, not the 2 that were there", entries)
+			}
+		})
 	}
 }
 

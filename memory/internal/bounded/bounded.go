@@ -210,14 +210,12 @@ func New(cfg Config) *Table {
 	over := maxEntries % int64(shards)
 	for i := range t.shards {
 		i := i
-		{
-			s := &t.shards[i]
-			s.capacity = base
-			if int64(i) < over {
-				s.capacity++
-			}
-			t.resetShard(s, cfg.ExpectedEntries/shards+1)
+		s := &t.shards[i]
+		s.capacity = base
+		if int64(i) < over {
+			s.capacity++
 		}
+		t.resetShard(s, cfg.ExpectedEntries/shards+1)
 	}
 	return t
 }
@@ -508,11 +506,9 @@ func (k *heldKeys) build(plan []planned) {
 	k.names = make(map[string]struct{}, len(plan))
 	for i := range plan {
 		i := i
-		{
-			p := &plan[i]
-			if p.phys && !p.superseded() && p.action != engine.ActionNone {
-				k.names[p.key] = struct{}{}
-			}
+		p := &plan[i]
+		if p.phys && !p.superseded() && p.action != engine.ActionNone {
+			k.names[p.key] = struct{}{}
 		}
 	}
 }
@@ -590,25 +586,20 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	if !atomicBatch {
 		for i, k := range keys {
 			i := i
-			{
-				r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
-					return fn(i, cur, found)
-				})
-				if err != nil {
-					return results, err
-				}
-				results[i] = r
+			r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
+				return fn(i, cur, found)
+			})
+			if err != nil {
+				return results, err
 			}
+			results[i] = r
 		}
 		return results, nil
 	}
 
 	order := t.lockOrder(hs)
 	for _, idx := range order {
-		idx := idx
-		{
-			t.shards[idx].mu.Lock()
-		}
+		t.shards[idx].mu.Lock()
 	}
 	defer func() {
 		items :=
@@ -725,23 +716,21 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	}
 	for i := range plan {
 		i := i
-		{
-			p := &plan[i]
-			if p.superseded() || p.action == engine.ActionNone {
-				continue
-			}
-			at, _ := slices.BinarySearch(order, ihash.Shard(hs[i], len(t.shards)))
-			switch {
-			case p.action == engine.ActionSet && !p.phys:
-				priced[at].gain++
-				plan[p.firstStep].class = classTakes
-			case p.action == engine.ActionDelete && p.phys:
-				priced[at].gain--
-				plan[p.firstStep].class = classFrees
-			}
-			if p.phys {
-				priced[at].resident |= uint64(1) << (hs[i] & 63)
-			}
+		p := &plan[i]
+		if p.superseded() || p.action == engine.ActionNone {
+			continue
+		}
+		at, _ := slices.BinarySearch(order, ihash.Shard(hs[i], len(t.shards)))
+		switch {
+		case p.action == engine.ActionSet && !p.phys:
+			priced[at].gain++
+			plan[p.firstStep].class = classTakes
+		case p.action == engine.ActionDelete && p.phys:
+			priced[at].gain--
+			plan[p.firstStep].class = classFrees
+		}
+		if p.phys {
+			priced[at].resident |= uint64(1) << (hs[i] & 63)
 		}
 	}
 
@@ -878,28 +867,26 @@ func (t *Table) lockOrder(hs []uint64) []int {
 func (t *Table) Range(now int64, fn func(string, engine.Record) bool) {
 	for i := range t.shards {
 		i := i
-		{
-			s := &t.shards[i]
-			s.mu.RLock()
-			// Collected under the lock and yielded outside it, so that a callback
-			// which touches the store cannot deadlock against the walk.
-			type kv struct {
-				k string
-				r engine.Record
+		s := &t.shards[i]
+		s.mu.RLock()
+		// Collected under the lock and yielded outside it, so that a callback
+		// which touches the store cannot deadlock against the walk.
+		type kv struct {
+			k string
+			r engine.Record
+		}
+		batch := make([]kv, 0, s.tbl.Len())
+		s.tbl.Range(func(k string, e entry) bool {
+			if !e.rec.Expired(now) {
+				batch = append(batch, kv{k, e.rec})
 			}
-			batch := make([]kv, 0, s.tbl.Len())
-			s.tbl.Range(func(k string, e entry) bool {
-				if !e.rec.Expired(now) {
-					batch = append(batch, kv{k, e.rec})
-				}
-				return true
-			})
-			s.mu.RUnlock()
+			return true
+		})
+		s.mu.RUnlock()
 
-			for _, e := range batch {
-				if !fn(e.k, e.r) {
-					return
-				}
+		for _, e := range batch {
+			if !fn(e.k, e.r) {
+				return
 			}
 		}
 	}
@@ -911,12 +898,10 @@ func (t *Table) Len() int64 {
 	var n int64
 	for i := range t.shards {
 		i := i
-		{
-			s := &t.shards[i]
-			s.mu.RLock()
-			n += int64(s.tbl.Len())
-			s.mu.RUnlock()
-		}
+		s := &t.shards[i]
+		s.mu.RLock()
+		n += int64(s.tbl.Len())
+		s.mu.RUnlock()
 	}
 	return n
 }
@@ -926,12 +911,10 @@ func (t *Table) Bytes() int64 {
 	var n int64
 	for i := range t.shards {
 		i := i
-		{
-			s := &t.shards[i]
-			s.mu.RLock()
-			n += s.bytes
-			s.mu.RUnlock()
-		}
+		s := &t.shards[i]
+		s.mu.RLock()
+		n += s.bytes
+		s.mu.RUnlock()
 	}
 	return n
 }
@@ -945,14 +928,12 @@ func (t *Table) Bytes() int64 {
 func (t *Table) Clear() {
 	for i := range t.shards {
 		i := i
-		{
-			s := &t.shards[i]
-			s.mu.Lock()
-			// Revisions carry on from where they were, because a revision that
-			// went backwards would let a stale compare-and-swap succeed.
-			t.resetShard(s, 0)
-			s.mu.Unlock()
-		}
+		s := &t.shards[i]
+		s.mu.Lock()
+		// Revisions carry on from where they were, because a revision that
+		// went backwards would let a stale compare-and-swap succeed.
+		t.resetShard(s, 0)
+		s.mu.Unlock()
 	}
 }
 
@@ -1066,15 +1047,13 @@ func (t *Table) Stats(dst *iqkvs.Stats) {
 	)
 	for i := range t.shards {
 		i := i
-		{
-			s := &t.shards[i]
-			evicted += s.evicted.Load()
-			rejected += s.rejected.Load()
-			contentions += s.contentions.Load()
-			s.mu.RLock()
-			index += s.tbl.IndexBytes()
-			s.mu.RUnlock()
-		}
+		s := &t.shards[i]
+		evicted += s.evicted.Load()
+		rejected += s.rejected.Load()
+		contentions += s.contentions.Load()
+		s.mu.RLock()
+		index += s.tbl.IndexBytes()
+		s.mu.RUnlock()
 	}
 	// Evicted and Rejected are the two numbers that say whether the bound is
 	// the right one: a store evicting steadily is too small for its key set, and

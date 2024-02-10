@@ -310,16 +310,14 @@ func TestConfigurationMistakesArePanics(t *testing.T) {
 	}
 	for name, cfg := range cases {
 		cfg := cfg
-		{
-			t.Run(name, func(t *testing.T) {
-				defer func() {
-					if recover() == nil {
-						t.Error("the constructor accepted a configuration that cannot work")
-					}
-				}()
-				memory.NewReadMostly(cfg)
-			})
-		}
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Error("the constructor accepted a configuration that cannot work")
+				}
+			}()
+			memory.NewReadMostly(cfg)
+		})
 	}
 
 	// And the same mistakes are available as errors for callers who prefer them.

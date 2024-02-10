@@ -418,61 +418,59 @@ func Run(t *testing.T, newTable Factory) {
 		// suite did not notice because it only wrote one key at a time.
 		for _, atomicBatch := range []bool{false, true} {
 			atomicBatch := atomicBatch
-			{
-				name := "BatchOverwrite"
-				if atomicBatch {
-					name = "AtomicBatchOverwrite"
-				}
-				t.Run(name, func(t *testing.T) {
-					e := newTable(t)
-					update(t, e, "k", 1, func(engine.Record, bool) (engine.Record, engine.Action, error) {
-						return engine.Record{Val: value, Exp: expiry}, engine.ActionSet, nil
-					})
-					wantLen, wantBytes := e.Len(), e.Bytes()
-
-					if _, err := e.UpdateMany([]uint64{e.Hash("k")}, []string{"k"}, expiry+1,
-						func(int, engine.Record, bool) (engine.Record, engine.Action, error) {
-							return engine.Record{Val: value}, engine.ActionSet, nil
-						}, atomicBatch); err != nil {
-						t.Fatal(err)
-					}
-
-					if got := e.Len(); got != wantLen {
-						t.Errorf("Len = %d after a batch overwrote an expired entry, want %d",
-							got, wantLen)
-					}
-					if got := e.Bytes(); got != wantBytes {
-						t.Errorf("Bytes = %d after a batch overwrote an expired entry of the same "+
-							"size, want %d: %d bytes were leaked", got, wantBytes, got-wantBytes)
-					}
-				})
-
-				deleteName := "BatchDelete"
-				if atomicBatch {
-					deleteName = "AtomicBatchDelete"
-				}
-				t.Run(deleteName, func(t *testing.T) {
-					e := newTable(t)
-					update(t, e, "k", 1, func(engine.Record, bool) (engine.Record, engine.Action, error) {
-						return engine.Record{Val: value, Exp: expiry}, engine.ActionSet, nil
-					})
-
-					if _, err := e.UpdateMany([]uint64{e.Hash("k")}, []string{"k"}, expiry+1,
-						func(int, engine.Record, bool) (engine.Record, engine.Action, error) {
-							return engine.Record{}, engine.ActionDelete, nil
-						}, atomicBatch); err != nil {
-						t.Fatal(err)
-					}
-
-					if got := e.Len(); got != 0 {
-						t.Errorf("Len = %d after a batch deleted an expired entry, want 0: "+
-							"the deletion was skipped because the entry looked absent", got)
-					}
-					if got := e.Bytes(); got != 0 {
-						t.Errorf("Bytes = %d after a batch deleted an expired entry, want 0", got)
-					}
-				})
+			name := "BatchOverwrite"
+			if atomicBatch {
+				name = "AtomicBatchOverwrite"
 			}
+			t.Run(name, func(t *testing.T) {
+				e := newTable(t)
+				update(t, e, "k", 1, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+					return engine.Record{Val: value, Exp: expiry}, engine.ActionSet, nil
+				})
+				wantLen, wantBytes := e.Len(), e.Bytes()
+
+				if _, err := e.UpdateMany([]uint64{e.Hash("k")}, []string{"k"}, expiry+1,
+					func(int, engine.Record, bool) (engine.Record, engine.Action, error) {
+						return engine.Record{Val: value}, engine.ActionSet, nil
+					}, atomicBatch); err != nil {
+					t.Fatal(err)
+				}
+
+				if got := e.Len(); got != wantLen {
+					t.Errorf("Len = %d after a batch overwrote an expired entry, want %d",
+						got, wantLen)
+				}
+				if got := e.Bytes(); got != wantBytes {
+					t.Errorf("Bytes = %d after a batch overwrote an expired entry of the same "+
+						"size, want %d: %d bytes were leaked", got, wantBytes, got-wantBytes)
+				}
+			})
+
+			deleteName := "BatchDelete"
+			if atomicBatch {
+				deleteName = "AtomicBatchDelete"
+			}
+			t.Run(deleteName, func(t *testing.T) {
+				e := newTable(t)
+				update(t, e, "k", 1, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+					return engine.Record{Val: value, Exp: expiry}, engine.ActionSet, nil
+				})
+
+				if _, err := e.UpdateMany([]uint64{e.Hash("k")}, []string{"k"}, expiry+1,
+					func(int, engine.Record, bool) (engine.Record, engine.Action, error) {
+						return engine.Record{}, engine.ActionDelete, nil
+					}, atomicBatch); err != nil {
+					t.Fatal(err)
+				}
+
+				if got := e.Len(); got != 0 {
+					t.Errorf("Len = %d after a batch deleted an expired entry, want 0: "+
+						"the deletion was skipped because the entry looked absent", got)
+				}
+				if got := e.Bytes(); got != 0 {
+					t.Errorf("Bytes = %d after a batch deleted an expired entry, want 0", got)
+				}
+			})
 		}
 	})
 

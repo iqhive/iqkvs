@@ -177,33 +177,31 @@ func TestARequestRacingCloseDoesNotKeepItsConnection(t *testing.T) {
 		proto int
 	}{{"HTTP1", false, 1}, {"HTTP2", true, 2}} {
 		tc := tc
-		{
-			t.Run(tc.name, func(t *testing.T) {
-				handler, release := held(t)
-				srv, open := serve(t, handler, tc.h2)
-				t.Cleanup(release)
-				owned := ownedhttp.New(base(srv))
-				client := &http.Client{Transport: owned}
+		t.Run(tc.name, func(t *testing.T) {
+			handler, release := held(t)
+			srv, open := serve(t, handler, tc.h2)
+			t.Cleanup(release)
+			owned := ownedhttp.New(base(srv))
+			client := &http.Client{Transport: owned}
 
-				var wg sync.WaitGroup
-				var proto int
-				wg.Add(1)
-				go func() { defer wg.Done(); proto = get(t, client, srv.URL+"/held") }()
-				if !settles(open, 1) {
-					t.Fatal("the request never reached the server")
-				}
-				owned.Close()
-				release()
-				wg.Wait()
+			var wg sync.WaitGroup
+			var proto int
+			wg.Add(1)
+			go func() { defer wg.Done(); proto = get(t, client, srv.URL+"/held") }()
+			if !settles(open, 1) {
+				t.Fatal("the request never reached the server")
+			}
+			owned.Close()
+			release()
+			wg.Wait()
 
-				if proto != tc.proto {
-					t.Fatalf("the request was answered over HTTP/%d, and this case is HTTP/%d", proto, tc.proto)
-				}
-				if !settles(open, 0) {
-					t.Errorf("the request that raced Close left %d connections open", open.Load())
-				}
-			})
-		}
+			if proto != tc.proto {
+				t.Fatalf("the request was answered over HTTP/%d, and this case is HTTP/%d", proto, tc.proto)
+			}
+			if !settles(open, 0) {
+				t.Errorf("the request that raced Close left %d connections open", open.Load())
+			}
+		})
 	}
 }
 
@@ -226,66 +224,64 @@ func TestACancelledRequestDoesNotKeepItsConnectionPastClose(t *testing.T) {
 		{"HTTP2/CancelThenClose", true, 2, false},
 	} {
 		tc := tc
-		{
-			t.Run(tc.name, func(t *testing.T) {
-				handler, release := held(t)
-				arrived := make(chan struct{}, 1)
-				srv, open := serve(t, func(w http.ResponseWriter, r *http.Request) {
-					if r.URL.Path == "/held" {
-						arrived <- struct{}{}
-					}
-					handler(w, r)
-				}, tc.h2)
-				t.Cleanup(release)
-				owned := ownedhttp.New(base(srv))
-				client := &http.Client{Transport: owned}
+		t.Run(tc.name, func(t *testing.T) {
+			handler, release := held(t)
+			arrived := make(chan struct{}, 1)
+			srv, open := serve(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/held" {
+					arrived <- struct{}{}
+				}
+				handler(w, r)
+			}, tc.h2)
+			t.Cleanup(release)
+			owned := ownedhttp.New(base(srv))
+			client := &http.Client{Transport: owned}
 
-				// One request first, so that the held one goes on a connection the
-				// pool already has and the protocol is known.
-				if proto := get(t, client, srv.URL); proto != tc.proto {
-					t.Fatalf("the request was answered over HTTP/%d, and this case is HTTP/%d", proto, tc.proto)
+			// One request first, so that the held one goes on a connection the
+			// pool already has and the protocol is known.
+			if proto := get(t, client, srv.URL); proto != tc.proto {
+				t.Fatalf("the request was answered over HTTP/%d, and this case is HTTP/%d", proto, tc.proto)
+			}
+			ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
+			defer cancel()
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/held", http.NoBody)
+			if err != nil {
+				t.Fatal(err)
+			}
+			errc := make(chan error, 1)
+			go func() {
+				resp, err := client.Do(req)
+				if err == nil {
+					_ = resp.Body.Close()
 				}
-				ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
-				defer cancel()
-				req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/held", http.NoBody)
-				if err != nil {
-					t.Fatal(err)
-				}
-				errc := make(chan error, 1)
-				go func() {
-					resp, err := client.Do(req)
-					if err == nil {
-						_ = resp.Body.Close()
-					}
-					errc <- err
-				}()
-				select {
-				case <-arrived:
-				case err := <-errc:
-					t.Fatalf("the held request returned before it reached the handler: %v", err)
-				case <-time.After(5 * time.Second):
-					t.Fatal("the held request never reached the handler")
-				}
-				if got := open.Load(); got != 1 {
-					t.Fatalf("a finished request and a held one have %d connections open, not one", got)
-				}
-				if tc.closeFirst {
-					owned.Close()
-				}
-				cancel()
-				if err := <-errc; !errors.Is(err, context.Canceled) {
-					t.Fatalf("the cancelled request returned %v, not context.Canceled", err)
-				}
-				// In the other order Close comes only now, once the request has
-				// returned and no longer counts as in flight.
-				if !tc.closeFirst {
-					owned.Close()
-				}
-				if !settles(open, 0) {
-					t.Errorf("with the transport closed and the cancelled request returned, %d connections were still open", open.Load())
-				}
-			})
-		}
+				errc <- err
+			}()
+			select {
+			case <-arrived:
+			case err := <-errc:
+				t.Fatalf("the held request returned before it reached the handler: %v", err)
+			case <-time.After(5 * time.Second):
+				t.Fatal("the held request never reached the handler")
+			}
+			if got := open.Load(); got != 1 {
+				t.Fatalf("a finished request and a held one have %d connections open, not one", got)
+			}
+			if tc.closeFirst {
+				owned.Close()
+			}
+			cancel()
+			if err := <-errc; !errors.Is(err, context.Canceled) {
+				t.Fatalf("the cancelled request returned %v, not context.Canceled", err)
+			}
+			// In the other order Close comes only now, once the request has
+			// returned and no longer counts as in flight.
+			if !tc.closeFirst {
+				owned.Close()
+			}
+			if !settles(open, 0) {
+				t.Errorf("with the transport closed and the cancelled request returned, %d connections were still open", open.Load())
+			}
+		})
 	}
 }
 

@@ -197,15 +197,13 @@ func (t *table) sum() totals {
 	var out totals
 	for i := range t.stripes {
 		i := i
-		{
-			s := &t.stripes[i]
-			out.hits += s.hits.Load()
-			out.misses += s.misses.Load()
-			out.writes += s.writes.Load()
-			out.deletes += s.deletes.Load()
-			out.expires += s.expires.Load()
-			out.evicts += s.evicts.Load()
-		}
+		s := &t.stripes[i]
+		out.hits += s.hits.Load()
+		out.misses += s.misses.Load()
+		out.writes += s.writes.Load()
+		out.deletes += s.deletes.Load()
+		out.expires += s.expires.Load()
+		out.evicts += s.evicts.Load()
 	}
 	return out
 }

@@ -231,14 +231,12 @@ func (h *watchHub) close() {
 
 	for _, s := range subs {
 		s := s
-		{
-			s.mu.Lock()
-			if !s.closed {
-				s.closed = true
-				close(s.closeCh)
-			}
-			s.mu.Unlock()
+		s.mu.Lock()
+		if !s.closed {
+			s.closed = true
+			close(s.closeCh)
 		}
+		s.mu.Unlock()
 	}
 }
 

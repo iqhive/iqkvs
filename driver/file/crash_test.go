@@ -74,64 +74,62 @@ func TestCrashAndReopen(t *testing.T) {
 	}
 	for _, syncing := range []bool{true, false} {
 		syncing := syncing
-		{
-			t.Run(fmt.Sprintf("sync=%v", syncing), func(t *testing.T) {
-				dir := t.TempDir()
-				killChild(t, dir, syncing)
+		t.Run(fmt.Sprintf("sync=%v", syncing), func(t *testing.T) {
+			dir := t.TempDir()
+			killChild(t, dir, syncing)
 
-				// The lock was held by a process that no longer exists, so
-				// reopening must work without any intervention.
-				s, err := file.Open(testutil.CleanupContext(t), file.Config{Dir: dir})
-				if err != nil {
-					t.Fatalf("reopening after a kill: %v", err)
-				}
-				defer s.Close()
+			// The lock was held by a process that no longer exists, so
+			// reopening must work without any intervention.
+			s, err := file.Open(testutil.CleanupContext(t), file.Config{Dir: dir})
+			if err != nil {
+				t.Fatalf("reopening after a kill: %v", err)
+			}
+			defer s.Close()
 
-				value, found, err := s.Get(testutil.CleanupContext(t), "stable")
-				if err != nil {
-					t.Fatalf("the key written before the kill is unreadable: %v", err)
-				}
-				if !found || string(value) != "the value that never changes" {
-					t.Errorf("stable = %q, %v", value, found)
-				}
+			value, found, err := s.Get(testutil.CleanupContext(t), "stable")
+			if err != nil {
+				t.Fatalf("the key written before the kill is unreadable: %v", err)
+			}
+			if !found || string(value) != "the value that never changes" {
+				t.Errorf("stable = %q, %v", value, found)
+			}
 
-				// The interrupted key is either wholly there or wholly absent, and
-				// if it is there it decodes: a half-written value would fail the
-				// checksum.
-				churning, found, err := s.Get(testutil.CleanupContext(t), "churning")
-				if err != nil {
-					t.Errorf("the interrupted key is neither absent nor complete: %v", err)
-				}
-				if found && len(churning) < 1<<16 {
-					t.Errorf("the interrupted key is %d bytes; a partial write survived", len(churning))
-				}
+			// The interrupted key is either wholly there or wholly absent, and
+			// if it is there it decodes: a half-written value would fail the
+			// checksum.
+			churning, found, err := s.Get(testutil.CleanupContext(t), "churning")
+			if err != nil {
+				t.Errorf("the interrupted key is neither absent nor complete: %v", err)
+			}
+			if found && len(churning) < 1<<16 {
+				t.Errorf("the interrupted key is %d bytes; a partial write survived", len(churning))
+			}
 
-				// Nothing in the directory is unreadable, which is the same claim
-				// made over the whole store rather than two keys.
-				n := 0
+			// Nothing in the directory is unreadable, which is the same claim
+			// made over the whole store rather than two keys.
+			n := 0
 
-				advance, finish := sequtil.Pull2(s.Scan(testutil.CleanupContext(t), iqkvs.ScanOptions{Unbounded: true, Values: true}))
-				defer finish()
-				for {
-					_, nextValue, available := advance()
-					if !available {
-						break
+			advance, finish := sequtil.Pull2(s.Scan(testutil.CleanupContext(t), iqkvs.ScanOptions{Unbounded: true, Values: true}))
+			defer finish()
+			for {
+				_, nextValue, available := advance()
+				if !available {
+					break
+				}
+				err := nextValue
+				{
+					if err != nil {
+						t.Fatalf("a file left by the kill does not decode: %v", err)
 					}
-					err := nextValue
-					{
-						if err != nil {
-							t.Fatalf("a file left by the kill does not decode: %v", err)
-						}
-						n++
-					}
+					n++
 				}
-				finish()
+			}
+			finish()
 
-				if n < 2 {
-					t.Errorf("the reopened store holds %d entries, want at least the two written", n)
-				}
-			})
-		}
+			if n < 2 {
+				t.Errorf("the reopened store holds %d entries, want at least the two written", n)
+			}
+		})
 	}
 }
 

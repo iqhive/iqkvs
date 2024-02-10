@@ -12,14 +12,12 @@ import (
 func migrating(e *Table) bool {
 	for i := range e.shards {
 		i := i
-		{
-			s := &e.shards[i]
-			s.mu.RLock()
-			open := s.old != nil
-			s.mu.RUnlock()
-			if open {
-				return true
-			}
+		s := &e.shards[i]
+		s.mu.RLock()
+		open := s.old != nil
+		s.mu.RUnlock()
+		if open {
+			return true
 		}
 	}
 	return false
@@ -43,13 +41,11 @@ func inDrainedTable(e *Table, key string) bool {
 func counters(e *Table) (resizes, rebuilds uint64) {
 	for i := range e.shards {
 		i := i
-		{
-			s := &e.shards[i]
-			s.mu.RLock()
-			resizes += s.resizes
-			rebuilds += s.rebuilds
-			s.mu.RUnlock()
-		}
+		s := &e.shards[i]
+		s.mu.RLock()
+		resizes += s.resizes
+		rebuilds += s.rebuilds
+		s.mu.RUnlock()
 	}
 	return resizes, rebuilds
 }
@@ -92,37 +88,35 @@ func slowlyResizing(kind ResizeStrategy) *Table {
 func TestRangeDuringAMigrationYieldsEveryKeyExactlyOnce(t *testing.T) {
 	for _, kind := range []ResizeStrategy{Incremental, Cooperative} {
 		kind := kind
-		{
-			t.Run(strategyName(kind), func(t *testing.T) {
-				e := slowlyResizing(kind)
-				keys := fill(t, e, "k", 40)
-				if !migrating(e) {
-					t.Fatal("the table finished the migration, so this case tests nothing")
-				}
+		t.Run(strategyName(kind), func(t *testing.T) {
+			e := slowlyResizing(kind)
+			keys := fill(t, e, "k", 40)
+			if !migrating(e) {
+				t.Fatal("the table finished the migration, so this case tests nothing")
+			}
 
-				seen := make(map[string]int)
-				e.Range(0, func(k string, _ engine.Record) bool {
-					seen[k]++
-					return true
-				})
-
-				for _, k := range keys {
-					switch seen[k] {
-					case 0:
-						t.Errorf("%q was invisible to Range while the shard was migrating", k)
-					case 1:
-					default:
-						t.Errorf("%q was yielded %d times: it is in both tables at once", k, seen[k])
-					}
-				}
-				if len(seen) != len(keys) {
-					t.Errorf("Range yielded %d distinct keys, want %d", len(seen), len(keys))
-				}
-				if got := e.Len(); got != int64(len(keys)) {
-					t.Errorf("Len is %d during a migration, want %d: the two tables are counted wrongly", got, len(keys))
-				}
+			seen := make(map[string]int)
+			e.Range(0, func(k string, _ engine.Record) bool {
+				seen[k]++
+				return true
 			})
-		}
+
+			for _, k := range keys {
+				switch seen[k] {
+				case 0:
+					t.Errorf("%q was invisible to Range while the shard was migrating", k)
+				case 1:
+				default:
+					t.Errorf("%q was yielded %d times: it is in both tables at once", k, seen[k])
+				}
+			}
+			if len(seen) != len(keys) {
+				t.Errorf("Range yielded %d distinct keys, want %d", len(seen), len(keys))
+			}
+			if got := e.Len(); got != int64(len(keys)) {
+				t.Errorf("Len is %d during a migration, want %d: the two tables are counted wrongly", got, len(keys))
+			}
+		})
 	}
 }
 
@@ -133,44 +127,42 @@ func TestRangeDuringAMigrationYieldsEveryKeyExactlyOnce(t *testing.T) {
 func TestAWriteIsNotUndoneByTheMigrationThatFollowsIt(t *testing.T) {
 	for _, kind := range []ResizeStrategy{Incremental, Cooperative} {
 		kind := kind
-		{
-			t.Run(strategyName(kind), func(t *testing.T) {
-				e := slowlyResizing(kind)
-				keys := fill(t, e, "k", 40)
+		t.Run(strategyName(kind), func(t *testing.T) {
+			e := slowlyResizing(kind)
+			keys := fill(t, e, "k", 40)
 
-				var waiting []string
-				for _, k := range keys {
-					if inDrainedTable(e, k) {
-						waiting = append(waiting, k)
-					}
+			var waiting []string
+			for _, k := range keys {
+				if inDrainedTable(e, k) {
+					waiting = append(waiting, k)
 				}
-				if len(waiting) == 0 {
-					t.Fatal("nothing was waiting to be migrated, so this case tests nothing")
-				}
+			}
+			if len(waiting) == 0 {
+				t.Fatal("nothing was waiting to be migrated, so this case tests nothing")
+			}
 
-				for _, k := range waiting {
-					write(t, e, k, "rewritten")
+			for _, k := range waiting {
+				write(t, e, k, "rewritten")
+			}
+			// Finish the migration, which is where a stale copy would surface.
+			for i := 0; migrating(e); i++ {
+				if i > 100000 {
+					t.Fatal("the migration never finished, so the stale copy was never given its chance")
 				}
-				// Finish the migration, which is where a stale copy would surface.
-				for i := 0; migrating(e); i++ {
-					if i > 100000 {
-						t.Fatal("the migration never finished, so the stale copy was never given its chance")
-					}
-					write(t, e, "filler"+strconv.Itoa(i), "v")
-				}
+				write(t, e, "filler"+strconv.Itoa(i), "v")
+			}
 
-				for _, k := range waiting {
-					r, ok := e.Get(e.Hash(k), k, 0)
-					if !ok {
-						t.Errorf("%q vanished", k)
-						continue
-					}
-					if r.Val != "rewritten" {
-						t.Errorf("%q reads back as %q: the migration restored the value the write replaced", k, r.Val)
-					}
+			for _, k := range waiting {
+				r, ok := e.Get(e.Hash(k), k, 0)
+				if !ok {
+					t.Errorf("%q vanished", k)
+					continue
 				}
-			})
-		}
+				if r.Val != "rewritten" {
+					t.Errorf("%q reads back as %q: the migration restored the value the write replaced", k, r.Val)
+				}
+			}
+		})
 	}
 }
 
@@ -231,39 +223,37 @@ func TestOnlyCooperativeReadersFinishTheMigration(t *testing.T) {
 		{Incremental, true},
 	} {
 		c := c
-		{
-			t.Run(strategyName(c.kind), func(t *testing.T) {
-				e := slowlyResizing(c.kind)
-				keys := fill(t, e, "k", 64)
-				if !migrating(e) {
-					t.Fatal("no migration is in flight, so this case tests nothing")
-				}
+		t.Run(strategyName(c.kind), func(t *testing.T) {
+			e := slowlyResizing(c.kind)
+			keys := fill(t, e, "k", 64)
+			if !migrating(e) {
+				t.Fatal("no migration is in flight, so this case tests nothing")
+			}
 
-				// Reads only. Nothing here takes a write path of its own.
+			// Reads only. Nothing here takes a write path of its own.
 
-				for remaining := 8; remaining > 0; remaining-- {
+			for remaining := 8; remaining > 0; remaining-- {
 
-					for _, k := range keys {
-						if _, ok := e.Get(e.Hash(k), k, 0); !ok {
-							t.Fatalf("%q was invisible during the migration", k)
-						}
-					}
-
-				}
-
-				if got := migrating(e); got != c.expect {
-					if c.expect {
-						t.Error("reads finished the migration under Incremental, where a read is supposed to change nothing")
-					} else {
-						t.Error("reads did not finish the migration under Cooperative, which is the only thing it costs a write lock for")
+				for _, k := range keys {
+					if _, ok := e.Get(e.Hash(k), k, 0); !ok {
+						t.Fatalf("%q was invisible during the migration", k)
 					}
 				}
-				// Whatever the readers did, the data is intact.
-				if got := e.Len(); got != int64(len(keys)) {
-					t.Errorf("Len is %d after the reads, want %d", got, len(keys))
+
+			}
+
+			if got := migrating(e); got != c.expect {
+				if c.expect {
+					t.Error("reads finished the migration under Incremental, where a read is supposed to change nothing")
+				} else {
+					t.Error("reads did not finish the migration under Cooperative, which is the only thing it costs a write lock for")
 				}
-			})
-		}
+			}
+			// Whatever the readers did, the data is intact.
+			if got := e.Len(); got != int64(len(keys)) {
+				t.Errorf("Len is %d after the reads, want %d", got, len(keys))
+			}
+		})
 	}
 }
 
@@ -275,50 +265,48 @@ func TestOnlyCooperativeReadersFinishTheMigration(t *testing.T) {
 func TestOwnedGrowthIsNeverPreemptedByTheTable(t *testing.T) {
 	for _, kind := range []ResizeStrategy{Incremental, Cooperative, Fixed} {
 		kind := kind
-		{
-			t.Run(strategyName(kind), func(t *testing.T) {
-				// The owning strategies start far too small on purpose, so that
-				// the run is a few dozen resizes rather than none; Fixed is sized
-				// for the whole run, because refusing writes is what it does
-				// otherwise.
-				expected := 1
-				if kind == Fixed {
-					expected = 4096
-				}
-				e := New(Config{Shards: 1, Resize: kind, ExpectedEntries: expected, MigrationBudget: 2})
-				n := 4000
-				if kind == Fixed {
-					n = int(e.Traits().MaxEntries)
-				}
+		t.Run(strategyName(kind), func(t *testing.T) {
+			// The owning strategies start far too small on purpose, so that
+			// the run is a few dozen resizes rather than none; Fixed is sized
+			// for the whole run, because refusing writes is what it does
+			// otherwise.
+			expected := 1
+			if kind == Fixed {
+				expected = 4096
+			}
+			e := New(Config{Shards: 1, Resize: kind, ExpectedEntries: expected, MigrationBudget: 2})
+			n := 4000
+			if kind == Fixed {
+				n = int(e.Traits().MaxEntries)
+			}
 
-				count3 := n
-				for i := 0; i < count3; i++ {
+			count3 := n
+			for i := 0; i < count3; i++ {
 
-					write(t, e, "k"+strconv.Itoa(i), "v")
+				write(t, e, "k"+strconv.Itoa(i), "v")
 
-				}
+			}
 
-				resizes, rebuilds := counters(e)
-				if rebuilds != 0 {
-					t.Errorf("the table grew itself %d time(s) under a strategy that owns its growth: "+
-						"the load bound is wrong and a migration can be rebuilt out from under", rebuilds)
+			resizes, rebuilds := counters(e)
+			if rebuilds != 0 {
+				t.Errorf("the table grew itself %d time(s) under a strategy that owns its growth: "+
+					"the load bound is wrong and a migration can be rebuilt out from under", rebuilds)
+			}
+			switch kind {
+			case Fixed:
+				if resizes != 0 {
+					t.Errorf("a fixed table resized %d time(s)", resizes)
 				}
-				switch kind {
-				case Fixed:
-					if resizes != 0 {
-						t.Errorf("a fixed table resized %d time(s)", resizes)
-					}
-				case Incremental, Cooperative:
-					if resizes == 0 {
-						t.Error("no resize happened, so nothing about the bound was exercised")
-					}
-				case StopTheShard:
+			case Incremental, Cooperative:
+				if resizes == 0 {
+					t.Error("no resize happened, so nothing about the bound was exercised")
 				}
-				if got := e.Len(); got != int64(n) {
-					t.Errorf("Len is %d, want %d", got, n)
-				}
-			})
-		}
+			case StopTheShard:
+			}
+			if got := e.Len(); got != int64(n) {
+				t.Errorf("Len is %d, want %d", got, n)
+			}
+		})
 	}
 }
 

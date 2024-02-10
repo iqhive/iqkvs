@@ -3,7 +3,7 @@ package iqkvs
 import (
 	"context"
 	"errors"
-	"math/rand"
+	"math/rand/v2"
 	"time"
 )
 
@@ -149,9 +149,7 @@ func Update(ctx context.Context, store Store, key string, fn func(current []byte
 		attempts = DefaultTxnMaxAttempts
 	}
 
-	count := attempts
-	for attempt := 0; attempt < count; attempt++ {
-
+	for attempt := range attempts {
 		vv, found, err := vr.GetVersioned(ctx, key)
 		if err != nil {
 			return err
@@ -178,7 +176,6 @@ func Update(ctx context.Context, store Store, key string, fn func(current []byte
 		if err := sleepWithJitter(ctx, attempt); err != nil {
 			return err
 		}
-
 	}
 
 	return &OpError{
@@ -198,7 +195,7 @@ var ErrSkipUpdate = errors.New("iqkvs: update skipped")
 // number, and returns early if the context ends.
 func sleepWithJitter(ctx context.Context, attempt int) error {
 	base := time.Duration(1<<min(attempt, 10)) * 50 * time.Microsecond
-	delay := base/2 + time.Duration(rand.Int63n(int64(base/2)+1))
+	delay := base/2 + time.Duration(rand.Int64N(int64(base/2)+1))
 
 	timer := time.NewTimer(delay)
 	defer timer.Stop()
@@ -229,10 +226,7 @@ func ValidatePortableKey(key string) error {
 		return wrapf(ErrKeyTooLarge, "the key is "+itoa(uint64(len(key)))+" bytes; the portable limit is "+
 			itoa(MaxPortableKeyBytes))
 	}
-
-	count2 := len(key)
-	for i := 0; i < count2; i++ {
-
+	for i := range len(key) {
 		c := key[i]
 		switch {
 		case c <= 0x20:
@@ -253,9 +247,7 @@ func ValidatePortableKey(key string) error {
 		case c == 0x7f:
 			return wrapf(ErrInvalidKey, "the key contains a delete character at byte "+itoa(uint64(i)))
 		}
-
 	}
-
 	return nil
 }
 

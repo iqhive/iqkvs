@@ -91,20 +91,18 @@ func TestEncodingIntoASufficientBufferDoesNotAllocate(t *testing.T) {
 	}
 	for name, encode := range cases {
 		encode := encode
-		{
-			t.Run(name, func(t *testing.T) {
-				buf := make([]byte, 0, 128)
-				if n := testing.AllocsPerRun(100, func() {
-					var err error
-					sink, err = encode(buf[:0])
-					if err != nil {
-						t.Fatal(err)
-					}
-				}); n != 0 {
-					t.Errorf("encoding into a sufficient buffer allocated %.1f times", n)
+		t.Run(name, func(t *testing.T) {
+			buf := make([]byte, 0, 128)
+			if n := testing.AllocsPerRun(100, func() {
+				var err error
+				sink, err = encode(buf[:0])
+				if err != nil {
+					t.Fatal(err)
 				}
-			})
-		}
+			}); n != 0 {
+				t.Errorf("encoding into a sufficient buffer allocated %.1f times", n)
+			}
+		})
 	}
 }
 
@@ -132,19 +130,17 @@ func TestDecodingGarbageFailsCleanly(t *testing.T) {
 
 	for name, decode := range decoders {
 		decode := decode
-		{
-			t.Run(name, func(t *testing.T) {
-				for _, g := range garbage {
-					err := decode(g)
-					if err == nil {
-						continue // a valid encoding of something is fine
-					}
-					if !errors.Is(err, iqkvs.ErrCorrupt) {
-						t.Errorf("decoding %q failed with %v, which does not wrap ErrCorrupt", g, err)
-					}
+		t.Run(name, func(t *testing.T) {
+			for _, g := range garbage {
+				err := decode(g)
+				if err == nil {
+					continue // a valid encoding of something is fine
 				}
-			})
-		}
+				if !errors.Is(err, iqkvs.ErrCorrupt) {
+					t.Errorf("decoding %q failed with %v, which does not wrap ErrCorrupt", g, err)
+				}
+			}
+		})
 	}
 }
 
@@ -376,14 +372,12 @@ func FuzzCodecsNeverPanic(f *testing.F) {
 			{"Envelope", func(b []byte) error { _, err := codec.Envelope(codec.String(), 1, nil).Decode(b); return err }},
 		} {
 			d := d
-			{
-				var err error
-				if grew, over := overBound(bound, func() { err = d.decode(data) }); over {
-					t.Fatalf("decoding %d bytes as %s allocated %d bytes, over the bound of %d", len(data), d.name, grew, bound)
-				}
-				if err != nil && !errors.Is(err, iqkvs.ErrCorrupt) {
-					t.Fatalf("%s failed with %v, which does not wrap ErrCorrupt", d.name, err)
-				}
+			var err error
+			if grew, over := overBound(bound, func() { err = d.decode(data) }); over {
+				t.Fatalf("decoding %d bytes as %s allocated %d bytes, over the bound of %d", len(data), d.name, grew, bound)
+			}
+			if err != nil && !errors.Is(err, iqkvs.ErrCorrupt) {
+				t.Fatalf("%s failed with %v, which does not wrap ErrCorrupt", d.name, err)
 			}
 		}
 	})

@@ -36,13 +36,11 @@ func TestSingleShardTable(t *testing.T) {
 func TestTableAtBothEndsOfThePageSizeRange(t *testing.T) {
 	for _, size := range []int{pages.MinPageSize, pages.MaxPageSize} {
 		size := size
-		{
-			t.Run(strconv.Itoa(size), func(t *testing.T) {
-				enginetest.Run(t, func(t *testing.T) engine.Engine {
-					return rmk.New(rmk.Config{Shards: 2, PageSize: size})
-				})
+		t.Run(strconv.Itoa(size), func(t *testing.T) {
+			enginetest.Run(t, func(t *testing.T) engine.Engine {
+				return rmk.New(rmk.Config{Shards: 2, PageSize: size})
 			})
-		}
+		})
 	}
 }
 

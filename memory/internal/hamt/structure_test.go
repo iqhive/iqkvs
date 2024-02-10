@@ -271,70 +271,68 @@ func TestDeletionLeavesNoEmptyOrUndersizedNodes(t *testing.T) {
 		{"narrow", narrowHasher{keep: 8}},
 	} {
 		h := h
-		{
-			t.Run(h.name, func(t *testing.T) {
-				cfg := Config{}
-				if h.hasher != nil {
-					cfg.Hasher = narrowHasher{keep: 8}
+		t.Run(h.name, func(t *testing.T) {
+			cfg := Config{}
+			if h.hasher != nil {
+				cfg.Hasher = narrowHasher{keep: 8}
+			}
+			tbl := New(cfg)
+
+			const n = 2000
+
+			count3 := n
+			for i := 0; i < count3; i++ {
+
+				setKey(t, tbl, "key"+strconv.Itoa(i), "v")
+
+			}
+
+			checkTree(t, tbl)
+
+			count4 := n
+			for i := 0; i < count4; i++ {
+
+				if i%3 == 0 {
+					continue
 				}
-				tbl := New(cfg)
+				deleteKey(t, tbl, "key"+strconv.Itoa(i))
 
-				const n = 2000
+			}
 
-				count3 := n
-				for i := 0; i < count3; i++ {
+			left := checkTree(t, tbl)
 
-					setKey(t, tbl, "key"+strconv.Itoa(i), "v")
+			count5 := n
+			for i := 0; i < count5; i++ {
 
+				key := "key" + strconv.Itoa(i)
+				_, ok := left[key]
+				if want := i%3 == 0; ok != want {
+					t.Fatalf("%q reachable=%v, want %v", key, ok, want)
 				}
 
-				checkTree(t, tbl)
+			}
 
-				count4 := n
-				for i := 0; i < count4; i++ {
+			count6 := n
+			for i := 0; i < count6; i++ {
 
-					if i%3 == 0 {
-						continue
-					}
+				if i%3 == 0 {
 					deleteKey(t, tbl, "key"+strconv.Itoa(i))
-
 				}
 
-				left := checkTree(t, tbl)
+			}
 
-				count5 := n
-				for i := 0; i < count5; i++ {
-
-					key := "key" + strconv.Itoa(i)
-					_, ok := left[key]
-					if want := i%3 == 0; ok != want {
-						t.Fatalf("%q reachable=%v, want %v", key, ok, want)
-					}
-
-				}
-
-				count6 := n
-				for i := 0; i < count6; i++ {
-
-					if i%3 == 0 {
-						deleteKey(t, tbl, "key"+strconv.Itoa(i))
-					}
-
-				}
-
-				if got := checkTree(t, tbl); len(got) != 0 {
-					t.Fatalf("%d entries survived deleting everything", len(got))
-				}
-				nodes := map[*node]bool{}
-				countNodes(tbl.published.Load().root, nodes)
-				if len(nodes) != 1 {
-					t.Errorf("an emptied tree kept %d nodes; only the root should remain", len(nodes))
-				}
-				if tbl.Len() != 0 || tbl.Bytes() != 0 {
-					t.Errorf("an emptied tree reports Len=%d Bytes=%d", tbl.Len(), tbl.Bytes())
-				}
-			})
-		}
+			if got := checkTree(t, tbl); len(got) != 0 {
+				t.Fatalf("%d entries survived deleting everything", len(got))
+			}
+			nodes := map[*node]bool{}
+			countNodes(tbl.published.Load().root, nodes)
+			if len(nodes) != 1 {
+				t.Errorf("an emptied tree kept %d nodes; only the root should remain", len(nodes))
+			}
+			if tbl.Len() != 0 || tbl.Bytes() != 0 {
+				t.Errorf("an emptied tree reports Len=%d Bytes=%d", tbl.Len(), tbl.Bytes())
+			}
+		})
 	}
 }
 

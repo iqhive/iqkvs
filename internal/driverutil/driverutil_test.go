@@ -56,22 +56,20 @@ func TestClassificationOfTransportErrors(t *testing.T) {
 
 	for _, c := range cases {
 		c := c
-		{
-			t.Run(c.name, func(t *testing.T) {
-				cl := driverutil.Classify(c.err, c.isWrite, c.sent)
-				err := driverutil.Wrap(iqkvs.OpSet, "test", c.err, cl)
+		t.Run(c.name, func(t *testing.T) {
+			cl := driverutil.Classify(c.err, c.isWrite, c.sent)
+			err := driverutil.Wrap(iqkvs.OpSet, "test", c.err, cl)
 
-				if cl.Kind != c.wantKind {
-					t.Errorf("Kind = %v, want %v", cl.Kind, c.wantKind)
-				}
-				if iqkvs.IsAmbiguous(err) != c.wantAmbiguous {
-					t.Errorf("IsAmbiguous = %v, want %v", iqkvs.IsAmbiguous(err), c.wantAmbiguous)
-				}
-				if iqkvs.IsRetryable(err) != c.wantRetryable {
-					t.Errorf("IsRetryable = %v, want %v", iqkvs.IsRetryable(err), c.wantRetryable)
-				}
-			})
-		}
+			if cl.Kind != c.wantKind {
+				t.Errorf("Kind = %v, want %v", cl.Kind, c.wantKind)
+			}
+			if iqkvs.IsAmbiguous(err) != c.wantAmbiguous {
+				t.Errorf("IsAmbiguous = %v, want %v", iqkvs.IsAmbiguous(err), c.wantAmbiguous)
+			}
+			if iqkvs.IsRetryable(err) != c.wantRetryable {
+				t.Errorf("IsRetryable = %v, want %v", iqkvs.IsRetryable(err), c.wantRetryable)
+			}
+		})
 	}
 }
 

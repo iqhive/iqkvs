@@ -61,16 +61,14 @@ func TestAnUnusableBaseFallsBackRatherThanSpinning(t *testing.T) {
 		"negative steps":   backoff.Interval(5, backoff.Base, -1),
 	} {
 		got := got
-		{
-			t.Run(name, func(t *testing.T) {
-				if got <= 0 {
-					t.Errorf("the wait is %v, so a loop calling this would spin", got)
-				}
-				if got > backoff.Base {
-					t.Errorf("the wait is %v, which is more than the first interval", got)
-				}
-			})
-		}
+		t.Run(name, func(t *testing.T) {
+			if got <= 0 {
+				t.Errorf("the wait is %v, so a loop calling this would spin", got)
+			}
+			if got > backoff.Base {
+				t.Errorf("the wait is %v, which is more than the first interval", got)
+			}
+		})
 	}
 }
 

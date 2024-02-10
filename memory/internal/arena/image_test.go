@@ -151,17 +151,15 @@ func TestReadImageRefusesWhatItDidNotWrite(t *testing.T) {
 
 	for name, breakIt := range damage {
 		breakIt := breakIt
-		{
-			t.Run(name, func(t *testing.T) {
-				_, _, err := ReadImage(bytes.NewReader(breakIt(bytes.Clone(valid))))
-				if err == nil {
-					t.Fatal("the reader accepted a stream this package would never write")
-				}
-				if !errors.Is(err, iqkvs.ErrCorrupt) {
-					t.Errorf("error is %v, want one wrapping %v", err, iqkvs.ErrCorrupt)
-				}
-			})
-		}
+		t.Run(name, func(t *testing.T) {
+			_, _, err := ReadImage(bytes.NewReader(breakIt(bytes.Clone(valid))))
+			if err == nil {
+				t.Fatal("the reader accepted a stream this package would never write")
+			}
+			if !errors.Is(err, iqkvs.ErrCorrupt) {
+				t.Errorf("error is %v, want one wrapping %v", err, iqkvs.ErrCorrupt)
+			}
+		})
 	}
 }
 
@@ -251,13 +249,11 @@ func TestMarshalRefusesAHeaderTheReaderWouldRefuse(t *testing.T) {
 		},
 	} {
 		h := h
-		{
-			t.Run(name, func(t *testing.T) {
-				if _, err := h.MarshalBinary(); !errors.Is(err, iqkvs.ErrCorrupt) {
-					t.Errorf("MarshalBinary error is %v, want one wrapping %v", err, iqkvs.ErrCorrupt)
-				}
-			})
-		}
+		t.Run(name, func(t *testing.T) {
+			if _, err := h.MarshalBinary(); !errors.Is(err, iqkvs.ErrCorrupt) {
+				t.Errorf("MarshalBinary error is %v, want one wrapping %v", err, iqkvs.ErrCorrupt)
+			}
+		})
 	}
 }
 

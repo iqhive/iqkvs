@@ -112,33 +112,31 @@ const baseNanosInternal = int64(1_700_000_000) * int64(time.Second)
 func BenchmarkWheelStepAgainstASubTickBacklog(b *testing.B) {
 	for _, backlog := range []int{16, 1024, 65536} {
 		backlog := backlog
-		{
-			b.Run(strconv.Itoa(backlog), func(b *testing.B) {
-				w := NewWheel(WheelConfig{Resolution: time.Millisecond})
-				now := baseNanosInternal
-				w.Step(now, 0, func(string) bool { return false })
+		b.Run(strconv.Itoa(backlog), func(b *testing.B) {
+			w := NewWheel(WheelConfig{Resolution: time.Millisecond})
+			now := baseNanosInternal
+			w.Step(now, 0, func(string) bool { return false })
 
-				count2 := backlog
-				for i := 0;
-				// Inside the current tick and so in the pending list, but not
-				// yet due at the clock reading every step below is given.
-				i < count2; i++ {
+			count2 := backlog
+			for i := 0;
+			// Inside the current tick and so in the pending list, but not
+			// yet due at the clock reading every step below is given.
+			i < count2; i++ {
 
-					w.Record("k"+strconv.Itoa(i), now+int64(i)+1000)
+				w.Record("k"+strconv.Itoa(i), now+int64(i)+1000)
 
-				}
+			}
 
-				b.ReportAllocs()
-				b.ResetTimer()
+			b.ReportAllocs()
+			b.ResetTimer()
 
-				for remaining2 := b.N; remaining2 > 0; remaining2-- {
+			for remaining2 := b.N; remaining2 > 0; remaining2-- {
 
-					w.Step(now, 8, func(string) bool { return false })
+				w.Step(now, 8, func(string) bool { return false })
 
-				}
+			}
 
-			})
-		}
+		})
 	}
 }
 

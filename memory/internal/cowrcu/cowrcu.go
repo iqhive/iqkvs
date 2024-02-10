@@ -140,17 +140,15 @@ func New(cfg Config) *Table {
 	}
 	for i := range t.shards {
 		i := i
-		{
-			s := &t.shards[i]
-			s.ring = rcu.NewRing(func() *generation {
-				s.allocations.Add(1)
-				t.generations.Add(1)
-				return &generation{entries: make(map[string]engine.Record, perShard)}
-			})
-			first := s.ring.Reserve()
-			s.cur = first
-			s.ring.Publish(first)
-		}
+		s := &t.shards[i]
+		s.ring = rcu.NewRing(func() *generation {
+			s.allocations.Add(1)
+			t.generations.Add(1)
+			return &generation{entries: make(map[string]engine.Record, perShard)}
+		})
+		first := s.ring.Reserve()
+		s.cur = first
+		s.ring.Publish(first)
 	}
 	return t
 }
@@ -306,15 +304,13 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	if !atomicBatch {
 		for i, k := range keys {
 			i := i
-			{
-				r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
-					return fn(i, cur, found)
-				})
-				if err != nil {
-					return results, err
-				}
-				results[i] = r
+			r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
+				return fn(i, cur, found)
+			})
+			if err != nil {
+				return results, err
 			}
+			results[i] = r
 		}
 		return results, nil
 	}
@@ -324,10 +320,7 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	// other needs.
 	order := t.lockOrder(hs)
 	for _, idx := range order {
-		idx := idx
-		{
-			t.shards[idx].mu.Lock()
-		}
+		t.shards[idx].mu.Lock()
 	}
 	defer func() {
 		items :=
@@ -417,27 +410,25 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 
 	for i, p := range plan {
 		p := p
-		{
-			results[i] = engine.Result{Action: p.action, Prev: p.cur, PrevFound: p.found}
-			m := built[p.s].p
-			switch p.action {
-			case engine.ActionSet:
-				p.next.Ver = p.s.rev.Add(1)
-				m.entries[p.key] = p.next
-				results[i].Next = p.next
-				delta := int64(len(p.next.Val)) - int64(len(p.prev.Val))
-				if !p.present {
-					delta += int64(len(p.key))
-				}
-				p.s.bytes.Add(delta)
-				p.s.widenExpiry(p.next.Exp)
-			case engine.ActionDelete:
-				if p.present {
-					delete(m.entries, p.key)
-					p.s.bytes.Add(-int64(len(p.key) + len(p.prev.Val)))
-				}
-			case engine.ActionNone:
+		results[i] = engine.Result{Action: p.action, Prev: p.cur, PrevFound: p.found}
+		m := built[p.s].p
+		switch p.action {
+		case engine.ActionSet:
+			p.next.Ver = p.s.rev.Add(1)
+			m.entries[p.key] = p.next
+			results[i].Next = p.next
+			delta := int64(len(p.next.Val)) - int64(len(p.prev.Val))
+			if !p.present {
+				delta += int64(len(p.key))
 			}
+			p.s.bytes.Add(delta)
+			p.s.widenExpiry(p.next.Exp)
+		case engine.ActionDelete:
+			if p.present {
+				delete(m.entries, p.key)
+				p.s.bytes.Add(-int64(len(p.key) + len(p.prev.Val)))
+			}
+		case engine.ActionNone:
 		}
 	}
 
@@ -475,11 +466,9 @@ func (t *Table) Range(now int64, fn func(string, engine.Record) bool) {
 	var g rcu.Guard
 	for i := range t.shards {
 		i := i
-		{
-			s := &t.shards[i]
-			if stopped := t.rangeShard(s, &g, now, fn); stopped {
-				return
-			}
+		s := &t.shards[i]
+		if stopped := t.rangeShard(s, &g, now, fn); stopped {
+			return
 		}
 	}
 }
@@ -516,11 +505,9 @@ func (t *Table) Len() int64 {
 	var g rcu.Guard
 	for i := range t.shards {
 		i := i
-		{
-			s := &t.shards[i]
-			n += int64(len(s.ring.Acquire(&g).entries))
-			s.ring.Release(&g)
-		}
+		s := &t.shards[i]
+		n += int64(len(s.ring.Acquire(&g).entries))
+		s.ring.Release(&g)
 	}
 	return n
 }
@@ -529,10 +516,7 @@ func (t *Table) Len() int64 {
 func (t *Table) Bytes() int64 {
 	var n int64
 	for i := range t.shards {
-		i := i
-		{
-			n += t.shards[i].bytes.Load()
-		}
+		n += t.shards[i].bytes.Load()
 	}
 	return n
 }
@@ -541,16 +525,14 @@ func (t *Table) Bytes() int64 {
 func (t *Table) Clear() {
 	for i := range t.shards {
 		i := i
-		{
-			s := &t.shards[i]
-			s.mu.Lock()
-			slot := s.ring.Reserve()
-			clear(slot.Value().entries)
-			s.bytes.Store(0)
-			s.minExp.Store(0)
-			s.publish(slot)
-			s.mu.Unlock()
-		}
+		s := &t.shards[i]
+		s.mu.Lock()
+		slot := s.ring.Reserve()
+		clear(slot.Value().entries)
+		s.bytes.Store(0)
+		s.minExp.Store(0)
+		s.publish(slot)
+		s.mu.Unlock()
 	}
 }
 
@@ -716,27 +698,24 @@ func (t *Table) Stats(dst *iqkvs.Stats) {
 		retained     int64
 	)
 	for i := range t.shards {
-		i := i
-		{
-			publications += t.shards[i].publications.Load()
-			// A superseded generation that is not reusable is one a reader is
-			// still walking, which is the retention this engine has to be honest
-			// about. It counts only the most recent retirement per shard, so it is
-			// A slot is not reusable either because a reader still holds it or
-			// because the writer has just re-reserved it for the next generation,
-			// and this cannot tell those apart, so a shard with no reader at all
-			// reports a retained generation whenever the sample lands between a
-			// reservation and its publication. Worse, a genuinely leaked guard
-			// stops being counted as soon as two further publications move the
-			// retired pointer past it, so the permanent case reports zero.
-			//
-			// It is reported anyway because a non-zero value still means a
-			// generation was held at the moment of sampling, which is worth
-			// seeing. It is not a leak detector and the field's documentation now
-			// says so rather than claiming the opposite.
-			if prev := t.shards[i].retired.Load(); prev != nil && !prev.Reusable() {
-				retained++
-			}
+		publications += t.shards[i].publications.Load()
+		// A superseded generation that is not reusable is one a reader is
+		// still walking, which is the retention this engine has to be honest
+		// about. It counts only the most recent retirement per shard, so it is
+		// A slot is not reusable either because a reader still holds it or
+		// because the writer has just re-reserved it for the next generation,
+		// and this cannot tell those apart, so a shard with no reader at all
+		// reports a retained generation whenever the sample lands between a
+		// reservation and its publication. Worse, a genuinely leaked guard
+		// stops being counted as soon as two further publications move the
+		// retired pointer past it, so the permanent case reports zero.
+		//
+		// It is reported anyway because a non-zero value still means a
+		// generation was held at the moment of sampling, which is worth
+		// seeing. It is not a leak detector and the field's documentation now
+		// says so rather than claiming the opposite.
+		if prev := t.shards[i].retired.Load(); prev != nil && !prev.Reusable() {
+			retained++
 		}
 	}
 	dst.Publications = publications
@@ -770,10 +749,7 @@ func (t *Table) Stats(dst *iqkvs.Stats) {
 func (t *Table) GenerationsAllocated() uint64 {
 	var n uint64
 	for i := range t.shards {
-		i := i
-		{
-			n += t.shards[i].allocations.Load()
-		}
+		n += t.shards[i].allocations.Load()
 	}
 	return n
 }
@@ -794,11 +770,9 @@ func (t *Table) Snapshot() engine.Snapshot {
 	var g rcu.Guard
 	for i := range t.shards {
 		i := i
-		{
-			s := &t.shards[i]
-			copies[i] = maps.Clone(s.ring.Acquire(&g).entries)
-			s.ring.Release(&g)
-		}
+		s := &t.shards[i]
+		copies[i] = maps.Clone(s.ring.Acquire(&g).entries)
+		s.ring.Release(&g)
 	}
 	return &snapshot{maps: copies, shards: len(t.shards)}
 }

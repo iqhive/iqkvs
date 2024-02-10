@@ -16,7 +16,7 @@ package backoff
 
 import (
 	"context"
-	"math/rand"
+	"math/rand/v2"
 	"time"
 )
 
@@ -62,5 +62,5 @@ func Interval(attempt int, base time.Duration, steps int) time.Duration {
 		attempt = 0
 	}
 	window := base << uint(min(attempt, max(steps, 0)))
-	return window/2 + time.Duration(rand.Int63n(int64(window/2)+1))
+	return window/2 + time.Duration(rand.Int64N(int64(window/2)+1))
 }

@@ -245,42 +245,40 @@ func TestPolicyReturnsOnlyKnownIDs(t *testing.T) {
 
 	for _, f := range factories() {
 		f := f
-		{
-			t.Run(f.name, func(t *testing.T) {
-				p := f.make(evict.Config{Capacity: capacity, Seed: 7})
-				rng := rand.New(rand.NewSource(int64(7)))
-				known := make(map[uint64]bool)
-				b := newBounded(t, p, capacity)
+		t.Run(f.name, func(t *testing.T) {
+			p := f.make(evict.Config{Capacity: capacity, Seed: 7})
+			rng := rand.New(rand.NewSource(int64(7)))
+			known := make(map[uint64]bool)
+			b := newBounded(t, p, capacity)
 
-				for remaining := steps; remaining > 0; remaining-- {
+			for remaining := steps; remaining > 0; remaining-- {
 
-					id := uint64(rng.Intn(ids))
-					switch rng.Intn(10) {
-					case 0, 1, 2, 3:
-						known[id] = true
-						b.insert(id, int64(rng.Intn(9))+1)
-					case 4, 5, 6, 7:
-						b.access(id)
-					case 8:
-						b.remove(id)
-					default:
-						for _, v := range p.Evict(int64(rng.Intn(16)) + 1) {
-							if !known[v] {
-								t.Fatalf("%s named %d, which was never inserted", p.Name(), v)
-							}
-							if _, live := b.live[v]; !live {
-								t.Fatalf("%s named %d, which the store does not hold", p.Name(), v)
-							}
-							b.total -= b.live[v]
-							delete(b.live, v)
+				id := uint64(rng.Intn(ids))
+				switch rng.Intn(10) {
+				case 0, 1, 2, 3:
+					known[id] = true
+					b.insert(id, int64(rng.Intn(9))+1)
+				case 4, 5, 6, 7:
+					b.access(id)
+				case 8:
+					b.remove(id)
+				default:
+					for _, v := range p.Evict(int64(rng.Intn(16)) + 1) {
+						if !known[v] {
+							t.Fatalf("%s named %d, which was never inserted", p.Name(), v)
 						}
-						b.check("evict")
+						if _, live := b.live[v]; !live {
+							t.Fatalf("%s named %d, which the store does not hold", p.Name(), v)
+						}
+						b.total -= b.live[v]
+						delete(b.live, v)
 					}
-
+					b.check("evict")
 				}
 
-			})
-		}
+			}
+
+		})
 	}
 }
 
@@ -290,27 +288,25 @@ func TestPolicyReturnsOnlyKnownIDs(t *testing.T) {
 func TestEvictOfNothingDiscardsNothing(t *testing.T) {
 	for _, f := range factories() {
 		f := f
-		{
-			t.Run(f.name, func(t *testing.T) {
-				p := f.make(evict.Config{Capacity: 100, Seed: 3})
+		t.Run(f.name, func(t *testing.T) {
+			p := f.make(evict.Config{Capacity: 100, Seed: 3})
 
-				count := uint64(10)
-				for id := uint64(0); id < count; id++ {
+			count := uint64(10)
+			for id := uint64(0); id < count; id++ {
 
-					p.Insert(id, 5)
+				p.Insert(id, 5)
 
+			}
+
+			for _, need := range []int64{0, -1, -1000} {
+				if victims := p.Evict(need); len(victims) != 0 {
+					t.Fatalf("Evict(%d) discarded %v", need, victims)
 				}
-
-				for _, need := range []int64{0, -1, -1000} {
-					if victims := p.Evict(need); len(victims) != 0 {
-						t.Fatalf("Evict(%d) discarded %v", need, victims)
-					}
-				}
-				if p.Len() != 10 || p.Cost() != 50 {
-					t.Fatalf("holding %d entries costing %d, want 10 costing 50", p.Len(), p.Cost())
-				}
-			})
-		}
+			}
+			if p.Len() != 10 || p.Cost() != 50 {
+				t.Fatalf("holding %d entries costing %d, want 10 costing 50", p.Len(), p.Cost())
+			}
+		})
 	}
 }
 
@@ -321,32 +317,30 @@ func TestEvictOfNothingDiscardsNothing(t *testing.T) {
 func TestEvictReportsWhatItCannotFree(t *testing.T) {
 	for _, f := range factories() {
 		f := f
-		{
-			t.Run(f.name, func(t *testing.T) {
-				p := f.make(evict.Config{Capacity: 100, Seed: 3})
+		t.Run(f.name, func(t *testing.T) {
+			p := f.make(evict.Config{Capacity: 100, Seed: 3})
 
-				count2 := uint64(4)
-				for id := uint64(0); id < count2; id++ {
+			count2 := uint64(4)
+			for id := uint64(0); id < count2; id++ {
 
-					p.Insert(id, 3)
+				p.Insert(id, 3)
 
-				}
+			}
 
-				victims := p.Evict(1 << 20)
-				if f.name == "reject" {
-					if len(victims) != 0 || p.Len() != 4 {
-						t.Fatalf("reject freed %v", victims)
-					}
-					return
+			victims := p.Evict(1 << 20)
+			if f.name == "reject" {
+				if len(victims) != 0 || p.Len() != 4 {
+					t.Fatalf("reject freed %v", victims)
 				}
-				if len(victims) != 4 {
-					t.Fatalf("freed %d entries of 4", len(victims))
-				}
-				if p.Len() != 0 || p.Cost() != 0 {
-					t.Fatalf("holding %d entries costing %d after evicting everything", p.Len(), p.Cost())
-				}
-			})
-		}
+				return
+			}
+			if len(victims) != 4 {
+				t.Fatalf("freed %d entries of 4", len(victims))
+			}
+			if p.Len() != 0 || p.Cost() != 0 {
+				t.Fatalf("holding %d entries costing %d after evicting everything", p.Len(), p.Cost())
+			}
+		})
 	}
 }
 
@@ -356,33 +350,31 @@ func TestEvictReportsWhatItCannotFree(t *testing.T) {
 func TestRemovedEntriesAreNeverVictims(t *testing.T) {
 	for _, f := range factories() {
 		f := f
-		{
-			t.Run(f.name, func(t *testing.T) {
-				p := f.make(evict.Config{Capacity: 100, Seed: 11})
+		t.Run(f.name, func(t *testing.T) {
+			p := f.make(evict.Config{Capacity: 100, Seed: 11})
 
-				count3 := uint64(20)
-				for id := uint64(0); id < count3; id++ {
+			count3 := uint64(20)
+			for id := uint64(0); id < count3; id++ {
 
-					p.Insert(id, 5)
-					p.Access(id)
+				p.Insert(id, 5)
+				p.Access(id)
 
+			}
+
+			count4 := uint64(20)
+			for id := uint64(0); id < count4; id++ {
+
+				if id%2 == 0 {
+					p.Remove(id)
 				}
 
-				count4 := uint64(20)
-				for id := uint64(0); id < count4; id++ {
+			}
 
-					if id%2 == 0 {
-						p.Remove(id)
-					}
-
+			for _, id := range p.Evict(1 << 20) {
+				if id%2 == 0 {
+					t.Fatalf("%s named %d, which was removed", p.Name(), id)
 				}
-
-				for _, id := range p.Evict(1 << 20) {
-					if id%2 == 0 {
-						t.Fatalf("%s named %d, which was removed", p.Name(), id)
-					}
-				}
-			})
-		}
+			}
+		})
 	}
 }

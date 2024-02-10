@@ -116,19 +116,13 @@ func TestABatchThatChangesNothingOpensNoWindow(t *testing.T) {
 
 	seq := make([]uint64, shards)
 	for i := range tbl.shards {
-		i := i
-		{
-			seq[i] = tbl.shards[i].seq.Load()
-		}
+		seq[i] = tbl.shards[i].seq.Load()
 	}
 	batchDeleteForTest(t, tbl, absent)
 	for i := range tbl.shards {
-		i := i
-		{
-			if got := tbl.shards[i].seq.Load(); got != seq[i] {
-				t.Errorf("deleting %d keys that were not there moved shard %d's counter from %d to %d, "+
-					"so every read in flight on it retried for a batch that stored nothing", len(absent), i, seq[i], got)
-			}
+		if got := tbl.shards[i].seq.Load(); got != seq[i] {
+			t.Errorf("deleting %d keys that were not there moved shard %d's counter from %d to %d, "+
+				"so every read in flight on it retried for a batch that stored nothing", len(absent), i, seq[i], got)
 		}
 	}
 
@@ -136,35 +130,26 @@ func TestABatchThatChangesNothingOpensNoWindow(t *testing.T) {
 	// window, and no other shard is.
 	target := int(-1)
 	for i := range tbl.shards {
-		i := i
-		{
-			if _, _, present := tbl.shards[i].currentLocked(tbl.Hash("present"), "present"); present {
-				target = i
-				break
-			}
+		if _, _, present := tbl.shards[i].currentLocked(tbl.Hash("present"), "present"); present {
+			target = i
+			break
 		}
 	}
 	if target < 0 {
 		t.Fatal("the key written above is in no shard")
 	}
 	for i := range tbl.shards {
-		i := i
-		{
-			seq[i] = tbl.shards[i].seq.Load()
-		}
+		seq[i] = tbl.shards[i].seq.Load()
 	}
 	batchDeleteForTest(t, tbl, append(absent[:100:100], "present"))
 	for i := range tbl.shards {
-		i := i
-		{
-			got := tbl.shards[i].seq.Load()
-			switch {
-			case i == target && got == seq[i]:
-				t.Errorf("shard %d holds the one key the batch deleted and its counter did not move, "+
-					"so a reader could have seen the deletion half done", i)
-			case i != target && got != seq[i]:
-				t.Errorf("shard %d had nothing to change and its counter moved from %d to %d", i, seq[i], got)
-			}
+		got := tbl.shards[i].seq.Load()
+		switch {
+		case i == target && got == seq[i]:
+			t.Errorf("shard %d holds the one key the batch deleted and its counter did not move, "+
+				"so a reader could have seen the deletion half done", i)
+		case i != target && got != seq[i]:
+			t.Errorf("shard %d had nothing to change and its counter moved from %d to %d", i, seq[i], got)
 		}
 	}
 	if _, ok := tbl.Get(tbl.Hash("present"), "present", 0); ok {

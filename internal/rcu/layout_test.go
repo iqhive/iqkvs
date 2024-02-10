@@ -113,9 +113,7 @@ func TestNoTwoHotWordsOfARingShareACacheLine(t *testing.T) {
 		}
 		for i := range r.slots {
 			i := i
-			{
-				claim(unsafe.Pointer(&r.slots[i].state), "the state word of slot "+strconv.Itoa(i))
-			}
+			claim(unsafe.Pointer(&r.slots[i].state), "the state word of slot "+strconv.Itoa(i))
 		}
 
 	}
