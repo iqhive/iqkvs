@@ -135,14 +135,11 @@ func bucket(h, mask uint64) uint64 { return (h >> 1) & mask }
 func (tb *table) probe(h uint64, key string) (found, free *slot) {
 	i := bucket(h, tb.mask)
 	want := stamp(h)
-
 	// Bounded by the array's length rather than trusting the load factor to
 	// leave a hole. A reader walks concurrently with writers claiming slots,
 	// and a loop that can only be left by finding one would be unbounded if
 	// that invariant were ever broken.
-
-	for remaining := len(tb.slots); remaining > 0; remaining-- {
-
+	for range len(tb.slots) {
 		c := &tb.slots[i]
 		got := c.hash.Load()
 		if got == 0 {
@@ -152,9 +149,7 @@ func (tb *table) probe(h uint64, key string) (found, free *slot) {
 			return c, nil
 		}
 		i = (i + 1) & tb.mask
-
 	}
-
 	return nil, nil
 }
 
@@ -272,8 +267,7 @@ func (t *Table) shardFor(h uint64) *shard { return &t.shards[ihash.Shard(h, len(
 func (t *Table) Get(h uint64, key string, now int64) (engine.Record, bool) {
 	s := t.shardFor(h)
 
-	for remaining2 := optimisticAttempts; remaining2 > 0; remaining2-- {
-
+	for range optimisticAttempts {
 		seq := s.seq.Load()
 		if seq&1 != 0 {
 			s.retriesOdd.Add(1)
@@ -311,7 +305,6 @@ func (t *Table) Get(h uint64, key string, now int64) (engine.Record, bool) {
 			return engine.Record{}, false
 		}
 		return r, true
-
 	}
 
 	// Spinning against a writer that is not going to stop wastes a core and
@@ -533,7 +526,6 @@ func (s *shard) rebuildLocked(tb *table, n int64) {
 	// keeps growing doubles rather than creeping.
 	nt := newTable(roundUpPow2((s.live.Load() + n) * 2))
 	for i := range tb.slots {
-		i := i
 		c := &tb.slots[i]
 		st := c.hash.Load()
 		if st == 0 {
@@ -577,7 +569,6 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 
 	if !atomicBatch {
 		for i, k := range keys {
-			i := i
 			r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
 				return fn(i, cur, found)
 			})
@@ -591,7 +582,6 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 
 	order := t.lockOrder(hs)
 	for _, idx := range order {
-		idx := idx
 		s := &t.shards[idx]
 		// Counted the way the single-key path counts it, because a batch that
 		// waited for a shard is the same contention as a write that waited for
@@ -659,10 +649,7 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 		// positive duration to the clock, so this is left alone rather than
 		// made to differ from the engine the candidates are measured against.
 		earlierSet := false
-
-		count := i
-		for j := 0; j < count; j++ {
-
+		for j := range i {
 			if plan[j].key == k {
 				switch plan[j].action {
 				case engine.ActionSet:
@@ -673,9 +660,7 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 				case engine.ActionNone:
 				}
 			}
-
 		}
-
 		next, action, err := fn(i, cur, found)
 		if err != nil {
 			return results, err
@@ -709,7 +694,6 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	// retry, and a batch spreads over as many shards as it has keys.
 	changes := make([]bool, len(order))
 	for oi, idx := range order {
-		idx := idx
 		s := &t.shards[idx]
 		var extra int64
 		for _, p := range plan {
@@ -739,7 +723,6 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 		}
 	}
 	for i := range plan {
-		i := i
 		p := &plan[i]
 		// The plan's view of what is physically there can be stale for a
 		// repeated key, so the accounting is taken from the slot as it is now.
@@ -801,7 +784,6 @@ func (t *Table) Range(now int64, fn func(string, engine.Record) bool) {
 	}
 
 	for i := range t.shards {
-		i := i
 		s := &t.shards[i]
 		// The read lock, because a walk changes nothing: two walks, or a walk
 		// and a reader that has fallen back, do not have to wait for each
@@ -812,7 +794,6 @@ func (t *Table) Range(now int64, fn func(string, engine.Record) bool) {
 		// which touches the store cannot deadlock against the walk.
 		batch := make([]kv, 0, s.live.Load())
 		for j := range tb.slots {
-			j := j
 			c := &tb.slots[j]
 			val := c.val.Load()
 			if val == nil {
@@ -860,7 +841,6 @@ func (t *Table) Bytes() int64 {
 // Clear removes every entry.
 func (t *Table) Clear() {
 	for i := range t.shards {
-		i := i
 		s := &t.shards[i]
 		s.mu.Lock()
 		// A fresh array rather than a walk clearing slots, because the
@@ -905,7 +885,6 @@ func (t *Table) SweepShard(idx int, now int64, budget int, onExpire func(string,
 	)
 	tb := s.tab.Load()
 	for i := range tb.slots {
-		i := i
 		c := &tb.slots[i]
 		val := c.val.Load()
 		if val == nil {
@@ -984,7 +963,6 @@ func (t *Table) Stats(dst *iqkvs.Stats) {
 		tombs, index         int64
 	)
 	for i := range t.shards {
-		i := i
 		s := &t.shards[i]
 		contentions += s.contentions.Load()
 		resizes += s.resizes.Load()
@@ -1009,7 +987,6 @@ func (t *Table) Stats(dst *iqkvs.Stats) {
 func (t *Table) Retries() uint64 {
 	var n uint64
 	for i := range t.shards {
-		i := i
 		s := &t.shards[i]
 		n += s.retriesOdd.Load() + s.retriesChanged.Load()
 	}

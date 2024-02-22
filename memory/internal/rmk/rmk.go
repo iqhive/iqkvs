@@ -392,9 +392,7 @@ func (g *generation) find(h uint64, key string) site {
 	x := g.idx
 	tag := tagOf(h)
 	i := h & x.mask
-
-	for remaining := len(x.slots); remaining > 0; remaining-- {
-
+	for range len(x.slots) {
 		sl := x.slots[i]
 		switch sl.id {
 		case idEmpty:
@@ -412,9 +410,7 @@ func (g *generation) find(h uint64, key string) site {
 			}
 		}
 		i = (i + 1) & x.mask
-
 	}
-
 	return site{}
 }
 
@@ -870,7 +866,6 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 
 	if !atomicBatch {
 		for i, k := range keys {
-			i := i
 			r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
 				return fn(i, cur, found)
 			})
@@ -929,13 +924,9 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 		if st.found && !expired(st.e, now) {
 			cur, found = g.record(st.e)
 		}
-
-		count :=
-			// A later key in the batch must see what an earlier one did, or a batch
-			// touching the same key twice behaves differently from two writes.
-			i
-		for j := 0; j < count; j++ {
-
+		// A later key in the batch must see what an earlier one did, or a batch
+		// touching the same key twice behaves differently from two writes.
+		for j := range i {
 			if plan[j].key != k {
 				continue
 			}
@@ -946,7 +937,6 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 				cur, found = engine.Record{}, false
 			case engine.ActionNone:
 			}
-
 		}
 
 		next, action, err := fn(i, cur, found)
@@ -962,7 +952,6 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	working := make(map[*shard]*generation, len(order))
 	marks := make(map[*shard]int, len(order))
 	for _, p := range plan {
-		p := p
 		if _, ok := working[p.s]; !ok {
 			working[p.s] = p.s.gen.Load()
 			marks[p.s] = len(p.s.buf)
@@ -989,7 +978,6 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	}
 
 	for s, g := range working {
-		s := s
 		if g == s.gen.Load() {
 			continue
 		}
@@ -1076,7 +1064,6 @@ func (t *Table) Bytes() int64 {
 // Clear removes every entry.
 func (t *Table) Clear() {
 	for i := range t.shards {
-		i := i
 		s := &t.shards[i]
 		s.mu.Lock()
 		// The revision counter carries over, so that a key written after the
@@ -1197,7 +1184,6 @@ func (t *Table) Stats(dst *iqkvs.Stats) {
 	var publications, structural, payload, metadata, compactions uint64
 	var indexBytes, arenaBytes, waste int64
 	for i := range t.shards {
-		i := i
 		s := &t.shards[i]
 		publications += s.publications.Load()
 		structural += s.structural.Load()

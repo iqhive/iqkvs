@@ -103,14 +103,9 @@ func NewTinyLFU(cfg Config) *TinyLFU {
 	if seed == 0 {
 		seed = newRand(0).Uint64()
 	}
-
-	count2 := uint64(tinyRows)
-	for r := uint64(0); r < count2; r++ {
-
+	for r := range uint64(tinyRows) {
 		t.seeds[r] = mix(seed + r*0x9e3779b97f4a7c15 + 1)
-
 	}
-
 	return t
 }
 
@@ -135,14 +130,9 @@ func (t *TinyLFU) Record(id uint64) {
 		// noise.
 		return
 	}
-
-	count3 := uint64(tinyRows)
-	for r := uint64(0); r < count3; r++ {
-
+	for r := range uint64(tinyRows) {
 		t.increment(r, t.slot(r, id))
-
 	}
-
 	t.maybeReset()
 }
 
@@ -176,16 +166,11 @@ func (t *TinyLFU) Admit(id uint64, cost int64, victim uint64, victimCost int64) 
 // counters.
 func (t *TinyLFU) Estimate(id uint64) uint32 {
 	est := uint32(tinyMaxCount)
-
-	count4 := uint64(tinyRows)
-	for r := uint64(0); r < count4; r++ {
-
+	for r := range uint64(tinyRows) {
 		if c := t.count(r, t.slot(r, id)); c < est {
 			est = c
 		}
-
 	}
-
 	if t.seen(id) {
 		est++
 	}
@@ -267,7 +252,6 @@ func (t *TinyLFU) maybeReset() {
 	}
 
 	for i := range t.sketch {
-		i := i
 		w := &t.sketch[i]
 		for {
 			old := w.Load()

@@ -325,7 +325,6 @@ func (t *Table) UpdateMany(_ []uint64, keys []string, now int64, fn func(int, en
 	// One clone for the whole batch, however many keys it touches.
 	updated := maps.Clone(current)
 	for i := range plan {
-		i := i
 		p := &plan[i]
 		results[i] = engine.Result{Action: p.action, Prev: p.cur, PrevFound: p.found}
 		switch p.action {

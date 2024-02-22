@@ -343,16 +343,11 @@ func (v *Vector) Range(fn func(id ID, e Entry) bool) {
 	if v == nil {
 		return
 	}
-
-	count := v.n
-	for i := uint32(0); i < count; i++ {
-
+	for i := range v.n {
 		if !fn(ID(i+1), spineAt(v.pages, i, v.shift, v.mask)) {
 			return
 		}
-
 	}
-
 }
 
 // Compact returns a vector holding only the entries keep accepts, together
@@ -378,10 +373,7 @@ func (v *Vector) Compact(keep func(id ID, e Entry) bool) (*Vector, []ID) {
 
 	next := &Vector{shift: v.shift, mask: v.mask}
 	remap := make([]ID, uint64(v.n)+1)
-
-	count2 := v.n
-	for i := uint32(0); i < count2; i++ {
-
+	for i := range v.n {
 		id := ID(i + 1)
 		e := spineAt(v.pages, i, v.shift, v.mask)
 		if keep != nil && !keep(id, e) {
@@ -395,8 +387,6 @@ func (v *Vector) Compact(keep func(id ID, e Entry) bool) (*Vector, []ID) {
 		next.pages[next.n>>next.shift][next.n&next.mask] = e
 		next.n++
 		remap[id] = ID(next.n)
-
 	}
-
 	return next, remap
 }

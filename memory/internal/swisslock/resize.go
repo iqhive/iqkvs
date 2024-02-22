@@ -149,23 +149,20 @@ func (t *Table) advance(s *shard) {
 	if s.old == nil {
 		return
 	}
-
-	for remaining := t.budget; remaining > 0; remaining-- { // moveOne moves a single entry from the table being drained into the live one,
-		// and reports whether it moved anything.
-		//
-		// The key is hashed again. The table caches every key's hash and rebuilds
-		// itself without touching one, but it hands entries back through Range without
-		// them, so an entry crossing between two tables pays a hash. That is the cost
-		// the incremental strategies carry and the stop-the-shard one does not.
-
+	for range t.budget {
 		if !t.moveOne(s) {
 			return
 		}
-
 	}
-
 }
 
+// moveOne moves a single entry from the table being drained into the live one,
+// and reports whether it moved anything.
+//
+// The key is hashed again. The table caches every key's hash and rebuilds
+// itself without touching one, but it hands entries back through Range without
+// them, so an entry crossing between two tables pays a hash. That is the cost
+// the incremental strategies carry and the stop-the-shard one does not.
 func (t *Table) moveOne(s *shard) bool {
 	if s.old == nil {
 		return false

@@ -27,7 +27,7 @@
 // was going to take the lock anyway.
 package evict
 
-import "math/rand"
+import "math/rand/v2"
 
 // Policy decides what to discard when a bounded store is full.
 //
@@ -137,9 +137,9 @@ func (c Config) samples() int {
 // draws from it under its own lock, which it holds during eviction anyway.
 func newRand(seed uint64) *rand.Rand {
 	if seed == 0 {
-		return rand.New(rand.NewSource(int64(rand.Uint64())))
+		return rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64()))
 	}
-	return rand.New(rand.NewSource(int64(seed)))
+	return rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15))
 }
 
 // Policies returns one of every policy, configured alike.

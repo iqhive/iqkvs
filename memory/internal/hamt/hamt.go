@@ -404,7 +404,6 @@ func (n *node) shrunk(pos int, bit uint32, depth uint) (replacement *node, pull 
 // reporting whether it ran to the end.
 func walk(n *node, fn func(*leaf) bool) bool {
 	for i := range n.children {
-		i := i
 		c := &n.children[i]
 		if c.leaf != nil {
 			if !fn(c.leaf) {
@@ -561,7 +560,6 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 
 	if !atomicBatch {
 		for i, k := range keys {
-			i := i
 			r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
 				return fn(i, cur, found)
 			})
@@ -579,7 +577,6 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	g := *t.published.Load()
 	batch := changeNone
 	for i, k := range keys {
-		i := i
 		next, res, made, err := t.applyLocked(g, hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
 			return fn(i, cur, found)
 		})

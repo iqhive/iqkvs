@@ -261,9 +261,7 @@ func (s *S3FIFO) evictMainLocked() (uint64, int64, bool) {
 	// explicit, because a counting mistake elsewhere must show up as a
 	// mis-eviction rather than as a store that stops answering under its lock.
 	budget := (s3MaxFreq+1)*s.mainN + 8
-
-	for remaining := budget; remaining > 0; remaining-- {
-
+	for range budget {
 		id, ok := s.popLocked(&s.main, &s.mainHead, s3Main)
 		if !ok {
 			return 0, 0, false
@@ -277,7 +275,6 @@ func (s *S3FIFO) evictMainLocked() (uint64, int64, bool) {
 		}
 		s.dropLocked(e)
 		return id, e.cost, true
-
 	}
 
 	id, ok := s.popLocked(&s.main, &s.mainHead, s3Main)

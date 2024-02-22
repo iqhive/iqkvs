@@ -310,9 +310,7 @@ func (t *Table[V]) find(h uint64, key string) (id uint32, ok bool) {
 
 	fp := ctrlFull(h)
 	g := t.groupIndex(h)
-
-	for remaining := len(t.groups); remaining > 0; remaining-- {
-
+	for range len(t.groups) {
 		w := t.groups[g].ctrl
 		for m := matchByte(w, fp); m != 0; m &= m - 1 {
 			// The fingerprint matched, so this slot is worth a look. The cached
@@ -329,9 +327,7 @@ func (t *Table[V]) find(h uint64, key string) (id uint32, ok bool) {
 			return 0, false
 		}
 		g = (g + 1) & t.mask
-
 	}
-
 	return 0, false
 }
 
@@ -342,9 +338,7 @@ func (t *Table[V]) find(h uint64, key string) (id uint32, ok bool) {
 // terminates.
 func (t *Table[V]) claimSlot(h uint64) uint32 {
 	g := t.groupIndex(h)
-
-	for remaining2 := len(t.groups); remaining2 > 0; remaining2-- {
-
+	for range len(t.groups) {
 		w := t.groups[g].ctrl
 		m := matchFree(w)
 		if m == 0 {
@@ -357,9 +351,7 @@ func (t *Table[V]) claimSlot(h uint64) uint32 {
 		}
 		t.groups[g].ctrl = withCtrl(w, s, ctrlFull(h))
 		return slotPos(g, s)
-
 	}
-
 	panic("iqkvs: swiss: no free slot, so the load bound has been broken")
 }
 
@@ -413,9 +405,7 @@ func (t *Table[V]) clearSlot(pos uint32) {
 func (t *Table[V]) shiftBack(g uint64, s int) {
 	holeGroup, holeSlot := g, s
 	q := g
-
-	for remaining3 := shiftBudget; remaining3 > 0; remaining3-- {
-
+	for range shiftBudget {
 		q = (q + 1) & t.mask
 		stopsAtQ := matchEmpty(t.groups[q].ctrl) != 0
 
@@ -440,7 +430,6 @@ func (t *Table[V]) shiftBack(g uint64, s int) {
 			t.sweepDeleted(holeGroup)
 			return
 		}
-
 	}
 
 	// The budget ran out with the hole still somewhere a probe must not stop.
@@ -553,10 +542,7 @@ func (t *Table[V]) Metrics() Metrics {
 	}
 
 	var misses int
-
-	count := uint64(len(t.groups))
-	for g := uint64(0); g < count; g++ {
-
+	for g := range uint64(len(t.groups)) {
 		q := g
 		for {
 			misses++
@@ -568,9 +554,7 @@ func (t *Table[V]) Metrics() Metrics {
 				break
 			}
 		}
-
 	}
-
 	m.MeanMissProbe = float64(misses) / float64(len(t.groups))
 	return m
 }

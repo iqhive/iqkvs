@@ -675,7 +675,7 @@ var known = map[string]string{
 	"math":     "math",
 	"net":      "net",
 	"os":       "os",
-	"rand":     "math/rand",
+	"rand":     "math/rand/v2",
 	"runtime":  "runtime",
 	"slices":   "slices",
 	"slog":     "log/slog",

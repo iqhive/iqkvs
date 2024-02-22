@@ -118,9 +118,7 @@ func (c *CLOCK) Evict(need int64) []uint64 {
 // answer is to evict the entry under the hand rather than to spin.
 func (c *CLOCK) sweepLocked() int {
 	budget := 2*len(c.slots) + 1
-
-	for remaining := budget; remaining > 0; remaining-- {
-
+	for range budget {
 		if c.hand >= len(c.slots) {
 			c.hand = 0
 		}
@@ -129,9 +127,7 @@ func (c *CLOCK) sweepLocked() int {
 		}
 		c.slots[c.hand].ref.Store(0)
 		c.hand++
-
 	}
-
 	if c.hand >= len(c.slots) {
 		c.hand = 0
 	}

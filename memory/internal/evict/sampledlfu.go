@@ -2,7 +2,7 @@ package evict
 
 import (
 	"math"
-	"math/rand"
+	"math/rand/v2"
 	"sync"
 	"sync/atomic"
 )
@@ -158,16 +158,12 @@ func (s *SampledLFU) coldestOfSampleLocked() int {
 		return best
 	}
 
-	best := s.rng.Intn(len(s.entries))
-
-	for remaining := s.k - 1; remaining > 0; remaining-- {
-
-		if i := s.rng.Intn(len(s.entries)); s.entries[i].freq < s.entries[best].freq {
+	best := s.rng.IntN(len(s.entries))
+	for range s.k - 1 {
+		if i := s.rng.IntN(len(s.entries)); s.entries[i].freq < s.entries[best].freq {
 			best = i
 		}
-
 	}
-
 	return best
 }
 

@@ -1,7 +1,7 @@
 package evict
 
 import (
-	"math/rand"
+	"math/rand/v2"
 	"sync"
 	"sync/atomic"
 )
@@ -153,16 +153,12 @@ func (a *ApproxLRU) oldestOfSampleLocked() int {
 		return best
 	}
 
-	best := a.rng.Intn(len(a.entries))
-
-	for remaining := a.k - 1; remaining > 0; remaining-- {
-
-		if i := a.rng.Intn(len(a.entries)); a.entries[i].atime < a.entries[best].atime {
+	best := a.rng.IntN(len(a.entries))
+	for range a.k - 1 {
+		if i := a.rng.IntN(len(a.entries)); a.entries[i].atime < a.entries[best].atime {
 			best = i
 		}
-
 	}
-
 	return best
 }
 

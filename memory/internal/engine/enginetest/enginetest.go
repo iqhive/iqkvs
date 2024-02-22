@@ -52,19 +52,14 @@ func Run(t *testing.T, newTable Factory) {
 	t.Run("RevisionsIncreasePerKey", func(t *testing.T) {
 		e := newTable(t)
 		var previous uint64
-
-		count := 10
-		for i := 0; i < count; i++ {
-
+		for i := range 10 {
 			put(t, e, "k", strconv.Itoa(i), 0)
 			r, _ := e.Get(e.Hash("k"), "k", 0)
 			if r.Ver <= previous {
 				t.Fatalf("revision %d did not increase past %d", r.Ver, previous)
 			}
 			previous = r.Ver
-
 		}
-
 	})
 
 	t.Run("Delete", func(t *testing.T) {
@@ -166,17 +161,12 @@ func Run(t *testing.T, newTable Factory) {
 
 		var reclaimed int
 		var expired []string
-
-		count2 := e.Shards()
-		for i := 0; i < count2; i++ {
-
+		for i := range e.Shards() {
 			n, _ := e.SweepShard(i, 2000, 100, func(k string, _ engine.Record) {
 				expired = append(expired, k)
 			})
 			reclaimed += n
-
 		}
-
 		if reclaimed != 1 {
 			t.Errorf("swept %d entries, want 1", reclaimed)
 		}
@@ -192,13 +182,9 @@ func Run(t *testing.T, newTable Factory) {
 		e := newTable(t)
 		put(t, e, "permanent", "v", 0)
 
-		count3 :=
-
-			// A store with no expiring entries must not pay for the sweeper, which
-			// is what the reported next-expiry hint is for.
-			e.Shards()
-		for i := 0; i < count3; i++ {
-
+		// A store with no expiring entries must not pay for the sweeper, which
+		// is what the reported next-expiry hint is for.
+		for i := range e.Shards() {
 			n, next := e.SweepShard(i, 1<<62, 100, nil)
 			if n != 0 {
 				t.Errorf("shard %d reclaimed %d entries with nothing expiring", i, n)
@@ -206,34 +192,23 @@ func Run(t *testing.T, newTable Factory) {
 			if next != 0 {
 				t.Errorf("shard %d reported a pending expiry of %d", i, next)
 			}
-
 		}
-
 	})
 
 	t.Run("SweepBudgetIsRespected", func(t *testing.T) {
 		e := newTable(t)
-
-		count4 := 20
-		for i := 0; i < count4; i++ {
-
+		for i := range 20 {
 			put(t, e, "k"+strconv.Itoa(i), "v", 1000)
-
 		}
 
 		var reclaimed int
-
-		count5 := e.Shards()
-		for i := 0; i < count5; i++ {
-
+		for i := range e.Shards() {
 			n, _ := e.SweepShard(i, 2000, 1, nil)
 			if n > 1 {
 				t.Errorf("a budget of one reclaimed %d entries", n)
 			}
 			reclaimed += n
-
 		}
-
 		if reclaimed == 0 {
 			t.Error("a budgeted sweep reclaimed nothing at all")
 		}
@@ -263,14 +238,9 @@ func Run(t *testing.T, newTable Factory) {
 
 	t.Run("RangeStopsWhenAsked", func(t *testing.T) {
 		e := newTable(t)
-
-		count6 := 10
-		for i := 0; i < count6; i++ {
-
+		for i := range 10 {
 			put(t, e, "k"+strconv.Itoa(i), "v", 0)
-
 		}
-
 		n := 0
 		e.Range(0, func(string, engine.Record) bool {
 			n++
@@ -312,38 +282,27 @@ func Run(t *testing.T, newTable Factory) {
 
 	t.Run("Clear", func(t *testing.T) {
 		e := newTable(t)
-
-		count7 := 50
-		for i := 0; i < count7; i++ {
-
+		for i := range 50 {
 			put(t, e, "k"+strconv.Itoa(i), "v", 0)
-
 		}
-
 		e.Clear()
 
 		if e.Len() != 0 || e.Bytes() != 0 {
 			t.Errorf("after Clear, Len=%d Bytes=%d", e.Len(), e.Bytes())
 		}
 
-		count8 :=
-
-			// The counters are not the data. An engine whose Clear zeroed them and
-			// kept the entries passed this case for as long as it only checked
-			// Len and Bytes, and would then have answered Get and Range with every
-			// key it had been told to drop while reporting a length of zero. That
-			// mutation was applied to a candidate and the whole suite stayed
-			// green, which is why the reads are here.
-			50
-		for i := 0; i < count8; i++ {
-
+		// The counters are not the data. An engine whose Clear zeroed them and
+		// kept the entries passed this case for as long as it only checked
+		// Len and Bytes, and would then have answered Get and Range with every
+		// key it had been told to drop while reporting a length of zero. That
+		// mutation was applied to a candidate and the whole suite stayed
+		// green, which is why the reads are here.
+		for i := range 50 {
 			key := "k" + strconv.Itoa(i)
 			if _, ok := e.Get(e.Hash(key), key, 0); ok {
 				t.Fatalf("Get(%q) found a key that Clear removed", key)
 			}
-
 		}
-
 		seen := 0
 		e.Range(0, func(string, engine.Record) bool { seen++; return true })
 		if seen != 0 {
@@ -417,7 +376,6 @@ func Run(t *testing.T, newTable Factory) {
 		// single-key path while their batch paths kept the defect, and the
 		// suite did not notice because it only wrote one key at a time.
 		for _, atomicBatch := range []bool{false, true} {
-			atomicBatch := atomicBatch
 			name := "BatchOverwrite"
 			if atomicBatch {
 				name = "AtomicBatchOverwrite"
@@ -557,17 +515,11 @@ func Run(t *testing.T, newTable Factory) {
 		stop := make(chan struct{})
 		var failures atomic.Int64
 
-		count9 := writers
-		for w := 0; w < count9; w++ {
-			w := w
+		for w := range writers {
 			writeWG.Add(1)
 			go func() {
 				defer writeWG.Done()
-
-				count10 := rounds
-				for i := 0; i < count10; i++ {
-					i := i
-
+				for i := range rounds {
 					k := "k" + strconv.Itoa((w*rounds+i)%64)
 					_, err := e.Update(e.Hash(k), k, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
 						return engine.Record{Val: strconv.Itoa(i)}, engine.ActionSet, nil
@@ -576,14 +528,10 @@ func Run(t *testing.T, newTable Factory) {
 						failures.Add(1)
 						return
 					}
-
 				}
-
 			}()
-
 		}
-
-		for remaining := readers; remaining > 0; remaining-- {
+		for range readers {
 			readWG.Add(1)
 			go func() {
 				defer readWG.Done()
@@ -593,28 +541,19 @@ func Run(t *testing.T, newTable Factory) {
 						return
 					default:
 					}
-
-					count11 := 64
-					for i := 0;
-
-					// The value must be whole: a torn read would show a
-					// value that was never written.
-					i < count11; i++ {
-
+					for i := range 64 {
 						k := "k" + strconv.Itoa(i)
-
+						// The value must be whole: a torn read would show a
+						// value that was never written.
 						if r, ok := e.Get(e.Hash(k), k, 0); ok {
 							if _, err := strconv.Atoi(r.Val); err != nil {
 								failures.Add(1)
 								return
 							}
 						}
-
 					}
-
 				}
 			}()
-
 		}
 
 		writeWG.Wait()

@@ -580,10 +580,7 @@ func (t *Table) Get(h uint64, key string, now int64) (engine.Record, bool) {
 			continue
 		}
 		for b := head; b != nil; {
-
-			count := slotsPerBucket
-			for i := 0; i < count; i++ {
-
+			for i := range slotsPerBucket {
 				if tagAt(m, i) != tag {
 					continue
 				}
@@ -594,9 +591,7 @@ func (t *Table) Get(h uint64, key string, now int64) (engine.Record, bool) {
 					}
 					return e.rec, true
 				}
-
 			}
-
 			b = b.next.Load()
 			if b != nil {
 				m = b.meta.Load()
@@ -614,10 +609,7 @@ func (t *Table) Get(h uint64, key string, now int64) (engine.Record, bool) {
 func findLocked(head *bucket, h uint64, key string, tag uint8) (holder *bucket, slot int, e *entry, probes uint64) {
 	for b := head; b != nil; b = b.next.Load() {
 		m := b.meta.Load()
-
-		count2 := slotsPerBucket
-		for i := 0; i < count2; i++ {
-
+		for i := range slotsPerBucket {
 			probes++
 			if tagAt(m, i) != tag {
 				continue
@@ -626,9 +618,7 @@ func findLocked(head *bucket, h uint64, key string, tag uint8) (holder *bucket, 
 			if cand != nil && cand.hash == h && cand.key == key {
 				return b, i, cand, probes
 			}
-
 		}
-
 	}
 	return nil, 0, nil, probes
 }
@@ -643,18 +633,13 @@ func placeLocked(g *generation, head *bucket, e *entry) {
 	tag := ihash.Fingerprint(e.hash)
 	for b := head; ; {
 		m := b.meta.Load()
-
-		count3 := slotsPerBucket
-		for i := 0; i < count3; i++ {
-
+		for i := range slotsPerBucket {
 			if tagAt(m, i) == 0 {
 				b.slots[i].Store(e)
 				b.meta.Store(withTag(m, i, tag))
 				return
 			}
-
 		}
-
 		next := b.next.Load()
 		if next == nil {
 			fresh := &bucket{}
@@ -805,9 +790,7 @@ func (t *Table) migrateSome(g *generation) {
 		return
 	}
 	n := int64(len(g.buckets))
-
-	for remaining := migrateChunk; remaining > 0; remaining-- {
-
+	for range migrateChunk {
 		if g.claimed.Load() >= n {
 			return
 		}
@@ -825,9 +808,7 @@ func (t *Table) migrateSome(g *generation) {
 			}
 			return
 		}
-
 	}
-
 }
 
 // migrateBucket moves one bucket's chain into the successor and freezes it.
@@ -846,10 +827,7 @@ func (t *Table) migrateBucket(g, next *generation, i int) {
 	}
 	for b := head; b != nil; b = b.next.Load() {
 		m := b.meta.Load()
-
-		count4 := slotsPerBucket
-		for s := 0; s < count4; s++ {
-
+		for s := range slotsPerBucket {
 			if tagAt(m, s) == 0 {
 				continue
 			}
@@ -869,9 +847,7 @@ func (t *Table) migrateBucket(g, next *generation, i int) {
 				continue
 			}
 			t.reinsert(next, e)
-
 		}
-
 	}
 	head.meta.Store(head.meta.Load() | movedBit)
 }
@@ -897,7 +873,6 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 
 	if !atomicBatch {
 		for i, k := range keys {
-			i := i
 			r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
 				return fn(i, cur, found)
 			})
@@ -1014,7 +989,6 @@ func (t *Table) applyBatchLocked(g *generation, hs []uint64, keys []string, now 
 	plan := make([]planned, len(keys))
 
 	for i, k := range keys {
-		i := i
 		head := &g.buckets[hs[i]&g.mask]
 		_, _, old, _ := findLocked(head, hs[i], k, ihash.Fingerprint(hs[i]))
 
@@ -1026,13 +1000,9 @@ func (t *Table) applyBatchLocked(g *generation, hs []uint64, keys []string, now 
 		if found && cur.Expired(now) {
 			cur, found = engine.Record{}, false
 		}
-
-		count5 :=
-			// A batch sees its own earlier writes, so the state fn is shown is the
-			// state after everything already planned for this key.
-			i
-		for j := 0; j < count5; j++ {
-
+		// A batch sees its own earlier writes, so the state fn is shown is the
+		// state after everything already planned for this key.
+		for j := range i {
 			if keys[j] != k {
 				continue
 			}
@@ -1043,7 +1013,6 @@ func (t *Table) applyBatchLocked(g *generation, hs []uint64, keys []string, now 
 				cur, found = engine.Record{}, false
 			case engine.ActionNone:
 			}
-
 		}
 
 		next, action, err := fn(i, cur, found)
@@ -1054,7 +1023,6 @@ func (t *Table) applyBatchLocked(g *generation, hs []uint64, keys []string, now 
 	}
 
 	for i, k := range keys {
-		k := k
 		h := hs[i]
 		st := t.stripeFor(h)
 		head := &g.buckets[h&g.mask]
@@ -1140,10 +1108,7 @@ func (t *Table) rangeBucket(g *generation, i int, now int64, fn func(string, eng
 
 	for b := head; b != nil; b = b.next.Load() {
 		m := b.meta.Load()
-
-		count6 := slotsPerBucket
-		for s := 0; s < count6; s++ {
-
+		for s := range slotsPerBucket {
 			if tagAt(m, s) == 0 {
 				continue
 			}
@@ -1154,9 +1119,7 @@ func (t *Table) rangeBucket(g *generation, i int, now int64, fn func(string, eng
 			if !fn(e.key, e.rec) {
 				return false
 			}
-
 		}
-
 	}
 	return true
 }
@@ -1345,10 +1308,7 @@ func (s *sweep) bucket(g *generation, i int) {
 
 	for b := head; b != nil; b = b.next.Load() {
 		m := b.meta.Load()
-
-		count7 := slotsPerBucket
-		for slot := 0; slot < count7; slot++ {
-
+		for slot := range slotsPerBucket {
 			if tagAt(m, slot) == 0 {
 				continue
 			}
@@ -1371,9 +1331,7 @@ func (s *sweep) bucket(g *generation, i int) {
 			st.n.Add(-1)
 			st.bytes.Add(-int64(len(e.key) + len(e.rec.Val)))
 			s.reclaimed++
-
 		}
-
 	}
 }
 

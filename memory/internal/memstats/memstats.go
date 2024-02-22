@@ -34,7 +34,7 @@
 package memstats
 
 import (
-	"math/rand"
+	"math/rand/v2"
 	"runtime"
 	"sync/atomic"
 
@@ -196,7 +196,6 @@ func (t *table) stripeFor(r uint64) *stripe {
 func (t *table) sum() totals {
 	var out totals
 	for i := range t.stripes {
-		i := i
 		s := &t.stripes[i]
 		out.hits += s.hits.Load()
 		out.misses += s.misses.Load()

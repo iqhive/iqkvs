@@ -159,9 +159,7 @@ func (x *index) clone() *index {
 // here is found by its own probe because this is the first free slot on it.
 func (x *index) place(h uint64, id uint32) {
 	i := h & x.mask
-
-	for remaining := len(x.slots); remaining > 0; remaining-- {
-
+	for range len(x.slots) {
 		switch x.slots[i].id {
 		case idEmpty:
 			x.live++
@@ -174,9 +172,7 @@ func (x *index) place(h uint64, id uint32) {
 		}
 		x.slots[i] = slot{tag: tagOf(h), id: id}
 		return
-
 	}
-
 	panic("iqkvs: rmk: no free slot, so the index load bound has been broken")
 }
 

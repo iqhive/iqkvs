@@ -390,18 +390,13 @@ func (w *Wheel) place(e wheelEntry) {
 		w.push(wheelPending, e)
 		return
 	}
-
-	count := wheelLevels
-	for level := 0; level < count; level++ {
-
+	for level := range wheelLevels {
 		if delta < int64(1)<<((level+1)*wheelSlotBits) {
 			slot := int((at >> (level * wheelSlotBits)) & wheelSlotMask)
 			w.push(level*wheelSlots+slot, e)
 			return
 		}
-
 	}
-
 	// Beyond the horizon. The furthest slot of the outermost level is the
 	// latest moment the wheel can name, so the entry waits there and is
 	// reconsidered when the hand comes round to it.
@@ -512,9 +507,7 @@ func (w *Wheel) flush() {
 func (w *Wheel) drainPending(now int64, budget int, expire func(key string) bool) int {
 	b := &w.buckets[wheelPending]
 	reclaimed := 0
-
-	for remaining := budget; remaining > 0; remaining-- {
-
+	for range budget {
 		if len(b.entries) == 0 || b.entries[0].deadline > now {
 			return reclaimed
 		}
@@ -524,9 +517,7 @@ func (w *Wheel) drainPending(now int64, budget int, expire func(key string) bool
 		if expire(key) {
 			reclaimed++
 		}
-
 	}
-
 	return reclaimed
 }
 
