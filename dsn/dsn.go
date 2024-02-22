@@ -35,6 +35,8 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
+	"github.com/iqhive/iqkvs/internal/sequtil"
+	"github.com/iqhive/iqkvs/internal/stringutil"
 )
 
 // URL is a parsed connection string.
@@ -66,20 +68,33 @@ func (u URL) String() string { return u.Raw }
 // PathSegments splits the path on "/", discarding empty pieces.
 func (u URL) PathSegments() []string {
 	var out []string
-	for _, part := range strings.Split(u.Path, "/") {
+
+	advance, finish := sequtil.Pull(stringutil.
+		SplitSeq(u.Path, "/"))
+	defer finish()
+	for {
+		part, available := advance()
+		if !available {
+
+			// Params holds the query parameters and tracks which a driver consumed.
+			//
+			// The tracking is the point. A driver reads the parameters it knows about, and
+			// whatever is left over is a mistake in the caller's configuration: a
+			// misspelling, a parameter meant for a different backend, or one that no longer
+			// exists. Without tracking, all three are silent.
+			break
+		}
+
 		if part != "" {
 			out = append(out, part)
 		}
+
 	}
+	finish()
+
 	return out
 }
 
-// Params holds the query parameters and tracks which a driver consumed.
-//
-// The tracking is the point. A driver reads the parameters it knows about, and
-// whatever is left over is a mistake in the caller's configuration: a
-// misspelling, a parameter meant for a different backend, or one that no longer
-// exists. Without tracking, all three are silent.
 type Params struct {
 	values map[string][]string
 	used   map[string]bool
@@ -432,15 +447,30 @@ func Parse(raw string) (URL, error) {
 	// Several backends are addressed by a list of hosts, so the comma is part
 	// of the authority rather than a parameter.
 	if u.Host != "" {
-		for _, h := range strings.Split(u.Host, ",") {
+
+		advance2, finish2 := sequtil.Pull(stringutil.
+			SplitSeq(u.Host, ","))
+		defer finish2()
+		for {
+			h, available2 := advance2()
+			if !available2 {
+				break
+			}
+
 			if h = strings.TrimSpace(h); h != "" {
 				out.Hosts = append(out.Hosts, h)
 			}
+
 		}
+		finish2(
+
+		// A scheme with no authority, such as memory://readmostly, puts its
+		// selector in the host position; one such as file:///var/lib puts it in the
+		// path. Both are kept as given.
+		)
+
 	}
-	// A scheme with no authority, such as memory://readmostly, puts its
-	// selector in the host position; one such as file:///var/lib puts it in the
-	// path. Both are kept as given.
+
 	out.Query = newParams(out.Scheme, u.Query())
 	return out, nil
 }

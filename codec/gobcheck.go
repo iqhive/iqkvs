@@ -551,9 +551,7 @@ func (w *gobWalk) fieldTypes(wt *gobWire) error {
 	if n > uint64(len(w.buf)) {
 		return errGob
 	}
-
-	for remaining2 := n; remaining2 > 0; remaining2-- {
-
+	for range n {
 		if len(w.buf) == 0 {
 			return errGob
 		}
@@ -576,9 +574,7 @@ func (w *gobWalk) fieldTypes(wt *gobWire) error {
 			return errGob
 		}
 		wt.fields = append(wt.fields, field)
-
 	}
-
 	return nil
 }
 
@@ -639,18 +635,14 @@ func (w *gobWalk) value(id int32, c gobCtx) error {
 			if n > w.remaining()/2 {
 				return errGob
 			}
-
-			for remaining3 := n; remaining3 > 0; remaining3-- {
-
+			for range n {
 				if err := w.value(wt.key, key); err != nil {
 					return err
 				}
 				if err := w.value(wt.elem, elem); err != nil {
 					return err
 				}
-
 			}
-
 			return nil
 		})
 	default: // gobArray, gobSlice
@@ -669,19 +661,16 @@ func (w *gobWalk) value(id int32, c gobCtx) error {
 			if n > w.remaining() {
 				return errGob
 			}
-
-			for remaining4 := n; remaining4 > 0; remaining4-- { // gob refuses an element that would begin past the end of
+			for range n {
+				// gob refuses an element that would begin past the end of
 				// the message, whatever comes after it.
-
 				if len(w.buf) == 0 {
 					return errGob
 				}
 				if err := w.value(wt.elem, elem); err != nil {
 					return err
 				}
-
 			}
-
 			return nil
 		})
 	}
@@ -852,16 +841,12 @@ func (c gobCtx) mapOf() (key, elem gobCtx, err error) {
 // gobBase is the type gob decodes into for t: t with its pointers followed,
 // or nil for a cycle of pointers, which gob refuses.
 func gobBase(t reflect.Type) reflect.Type {
-
-	for remaining5 := 64; remaining5 > 0; remaining5-- {
-
+	for range 64 {
 		if t.Kind() != reflect.Pointer {
 			return t
 		}
 		t = t.Elem()
-
 	}
-
 	return nil
 }
 
@@ -1252,16 +1237,12 @@ func (w *gobWalk) appendLeast(b []byte, id int32, limit uint64, depth int) ([]by
 		return nil, errGob
 	}
 	b = gobAppendUint(b, uint64(wt.length))
-
-	for remaining6 := wt.length; remaining6 > 0; remaining6-- {
-
+	for range wt.length {
 		var err error
 		if b, err = w.appendLeast(b, wt.elem, limit, depth+1); err != nil {
 			return nil, err
 		}
-
 	}
-
 	return b, nil
 }
 

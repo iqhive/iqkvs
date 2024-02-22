@@ -233,14 +233,9 @@ func (s *Store) pathFor(key string) (file, dir string) {
 	name := hex.EncodeToString(sum[:])
 
 	dir = s.dir
-
-	count := s.cfg.Fanout
-	for i := 0; i < count; i++ {
-
+	for i := range s.cfg.Fanout {
 		dir = filepath.Join(dir, name[i*2:i*2+2])
-
 	}
-
 	return filepath.Join(dir, name), dir
 }
 
@@ -417,17 +412,12 @@ func isDataFile(name string) bool {
 	if len(name) != 2*sha256.Size {
 		return false
 	}
-
-	count2 := len(name)
-	for i := 0; i < count2; i++ {
-
+	for i := range len(name) {
 		c := name[i]
 		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
 			return false
 		}
-
 	}
-
 	return true
 }
 

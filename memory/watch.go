@@ -230,7 +230,6 @@ func (h *watchHub) close() {
 	h.mu.Unlock()
 
 	for _, s := range subs {
-		s := s
 		s.mu.Lock()
 		if !s.closed {
 			s.closed = true

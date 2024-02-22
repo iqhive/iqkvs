@@ -272,9 +272,7 @@ func decodeImage(payload *arena.Arena, head arena.Header) ([]imageEntry, map[str
 	entries := make([]imageEntry, 0, head.Entries)
 	index := make(map[string]struct{}, head.Entries)
 
-	count := head.Entries
-	for i := uint64(0); i < count; i++ {
-
+	for i := range head.Entries {
 		ref, err := arena.NewRef(contentEnd+i*imageRecordSize, imageRecordSize)
 		if err != nil {
 			return nil, nil, err
@@ -306,9 +304,7 @@ func decodeImage(payload *arena.Arena, head arena.Header) ([]imageEntry, map[str
 				Exp: int64(binary.BigEndian.Uint64(record[imageRecExp:])),
 			},
 		})
-
 	}
-
 	return entries, index, nil
 }
 

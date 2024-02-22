@@ -177,21 +177,18 @@ func (s *Store) GetMany(ctx context.Context, keys []string, dst []iqkvs.GetResul
 	sem := make(chan struct{}, s.opts.Concurrency)
 
 	for i, k := range keys {
-		i, k := i, k
-		{
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				sem <- struct{}{}
-				defer func() { <-sem }()
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
 
-				value, found, err := s.inner.Get(ctx, k)
-				// A failure belongs to its own key. One unreachable key does not
-				// discard the results of the others, which is what the per-item
-				// error field is for.
-				results[i] = iqkvs.GetResult{Key: k, Value: value, Found: found, Err: err}
-			}()
-		}
+			value, found, err := s.inner.Get(ctx, k)
+			// A failure belongs to its own key. One unreachable key does not
+			// discard the results of the others, which is what the per-item
+			// error field is for.
+			results[i] = iqkvs.GetResult{Key: k, Value: value, Found: found, Err: err}
+		}()
 	}
 	wg.Wait()
 
@@ -215,26 +212,23 @@ func (s *Store) SetMany(ctx context.Context, items []iqkvs.SetItem) error {
 	sem := make(chan struct{}, s.opts.Concurrency)
 
 	for i, it := range items {
-		i, it := i, it
-		{
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				sem <- struct{}{}
-				defer func() { <-sem }()
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
 
-				switch {
-				case it.TTL > 0 && hasTTL:
-					errs[i] = ttlWriter.SetTTL(ctx, it.Key, it.Value, it.TTL)
-				case it.TTL > 0:
-					// Expiry is never emulated. Storing the value without one would
-					// make a temporary entry permanent, silently.
-					errs[i] = s.unsupported(iqkvs.OpSetMany)
-				default:
-					errs[i] = s.inner.Set(ctx, it.Key, it.Value)
-				}
-			}()
-		}
+			switch {
+			case it.TTL > 0 && hasTTL:
+				errs[i] = ttlWriter.SetTTL(ctx, it.Key, it.Value, it.TTL)
+			case it.TTL > 0:
+				// Expiry is never emulated. Storing the value without one would
+				// make a temporary entry permanent, silently.
+				errs[i] = s.unsupported(iqkvs.OpSetMany)
+			default:
+				errs[i] = s.inner.Set(ctx, it.Key, it.Value)
+			}
+		}()
 	}
 	wg.Wait()
 
@@ -253,16 +247,13 @@ func (s *Store) DeleteMany(ctx context.Context, keys []string) error {
 	sem := make(chan struct{}, s.opts.Concurrency)
 
 	for i, k := range keys {
-		i, k := i, k
-		{
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				sem <- struct{}{}
-				defer func() { <-sem }()
-				errs[i] = s.inner.Delete(ctx, k)
-			}()
-		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			errs[i] = s.inner.Delete(ctx, k)
+		}()
 	}
 	wg.Wait()
 

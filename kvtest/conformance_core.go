@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
+	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // testDescriptor checks the store's description of itself before anything else.
@@ -220,7 +221,7 @@ func (s *suite) testCore(t *testing.T) {
 func (s *suite) testContext(t *testing.T) {
 	t.Run("CancelledBeforeStart", func(t *testing.T) {
 		st := s.store(t)
-		ctx, cancel := context.WithCancel(testContext(t))
+		ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
 		cancel()
 
 		// A cancelled context must not execute the operation. Whether the
@@ -234,7 +235,7 @@ func (s *suite) testContext(t *testing.T) {
 			t.Errorf("a cancelled context produced %v, which does not wrap context.Canceled", err)
 		}
 
-		read, cancelRead := context.WithCancel(testContext(t))
+		read, cancelRead := context.WithCancel(testutil.CleanupContext(t))
 		defer cancelRead()
 		if _, found, gerr := st.Get(read, "k"); gerr == nil && found {
 			t.Error("an operation with a cancelled context was performed anyway")
@@ -243,7 +244,7 @@ func (s *suite) testContext(t *testing.T) {
 
 	t.Run("Deadline", func(t *testing.T) {
 		st := s.store(t)
-		ctx, cancel := context.WithTimeout(testContext(t), -time.Second)
+		ctx, cancel := context.WithTimeout(testutil.CleanupContext(t), -time.Second)
 		defer cancel()
 
 		if err := st.Set(ctx, "k", []byte("v")); err != nil && !errors.Is(err, context.DeadlineExceeded) {

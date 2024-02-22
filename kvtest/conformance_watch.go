@@ -7,6 +7,7 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/sequtil"
+	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 func (s *suite) testWatch(t *testing.T) {
@@ -14,7 +15,7 @@ func (s *suite) testWatch(t *testing.T) {
 		st := s.store(t)
 		w, _ := iqkvs.FeaturesOf(st).Watcher()
 
-		ctx, cancel := context.WithCancel(testContext(t))
+		ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
 		defer cancel()
 
 		events := make(chan iqkvs.Event, 16)
@@ -85,7 +86,7 @@ func (s *suite) testWatch(t *testing.T) {
 		st := s.store(t)
 		w, _ := iqkvs.FeaturesOf(st).Watcher()
 
-		ctx, cancel := context.WithCancel(testContext(t))
+		ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
 		defer cancel()
 
 		if err := st.Set(ctx, "k", []byte("v")); err != nil {
@@ -146,7 +147,7 @@ func (s *suite) testWatch(t *testing.T) {
 		st := s.store(t)
 		w, _ := iqkvs.FeaturesOf(st).Watcher()
 
-		ctx, cancel := context.WithCancel(testContext(t))
+		ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
 		defer cancel()
 
 		events := make(chan iqkvs.Event, 16)
@@ -200,7 +201,7 @@ func (s *suite) testWatch(t *testing.T) {
 		st := s.store(t)
 		w, _ := iqkvs.FeaturesOf(st).Watcher()
 
-		ctx, cancel := context.WithCancel(testContext(t))
+		ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
 		defer cancel()
 
 		started := make(chan struct{})
@@ -241,17 +242,12 @@ func (s *suite) testWatch(t *testing.T) {
 
 		done := make(chan error, 1)
 		go func() {
-
-			count := 1000
-			for i := 0; i < count; i++ {
-
+			for i := range 1000 {
 				if err := st.Set(ctx, "k"+string(rune('a'+i%26)), []byte("v")); err != nil {
 					done <- err
 					return
 				}
-
 			}
-
 			done <- nil
 		}()
 

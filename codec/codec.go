@@ -31,7 +31,6 @@ import (
 	"sync"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/goutil"
 )
 
 // corrupt wraps a decoding failure so that callers can recognise unreadable
@@ -338,7 +337,7 @@ func Gob[T any]() iqkvs.Codec[T] { return gobCodec[T]{} }
 func (gobCodec[T]) Encode(dst []byte, v T) ([]byte, error) {
 	var buf bytes.Buffer
 	var err error
-	switch goutil.TypeFor[T]().Kind() {
+	switch reflect.TypeFor[T]().Kind() {
 	case reflect.Interface:
 		err = gob.NewEncoder(&buf).Encode(&v)
 	default:
@@ -346,10 +345,10 @@ func (gobCodec[T]) Encode(dst []byte, v T) ([]byte, error) {
 	}
 	if err != nil {
 		return dst, quietly(iqkvs.ErrInvalidArgument,
-			"gob: a "+goutil.TypeFor[T]().String()+" was refused by gob or by a method it has for writing itself", err)
+			"gob: a "+reflect.TypeFor[T]().String()+" was refused by gob or by a method it has for writing itself", err)
 	}
 	if buf.Len() > gobMaxDepth {
-		if err := gobWritable(buf.Bytes(), goutil.TypeFor[T]()); err != nil {
+		if err := gobWritable(buf.Bytes(), reflect.TypeFor[T]()); err != nil {
 			return dst, err
 		}
 	}
@@ -364,7 +363,7 @@ func (gobCodec[T]) Decode(src []byte) (T, error) {
 	if err := gobMessages(src); err != nil {
 		return v, err
 	}
-	if err := checkGob(src, goutil.TypeFor[T]()); err != nil {
+	if err := checkGob(src, reflect.TypeFor[T]()); err != nil {
 		return v, err
 	}
 	if err := gobDecode(src, &v); err != nil {

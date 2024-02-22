@@ -7,7 +7,7 @@ import (
 	"errors"
 	"io"
 	"maps"
-	"math/rand"
+	"math/rand/v2"
 	"slices"
 	"strconv"
 	"sync"

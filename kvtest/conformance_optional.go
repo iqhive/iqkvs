@@ -490,10 +490,7 @@ func (s *suite) testVersion(t *testing.T) {
 			}
 
 			var previous uint64
-
-			count := 5
-			for i := 0; i < count; i++ {
-
+			for i := range 5 {
 				if err := st.Set(ctx, "k", []byte(strconv.Itoa(i))); err != nil {
 					t.Fatal(err)
 				}
@@ -505,9 +502,7 @@ func (s *suite) testVersion(t *testing.T) {
 					t.Fatalf("revision %d did not increase past %d", rev, previous)
 				}
 				previous = rev
-
 			}
-
 		})
 	}
 }
@@ -1005,10 +1000,11 @@ func (s *suite) testScan(t *testing.T) {
 
 			advance6, finish5 := sequtil.Pull2(sc.Scan(ctx, iqkvs.ScanOptions{Limit: 100}))
 			defer finish5()
-			for {
+			for
 
-				// Whatever the scan held must be released, or a caller that breaks
-				// out of a loop leaks a cursor per call.
+			// Whatever the scan held must be released, or a caller that breaks
+			// out of a loop leaks a cursor per call.
+			{
 				_, _, available5 := advance6()
 				if !available5 {
 					break
