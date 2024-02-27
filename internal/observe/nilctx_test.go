@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/internal/observe"
 	"github.com/iqhive/iqkvs/kvtest"
 )
@@ -160,14 +159,11 @@ func refuseEveryMethod(t *testing.T, s *observe.Store, tr *tracer) (refused, uns
 	t.Helper()
 	driver := s.Descriptor().Driver
 	v := reflect.ValueOf(s)
-
-	count := v.NumMethod()
-	for i := 0; i < count; i++ {
-
+	for i := range v.NumMethod() {
 		method := v.Method(i)
 		name := v.Type().Method(i).Name
 		ty := method.Type()
-		if ty.NumIn() == 0 || ty.In(0) != goutil.TypeFor[context.Context]() {
+		if ty.NumIn() == 0 || ty.In(0) != reflect.TypeFor[context.Context]() {
 			continue
 		}
 		args := make([]reflect.Value, ty.NumIn())
@@ -212,7 +208,6 @@ func refuseEveryMethod(t *testing.T, s *observe.Store, tr *tracer) (refused, uns
 					name, observe.ResultClass(ev), ev.Kind, ev.Operation, ev.Driver, ev.Failed, refusedOp, driver)
 			}
 		}
-
 	}
 
 	if len(tr.names) != 0 {
@@ -225,26 +220,26 @@ func refuseEveryMethod(t *testing.T, s *observe.Store, tr *tracer) (refused, uns
 // for any other.
 func argumentFor(ty reflect.Type) reflect.Value {
 	switch ty {
-	case goutil.TypeFor[context.Context]():
+	case reflect.TypeFor[context.Context]():
 		return reflect.Zero(ty)
-	case goutil.TypeFor[string]():
+	case reflect.TypeFor[string]():
 		return reflect.ValueOf("key")
-	case goutil.TypeFor[[]byte]():
+	case reflect.TypeFor[[]byte]():
 		return reflect.ValueOf([]byte("value"))
-	case goutil.TypeFor[[]string]():
+	case reflect.TypeFor[[]string]():
 		return reflect.ValueOf([]string{"key", "other"})
-	case goutil.TypeFor[time.Duration]():
+	case reflect.TypeFor[time.Duration]():
 		return reflect.ValueOf(time.Minute)
-	case goutil.TypeFor[int64]():
+	case reflect.TypeFor[int64]():
 		return reflect.ValueOf(int64(1))
-	case goutil.TypeFor[iqkvs.ScanOptions]():
+	case reflect.TypeFor[iqkvs.ScanOptions]():
 		return reflect.ValueOf(iqkvs.ScanOptions{Unbounded: true})
-	case goutil.TypeFor[[]iqkvs.SetItem]():
+	case reflect.TypeFor[[]iqkvs.SetItem]():
 		return reflect.ValueOf([]iqkvs.SetItem{{Key: "key", Value: []byte("value")}})
-	case goutil.TypeFor[io.Writer]():
+	case reflect.TypeFor[io.Writer]():
 		var w io.Writer = &bytes.Buffer{}
 		return reflect.ValueOf(&w).Elem()
-	case goutil.TypeFor[io.Reader]():
+	case reflect.TypeFor[io.Reader]():
 		var r io.Reader = bytes.NewReader(nil)
 		return reflect.ValueOf(&r).Elem()
 	}
@@ -266,11 +261,11 @@ func callWithNil(method reflect.Value, args []reflect.Value) (panicked any, fail
 	defer func() { panicked = recover() }()
 	for _, out := range method.Call(args) {
 		switch {
-		case out.Type() == goutil.TypeFor[error]():
+		case out.Type() == reflect.TypeFor[error]():
 			if !out.IsNil() && failure == nil {
 				failure = out.Interface().(error)
 			}
-		case out.Type().Implements(goutil.TypeFor[iqkvs.Iterator]()):
+		case out.Type().Implements(reflect.TypeFor[iqkvs.Iterator]()):
 			if !out.IsNil() {
 				_ = out.Interface().(iqkvs.Iterator).Close()
 			}

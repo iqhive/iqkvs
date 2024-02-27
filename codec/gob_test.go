@@ -5,7 +5,7 @@ import (
 	"encoding/gob"
 	"errors"
 	"math"
-	"math/rand"
+	"math/rand/v2"
 	"reflect"
 	"runtime"
 	"strconv"
@@ -15,7 +15,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/codec"
-	"github.com/iqhive/iqkvs/internal/goutil"
 )
 
 // gobRegistered registers, once, the concrete types the gob tests put in an
@@ -173,7 +172,6 @@ func TestAGobMessageMayNotStateMoreThanFollowsIt(t *testing.T) {
 		claims = append(claims, claim{"a first message whose length is " + strconv.Itoa(width) + " bytes wide", gobClaimOfWidth(width), decodeAs[[]string]})
 	}
 	for _, c := range claims {
-		c := c
 		_ = c.decode(c.src) // fills gob's type caches, which are paid for once
 		var err error
 		grew := allocated(func() { err = c.decode(c.src) })
@@ -237,13 +235,9 @@ func withInnerCount(t *testing.T, v any, skip int) []byte {
 	bodies := gobSplit(t, buf.Bytes())
 	value := bodies[len(bodies)-1]
 	i := 0
-
-	for remaining := skip; remaining > 0; remaining-- {
-
+	for range skip {
 		i += gobVarintWidth(t, value[i:])
-
 	}
-
 	countWidth := gobVarintWidth(t, value[i:])
 	claimed := append(bytes.Clone(value[:i]), append([]byte{0xfc, 0x3f, 0xff, 0xff, 0xff}, value[i+countWidth:]...)...)
 	var out []byte
@@ -283,7 +277,6 @@ func TestAGobValueMayNotStateAnInnerCountLargerThanFollowsIt(t *testing.T) {
 		// the field's number; gobInner's first field is a map.
 		{"a map count in a struct field", withInnerCount(t, gobInner{Flags: map[string]bool{"k": true}}, 2), decodeAs[gobInner]},
 	} {
-		c := c
 		_ = c.decode(c.src) // fills gob's type caches, which are paid for once
 		var err error
 		grew := allocated(func() { err = c.decode(c.src) })
@@ -423,42 +416,37 @@ func TestGobOverAnInterfaceTypeReadsWhatItWrote(t *testing.T) {
 // inside those.
 func gobRandomAny(r *rand.Rand, depth int) any {
 	if depth <= 0 {
-		return []any{nil, r.Intn(100), "s"}[r.Intn(3)]
+		return []any{nil, r.IntN(100), "s"}[r.IntN(3)]
 	}
-	switch r.Intn(12) {
+	switch r.IntN(12) {
 	case 0:
 		return nil
 	case 1:
-		return r.Intn(1000)
+		return r.IntN(1000)
 	case 2:
 		return gobRandomValue(r, depth-1)
 	case 3:
-		s := make([]gobValue, r.Intn(3))
+		s := make([]gobValue, r.IntN(3))
 		for i := range s {
 			s[i] = gobRandomValue(r, depth-1)
 		}
 		return s
 	case 4:
-		s := make([]any, r.Intn(4))
+		s := make([]any, r.IntN(4))
 		for i := range s {
 			s[i] = gobRandomAny(r, depth-1)
 		}
 		return s
 	case 5:
 		m := map[string]any{}
-		{
-			count := r.Intn(3)
-			for i := 0; i < count; i++ {
-
-				m[strconv.Itoa(i)] = gobRandomAny(r, depth-1)
-
-			}
+		for i := range r.IntN(3) {
+			m[strconv.Itoa(i)] = gobRandomAny(r, depth-1)
 		}
 		return m
 	case 6:
-		s := make([]gobFoo, r.Intn(3))
+		s := make([]gobFoo, r.IntN(3))
 		for i := range s {
-			items := make([]any, r.Intn(3))
+			items := make([]any, r.IntN(3))
 			for j := range items {
 				items[j] = gobRandomAny(r, depth-1)
 			}
@@ -467,21 +455,16 @@ func gobRandomAny(r *rand.Rand, depth int) any {
 		return s
 	case 7:
 		m := map[string]gobFoo{}
-		{
-			count2 := r.Intn(3)
-			for i := 0; i < count2; i++ {
-
-				m[strconv.Itoa(i)] = gobFoo{X: gobRandomAny(r, depth-1)}
-
-			}
+		for i := range r.IntN(3) {
+			m[strconv.Itoa(i)] = gobFoo{X: gobRandomAny(r, depth-1)}
 		}
 		return m
 	case 8:
 		return gobBar{Y: gobRandomAny(r, depth-1)}
 	case 9:
-		return [2]gobBaz{{N: r.Intn(9)}, {N: r.Intn(9)}}
+		return [2]gobBaz{{N: r.IntN(9)}, {N: r.IntN(9)}}
 	case 10:
-		s := make([]gobOther, r.Intn(3))
+		s := make([]gobOther, r.IntN(3))
 		for i := range s {
 			s[i] = gobOther{Tag: "t", More: gobRandomAny(r, depth-1)}
 		}
@@ -493,10 +476,10 @@ func gobRandomAny(r *rand.Rand, depth int) any {
 
 func gobRandomValue(r *rand.Rand, depth int) gobValue {
 	v := gobValue{Any: gobRandomAny(r, depth)}
-	if r.Intn(2) == 0 {
-		v.Name, v.Items = "n", []int{r.Intn(5)}
+	if r.IntN(2) == 0 {
+		v.Name, v.Items = "n", []int{r.IntN(5)}
 	}
-	if r.Intn(3) == 0 {
+	if r.IntN(3) == 0 {
 		v.Flags = map[string]bool{"f": true}
 	}
 	return v
@@ -508,12 +491,9 @@ func gobRandomValue(r *rand.Rand, depth int) gobValue {
 // slice, map or array held in an interface value, it refused about a fifth of
 // these.
 func TestGobReadsRandomValuesItWrote(t *testing.T) {
-	r := rand.New(rand.NewSource(3))
+	r := rand.New(rand.NewPCG(1, 2))
 	c := codec.Gob[gobValue]()
-
-	count3 := 2000
-	for i := 0; i < count3; i++ {
-
+	for i := range 2000 {
 		src, err := c.Encode(nil, gobRandomValue(r, 6))
 		if err != nil {
 			t.Fatal(err)
@@ -530,9 +510,7 @@ func TestGobReadsRandomValuesItWrote(t *testing.T) {
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("value %d: a value of %d bytes was not read as gob reads it", i, len(src))
 		}
-
 	}
-
 }
 
 // gobWide and gobNarrow are one struct as a writer and a reader see it: the
@@ -658,7 +636,6 @@ func TestGobSkipsAFieldAsGobSkipsIt(t *testing.T) {
 		{"an int, in a field the reader has an unexported one for", gobSkipStream('x', partial)},
 		{"an empty name, in a field the reader has an unexported one for", gobSkipStream('x', empty)},
 	} {
-		c := c
 		if err := gobReads[gobSkips](c.src); err == nil {
 			t.Fatalf("%s: gob read the stream, so refusing it is not what gob does", c.name)
 		}
@@ -691,14 +668,9 @@ func TestGobRefusesAValueNestedPastItsDepth(t *testing.T) {
 	// holds it to that.
 	chain := func(n int) []byte {
 		var c *gobChain
-
-		count4 := n
-		for i := 0; i < count4; i++ {
-
+		for i := range n {
 			c = &gobChain{V: i, Next: c}
-
 		}
-
 		var src bytes.Buffer
 		if err := gob.NewEncoder(&src).Encode(*c); err != nil {
 			t.Fatal(err)
@@ -728,14 +700,9 @@ func TestGobRefusesAValueNestedPastItsDepth(t *testing.T) {
 func TestGobRefusesToWriteAValueNestedPastItsDepth(t *testing.T) {
 	link := func(n int) gobChain {
 		var c *gobChain
-
-		count5 := n
-		for i := 0; i < count5; i++ {
-
+		for i := range n {
 			c = &gobChain{V: i, Next: c}
-
 		}
-
 		return *c
 	}
 	c := codec.Gob[gobChain]()
@@ -759,13 +726,9 @@ func TestGobRefusesToWriteAValueNestedPastItsDepth(t *testing.T) {
 
 	type nest struct{ In []nest }
 	deep := nest{}
-
-	for remaining2 := 4_999; remaining2 > 0; remaining2-- {
-
+	for range 4_999 {
 		deep = nest{In: []nest{deep}}
-
 	}
-
 	nested := codec.Gob[nest]()
 	switch src, err := nested.Encode(nil, deep); {
 	case err != nil:
@@ -824,10 +787,7 @@ func gobTypeChain(src []byte, first int64, n int, via string) []byte {
 	if via != "" {
 		step = 2
 	}
-
-	count6 := int64(n)
-	for i := int64(0); i < count6; i++ {
-
+	for i := range int64(n) {
 		id := first + i*step
 		body := gobAppendInt(nil, -id)
 		body = append(body, 3) // the wireType's StructT, its field 2
@@ -864,9 +824,7 @@ func gobTypeChain(src []byte, first int64, n int, via string) []byte {
 		}
 		body = append(body, 0, 0) // the kind's terminator, and the wireType's
 		src = append(src, gobMessage(body)...)
-
 	}
-
 	return src
 }
 
@@ -957,7 +915,6 @@ func TestGobRefusesStructTypesChainedPastItsLimit(t *testing.T) {
 			decodeAs[gobBar], gobReads[gobBar],
 		},
 	} {
-		c := c
 		if err := c.decode(c.atLimit); err != nil {
 			t.Errorf("%s: the first was refused: %v", c.name, err)
 		}
@@ -1151,44 +1108,28 @@ func gobInterfaceChain(n int, name string, withStruct bool) []byte {
 		define(structID, 0)
 		last = structID
 	}
-
-	count7 := int64(n)
-	for i := int64(0); i < count7; i++ {
-
+	for i := range int64(n) {
 		elem := chain + i + 1
 		if i == int64(n)-1 {
 			elem = last
 		}
 		define(chain+i, elem)
-
 	}
-
-	count8 := int64(n)
-	for i := int64(0); i <
-
-		// The value: its type, the zero field number of a value that is not a
-		// struct, the count, then each interface value: its name, its type, its
-		// byte count, and a slice of no elements after the zero field number.
-		count8; i++ {
-
+	for i := range int64(n) {
 		define(heads+i, chain+i)
-
 	}
-
+	// The value: its type, the zero field number of a value that is not a
+	// struct, the count, then each interface value: its name, its type, its
+	// byte count, and a slice of no elements after the zero field number.
 	value := gobAppendInt(nil, 65)
 	value = append(value, 0)
 	value = gobAppendUint(value, uint64(n))
-
-	count9 := int64(n)
-	for i := int64(0); i < count9; i++ {
-
+	for i := range int64(n) {
 		value = gobAppendUint(value, uint64(len(name)))
 		value = append(value, name...)
 		value = gobAppendInt(value, heads+i)
 		value = append(value, 2, 0, 0)
-
 	}
-
 	return append(append(src, gobAppendUint(nil, uint64(len(value)))...), value...)
 }
 
@@ -1242,12 +1183,10 @@ func TestGobLooksAtEachTypeOnceForItsInterfaceValues(t *testing.T) {
 		src  []byte
 	}{
 		{"no struct", gobInterfaceChain(n, "a", false)},
-		{"a struct", gobInterfaceChain(n, goutil.TypeFor[[]gobFoo]().String(), true)},
+		{"a struct", gobInterfaceChain(n, reflect.TypeFor[[]gobFoo]().String(), true)},
 	} {
 		walk, alone := time.Duration(math.MaxInt64), time.Duration(math.MaxInt64)
-
-		for remaining3 := 3; remaining3 > 0; remaining3-- {
-
+		for range 3 {
 			start := time.Now()
 			_, err := codec.Gob[[]any]().Decode(c.src)
 			walk = min(walk, time.Since(start))
@@ -1260,9 +1199,7 @@ func TestGobLooksAtEachTypeOnceForItsInterfaceValues(t *testing.T) {
 			if walk <= 10*alone {
 				break
 			}
-
 		}
-
 		if walk > 10*alone {
 			t.Errorf("%s: %d bytes took %v to decode, and gob alone %v", c.name, len(c.src), walk, alone)
 		}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
+	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
 )
@@ -58,20 +59,15 @@ func TestNoGoroutineUntilExpiryIsUsed(t *testing.T) {
 	before := runtime.NumGoroutine()
 
 	s := memory.NewReadMostly(memory.Config{})
-	ctx := testContext(t)
-
-	count := 100
-	for i := 0; i < count; i++ {
-
+	ctx := testutil.CleanupContext(t)
+	for i := range 100 {
 		if err := s.Set(ctx, "k"+strconv.Itoa(i), []byte("v")); err != nil {
 			t.Fatal(err)
 		}
 		if _, _, err := s.Get(ctx, "k"+strconv.Itoa(i)); err != nil {
 			t.Fatal(err)
 		}
-
 	}
-
 	if after := runtime.NumGoroutine(); after > before {
 		t.Errorf("a store with no expiring entries started %d goroutine(s)", after-before)
 	}
@@ -107,7 +103,7 @@ func TestZeroAllocationReads(t *testing.T) {
 	s := memory.NewReadMostly(memory.Config{})
 	t.Cleanup(func() { _ = s.Close() })
 
-	ctx := testContext(t)
+	ctx := testutil.CleanupContext(t)
 	if err := s.Set(ctx, "present", []byte("a value of moderate length")); err != nil {
 		t.Fatal(err)
 	}
@@ -147,18 +143,16 @@ func TestReadsDoNotWriteWhenStatisticsAreOff(t *testing.T) {
 	s := memory.NewReadMostly(memory.Config{})
 	t.Cleanup(func() { _ = s.Close() })
 
-	ctx := testContext(t)
+	ctx := testutil.CleanupContext(t)
 	if err := s.Set(ctx, "k", []byte("v")); err != nil {
 		t.Fatal(err)
 	}
 	before := s.Stats()
 
-	for remaining := 10_000; remaining > 0; remaining-- {
-
+	for range 10_000 {
 		if _, _, err := s.Get(ctx, "k"); err != nil {
 			t.Fatal(err)
 		}
-
 	}
 
 	after := s.Stats()
@@ -180,19 +174,15 @@ func TestStatisticsWhenSwitchedOn(t *testing.T) {
 	s := memory.NewBalanced(memory.Config{Stats: memory.StatsExact})
 	t.Cleanup(func() { _ = s.Close() })
 
-	ctx := testContext(t)
+	ctx := testutil.CleanupContext(t)
 	if err := s.Set(ctx, "k", []byte("v")); err != nil {
 		t.Fatal(err)
 	}
-
-	for remaining2 := 10; remaining2 > 0; remaining2-- {
-
+	for range 10 {
 		if _, _, err := s.Get(ctx, "k"); err != nil {
 			t.Fatal(err)
 		}
-
 	}
-
 	if _, _, err := s.Get(ctx, "absent"); err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +204,7 @@ func TestStatisticsWhenSwitchedOn(t *testing.T) {
 func TestSnapshotIsAMoment(t *testing.T) {
 	s := memory.NewReadMostly(memory.Config{})
 	t.Cleanup(func() { _ = s.Close() })
-	ctx := testContext(t)
+	ctx := testutil.CleanupContext(t)
 
 	if err := s.Set(ctx, "k", []byte("original")); err != nil {
 		t.Fatal(err)
@@ -259,35 +249,25 @@ func TestBalancedDoesNotClaimSnapshots(t *testing.T) {
 func TestCapacityRejectsRatherThanEvicting(t *testing.T) {
 	s := memory.NewBalanced(memory.Config{MaxEntries: 3})
 	t.Cleanup(func() { _ = s.Close() })
-	ctx := testContext(t)
+	ctx := testutil.CleanupContext(t)
 
-	count2 := 3
-	for i := 0; i < count2; i++ {
-
+	for i := range 3 {
 		if err := s.Set(ctx, "k"+strconv.Itoa(i), []byte("v")); err != nil {
 			t.Fatal(err)
 		}
-
 	}
-
 	err := s.Set(ctx, "one-too-many", []byte("v"))
 	if !errors.Is(err, iqkvs.ErrCapacity) {
 		t.Fatalf("a write past the limit returned %v, want ErrCapacity", err)
 	}
 
-	count3 :=
-
-		// Nothing was discarded to make room: the store rejects rather than
-		// evicting, which is why its descriptor still says it does not evict.
-		3
-	for i := 0; i < count3; i++ {
-
+	// Nothing was discarded to make room: the store rejects rather than
+	// evicting, which is why its descriptor still says it does not evict.
+	for i := range 3 {
 		if _, found, _ := s.Get(ctx, "k"+strconv.Itoa(i)); !found {
 			t.Errorf("k%d was evicted to make room", i)
 		}
-
 	}
-
 	// Overwriting an existing key is not a new entry, so it must still work.
 	if err := s.Set(ctx, "k0", []byte("replaced")); err != nil {
 		t.Errorf("overwriting an existing key at capacity returned %v", err)
@@ -309,7 +289,6 @@ func TestConfigurationMistakesArePanics(t *testing.T) {
 		"wrong engine for store": {Engine: memory.EngineStriped},
 	}
 	for name, cfg := range cases {
-		cfg := cfg
 		t.Run(name, func(t *testing.T) {
 			defer func() {
 				if recover() == nil {
@@ -333,7 +312,7 @@ func TestSweepReclaimsAndNotifies(t *testing.T) {
 		Expiration: memory.ExpirationConfig{ClockResolution: -1},
 	})
 	t.Cleanup(func() { _ = s.Close() })
-	ctx := testContext(t)
+	ctx := testutil.CleanupContext(t)
 
 	if err := s.SetTTL(ctx, "expiring", []byte("v"), time.Minute); err != nil {
 		t.Fatal(err)

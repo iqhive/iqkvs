@@ -7,6 +7,7 @@ import (
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/emulate"
 	"github.com/iqhive/iqkvs/internal/sequtil"
+	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
 	"github.com/iqhive/iqkvs/namespace"
@@ -58,7 +59,7 @@ func TestNamespacesAreIsolated(t *testing.T) {
 
 	a := namespace.Prefix(inner, "a")
 	b := namespace.Prefix(inner, "b")
-	ctx := testContext(t)
+	ctx := testutil.CleanupContext(t)
 
 	if err := a.Set(ctx, "key", []byte("from a")); err != nil {
 		t.Fatal(err)
@@ -94,7 +95,7 @@ func TestAdjacentNamespacesDoNotOverlap(t *testing.T) {
 
 	user := namespace.Prefix(inner, "user")
 	users := namespace.Prefix(inner, "users")
-	ctx := testContext(t)
+	ctx := testutil.CleanupContext(t)
 
 	if err := users.Set(ctx, "1", []byte("plural")); err != nil {
 		t.Fatal(err)
@@ -133,7 +134,7 @@ func TestNamespaceStripsItsPrefixFromResults(t *testing.T) {
 	t.Cleanup(func() { _ = inner.Close() })
 
 	ns := namespace.Prefix(inner, "app")
-	ctx := testContext(t)
+	ctx := testutil.CleanupContext(t)
 	for _, k := range []string{"one", "two"} {
 		if err := ns.Set(ctx, k, []byte(k)); err != nil {
 			t.Fatal(err)
@@ -178,28 +179,20 @@ func TestNamespaceStripsItsPrefixFromResults(t *testing.T) {
 func TestNamespaceCountsItselfOrNotAtAll(t *testing.T) {
 	inner := memory.NewBalanced(memory.Config{})
 	t.Cleanup(func() { _ = inner.Close() })
-	ctx := testContext(t)
+	ctx := testutil.CleanupContext(t)
 
 	other := namespace.Prefix(inner, "other")
-
-	count := 5
-	for i := 0; i < count; i++ {
-
+	for i := range 5 {
 		if err := other.Set(ctx, string(rune('a'+i)), []byte("v")); err != nil {
 			t.Fatal(err)
 		}
-
 	}
 
 	ns := namespace.Prefix(inner, "mine")
-
-	count2 := 2
-	for i := 0; i < count2; i++ {
-
+	for i := range 2 {
 		if err := ns.Set(ctx, string(rune('a'+i)), []byte("v")); err != nil {
 			t.Fatal(err)
 		}
-
 	}
 
 	n, err := ns.Len(ctx)
@@ -253,7 +246,7 @@ func TestEmulationRefusesToComposeAtomicOperations(t *testing.T) {
 
 	wrapped := emulate.Wrap(inner)
 	d := iqkvs.Inspect(wrapped)
-	ctx := testContext(t)
+	ctx := testutil.CleanupContext(t)
 
 	for _, c := range []iqkvs.Capability{
 		iqkvs.CapCounter, iqkvs.CapConditional, iqkvs.CapValueCAS,

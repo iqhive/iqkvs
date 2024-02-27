@@ -12,6 +12,7 @@ import (
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/driverutil"
 	"github.com/iqhive/iqkvs/internal/errutil"
+	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // The distinction this makes is the reason it exists: a write that may have
@@ -55,7 +56,6 @@ func TestClassificationOfTransportErrors(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		c := c
 		t.Run(c.name, func(t *testing.T) {
 			cl := driverutil.Classify(c.err, c.isWrite, c.sent)
 			err := driverutil.Wrap(iqkvs.OpSet, "test", c.err, cl)
@@ -297,7 +297,7 @@ func TestBatchErrorsNamePositions(t *testing.T) {
 
 // Open returns a usable store or an error, never a store that fails later.
 func TestHealthCheck(t *testing.T) {
-	ctx := testContext(t)
+	ctx := testutil.CleanupContext(t)
 
 	if err := driverutil.HealthCheck(ctx, "d", driverutil.HealthConfig{}, func(context.Context) error { return nil }); err != nil {
 		t.Errorf("a healthy backend gave %v", err)

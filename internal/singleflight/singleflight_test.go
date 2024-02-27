@@ -36,10 +36,7 @@ func TestConcurrentCallersForOneKeyRunTheFunctionOnce(t *testing.T) {
 	values := make([]int, callers)
 	errs := make([]error, callers)
 
-	count := callers
-	for i := 0; i < count; i++ {
-		i := i
-
+	for i := range callers {
 		go func() {
 			defer done.Done()
 			ready.Done()
@@ -53,7 +50,6 @@ func TestConcurrentCallersForOneKeyRunTheFunctionOnce(t *testing.T) {
 					return 42, nil
 				})
 		}()
-
 	}
 
 	ready.Wait()
@@ -64,10 +60,7 @@ func TestConcurrentCallersForOneKeyRunTheFunctionOnce(t *testing.T) {
 		t.Errorf("%d callers ran the function %d times", callers, got)
 	}
 	shared := 0
-
-	count2 := callers
-	for i := 0; i < count2; i++ {
-
+	for i := range callers {
 		if errs[i] != nil {
 			t.Errorf("caller %d: %v", i, errs[i])
 		}
@@ -77,9 +70,7 @@ func TestConcurrentCallersForOneKeyRunTheFunctionOnce(t *testing.T) {
 		if joined[i] {
 			shared++
 		}
-
 	}
-
 	if shared == 0 {
 		t.Error("no caller reported joining a flight somebody else began")
 	}
@@ -101,13 +92,9 @@ func TestDistinctKeysRunTheFunctionOncePerKey(t *testing.T) {
 	ready.Add(keys * callersPerKey)
 	done.Add(keys * callersPerKey)
 
-	count3 := keys
-	for k := 0; k < count3; k++ {
-
+	for k := range keys {
 		key := string(rune('a' + k))
-
-		for remaining := callersPerKey; remaining > 0; remaining-- {
-
+		for range callersPerKey {
 			go func() {
 				defer done.Done()
 				ready.Done()
@@ -123,25 +110,19 @@ func TestDistinctKeysRunTheFunctionOncePerKey(t *testing.T) {
 					t.Error(err)
 				}
 			}()
-
 		}
-
 	}
 
 	ready.Wait()
 	close(release)
 	done.Wait()
 
-	count4 := keys
-	for k := 0; k < count4; k++ {
-
+	for k := range keys {
 		key := string(rune('a' + k))
 		if ran[key] != 1 {
 			t.Errorf("key %s ran %d times", key, ran[key])
 		}
-
 	}
-
 }
 
 // TestAWaiterLeavesWithoutDisturbingTheFlight is the shape this package chose
@@ -240,7 +221,6 @@ func TestEveryWaiterSeesTheSameFailure(t *testing.T) {
 	var done sync.WaitGroup
 	errs := make([]error, 16)
 	for i := range errs {
-		i := i
 		done.Add(1)
 		go func() {
 			defer done.Done()
@@ -299,16 +279,12 @@ func TestWaitReturnsWhenTheFlightsHaveFinished(t *testing.T) {
 	}()
 
 	// Wait for the flight to be registered before asking about it.
-
-	for remaining2 := 100; remaining2 > 0; remaining2-- {
-
+	for range 100 {
 		if g.Len() == 1 {
 			break
 		}
 		time.Sleep(time.Millisecond)
-
 	}
-
 	close(release)
 	g.Wait()
 

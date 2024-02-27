@@ -7,6 +7,7 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/sequtil"
+	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/null"
 )
@@ -20,7 +21,7 @@ func TestConformance(t *testing.T) {
 }
 
 func TestWritesDisappear(t *testing.T) {
-	ctx := testContext(t)
+	ctx := testutil.CleanupContext(t)
 	s := null.New()
 
 	if err := s.Set(ctx, "k", []byte("v")); err != nil {
@@ -47,7 +48,7 @@ func TestRequiringNoEvictionRejectsIt(t *testing.T) {
 // Substituting this store must not let a bug through that every other store
 // would reject.
 func TestInvalidArgumentsAreStillRejected(t *testing.T) {
-	ctx := testContext(t)
+	ctx := testutil.CleanupContext(t)
 	s := null.New()
 
 	if err := s.SetTTL(ctx, "k", []byte("v"), 0); !errors.Is(err, iqkvs.ErrInvalidTTL) {
@@ -79,7 +80,7 @@ func TestInvalidArgumentsAreStillRejected(t *testing.T) {
 }
 
 func TestBatchReportsEveryKeyAbsent(t *testing.T) {
-	results, err := null.New().GetMany(testContext(t), []string{"a", "b"}, nil)
+	results, err := null.New().GetMany(testutil.CleanupContext(t), []string{"a", "b"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

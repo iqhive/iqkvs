@@ -36,12 +36,11 @@ func benchHashers() []struct {
 func benchKeySizes() []int { return []int{8, 16, 64, 256} }
 
 // BenchmarkHasher measures each implementation over each key size.
+//
 func BenchmarkHasher(b *testing.B) {
 	for _, c := range benchHashers() {
-		c := c
 		b.Run(c.name, func(b *testing.B) {
 			for _, n := range benchKeySizes() {
-				n := n
 				key := make([]byte, n)
 				for i := range key {
 					key[i] = byte(i*31 + 7)
@@ -52,13 +51,9 @@ func BenchmarkHasher(b *testing.B) {
 					b.SetBytes(int64(n))
 					b.ReportAllocs()
 					var sink uint64
-
-					for remaining := b.N; remaining > 0; remaining-- {
-
+					for range b.N {
 						sink += c.h.Bytes(key)
-
 					}
-
 					runtime.KeepAlive(sink)
 				})
 				// The string path is measured separately because it is the one
@@ -69,13 +64,9 @@ func BenchmarkHasher(b *testing.B) {
 					b.SetBytes(int64(n))
 					b.ReportAllocs()
 					var sink uint64
-
-					for remaining2 := b.N; remaining2 > 0; remaining2-- {
-
+					for range b.N {
 						sink += c.h.String(s)
-
 					}
-
 					runtime.KeepAlive(sink)
 				})
 			}

@@ -3,8 +3,6 @@ package iqkvs
 import (
 	"reflect"
 	"testing"
-
-	"github.com/iqhive/iqkvs/internal/goutil"
 )
 
 // Within has to cover every field of FeatureSet. A field added to the type and
@@ -20,20 +18,15 @@ import (
 // a copy with the list itself, which is what makes the count meaningful.
 func TestWithinCoversEveryFeature(t *testing.T) {
 	full := FeatureSetOf(everyInterface{})
-	fields := goutil.TypeFor[FeatureSet]().NumField()
+	fields := reflect.TypeFor[FeatureSet]().NumField()
 
 	present := 0
 	v := reflect.ValueOf(full)
-
-	count := fields
-	for i := 0; i < count; i++ {
-
+	for i := range fields {
 		if !v.Field(i).IsNil() {
 			present++
 		}
-
 	}
-
 	if present != fields {
 		t.Fatalf("the store in this test implements %d of FeatureSet's %d interfaces, so the "+
 			"restriction below would not be about all of them", present, fields)
@@ -54,27 +47,25 @@ func TestWithinCoversEveryFeature(t *testing.T) {
 		field.clear(&out)
 		after := reflect.ValueOf(out)
 		touched := -1
-
-		count2 := fields
-		for i := 0; i < count2; i++ {
-
+		for i := range fields {
 			if after.Field(i).IsNil() {
 				if touched >= 0 {
-					t.Fatalf("the entry for %s cleared both %s and %s", field.name, goutil.TypeFor[FeatureSet]().Field(touched).Name, goutil.TypeFor[FeatureSet]().Field(i).Name)
+					t.Fatalf("the entry for %s cleared both %s and %s", field.name,
+						reflect.TypeFor[FeatureSet]().Field(touched).Name,
+						reflect.TypeFor[FeatureSet]().Field(i).Name)
 				}
 				touched = i
 			}
-
 		}
-
 		if touched < 0 {
 			t.Fatalf("the entry for %s cleared nothing", field.name)
 		}
-		if name := goutil.TypeFor[FeatureSet]().Field(touched).Name; name != field.name {
+		if name := reflect.TypeFor[FeatureSet]().Field(touched).Name; name != field.name {
 			t.Errorf("the entry named %s clears %s instead", field.name, name)
 		}
 		if cleared[touched] {
-			t.Errorf("two entries clear %s, so some other field has none", goutil.TypeFor[FeatureSet]().Field(touched).Name)
+			t.Errorf("two entries clear %s, so some other field has none",
+				reflect.TypeFor[FeatureSet]().Field(touched).Name)
 		}
 		_ = n
 		cleared[touched] = true

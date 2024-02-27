@@ -83,19 +83,14 @@ func TestSupportLevelsAreOrdered(t *testing.T) {
 	levels := []iqkvs.SupportLevel{
 		iqkvs.Unsupported, iqkvs.Unknown, iqkvs.EmulatedWeak, iqkvs.EmulatedStrong, iqkvs.Native,
 	}
-
-	count := len(levels) - 1
-	for i := 0; i < count; i++ {
-
+	for i := range len(levels) - 1 {
 		if !levels[i+1].AtLeast(levels[i]) {
 			t.Errorf("%v should be at least %v", levels[i+1], levels[i])
 		}
 		if levels[i].AtLeast(levels[i+1]) {
 			t.Errorf("%v should not be at least %v", levels[i], levels[i+1])
 		}
-
 	}
-
 	if got := iqkvs.WeakerSupport(iqkvs.Native, iqkvs.EmulatedWeak); got != iqkvs.EmulatedWeak {
 		t.Errorf("WeakerSupport = %v", got)
 	}

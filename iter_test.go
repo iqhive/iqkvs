@@ -10,6 +10,7 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/sequtil"
+	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 func seqOf(entries ...iqkvs.ScanEntry) iqkvs.PairVisitor[iqkvs.ScanEntry, error] {
@@ -57,7 +58,7 @@ func TestSeqIterYieldsEverything(t *testing.T) {
 
 	var got []string
 
-	advance, finish := sequtil.Pull2(iqkvs.SeqIter(testContext(t), it))
+	advance, finish := sequtil.Pull2(iqkvs.SeqIter(testutil.CleanupContext(t), it))
 	defer finish()
 	for {
 		e, err, available := advance()
@@ -85,7 +86,7 @@ func TestSeqIterYieldsEverything(t *testing.T) {
 func TestSeqIterClosesOnEarlyBreak(t *testing.T) {
 	it := &countingIterator{items: entries("a", "b", "c")}
 
-	advance2, finish2 := sequtil.Pull2(iqkvs.SeqIter(testContext(t), it))
+	advance2, finish2 := sequtil.Pull2(iqkvs.SeqIter(testutil.CleanupContext(t), it))
 	defer finish2()
 	for {
 		_, _, available2 := advance2()
@@ -108,7 +109,7 @@ func TestSeqIterReportsTheIteratorError(t *testing.T) {
 
 	var gotErr error
 
-	advance3, finish3 := sequtil.Pull2(iqkvs.SeqIter(testContext(t), it))
+	advance3, finish3 := sequtil.Pull2(iqkvs.SeqIter(testutil.CleanupContext(t), it))
 	defer finish3()
 	for {
 		_, nextValue, available3 := advance3()
@@ -136,7 +137,7 @@ func TestIterSeqRoundTrip(t *testing.T) {
 	it := iqkvs.IterSeq(seqOf(entries("x", "y")...))
 	defer it.Close()
 
-	ctx := testContext(t)
+	ctx := testutil.CleanupContext(t)
 	var got []string
 	for it.Next(ctx) {
 		got = append(got, it.Key())
@@ -158,7 +159,7 @@ func TestIterSeqSurfacesSequenceErrors(t *testing.T) {
 	it := iqkvs.IterSeq(failing)
 	defer it.Close()
 
-	ctx := testContext(t)
+	ctx := testutil.CleanupContext(t)
 	count := 0
 	for it.Next(ctx) {
 		count++
@@ -175,7 +176,7 @@ func TestIterSeqSurfacesSequenceErrors(t *testing.T) {
 // closing would leak that goroutine forever.
 func TestIterSeqCloseIsIdempotentAndStopsThePull(t *testing.T) {
 	it := iqkvs.IterSeq(seqOf(entries("a", "b", "c")...))
-	if !it.Next(testContext(t)) {
+	if !it.Next(testutil.CleanupContext(t)) {
 		t.Fatal("no first entry")
 	}
 	if err := it.Close(); err != nil {
@@ -184,7 +185,7 @@ func TestIterSeqCloseIsIdempotentAndStopsThePull(t *testing.T) {
 	if err := it.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if it.Next(testContext(t)) {
+	if it.Next(testutil.CleanupContext(t)) {
 		t.Error("a closed iterator produced another entry")
 	}
 }

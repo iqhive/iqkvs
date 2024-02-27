@@ -13,20 +13,14 @@ func TestTheIntervalDoublesAndThenStops(t *testing.T) {
 	const base = 1 * time.Millisecond
 	const steps = 3
 
-	count := 8
-	for attempt := 0; attempt < count; attempt++ {
-
+	for attempt := range 8 {
 		window := base << uint(min(attempt, steps))
-
-		for remaining := 50; remaining > 0; remaining-- {
-
+		for range 50 {
 			got := backoff.Interval(attempt, base, steps)
 			if got < window/2 || got > window {
 				t.Fatalf("attempt %d waited %v, outside the upper half of %v", attempt, got, window)
 			}
-
 		}
-
 	}
 
 	// Past the ceiling the window stops growing, which is what stops a long
@@ -40,14 +34,11 @@ func TestTheIntervalIsRandomRatherThanAFixedFraction(t *testing.T) {
 	const base = 16 * time.Millisecond
 
 	seen := map[time.Duration]bool{}
-
-	for remaining2 := 200; remaining2 > 0; remaining2-- { // Two values would satisfy "not constant" and still leave callers in
-		// lockstep, so the bar is higher than that.
-
+	for range 200 {
 		seen[backoff.Interval(0, base, backoff.Steps)] = true
-
 	}
-
+	// Two values would satisfy "not constant" and still leave callers in
+	// lockstep, so the bar is higher than that.
 	if len(seen) < 10 {
 		t.Errorf("200 draws produced %d distinct waits, which is not enough to break a lockstep", len(seen))
 	}
@@ -60,7 +51,6 @@ func TestAnUnusableBaseFallsBackRatherThanSpinning(t *testing.T) {
 		"negative attempt": backoff.Interval(-1, backoff.Base, backoff.Steps),
 		"negative steps":   backoff.Interval(5, backoff.Base, -1),
 	} {
-		got := got
 		t.Run(name, func(t *testing.T) {
 			if got <= 0 {
 				t.Errorf("the wait is %v, so a loop calling this would spin", got)

@@ -30,18 +30,13 @@ func TestMix64HasherIntegerPathIsTheFinaliser(t *testing.T) {
 func TestMix64HasherDistinguishesKeysOfDifferentLength(t *testing.T) {
 	h := hash.NewMix64Hasher()
 	seen := make(map[uint64]int, 64)
-
-	count := 64
-	for n := 0; n < count; n++ {
-
+	for n := range 64 {
 		v := h.String(strings.Repeat("\x00", n))
 		if prev, ok := seen[v]; ok {
 			t.Fatalf("keys of %d and %d zero bytes hashed the same", prev, n)
 		}
 		seen[v] = n
-
 	}
-
 }
 
 // The eight-byte block boundary is where an absorber goes wrong: a key that
@@ -74,14 +69,9 @@ func TestMix64HasherSpreadsIntegerKeys(t *testing.T) {
 	)
 	h := hash.NewMix64HasherSeeded(fixedSeed)
 	counts := make([]int, buckets)
-
-	count2 := keys
-	for i := 0; i < count2; i++ {
-
+	for i := range keys {
 		counts[hash.Shard(h.Uint64(uint64(i)), buckets)]++
-
 	}
-
 	chi := chiSquared(counts, float64(keys)/buckets)
 	upper := chiSquaredCritical(buckets-1, distributionZ)
 	lower := chiSquaredCritical(buckets-1, -distributionZ)
@@ -98,16 +88,11 @@ func TestMix64HasherSeedsAreIndependent(t *testing.T) {
 	a, b := hash.NewMix64Hasher(), hash.NewMix64Hasher()
 	same := 0
 	const n = 64
-
-	count3 := n
-	for i := 0; i < count3; i++ {
-
+	for i := range n {
 		if a.String("key:"+strconv.Itoa(i)) == b.String("key:"+strconv.Itoa(i)) {
 			same++
 		}
-
 	}
-
 	if same == n {
 		t.Fatal("two hashers with independent seeds agreed on every key; seeding is not working")
 	}

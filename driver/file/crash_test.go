@@ -73,7 +73,6 @@ func TestCrashAndReopen(t *testing.T) {
 		t.Skip("the crash test needs a process this test can signal")
 	}
 	for _, syncing := range []bool{true, false} {
-		syncing := syncing
 		t.Run(fmt.Sprintf("sync=%v", syncing), func(t *testing.T) {
 			dir := t.TempDir()
 			killChild(t, dir, syncing)

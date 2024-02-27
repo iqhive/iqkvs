@@ -2,7 +2,7 @@ package memory
 
 import (
 	"context"
-	"math/rand"
+	"math/rand/v2"
 	"strconv"
 	"sync/atomic"
 	"testing"
@@ -54,17 +54,12 @@ func fill(tb testing.TB, s *store, n int) []string {
 	tb.Helper()
 	ctx := context.Background()
 	keys := make([]string, n)
-
-	count := n
-	for i := 0; i < count; i++ {
-
+	for i := range n {
 		keys[i] = "key-" + strconv.Itoa(i)
 		if err := s.Set(ctx, keys[i], []byte(strconv.Itoa(i))); err != nil {
 			tb.Fatal(err)
 		}
-
 	}
-
 	return keys
 }
 
@@ -85,19 +80,14 @@ func TestGetManyAlignsWithItsInputAtEveryWindowBoundary(t *testing.T) {
 
 	for _, n := range []int{0, 1, 2, batchWindow - 1, batchWindow, batchWindow + 1, 2 * batchWindow, 2*batchWindow + 1, 3*batchWindow - 1, 4 * batchWindow} {
 		keys := make([]string, n)
-
-		count2 := n
-		for i := 0;
-		// Every third key is absent, so a batch of any length mixes hits
-		// and misses across a window edge rather than being uniform.
-		i < count2; i++ {
-
+		for i := range n {
+			// Every third key is absent, so a batch of any length mixes hits
+			// and misses across a window edge rather than being uniform.
 			if i%3 == 2 {
 				keys[i] = "absent-" + strconv.Itoa(i)
 			} else {
 				keys[i] = present[i]
 			}
-
 		}
 
 		got, err := s.GetMany(ctx, keys, nil)
@@ -134,13 +124,9 @@ func TestGetManyKeepsDuplicatesAndOrderAcrossWindows(t *testing.T) {
 	fill(t, s, 4)
 
 	keys := make([]string, 0, 2*batchWindow)
-
-	for remaining := 2 * batchWindow; remaining > 0; remaining-- {
-
+	for range 2 * batchWindow {
 		keys = append(keys, "key-1")
-
 	}
-
 	keys[batchWindow] = "key-2"
 
 	got, err := s.GetMany(context.Background(), keys, nil)
@@ -436,10 +422,10 @@ func benchmarkGetMany(b *testing.B, entries, shards, batch int) {
 	// A fresh random order per benchmark, so the probes are scattered over the
 	// whole store rather than walking it in the order it was built, which would
 	// hand the prefetcher exactly the pattern this feature claims not to need.
-	rng := rand.New(rand.NewSource(int64(1)))
+	rng := rand.New(rand.NewPCG(1, 2))
 	probe := make([]string, batch)
 	for i := range probe {
-		probe[i] = keys[rng.Intn(entries)]
+		probe[i] = keys[rng.IntN(entries)]
 	}
 
 	dst := make([]iqkvs.GetResult, 0, batch)
@@ -526,10 +512,10 @@ func benchmarkGetManyProbes(b *testing.B, entries, shards, batch int) {
 	s := newCOWStore(b, Config{Shards: shards, ExpectedEntries: entries})
 	keys := fill(b, s, entries)
 
-	rng := rand.New(rand.NewSource(int64(3)))
+	rng := rand.New(rand.NewPCG(3, 4))
 	probe := make([]string, batch)
 	for i := range probe {
-		probe[i] = keys[rng.Intn(entries)]
+		probe[i] = keys[rng.IntN(entries)]
 	}
 
 	var sink int

@@ -83,17 +83,12 @@ func TestACacheEvictsRatherThanRefusingAWriteAtItsBound(t *testing.T) {
 	const bound, writes = 8, 20
 
 	for _, c := range caches(oneShard(bound)) {
-		c := c
 		t.Run(c.name, func(t *testing.T) {
 			ctx := context.Background()
-
-			count := writes
-			for i := 0; i < count; i++ {
-
+			for i := range writes {
 				if err := c.store.SetString(ctx, key(i), "v"); err != nil {
 					t.Fatalf("write %d of %d was refused: %v", i+1, writes, err)
 				}
-
 			}
 
 			st := c.store.Stats()
@@ -126,43 +121,29 @@ func TestOverwritingAKeyInAFullCacheEvictsNothing(t *testing.T) {
 	const bound = 8
 
 	for _, c := range caches(oneShard(bound)) {
-		c := c
 		t.Run(c.name, func(t *testing.T) {
 			ctx := context.Background()
-
-			count2 := bound
-			for i := 0; i < count2; i++ {
-
+			for i := range bound {
 				if err := c.store.SetString(ctx, key(i), "v"); err != nil {
 					t.Fatalf("filling the store: %v", err)
 				}
-
 			}
-
 			if got := c.store.Stats().Evicted; got != 0 {
 				t.Fatalf("filling the store to its bound evicted %d entries, want none", got)
 			}
 
-			for remaining := 3; remaining > 0; remaining-- {
-
-				count3 := bound
-				for i := 0; i < count3; i++ {
-
+			for range 3 {
+				for i := range bound {
 					if err := c.store.SetString(ctx, key(i), "w"); err != nil {
 						t.Fatalf("overwriting: %v", err)
 					}
-
 				}
-
 			}
 
 			if got := c.store.Stats().Evicted; got != 0 {
 				t.Errorf("rewriting the keys already stored evicted %d entries, want none", got)
 			}
-
-			count4 := bound
-			for i := 0; i < count4; i++ {
-
+			for i := range bound {
 				v, ok, err := c.store.GetString(ctx, key(i))
 				if err != nil || !ok {
 					t.Fatalf("%s is gone after being rewritten (ok=%v, err=%v)", key(i), ok, err)
@@ -170,9 +151,7 @@ func TestOverwritingAKeyInAFullCacheEvictsNothing(t *testing.T) {
 				if v != "w" {
 					t.Errorf("%s reads back %q, want the rewritten value", key(i), v)
 				}
-
 			}
-
 		})
 	}
 }
@@ -187,7 +166,6 @@ func TestACacheDescribesItselfAsACacheThatMayEvict(t *testing.T) {
 	const bound = 512
 
 	for _, c := range caches(oneShard(bound)) {
-		c := c
 		t.Run(c.name, func(t *testing.T) {
 			d := c.store.Descriptor()
 
@@ -220,7 +198,6 @@ func TestRequireNoEvictionRefusesACacheAndAcceptsAnUnboundedStore(t *testing.T) 
 	req := iqkvs.Requirements{NoEviction: true}
 
 	for _, c := range caches(oneShard(512)) {
-		c := c
 		t.Run(c.name, func(t *testing.T) {
 			err := iqkvs.Require(c.store, req)
 			if err == nil {
@@ -239,7 +216,6 @@ func TestRequireNoEvictionRefusesACacheAndAcceptsAnUnboundedStore(t *testing.T) 
 		{"read-mostly", memory.NewReadMostly(memory.Config{})},
 		{"balanced", memory.NewBalanced(memory.Config{})},
 	} {
-		s := s
 		t.Run("unbounded/"+s.name, func(t *testing.T) {
 			if err := iqkvs.Require(s.store, req); err != nil {
 				t.Errorf("a store that never evicts was refused: %v", err)
@@ -257,7 +233,6 @@ func TestACacheFillsInTheBoundAndThePolicyItWasNotGiven(t *testing.T) {
 	t.Parallel()
 
 	for _, c := range caches(memory.Config{}) {
-		c := c
 		t.Run(c.name, func(t *testing.T) {
 			d := c.store.Descriptor()
 			if d.Limits.MaxEntries != bounded.DefaultMaxEntries {
@@ -286,7 +261,6 @@ func TestACacheConstructorRefusesANonEvictingEngine(t *testing.T) {
 		{"read-mostly", func(cfg memory.Config) { memory.NewReadMostlyCache(cfg) }},
 		{"balanced", func(cfg memory.Config) { memory.NewBalancedCache(cfg) }},
 	} {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			defer func() {
 				if recover() == nil {
@@ -314,7 +288,6 @@ func TestEvictionReachesTheWatchStreamOncePerEvictedEntry(t *testing.T) {
 	const bound, writes = 8, 20
 
 	for _, c := range caches(oneShard(bound)) {
-		c := c
 		t.Run(c.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
@@ -326,13 +299,10 @@ func TestEvictionReachesTheWatchStreamOncePerEvictedEntry(t *testing.T) {
 			// subscriber loses.
 			seq := c.store.Watch(ctx, iqkvs.WatchOptions{PrevValue: true, Buffer: 4 * writes})
 
-			count5 := writes
-			for i := 0; i < count5; i++ {
-
+			for i := range writes {
 				if err := c.store.SetString(ctx, key(i), "v"+strconv.Itoa(i)); err != nil {
 					t.Fatalf("write %d: %v", i+1, err)
 				}
-
 			}
 
 			// One put per write, and one eviction per write past the bound.
@@ -364,12 +334,8 @@ func TestEvictionReachesTheWatchStreamOncePerEvictedEntry(t *testing.T) {
 				}
 			}
 
-			count6 :=
-
-				// The announcement and the store must agree about which keys went.
-				writes
-			for i := 0; i < count6; i++ {
-
+			// The announcement and the store must agree about which keys went.
+			for i := range writes {
 				_, present, err := c.store.GetString(ctx, key(i))
 				if err != nil {
 					t.Fatalf("reading back %s: %v", key(i), err)
@@ -377,9 +343,7 @@ func TestEvictionReachesTheWatchStreamOncePerEvictedEntry(t *testing.T) {
 				if _, announced := evicted[key(i)]; announced == present {
 					t.Errorf("%s: present=%v but announced as evicted=%v", key(i), present, announced)
 				}
-
 			}
-
 		})
 	}
 }
@@ -396,31 +360,23 @@ func TestEvictionFromABatchReachesTheWatchStream(t *testing.T) {
 	const bound, added = 8, 4
 
 	for _, atomicBatch := range []bool{false, true} {
-		atomicBatch := atomicBatch
 		name := "SetMany"
 		if atomicBatch {
 			name = "AtomicSetMany"
 		}
 		t.Run(name, func(t *testing.T) {
 			for _, c := range caches(oneShard(bound)) {
-				c := c
 				t.Run(c.name, func(t *testing.T) {
 					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 					defer cancel()
 
-					count7 :=
-
-						// The store is filled one key at a time, so that every
-						// eviction the batch causes is the batch's own.
-						bound
-					for i := 0; i < count7; i++ {
-
+					// The store is filled one key at a time, so that every
+					// eviction the batch causes is the batch's own.
+					for i := range bound {
 						if err := c.store.SetString(ctx, key(i), "v"); err != nil {
 							t.Fatalf("filling the store: %v", err)
 						}
-
 					}
-
 					if got := c.store.Stats().Evicted; got != 0 {
 						t.Fatalf("filling the store to its bound evicted %d entries, want none", got)
 					}
@@ -477,7 +433,6 @@ func TestACacheKeepsItsBoundUnderConcurrentWriters(t *testing.T) {
 	const bound, writers, each = 64, 8, 200
 
 	for _, c := range caches(memory.Config{Shards: 4, MaxEntries: bound}) {
-		c := c
 		t.Run(c.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
@@ -508,28 +463,18 @@ func TestACacheKeepsItsBoundUnderConcurrentWriters(t *testing.T) {
 			}()
 
 			var wg sync.WaitGroup
-
-			count8 := writers
-			for w := 0; w < count8; w++ {
-				w := w
+			for w := range writers {
 				wg.Add(1)
 				go func() {
 					defer wg.Done()
-
-					count9 := each
-					for i := 0; i < count9; i++ {
-
+					for i := range each {
 						if err := c.store.SetString(ctx, key(w*each+i), "v"); err != nil {
 							t.Errorf("writer %d: %v", w, err)
 							return
 						}
-
 					}
-
 				}()
-
 			}
-
 			wg.Wait()
 			cancel()
 			<-watching

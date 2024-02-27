@@ -25,7 +25,6 @@ func TestTheIdentityCheckRefusesACodecThatIsNotOne(t *testing.T) {
 		{"one that refuses an input", validatingCodec{}, "Decode refused"},
 		{"one that overwrites the caller's buffer", overwritingCodec{}, "overwrote the buffer"},
 	} {
-		c := c
 		t.Run(c.name, func(t *testing.T) {
 			complaints := CheckIdentityCodec(c.name, c.codec)
 			if len(complaints) == 0 {

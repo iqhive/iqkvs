@@ -44,7 +44,7 @@ func TestRingNeverReusesAGenerationAReaderHolds(t *testing.T) {
 	var stop atomic.Bool
 	var wg sync.WaitGroup
 
-	for remaining := readers; remaining > 0; remaining-- {
+	for range readers {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -57,9 +57,7 @@ func TestRingNeverReusesAGenerationAReaderHolds(t *testing.T) {
 					continue
 				}
 				id := v.id
-
-				for remaining2 := 4; remaining2 > 0; remaining2-- {
-
+				for range 4 {
 					if v.id != id {
 						t.Errorf("generation %d changed under a guard, its identifier is now %d", id, v.id)
 						break
@@ -71,24 +69,17 @@ func TestRingNeverReusesAGenerationAReaderHolds(t *testing.T) {
 						}
 					}
 					runtime.Gosched()
-
 				}
-
 				r.Release(&g)
 			}
 		}()
-
 	}
 
-	count := uint64(publications)
-	for i := uint64(0); i < count; i++ {
-
+	for i := range uint64(publications) {
 		s := r.Reserve()
 		fill(s.Value(), i+1)
 		r.Retire(r.Publish(s))
-
 	}
-
 	stop.Store(true)
 	wg.Wait()
 }
@@ -246,12 +237,9 @@ func TestRingStopsAllocatingOnceItsSlotsAreWarm(t *testing.T) {
 		r.Retire(r.Publish(s))
 	}
 
-	for remaining3 := Slots; remaining3 > 0; remaining3-- {
-
+	for range Slots {
 		publish()
-
 	}
-
 	warm := built
 	if warm != Slots {
 		t.Errorf("the ring built %d payloads over its first %d generations, want %d, so a later publication will pay for the one it has not built yet", warm, Slots, Slots)
@@ -315,7 +303,6 @@ func TestBothStrategiesPublishTheSameWay(t *testing.T) {
 		{"heap", func() Reclaimer[generation] { return NewHeap[generation](nil) }},
 	}
 	for _, strategy := range strategies {
-		strategy := strategy
 		t.Run(strategy.name, func(t *testing.T) {
 			r := strategy.make()
 			var g Guard
@@ -324,9 +311,7 @@ func TestBothStrategiesPublishTheSameWay(t *testing.T) {
 			}
 			r.Release(&g)
 
-			count2 := uint64(8)
-			for id := uint64(0); id < count2; id++ {
-
+			for id := range uint64(8) {
 				s, ok := r.TryReserve()
 				if !ok {
 					t.Fatalf("TryReserve found no free slot at generation %d", id+1)
@@ -343,9 +328,7 @@ func TestBothStrategiesPublishTheSameWay(t *testing.T) {
 				}
 				r.Release(&g)
 				r.Retire(superseded)
-
 			}
-
 		})
 	}
 }
@@ -571,7 +554,6 @@ func TestAResumedAcquisitionDoesNotMakeAFreeSlotLookBusy(t *testing.T) {
 	}
 
 	for i, tok := range stalled {
-		tok := tok
 		s := &r.slots[tok&indexMask]
 		if got := s.Guards(); got != 0 {
 			t.Errorf("the slot that held generation %d reports %d guards, want 0 because no reader holds it", i+1, got)
@@ -747,13 +729,9 @@ func TestReserveDoesNotWaitForAGuardTheCallerHolds(t *testing.T) {
 	r.Release(&first)
 	r.Release(&second)
 	warm := built
-
-	for remaining4 := 20; remaining4 > 0; remaining4-- {
-
+	for range 20 {
 		publish()
-
 	}
-
 	if built != warm {
 		t.Errorf("the ring built %d more payloads after the starvation ended, want none", built-warm)
 	}
@@ -862,8 +840,7 @@ func TestASlotTheRingAddedIsAsSafeAsTheOnesItStartedWith(t *testing.T) {
 
 	var stop atomic.Bool
 	var wg sync.WaitGroup
-
-	for remaining5 := readers; remaining5 > 0; remaining5-- {
+	for range readers {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -885,15 +862,11 @@ func TestASlotTheRingAddedIsAsSafeAsTheOnesItStartedWith(t *testing.T) {
 				r.Release(&g)
 			}
 		}()
-
 	}
 
-	for remaining6 := publications; remaining6 > 0; remaining6-- {
-
+	for range publications {
 		publish()
-
 	}
-
 	stop.Store(true)
 	wg.Wait()
 	r.Release(&first)
@@ -908,13 +881,9 @@ func TestASlotTheRingAddedIsAsSafeAsTheOnesItStartedWith(t *testing.T) {
 	// the readers gone there is nothing left to starve it, so what it grew to
 	// is what it keeps.
 	grown := built
-
-	for remaining7 := publications; remaining7 > 0; remaining7-- {
-
+	for range publications {
 		publish()
-
 	}
-
 	if built != grown {
 		t.Errorf("a quiet ring built %d further payloads after it had grown to %d, want none", built-grown, grown)
 	}
@@ -951,13 +920,9 @@ func TestGenerationsCountsThePayloadsTheRingKeepsAlive(t *testing.T) {
 			t.Fatalf("after %d publications the ring holds %d generations, want %d", want, got, want)
 		}
 	}
-
-	for remaining8 := 20; remaining8 > 0; remaining8-- {
-
+	for range 20 {
 		publish()
-
 	}
-
 	if got := r.Generations(); got != Slots {
 		t.Errorf("a ring nobody starves holds %d generations after twenty-three publications, want the %d it starts with", got, Slots)
 	}
@@ -1078,7 +1043,6 @@ func BenchmarkAnnounce(b *testing.B) {
 		{"compare-and-swap", (*Ring[generation]).Acquire},
 		{"fetch-add", (*Ring[generation]).acquireByAddition},
 	} {
-		c := c
 		b.Run(c.name, func(b *testing.B) {
 			r := NewRing[generation](nil)
 			s := r.Reserve()

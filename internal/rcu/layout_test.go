@@ -81,9 +81,7 @@ func TestNoTwoHotWordsOfARingShareACacheLine(t *testing.T) {
 	// of them could not plausibly align all of these.
 	const rings = 256
 	kept := make([]*Ring[generation], 0, rings)
-
-	for remaining := rings; remaining > 0; remaining-- {
-
+	for range rings {
 		r := NewRing[generation](nil)
 		kept = append(kept, r)
 
@@ -112,12 +110,9 @@ func TestNoTwoHotWordsOfARingShareACacheLine(t *testing.T) {
 			t.Fatalf("the table of added slots is on its own cache line, so a reader that follows a token into one of them fetches a second line")
 		}
 		for i := range r.slots {
-			i := i
 			claim(unsafe.Pointer(&r.slots[i].state), "the state word of slot "+strconv.Itoa(i))
 		}
-
 	}
-
 	if len(kept) != rings {
 		t.Fatalf("the test measured %d rings, want %d", len(kept), rings)
 	}

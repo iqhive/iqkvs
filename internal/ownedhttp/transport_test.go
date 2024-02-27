@@ -176,7 +176,6 @@ func TestARequestRacingCloseDoesNotKeepItsConnection(t *testing.T) {
 		h2    bool
 		proto int
 	}{{"HTTP1", false, 1}, {"HTTP2", true, 2}} {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			handler, release := held(t)
 			srv, open := serve(t, handler, tc.h2)
@@ -223,7 +222,6 @@ func TestACancelledRequestDoesNotKeepItsConnectionPastClose(t *testing.T) {
 		{"HTTP2/CloseThenCancel", true, 2, true},
 		{"HTTP2/CancelThenClose", true, 2, false},
 	} {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			handler, release := held(t)
 			arrived := make(chan struct{}, 1)

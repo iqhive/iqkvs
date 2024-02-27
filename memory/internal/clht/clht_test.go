@@ -81,32 +81,22 @@ func TestAKeyPresentThroughoutIsNeverLost(t *testing.T) {
 	)
 	stop := make(chan struct{})
 
-	count :=
-
-		// Enough distinct keys to force several generations while the readers run.
-		4
-	for w := 0; w < count; w++ {
-		w := w
+	// Enough distinct keys to force several generations while the readers run.
+	for w := range 4 {
 		churn.Add(1)
 		go func() {
 			defer churn.Done()
-
-			count2 := 12000
-			for i := 0; i < count2; i++ {
-
+			for i := range 12000 {
 				k := "w" + strconv.Itoa(w) + "-" + strconv.Itoa(i)
 				put(t, e, k, "v", 0)
 				if i%3 == 2 {
 					del(t, e, "w"+strconv.Itoa(w)+"-"+strconv.Itoa(i-2))
 				}
-
 			}
-
 		}()
-
 	}
 
-	for remaining := 4; remaining > 0; remaining-- {
+	for range 4 {
 		look.Add(1)
 		go func() {
 			defer look.Done()
@@ -125,7 +115,6 @@ func TestAKeyPresentThroughoutIsNeverLost(t *testing.T) {
 				}
 			}
 		}()
-
 	}
 	look.Add(1)
 	go
@@ -181,24 +170,16 @@ func TestGrowthPreservesEveryEntry(t *testing.T) {
 	e := clht.New(clht.Config{Shards: 4})
 	const n = 20000
 
-	count3 := n
-	for i := 0; i < count3; i++ {
-
+	for i := range n {
 		put(t, e, "k"+strconv.Itoa(i), "v"+strconv.Itoa(i), 0)
-
 	}
-
-	count4 := n
-	for i := 0; i < count4; i++ {
-
+	for i := range n {
 		k := "k" + strconv.Itoa(i)
 		r, ok := e.Get(e.Hash(k), k, 0)
 		if !ok || r.Val != "v"+strconv.Itoa(i) {
 			t.Fatalf("Get(%q) returned %q found=%v after the table grew", k, r.Val, ok)
 		}
-
 	}
-
 	if got := e.Len(); got != n {
 		t.Errorf("Len is %d after %d distinct writes: growth duplicated or dropped entries", got, n)
 	}
@@ -298,13 +279,10 @@ func TestOverlappingBatchesDoNotDeadlock(t *testing.T) {
 		defer close(done)
 		var wg sync.WaitGroup
 		for _, order := range [][]string{keys, reversed} {
-			order := order
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-
-				for remaining2 := 200; remaining2 > 0; remaining2-- {
-
+				for range 200 {
 					hs := make([]uint64, len(order))
 					for i, k := range order {
 						hs[i] = e.Hash(k)
@@ -315,9 +293,7 @@ func TestOverlappingBatchesDoNotDeadlock(t *testing.T) {
 						t.Error(err)
 						return
 					}
-
 				}
-
 			}()
 		}
 		wg.Wait()
@@ -337,10 +313,7 @@ func TestClearUnderConcurrentWrites(t *testing.T) {
 
 	var wg sync.WaitGroup
 	stop := make(chan struct{})
-
-	count5 := 4
-	for w := 0; w < count5; w++ {
-		w := w
+	for w := range 4 {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -353,21 +326,17 @@ func TestClearUnderConcurrentWrites(t *testing.T) {
 				put(t, e, "c"+strconv.Itoa(w)+"-"+strconv.Itoa(i%500), "v", 0)
 			}
 		}()
-
 	}
-
-	for remaining3 := 20; remaining3 > 0; remaining3-- { // What the totals say and what the table holds must agree even after a
-		// clear raced writes: a clear that zeroed the counters would have erased
-		// whatever the writers that overtook it had counted.
-
+	for range 20 {
 		e.Clear()
 		runtime.Gosched()
-
 	}
-
 	close(stop)
 	wg.Wait()
 
+	// What the totals say and what the table holds must agree even after a
+	// clear raced writes: a clear that zeroed the counters would have erased
+	// whatever the writers that overtook it had counted.
 	live := 0
 	e.Range(0, func(string, engine.Record) bool { live++; return true })
 	if got := e.Len(); got != int64(live) {
@@ -420,25 +389,15 @@ func TestSweepDoesNotForgetAnExpiryRecordedWhileItRuns(t *testing.T) {
 
 	var writers sync.WaitGroup
 	stop := make(chan struct{})
-
-	count6 := 4
-	for w := 0; w < count6; w++ {
-		w := w
+	for w := range 4 {
 		writers.Add(1)
 		go func() {
 			defer writers.Done()
-
-			count7 := 4000
-			for i := 0; i < count7; i++ {
-
+			for i := range 4000 {
 				put(t, e, "e"+strconv.Itoa(w)+"-"+strconv.Itoa(i), "value", expired)
-
 			}
-
 		}()
-
 	}
-
 	sweeping := make(chan struct{})
 	go func() {
 		defer close(sweeping)
@@ -448,14 +407,9 @@ func TestSweepDoesNotForgetAnExpiryRecordedWhileItRuns(t *testing.T) {
 				return
 			default:
 			}
-
-			count8 := e.Shards()
-			for i := 0; i < count8; i++ {
-
+			for i := range e.Shards() {
 				e.SweepShard(i, expired+1, 16, nil)
-
 			}
-
 		}
 	}()
 
@@ -464,26 +418,17 @@ func TestSweepDoesNotForgetAnExpiryRecordedWhileItRuns(t *testing.T) {
 	<-sweeping
 
 	// Drain: keep sweeping until every partition says it has nothing pending.
-
-	for remaining4 := 10000; remaining4 > 0; remaining4-- {
-
+	for range 10000 {
 		pending := false
-
-		count9 := e.Shards()
-		for i := 0; i < count9; i++ {
-
+		for i := range e.Shards() {
 			if _, next := e.SweepShard(i, expired+1, 1024, nil); next != 0 {
 				pending = true
 			}
-
 		}
-
 		if !pending {
 			break
 		}
-
 	}
-
 	if got := e.Len(); got != 0 {
 		t.Errorf("Len is %d after every partition reported nothing pending: an expiry was forgotten", got)
 	}
@@ -498,36 +443,23 @@ func TestSweepDoesNotForgetAnExpiryRecordedWhileItRuns(t *testing.T) {
 func TestEveryExpiredEntryIsReclaimedExactlyOnce(t *testing.T) {
 	e := clht.New(clht.Config{Shards: 8})
 	const n = 3000
-
-	count10 := n
-	for i := 0; i < count10; i++ {
-
+	for i := range n {
 		put(t, e, "x"+strconv.Itoa(i), "v", 500)
-
 	}
-
 	put(t, e, "permanent", "v", 0)
 
 	seen := make(map[string]int, n)
-
-	for remaining5 := 100; remaining5 > 0; remaining5-- {
-
+	for range 100 {
 		total := 0
-
-		count11 := e.Shards()
-		for i := 0; i < count11; i++ {
-
+		for i := range e.Shards() {
 			reclaimed, _ := e.SweepShard(i, 1000, 64, func(k string, _ engine.Record) {
 				seen[k]++
 			})
 			total += reclaimed
-
 		}
-
 		if total == 0 {
 			break
 		}
-
 	}
 
 	if len(seen) != n {
@@ -608,9 +540,7 @@ func TestAnAtomicBatchIsIndivisibleToWritersAndNotToReaders(t *testing.T) {
 	go func() {
 		defer checker.Done()
 		seen := make([]string, width)
-
-		for remaining6 := 20000; remaining6 > 0; remaining6-- {
-
+		for range 20000 {
 			if _, err := e.UpdateMany(hs, keys, 0, func(i int, cur engine.Record, _ bool) (engine.Record, engine.Action, error) {
 				seen[i] = cur.Val
 				return engine.Record{}, engine.ActionNone, nil
@@ -623,9 +553,7 @@ func TestAnAtomicBatchIsIndivisibleToWritersAndNotToReaders(t *testing.T) {
 					mixed.Add(1)
 				}
 			}
-
 		}
-
 	}()
 
 	// The lock-free reader. If the first and the last key hold different values
@@ -633,9 +561,7 @@ func TestAnAtomicBatchIsIndivisibleToWritersAndNotToReaders(t *testing.T) {
 	// applied at the middle read: every completed batch leaves all of these keys
 	// equal, and the values only ever move forwards.
 	if runtime.GOMAXPROCS(0) > 1 {
-
-		for remaining7 := 5_000_000; remaining7 > 0; remaining7-- {
-
+		for range 5_000_000 {
 			if torn.Load() != 0 {
 				break
 			}
@@ -645,9 +571,7 @@ func TestAnAtomicBatchIsIndivisibleToWritersAndNotToReaders(t *testing.T) {
 			if first.Val == again.Val && last.Val != first.Val {
 				torn.Add(1)
 			}
-
 		}
-
 	}
 
 	checker.Wait()

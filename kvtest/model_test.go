@@ -9,6 +9,7 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/sliceutil"
+	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 )
 
@@ -65,7 +66,7 @@ func TestModelExpirySweepEmitsExpiryEvents(t *testing.T) {
 	m := kvtest.NewModel(clock)
 	t.Cleanup(func() { _ = m.Close() })
 
-	ctx := testContext(t)
+	ctx := testutil.CleanupContext(t)
 	if err := m.SetTTL(ctx, "temporary", []byte("v"), 60_000_000_000); err != nil { // one minute
 		t.Fatal(err)
 	}
@@ -87,7 +88,7 @@ func TestModelExpirySweepEmitsExpiryEvents(t *testing.T) {
 }
 
 func TestModelVersionTokensAreNotPortableBetweenInstances(t *testing.T) {
-	ctx := testContext(t)
+	ctx := testutil.CleanupContext(t)
 	a := kvtest.NewModel(nil)
 	b := kvtest.NewModel(nil)
 	t.Cleanup(func() { _ = a.Close(); _ = b.Close() })
@@ -119,7 +120,7 @@ func TestModelDumpReportsLiveEntriesOnly(t *testing.T) {
 	clock := kvtest.NewClock()
 	m := kvtest.NewModel(clock)
 	t.Cleanup(func() { _ = m.Close() })
-	ctx := testContext(t)
+	ctx := testutil.CleanupContext(t)
 
 	if err := m.Set(ctx, "keeps", []byte("1")); err != nil {
 		t.Fatal(err)
@@ -173,7 +174,7 @@ func TestFakeWithholdsConsistently(t *testing.T) {
 	}
 
 	// The method exists, because Go interfaces are static, so it must refuse.
-	if _, err := f.Increment(testContext(t), "k", 1, 0); !errors.Is(err, iqkvs.ErrUnsupported) {
+	if _, err := f.Increment(testutil.CleanupContext(t), "k", 1, 0); !errors.Is(err, iqkvs.ErrUnsupported) {
 		t.Errorf("a withheld method returned %v, want ErrUnsupported", err)
 	}
 }
@@ -202,7 +203,7 @@ func TestFakeEnforcesItsLimits(t *testing.T) {
 		Limits: &iqkvs.Limits{MaxKeyBytes: 8, MaxValueBytes: 16},
 	})
 	t.Cleanup(func() { _ = f.Close() })
-	ctx := testContext(t)
+	ctx := testutil.CleanupContext(t)
 
 	if err := f.Set(ctx, "short", []byte("small")); err != nil {
 		t.Fatalf("a value within the limits was rejected: %v", err)

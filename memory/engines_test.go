@@ -42,7 +42,6 @@ func configFor(kind memory.EngineKind, clock *kvtest.Clock) memory.Config {
 // conformance suite tests what the descriptor claims.
 func TestEveryEngineKindConforms(t *testing.T) {
 	for _, kind := range memory.EngineKinds() {
-		kind := kind
 		t.Run(kind.String(), func(t *testing.T) {
 			ran := false
 			if configFor(kind, kvtest.NewClock()).Validate(memory.EngineCOW) == nil {
@@ -76,7 +75,6 @@ func TestEveryEngineKindConforms(t *testing.T) {
 // serve, and its descriptor reports the table's traits.
 func TestEngineSnapshotClaimsMatchTheTables(t *testing.T) {
 	for _, kind := range memory.EngineKinds() {
-		kind := kind
 		if kind == memory.EngineDefault {
 			// The default names a different table in each role, so there is no
 			// one table here to compare the rule against. Every table it can
@@ -104,7 +102,6 @@ func TestEngineSnapshotClaimsMatchTheTables(t *testing.T) {
 // something is wrong has to guess which of the two to change.
 func TestAnInvalidEngineAndRolePairPanics(t *testing.T) {
 	for _, kind := range memory.EngineKinds() {
-		kind := kind
 		if (memory.Config{Engine: kind}).Validate(memory.EngineCOW) == nil {
 			continue
 		}
@@ -169,7 +166,6 @@ func TestTheNewConfigFieldsRefuseWhatCannotWork(t *testing.T) {
 		"an engine that discards with nothing to discard": {Engine: memory.EngineBounded},
 	}
 	for name, cfg := range cases {
-		cfg := cfg
 		t.Run(name, func(t *testing.T) {
 			if err := cfg.Validate(memory.EngineStriped); err == nil {
 				t.Error("the configuration was accepted")

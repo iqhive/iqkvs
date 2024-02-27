@@ -5,7 +5,6 @@ import (
 	"testing"
 	"unsafe"
 
-	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 )
 
@@ -51,10 +50,7 @@ func TestTheMetadataWordHasRoomForTheTagsAndTheFlags(t *testing.T) {
 		t.Error("the lock and the moved marker are the same bit")
 	}
 	full := ^uint64(0)
-
-	count := slotsPerBucket
-	for i := 0; i < count; i++ {
-
+	for i := range slotsPerBucket {
 		if tagAt(withTag(full, i, 0), i) != 0 {
 			t.Errorf("clearing slot %d's tag did not clear it", i)
 		}
@@ -64,9 +60,7 @@ func TestTheMetadataWordHasRoomForTheTagsAndTheFlags(t *testing.T) {
 		if withTag(full, i, 0xff) != full {
 			t.Errorf("writing slot %d's tag disturbed another field", i)
 		}
-
 	}
-
 }
 
 // An entry is what a write allocates, so its size is part of the write cost the
@@ -107,7 +101,7 @@ func TestResizeBookkeepingIsOffTheReadPath(t *testing.T) {
 func TestGCPointersPerEntryMatchesTheLayout(t *testing.T) {
 	// One reference in the bucket's slot, plus whatever the entry itself holds.
 	const slotReference = 1
-	got := slotReference + pointerWords(goutil.TypeFor[entry]())
+	got := slotReference + pointerWords(reflect.TypeFor[entry]())
 
 	if float64(got) != (&Table{}).Traits().GCPointersPerEntry {
 		t.Errorf("the layout traces %d pointers per entry, but Traits reports %v",
@@ -118,7 +112,7 @@ func TestGCPointersPerEntryMatchesTheLayout(t *testing.T) {
 	}
 	// Named so that a reader of a failure knows which two words are meant: the
 	// key's and the value's.
-	if pointerWords(goutil.TypeFor[engine.Record]()) != 1 {
+	if pointerWords(reflect.TypeFor[engine.Record]()) != 1 {
 		t.Error("a record no longer holds exactly one pointer, so the per-entry count above is stale")
 	}
 }
@@ -128,7 +122,7 @@ func TestGCPointersPerEntryMatchesTheLayout(t *testing.T) {
 // Seven per bucket is what the package documentation amortises over the entries
 // a bucket holds.
 func TestTheIndexIsSevenPointerWordsPerBucket(t *testing.T) {
-	if got := pointerWords(goutil.TypeFor[bucket]()); got != slotsPerBucket+1 {
+	if got := pointerWords(reflect.TypeFor[bucket]()); got != slotsPerBucket+1 {
 		t.Errorf("a bucket holds %d pointer words, want %d: the documentation's index cost is wrong",
 			got, slotsPerBucket+1)
 	}

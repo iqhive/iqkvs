@@ -150,7 +150,6 @@ func TestReadImageRefusesWhatItDidNotWrite(t *testing.T) {
 	}
 
 	for name, breakIt := range damage {
-		breakIt := breakIt
 		t.Run(name, func(t *testing.T) {
 			_, _, err := ReadImage(bytes.NewReader(breakIt(bytes.Clone(valid))))
 			if err == nil {
@@ -248,7 +247,6 @@ func TestMarshalRefusesAHeaderTheReaderWouldRefuse(t *testing.T) {
 			PayloadLen: 8,
 		},
 	} {
-		h := h
 		t.Run(name, func(t *testing.T) {
 			if _, err := h.MarshalBinary(); !errors.Is(err, iqkvs.ErrCorrupt) {
 				t.Errorf("MarshalBinary error is %v, want one wrapping %v", err, iqkvs.ErrCorrupt)

@@ -84,7 +84,6 @@ func TestNewRefRefusesWhatItCannotEncode(t *testing.T) {
 		{"a negative length", 1, -1, iqkvs.ErrValueTooLarge},
 	}
 	for _, c := range cases {
-		c := c
 		t.Run(c.name, func(t *testing.T) {
 			ref, err := NewRef(c.offset, c.length)
 			if err == nil {
@@ -115,9 +114,7 @@ func TestBuilderNeverReturnsTheSentinel(t *testing.T) {
 	if first.Offset() != 1 {
 		t.Errorf("the first value starts at offset %d, want 1: the padding byte is missing", first.Offset())
 	}
-
-	for remaining := 100; remaining > 0; remaining-- {
-
+	for range 100 {
 		ref, err := b.Append([]byte{})
 		if err != nil {
 			t.Fatalf("Append: %v", err)
@@ -125,9 +122,7 @@ func TestBuilderNeverReturnsTheSentinel(t *testing.T) {
 		if ref.IsZero() {
 			t.Fatal("an empty append returned the sentinel")
 		}
-
 	}
-
 }
 
 // Appended values must come back exactly, whichever door they went in by, and
@@ -269,7 +264,6 @@ func TestEntryExpiry(t *testing.T) {
 		{"long before the expiry", 1 << 62, 0, false},
 		{"an expiry before the epoch has passed", -5, 0, true},
 	} {
-		c := c
 		t.Run(c.name, func(t *testing.T) {
 			e := Entry{Key: 1, Val: 2, Ver: 3, Exp: c.exp}
 			if got := e.Expired(c.now); got != c.want {
@@ -300,7 +294,6 @@ func TestArenaRefusesAReferenceBeyondItsBytes(t *testing.T) {
 		{"an offset far outside", MaxOffset, 1},
 		{"the last byte plus one", size - 1, 2},
 	} {
-		c := c
 		t.Run(c.name, func(t *testing.T) {
 			ref, err := NewRef(c.offset, c.length)
 			if err != nil {
@@ -429,7 +422,6 @@ func TestResetKeepsThePaddingByte(t *testing.T) {
 // nothing but an allocation count would report it.
 func TestBuilderHoldsTheCapacityItWasAskedFor(t *testing.T) {
 	for _, capacity := range []int{0, 1, 7, 1024, 4096} {
-		capacity := capacity
 		t.Run(strconv.Itoa(capacity), func(t *testing.T) {
 			b := NewBuilder(capacity)
 			array := unsafe.SliceData(b.buf)

@@ -6,6 +6,7 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/errutil"
+	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // jsonish is a minimal transforming codec, so this file need not import the
@@ -97,7 +98,7 @@ func TestTypedReportsTheValueLimitAsUnknown(t *testing.T) {
 }
 
 func TestTypedRoundTrip(t *testing.T) {
-	ctx := testContext(t)
+	ctx := testutil.CleanupContext(t)
 	typed := iqkvs.Typed[int](fullFeaturedStore(), jsonish{})
 
 	if _, found, err := typed.Get(ctx, "absent"); err != nil || found {
@@ -115,7 +116,7 @@ func TestTypedRoundTrip(t *testing.T) {
 // A value that cannot be decoded is corrupt from the caller's side, whether it
 // was damaged, written by an older version, or written by something else.
 func TestTypedReportsUndecodableValuesAsCorrupt(t *testing.T) {
-	ctx := testContext(t)
+	ctx := testutil.CleanupContext(t)
 	inner := fullFeaturedStore()
 	typed := iqkvs.Typed[int](inner, jsonish{})
 
@@ -136,7 +137,7 @@ func TestTypedReportsUndecodableValuesAsCorrupt(t *testing.T) {
 
 // One unreadable entry must not discard the rest of a batch.
 func TestTypedBatchFailsOnlyTheAffectedKey(t *testing.T) {
-	ctx := testContext(t)
+	ctx := testutil.CleanupContext(t)
 	inner := fullFeaturedStore()
 	typed := iqkvs.Typed[int](inner, jsonish{})
 

@@ -90,7 +90,6 @@ func TestEncodingIntoASufficientBufferDoesNotAllocate(t *testing.T) {
 		"Bytes":  func(dst []byte) ([]byte, error) { return codec.Bytes().Encode(dst, []byte("a value")) },
 	}
 	for name, encode := range cases {
-		encode := encode
 		t.Run(name, func(t *testing.T) {
 			buf := make([]byte, 0, 128)
 			if n := testing.AllocsPerRun(100, func() {
@@ -129,7 +128,6 @@ func TestDecodingGarbageFailsCleanly(t *testing.T) {
 	}
 
 	for name, decode := range decoders {
-		decode := decode
 		t.Run(name, func(t *testing.T) {
 			for _, g := range garbage {
 				err := decode(g)
@@ -371,7 +369,6 @@ func FuzzCodecsNeverPanic(f *testing.F) {
 			{"Gob as a gobSkips", func(b []byte) error { _, err := codec.Gob[gobSkips]().Decode(b); return err }},
 			{"Envelope", func(b []byte) error { _, err := codec.Envelope(codec.String(), 1, nil).Decode(b); return err }},
 		} {
-			d := d
 			var err error
 			if grew, over := overBound(bound, func() { err = d.decode(data) }); over {
 				t.Fatalf("decoding %d bytes as %s allocated %d bytes, over the bound of %d", len(data), d.name, grew, bound)

@@ -4,8 +4,6 @@ import (
 	"reflect"
 	"testing"
 	"unsafe"
-
-	"github.com/iqhive/iqkvs/internal/goutil"
 )
 
 const cacheLine = 64
@@ -62,10 +60,10 @@ func TestEntryLayout(t *testing.T) {
 // would restore one pointer per entry and with it the mark time the arena was
 // built to remove, and nothing else in the package would fail.
 func TestEntryHoldsNoPointers(t *testing.T) {
-	if path, ok := findPointer(goutil.TypeFor[Entry](), "Entry"); ok {
+	if path, ok := findPointer(reflect.TypeFor[Entry](), "Entry"); ok {
 		t.Errorf("%s holds a pointer; a table of these is no longer invisible to the collector", path)
 	}
-	if path, ok := findPointer(goutil.TypeFor[Ref](), "Ref"); ok {
+	if path, ok := findPointer(reflect.TypeFor[Ref](), "Ref"); ok {
 		t.Errorf("%s holds a pointer", path)
 	}
 }

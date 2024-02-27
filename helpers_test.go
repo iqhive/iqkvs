@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
+	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // mapStore is a small store used to exercise the helpers. It implements the
@@ -129,7 +130,7 @@ func TestCloseHandlesBothKinds(t *testing.T) {
 }
 
 func TestGetErrReportsAMissAsAnUnwrappedSentinel(t *testing.T) {
-	ctx := testContext(t)
+	ctx := testutil.CleanupContext(t)
 	m := newMapStore()
 
 	_, err := iqkvs.GetErr(ctx, m, "absent")
@@ -152,7 +153,7 @@ func TestGetErrReportsAMissAsAnUnwrappedSentinel(t *testing.T) {
 }
 
 func TestGetOrAndGetOrSet(t *testing.T) {
-	ctx := testContext(t)
+	ctx := testutil.CleanupContext(t)
 	m := newMapStore()
 
 	got, err := iqkvs.GetOr(ctx, m, "absent", []byte("fallback"))
@@ -175,7 +176,7 @@ func TestGetOrAndGetOrSet(t *testing.T) {
 // GetMap refuses to loop, because turning one round trip into one per key is
 // exactly what a caller choosing a batch call was avoiding.
 func TestGetMapRequiresARealBatchRead(t *testing.T) {
-	ctx := testContext(t)
+	ctx := testutil.CleanupContext(t)
 	m := newMapStore()
 	for _, k := range []string{"a", "b"} {
 		if err := m.Set(ctx, k, []byte(k)); err != nil {
@@ -204,7 +205,7 @@ func TestGetMapRequiresARealBatchRead(t *testing.T) {
 }
 
 func TestUpdateRetriesUntilItWins(t *testing.T) {
-	ctx := testContext(t)
+	ctx := testutil.CleanupContext(t)
 	m := newMapStore()
 	if err := m.Set(ctx, "k", []byte("0")); err != nil {
 		t.Fatal(err)
@@ -237,7 +238,7 @@ func TestUpdateRetriesUntilItWins(t *testing.T) {
 }
 
 func TestUpdateSkip(t *testing.T) {
-	ctx := testContext(t)
+	ctx := testutil.CleanupContext(t)
 	m := newMapStore()
 	if err := m.Set(ctx, "k", []byte("original")); err != nil {
 		t.Fatal(err)
@@ -255,7 +256,7 @@ func TestUpdateSkip(t *testing.T) {
 }
 
 func TestUpdateGivesUpRatherThanSpinningForever(t *testing.T) {
-	ctx := testContext(t)
+	ctx := testutil.CleanupContext(t)
 	m := newMapStore()
 	if err := m.Set(ctx, "k", []byte("v")); err != nil {
 		t.Fatal(err)
@@ -279,7 +280,7 @@ func TestUpdateGivesUpRatherThanSpinningForever(t *testing.T) {
 }
 
 func TestUpdateRefusesAStoreThatCannotDoItSafely(t *testing.T) {
-	err := iqkvs.Update(testContext(t), newMinimalStore(), "k",
+	err := iqkvs.Update(testutil.CleanupContext(t), newMinimalStore(), "k",
 		func([]byte, bool) ([]byte, error) { return []byte("x"), nil }, iqkvs.TxnOptions{})
 
 	if !errors.Is(err, iqkvs.ErrUnsupported) {

@@ -63,7 +63,6 @@ func keyLengths() []string {
 // the store silently loses data.
 func TestStringAndBytesAgree(t *testing.T) {
 	for name, h := range hashers() {
-		h := h
 		t.Run(name, func(t *testing.T) {
 			for _, s := range keyLengths() {
 				if h.String(s) != h.Bytes([]byte(s)) {
@@ -76,18 +75,13 @@ func TestStringAndBytesAgree(t *testing.T) {
 
 func TestHashingIsDeterministicWithinAnInstance(t *testing.T) {
 	for name, h := range hashers() {
-		h := h
 		t.Run(name, func(t *testing.T) {
 			first := h.String("stable")
-
-			for remaining := 100; remaining > 0; remaining-- {
-
+			for range 100 {
 				if h.String("stable") != first {
 					t.Fatal("the same key hashed differently within one instance")
 				}
-
 			}
-
 		})
 	}
 }
@@ -98,17 +92,12 @@ func TestSeedsAreIndependent(t *testing.T) {
 	a, b := hash.NewMaphash(), hash.NewMaphash()
 	same := 0
 	const n = 64
-
-	count := n
-	for i := 0; i < count; i++ {
-
+	for i := range n {
 		k := "key:" + strconv.Itoa(i)
 		if a.String(k) == b.String(k) {
 			same++
 		}
-
 	}
-
 	if same == n {
 		t.Fatal("two hashers with independent seeds agreed on every key; seeding is not working")
 	}
@@ -120,17 +109,12 @@ func TestExplicitSeedIsReproducible(t *testing.T) {
 	seed := maphash.MakeSeed()
 	a := hash.NewMaphashSeeded(seed)
 	b := hash.NewMaphashSeeded(a.Seed())
-
-	count2 := 64
-	for i := 0; i < count2; i++ {
-
+	for i := range 64 {
 		k := "key:" + strconv.Itoa(i)
 		if a.String(k) != b.String(k) {
 			t.Fatalf("hashers with the same seed disagreed on %q", k)
 		}
-
 	}
-
 }
 
 // A hash that clusters lengthens probe sequences, so quality is measured, not
@@ -160,20 +144,13 @@ func TestDistributionIsNotClustered(t *testing.T) {
 	lower := chiSquaredCritical(buckets-1, -distributionZ)
 
 	for name, h := range hashers() {
-		h := h
 		t.Run(name, func(t *testing.T) {
 			for _, shape := range keyShapes() {
-				shape := shape
 				t.Run(shape.name, func(t *testing.T) {
 					counts := make([]int, buckets)
-
-					count3 := keys
-					for i := 0; i < count3; i++ {
-
+					for i := range keys {
 						counts[hash.Shard(h.String(shape.key(i)), buckets)]++
-
 					}
-
 					chi := chiSquared(counts, float64(keys)/buckets)
 					if chi > upper || chi < lower {
 						t.Errorf("chi-squared %.1f over %d buckets is outside [%.1f, %.1f], the interval a fair hash stays inside with probability 1-%g",
@@ -256,7 +233,6 @@ func chiSquaredCritical(df int, z float64) float64 {
 // a whole-block key would exercise only the loop and never the tail.
 func TestEveryInputBitChangesTheHash(t *testing.T) {
 	for name, h := range hashers() {
-		h := h
 		t.Run(name, func(t *testing.T) {
 			for _, n := range []int{1, 7, 8, 9, 16, 17, 33, 64, 129, 250, 1100} {
 				key := make([]byte, n)
@@ -264,18 +240,13 @@ func TestEveryInputBitChangesTheHash(t *testing.T) {
 					key[i] = byte(i*31 + 7)
 				}
 				want := h.Bytes(key)
-
-				count4 := n * 8
-				for bit := 0; bit < count4; bit++ {
-
+				for bit := range n * 8 {
 					key[bit/8] ^= 1 << (bit % 8)
 					if h.Bytes(key) == want {
 						t.Errorf("flipping bit %d of a %d-byte key left the hash unchanged", bit, n)
 					}
 					key[bit/8] ^= 1 << (bit % 8)
-
 				}
-
 			}
 		})
 	}
@@ -284,18 +255,13 @@ func TestEveryInputBitChangesTheHash(t *testing.T) {
 func TestShardIsInRangeForEveryCount(t *testing.T) {
 	h := hash.NewMaphash()
 	for _, n := range []int{0, 1, 2, 3, 7, 16, 17, 64, 100, 1024, 4096} {
-
-		count5 := 1000
-		for i := 0; i < count5; i++ {
-
+		for i := range 1000 {
 			got := hash.Shard(h.String(strconv.Itoa(i)), n)
 			limit := max(n, 1)
 			if got < 0 || got >= limit {
 				t.Fatalf("Shard(_, %d) = %d, outside [0, %d)", n, got, limit)
 			}
-
 		}
-
 	}
 }
 
@@ -305,14 +271,9 @@ func TestShardCoversEveryBucketForAwkwardCounts(t *testing.T) {
 	h := hash.NewMaphash()
 	for _, n := range []int{3, 7, 17, 100} {
 		seen := make([]bool, n)
-
-		count6 := 100_000
-		for i := 0; i < count6; i++ {
-
+		for i := range 100_000 {
 			seen[hash.Shard(h.String(strconv.Itoa(i)), n)] = true
-
 		}
-
 		for j, ok := range seen {
 			if !ok {
 				t.Errorf("with %d shards, shard %d never occurred", n, j)
@@ -327,16 +288,11 @@ func TestFingerprintIsNeverZero(t *testing.T) {
 		t.Error("Fingerprint(0) = 0")
 	}
 	h := hash.NewMaphash()
-
-	count7 := 100_000
-	for i := 0; i < count7; i++ {
-
+	for i := range 100_000 {
 		if hash.Fingerprint(h.String(strconv.Itoa(i))) == 0 {
 			t.Fatalf("Fingerprint returned zero for key %d", i)
 		}
-
 	}
-
 }
 
 // The fingerprint must vary among keys that land in the same shard, or it
@@ -361,14 +317,9 @@ func TestMix64SpreadsSequentialIntegers(t *testing.T) {
 	// Dense integer keys are the case a raw identity hash handles worst.
 	const buckets = 256
 	counts := make([]int, buckets)
-
-	count8 := 200_000
-	for i := 0; i < count8; i++ {
-
+	for i := range 200_000 {
 		counts[hash.Shard(hash.Mix64(uint64(i)), buckets)]++
-
 	}
-
 	expected := 200_000.0 / buckets
 	chi := 0.0
 	for _, c := range counts {
@@ -384,18 +335,13 @@ func TestMix64IsReversibleEnoughToBeInjective(t *testing.T) {
 	// The finaliser must not collide on small inputs, or dense integer keys
 	// collide before they even reach the table.
 	seen := make(map[uint64]uint64, 1<<16)
-
-	count9 := uint64(1 << 16)
-	for i := uint64(0); i < count9; i++ {
-
+	for i := range uint64(1 << 16) {
 		v := hash.Mix64(i)
 		if prev, ok := seen[v]; ok {
 			t.Fatalf("Mix64 collided: %d and %d both give %d", prev, i, v)
 		}
 		seen[v] = i
-
 	}
-
 }
 
 // FuzzHasher is a table over every implementation, because the properties it
@@ -473,9 +419,7 @@ func TestHashConsumersDoNotOverlap(t *testing.T) {
 	type cell struct{ tag, bucket int }
 	perShard := map[int]map[cell]int{}
 
-	count10 := 200_000
-	for i := 0; i < count10; i++ {
-
+	for i := range 200_000 {
 		v := h.String("key:" + strconv.Itoa(i))
 		s := hash.Shard(v, shards)
 		c := cell{
@@ -486,7 +430,6 @@ func TestHashConsumersDoNotOverlap(t *testing.T) {
 			perShard[s] = map[cell]int{}
 		}
 		perShard[s][c]++
-
 	}
 
 	for s, cells := range perShard {
