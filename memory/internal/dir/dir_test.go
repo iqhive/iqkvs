@@ -30,7 +30,6 @@ func builders() []builder {
 
 func TestTable(t *testing.T) {
 	for _, b := range builders() {
-		b := b
 		t.Run(b.name, func(t *testing.T) {
 			enginetest.Run(t, func(*testing.T) engine.Engine {
 				return b.new(dir.Config{Shards: 4})
@@ -45,7 +44,6 @@ func TestTable(t *testing.T) {
 // bug has nowhere to hide, because almost every write resizes.
 func TestTinySegments(t *testing.T) {
 	for _, b := range builders() {
-		b := b
 		t.Run(b.name, func(t *testing.T) {
 			enginetest.Run(t, func(*testing.T) engine.Engine {
 				return b.new(dir.Config{Shards: 1, SegmentSize: 1})
@@ -58,7 +56,6 @@ func TestTinySegments(t *testing.T) {
 // shape, or the store's contents would depend on a capacity hint.
 func TestPresizedDirectory(t *testing.T) {
 	for _, b := range builders() {
-		b := b
 		t.Run(b.name, func(t *testing.T) {
 			enginetest.Run(t, func(*testing.T) engine.Engine {
 				return b.new(dir.Config{Shards: 4, SegmentSize: 8, ExpectedEntries: 4096})
@@ -76,7 +73,6 @@ func TestPresizedDirectory(t *testing.T) {
 // walking is a data race and not merely a stale read.
 func TestAnOldDirectoryKeepsReadingWhatItRead(t *testing.T) {
 	for _, b := range builders() {
-		b := b
 		t.Run(b.name, func(t *testing.T) {
 			const keys = 200
 
@@ -84,12 +80,8 @@ func TestAnOldDirectoryKeepsReadingWhatItRead(t *testing.T) {
 			// segments constantly and resize the directory repeatedly, which is
 			// what the held generation has to survive.
 			e := b.new(dir.Config{Shards: 1, SegmentSize: 4})
-
-			count := keys
-			for i := 0; i < count; i++ {
-
+			for i := range keys {
 				set(t, e, key(i), "original")
-
 			}
 
 			view := e.Snapshot()
@@ -98,40 +90,24 @@ func TestAnOldDirectoryKeepsReadingWhatItRead(t *testing.T) {
 
 			var writers sync.WaitGroup
 			stop := make(chan struct{})
-
-			count2 := 2
-			for w := 0; w < count2; w++ {
-				w := w
+			for w := range 2 {
 				writers.Add(1)
 				go func() {
 					defer writers.Done()
-
-					count3 := 200
-					for round := 0; round < count3; round++ {
-
-						count4 := keys
-						for i := 0; i < count4;
-
+					for round := range 200 {
+						for i := range keys {
+							set(t, e, key(i), "round-"+strconv.Itoa(round))
+						}
 						// Inserting keeps the directory growing, so the reader
 						// is holding a generation of a shape the writer has
 						// already left behind.
-						i++ {
-
-							set(t, e, key(i), "round-"+strconv.Itoa(round))
-
-						}
-
 						set(t, e, "extra-"+strconv.Itoa(w)+"-"+strconv.Itoa(round), "v")
-
 					}
-
 				}()
-
 			}
 
 			var readers sync.WaitGroup
-
-			for remaining := 4; remaining > 0; remaining-- {
+			for range 4 {
 				readers.Add(1)
 				go func() {
 					defer readers.Done()
@@ -146,7 +122,6 @@ func TestAnOldDirectoryKeepsReadingWhatItRead(t *testing.T) {
 						}
 					}
 				}()
-
 			}
 
 			writers.Wait()
@@ -167,10 +142,7 @@ func checkView(t *testing.T, e *dir.Table, view engine.Snapshot, keys int, wantL
 		t.Errorf("the held generation now holds %d entries, want %d", got, wantLen)
 		return false
 	}
-
-	count5 := keys
-	for i := 0; i < count5; i++ {
-
+	for i := range keys {
 		k := key(i)
 		r, ok := view.Get(e.Hash(k), k, 0)
 		if !ok || r.Val != "original" {
@@ -178,9 +150,7 @@ func checkView(t *testing.T, e *dir.Table, view engine.Snapshot, keys int, wantL
 				r.Val, ok, k, "original")
 			return false
 		}
-
 	}
-
 	if _, ok := view.Get(e.Hash("extra-0-0"), "extra-0-0", 0); ok {
 		t.Error("the held generation gained a key written after it was taken")
 		return false
@@ -194,19 +164,14 @@ func checkView(t *testing.T, e *dir.Table, view engine.Snapshot, keys int, wantL
 // having happened.
 func TestGrowthKeepsEveryEntry(t *testing.T) {
 	for _, b := range builders() {
-		b := b
 		t.Run(b.name, func(t *testing.T) {
 			const keys = 5000
 			e := b.new(dir.Config{Shards: 2, SegmentSize: 4})
 
 			var wantBytes int64
-
-			count6 := keys
-			for i := 0; i < count6; i++ {
-
+			for i := range keys {
 				set(t, e, key(i), "value-"+strconv.Itoa(i))
 				wantBytes += int64(len(key(i)) + len("value-"+strconv.Itoa(i)))
-
 			}
 
 			if e.Len() != keys {
@@ -215,16 +180,12 @@ func TestGrowthKeepsEveryEntry(t *testing.T) {
 			if e.Bytes() != wantBytes {
 				t.Errorf("Bytes = %d, want %d", e.Bytes(), wantBytes)
 			}
-
-			count7 := keys
-			for i := 0; i < count7; i++ {
-
+			for i := range keys {
 				k := key(i)
 				r, ok := e.Get(e.Hash(k), k, 0)
 				if !ok || r.Val != "value-"+strconv.Itoa(i) {
 					t.Fatalf("%q reads %q found=%v after the directory grew", k, r.Val, ok)
 				}
-
 			}
 
 			seen := 0
@@ -254,15 +215,10 @@ func TestGrowthKeepsEveryEntry(t *testing.T) {
 // directly against RM-B's.
 func TestWritesPublishDirectories(t *testing.T) {
 	for _, b := range builders() {
-		b := b
 		t.Run(b.name, func(t *testing.T) {
 			e := b.new(dir.Config{Shards: 4, SegmentSize: 64})
-
-			count8 := 10
-			for i := 0; i < count8; i++ {
-
+			for i := range 10 {
 				set(t, e, key(i), "v")
-
 			}
 
 			stats := &iqkvs.Stats{}
@@ -291,7 +247,6 @@ func TestWritesPublishDirectories(t *testing.T) {
 // told to every caller that probes the store rather than a cosmetic error.
 func TestTraitsDescribeWhatIsActuallyTrue(t *testing.T) {
 	for _, b := range builders() {
-		b := b
 		t.Run(b.name, func(t *testing.T) {
 			e := b.new(dir.Config{Shards: 4, SegmentSize: 128})
 			tr := e.Traits()
@@ -342,15 +297,10 @@ func TestTraitsDescribeWhatIsActuallyTrue(t *testing.T) {
 // usually about to be refilled and would otherwise clone that width per write.
 func TestClearShrinksTheDirectory(t *testing.T) {
 	for _, b := range builders() {
-		b := b
 		t.Run(b.name, func(t *testing.T) {
 			e := b.new(dir.Config{Shards: 1, SegmentSize: 4})
-
-			count9 := 2000
-			for i := 0; i < count9; i++ {
-
+			for i := range 2000 {
 				set(t, e, key(i), "v")
-
 			}
 
 			grown := &iqkvs.Stats{}
@@ -379,15 +329,11 @@ func TestClearShrinksTheDirectory(t *testing.T) {
 // leave everything else exactly as it was, including entries that expire later.
 func TestSweepLeavesLiveEntriesAlone(t *testing.T) {
 	for _, b := range builders() {
-		b := b
 		t.Run(b.name, func(t *testing.T) {
 			const keys = 400
 			e := b.new(dir.Config{Shards: 2, SegmentSize: 4})
 			wantReclaimed := 0
-
-			count10 := keys
-			for i := 0; i < count10; i++ {
-
+			for i := range keys {
 				exp := int64(0)
 				switch i % 3 {
 				case 1:
@@ -397,41 +343,30 @@ func TestSweepLeavesLiveEntriesAlone(t *testing.T) {
 					exp = 5000
 				}
 				setExp(t, e, key(i), "v", exp)
-
 			}
 
 			var reclaimed int
 			var next int64
-
-			count11 := e.Shards()
-			for i := 0; i < count11; i++ {
-
+			for i := range e.Shards() {
 				n, hint := e.SweepShard(i, 2000, 1000, nil)
 				reclaimed += n
 				if hint != 0 && (next == 0 || hint < next) {
 					next = hint
 				}
-
 			}
-
 			if reclaimed != wantReclaimed {
 				t.Errorf("the sweep reclaimed %d entries, want %d", reclaimed, wantReclaimed)
 			}
 			if next != 5000 {
 				t.Errorf("the sweep reports the next expiry as %d, want 5000", next)
 			}
-
-			count12 := keys
-			for i := 0; i < count12; i++ {
-
+			for i := range keys {
 				k := key(i)
 				_, ok := e.Get(e.Hash(k), k, 2000)
 				if want := i%3 != 1; ok != want {
 					t.Fatalf("%q found=%v after the sweep, want %v", k, ok, want)
 				}
-
 			}
-
 		})
 	}
 }

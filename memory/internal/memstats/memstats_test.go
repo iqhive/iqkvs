@@ -2,7 +2,7 @@ package memstats_test
 
 import (
 	"math"
-	"math/rand"
+	"math/rand/v2"
 	"sync"
 	"testing"
 
@@ -39,27 +39,19 @@ func TestExactIsExactUnderConcurrency(t *testing.T) {
 
 	var wg sync.WaitGroup
 	wg.Add(goroutines)
-
-	for remaining := goroutines; remaining > 0; remaining-- {
-
+	for range goroutines {
 		go func() {
 			defer wg.Done()
-
-			for remaining2 := perOp; remaining2 > 0; remaining2-- {
-
+			for range perOp {
 				c.Hit()
 				c.Miss()
 				c.Write()
 				c.Delete()
 				c.Expire()
 				c.Evict()
-
 			}
-
 		}()
-
 	}
-
 	wg.Wait()
 
 	var got iqkvs.Stats
@@ -107,13 +99,11 @@ func TestSampledIsWithinItsDerivedTolerance(t *testing.T) {
 	// A seeded generator is not safe to share, which is why this test drives
 	// the counters from one goroutine. Concurrency is Exact's property to
 	// prove; this test is about the estimator.
-	src := rand.New(rand.NewSource(int64(0x5eed_1eaf)))
+	src := rand.New(rand.NewPCG(0x5eed_1eaf, 0x0f1ce_babe))
 	c := memstats.NewSampled(memstats.Config{Random: src.Uint64})
 
-	for remaining3 := n; remaining3 > 0; remaining3-- {
-
+	for range n {
 		c.Hit()
-
 	}
 
 	var got iqkvs.Stats
@@ -151,16 +141,13 @@ func TestSampledCountsWritesExactly(t *testing.T) {
 
 	const n = 1000
 
-	src := rand.New(rand.NewSource(int64(1)))
+	src := rand.New(rand.NewPCG(1, 2))
 	c := memstats.NewSampled(memstats.Config{Random: src.Uint64})
-
-	for remaining4 := n; remaining4 > 0; remaining4-- {
-
+	for range n {
 		c.Write()
 		c.Delete()
 		c.Expire()
 		c.Evict()
-
 	}
 
 	var got iqkvs.Stats
@@ -266,12 +253,9 @@ func TestObservedReadWriteRatio(t *testing.T) {
 		t.Errorf("with no writes the ratio is %v, want 0", got.ObservedReadWriteRatio)
 	}
 
-	for remaining5 := 3; remaining5 > 0; remaining5-- {
-
+	for range 3 {
 		c.Hit()
-
 	}
-
 	c.Write()
 	c.Snapshot(&got)
 	if got.ObservedReadWriteRatio != 4 {
@@ -286,29 +270,20 @@ func TestAllModesAreRaceFree(t *testing.T) {
 	t.Parallel()
 
 	for _, c := range modes() {
-		c := c
 		var wg sync.WaitGroup
 		wg.Add(8)
-
-		for remaining6 := 8; remaining6 > 0; remaining6-- {
-
+		for range 8 {
 			go func() {
 				defer wg.Done()
-
-				for remaining7 := 1000; remaining7 > 0; remaining7-- {
-
+				for range 1000 {
 					c.Hit()
 					c.Miss()
 					c.Write()
-
 				}
-
 				var dst iqkvs.Stats
 				c.Snapshot(&dst)
 			}()
-
 		}
-
 		wg.Wait()
 	}
 }
@@ -320,27 +295,22 @@ func TestAllModesAreRaceFree(t *testing.T) {
 // making it.
 func BenchmarkHit(b *testing.B) {
 	for _, name := range []string{"off", "exact", "sampled"} {
-		name := name
 		b.Run(name, func(b *testing.B) {
 			c := counterNamed(name)
 			b.ReportAllocs()
 			b.ResetTimer()
-
-			for remaining8 := b.N; remaining8 > 0; remaining8-- { // BenchmarkHitParallel is the same measurement with every processor counting,
-				// which is where a counter on one shared line stops scaling and a striped one
-				// does not.
-
+			for range b.N {
 				c.Hit()
-
 			}
-
 		})
 	}
 }
 
+// BenchmarkHitParallel is the same measurement with every processor counting,
+// which is where a counter on one shared line stops scaling and a striped one
+// does not.
 func BenchmarkHitParallel(b *testing.B) {
 	for _, name := range []string{"off", "exact", "sampled"} {
-		name := name
 		b.Run(name, func(b *testing.B) {
 			c := counterNamed(name)
 			b.ReportAllocs()
@@ -362,13 +332,9 @@ func BenchmarkHitOffConcrete(b *testing.B) {
 	c := memstats.NewOff()
 	b.ReportAllocs()
 	b.ResetTimer()
-
-	for remaining9 := b.N; remaining9 > 0; remaining9-- {
-
+	for range b.N {
 		c.Hit()
-
 	}
-
 }
 
 func counterNamed(name string) memstats.Counters {

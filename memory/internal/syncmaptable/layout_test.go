@@ -9,7 +9,7 @@ import (
 
 // Keep wrapper writer state away from the map-generation pointer readers
 // load. Go 1.21's sync.Map may also update its own bookkeeping on a miss;
-// this test promises isolation of the wrapper's state, not a lock-free map.
+// this pins isolation of the wrapper's state, not a lock-free map.
 func TestWriteStateIsPaddedAwayFromTheReadPath(t *testing.T) {
 	var w writeState
 

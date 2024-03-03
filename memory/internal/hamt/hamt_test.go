@@ -85,12 +85,8 @@ func TestShardsIsOneWhateverTheConfigurationSays(t *testing.T) {
 func TestAnOldRootKeepsReadingWhileTheTreeIsRewritten(t *testing.T) {
 	e := hamt.New(hamt.Config{})
 	const keys = 512
-
-	count := keys
-	for i := 0; i < count; i++ {
-
+	for i := range keys {
 		set(t, e, "key"+strconv.Itoa(i), "original")
-
 	}
 
 	view := e.Snapshot()
@@ -101,10 +97,7 @@ func TestAnOldRootKeepsReadingWhileTheTreeIsRewritten(t *testing.T) {
 	var wg sync.WaitGroup
 	var failures atomic.Int64
 	stop := make(chan struct{})
-
-	count2 := 4
-	for w := 0; w < count2; w++ {
-		w := w
+	for w := range 4 {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -131,26 +124,19 @@ func TestAnOldRootKeepsReadingWhileTheTreeIsRewritten(t *testing.T) {
 				}
 			}
 		}()
-
 	}
 
 	// Read the old root over and over while all that goes on. Under -race this
 	// is also the check that publication is a release and a load is an acquire:
 	// a reader must see whole nodes or none.
-
-	for remaining := 50; remaining > 0; remaining-- {
-
-		count3 := keys
-		for i := 0; i < count3; i++ {
-
+	for range 50 {
+		for i := range keys {
 			key := "key" + strconv.Itoa(i)
 			r, ok := view.Get(e.Hash(key), key, 0)
 			if !ok || r.Val != "original" {
 				t.Fatalf("the old root now reads %q found=%v for %q", r.Val, ok, key)
 			}
-
 		}
-
 		if got := view.Len(); got != keys {
 			t.Fatalf("the old root now holds %d entries, want %d", got, keys)
 		}
@@ -166,7 +152,6 @@ func TestAnOldRootKeepsReadingWhileTheTreeIsRewritten(t *testing.T) {
 		if seen != keys {
 			t.Fatalf("a range over the old root visited %d entries, want %d", seen, keys)
 		}
-
 	}
 
 	close(stop)
@@ -188,12 +173,8 @@ func TestAnOldRootKeepsReadingWhileTheTreeIsRewritten(t *testing.T) {
 func TestRangeSeesOneInstantAndDoesNotDeadlockOnAWritingCallback(t *testing.T) {
 	e := hamt.New(hamt.Config{})
 	const keys = 200
-
-	count4 := keys
-	for i := 0; i < count4; i++ {
-
+	for i := range keys {
 		set(t, e, "key"+strconv.Itoa(i), "v")
-
 	}
 
 	seen := 0
@@ -248,41 +229,28 @@ func TestReleasedSnapshotDropsItsTree(t *testing.T) {
 func TestSnapshotSurvivesDeletingEverything(t *testing.T) {
 	e := hamt.New(hamt.Config{})
 	const keys = 300
-
-	count5 := keys
-	for i := 0; i < count5; i++ {
-
+	for i := range keys {
 		set(t, e, "key"+strconv.Itoa(i), "v")
-
 	}
 
 	view := e.Snapshot()
 	defer view.Release()
 
-	count6 := keys
-	for i := 0; i < count6; i++ {
-
+	for i := range keys {
 		remove(t, e, "key"+strconv.Itoa(i))
-
 	}
-
 	if e.Len() != 0 {
 		t.Fatalf("the table holds %d entries after deleting them all", e.Len())
 	}
 	if view.Len() != keys {
 		t.Errorf("the snapshot holds %d entries, want %d", view.Len(), keys)
 	}
-
-	count7 := keys
-	for i := 0; i < count7; i++ {
-
+	for i := range keys {
 		key := "key" + strconv.Itoa(i)
 		if _, ok := view.Get(e.Hash(key), key, 0); !ok {
 			t.Fatalf("the snapshot lost %q when the table did", key)
 		}
-
 	}
-
 }
 
 // The publication counters are the design's cost and advantage side by side. A
@@ -292,19 +260,11 @@ func TestSnapshotSurvivesDeletingEverything(t *testing.T) {
 // columns are what the bake-off compares.
 func TestPublicationsSeparateShapeFromPayload(t *testing.T) {
 	e := hamt.New(hamt.Config{})
-
-	count8 := 10
-	for i := 0; i < count8; i++ {
-
+	for i := range 10 {
 		set(t, e, "key"+strconv.Itoa(i), "v")
-
 	}
-
-	count9 := 10
-	for i := 0; i < count9; i++ {
-
+	for i := range 10 {
 		set(t, e, "key"+strconv.Itoa(i), "changed")
-
 	}
 
 	stats := &iqkvs.Stats{}
@@ -336,8 +296,7 @@ func TestAnUnchangedUpdatePublishesNothing(t *testing.T) {
 	before := &iqkvs.Stats{}
 	e.Stats(before)
 
-	for remaining2 := 5; remaining2 > 0; remaining2-- {
-
+	for range 5 {
 		if _, err := e.Update(e.Hash("k"), "k", 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
 			return engine.Record{}, engine.ActionNone, nil
 		}); err != nil {
@@ -345,7 +304,6 @@ func TestAnUnchangedUpdatePublishesNothing(t *testing.T) {
 		}
 		// A deletion of a key that is not there is not a change either.
 		remove(t, e, "absent")
-
 	}
 
 	after := &iqkvs.Stats{}
@@ -363,28 +321,19 @@ func TestAnUnchangedUpdatePublishesNothing(t *testing.T) {
 func TestConcurrentReadersSeeWholeGenerations(t *testing.T) {
 	e := hamt.New(hamt.Config{})
 	const keys = 128
-
-	count10 := keys
-	for i := 0; i < count10; i++ {
-
+	for i := range keys {
 		set(t, e, "key"+strconv.Itoa(i), "0")
-
 	}
 
 	var writers, readers sync.WaitGroup
 	stop := make(chan struct{})
 	var bad atomic.Int64
 
-	count11 := 4
-	for w := 0; w < count11; w++ {
-		w := w
+	for w := range 4 {
 		writers.Add(1)
 		go func() {
 			defer writers.Done()
-
-			count12 := 300
-			for round := 0; round < count12; round++ {
-
+			for round := range 300 {
 				for i := w; i < keys; i += 4 {
 					key := "key" + strconv.Itoa(i)
 					if !write(e, key, strconv.Itoa(round)) {
@@ -392,14 +341,10 @@ func TestConcurrentReadersSeeWholeGenerations(t *testing.T) {
 						return
 					}
 				}
-
 			}
-
 		}()
-
 	}
-
-	for remaining3 := 8; remaining3 > 0; remaining3-- {
+	for range 8 {
 		readers.Add(1)
 		go func() {
 			defer readers.Done()
@@ -409,10 +354,7 @@ func TestConcurrentReadersSeeWholeGenerations(t *testing.T) {
 					return
 				default:
 				}
-
-				count13 := keys
-				for i := 0; i < count13; i++ {
-
+				for i := range keys {
 					key := "key" + strconv.Itoa(i)
 					r, ok := e.Get(e.Hash(key), key, 0)
 					if !ok {
@@ -423,12 +365,9 @@ func TestConcurrentReadersSeeWholeGenerations(t *testing.T) {
 						bad.Add(1)
 						return
 					}
-
 				}
-
 			}
 		}()
-
 	}
 
 	writers.Wait()
@@ -486,7 +425,6 @@ func TestAnAtomicBatchTakesTheLargestChangeItMade(t *testing.T) {
 		{"the shape change first", []string{"fresh", "existing"}},
 		{"the shape change last", []string{"existing", "fresh"}},
 	} {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			e := hamt.New(hamt.Config{})
 			set(t, e, "existing", "v")

@@ -6,7 +6,6 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 )
 
@@ -22,7 +21,7 @@ import (
 // one is unexported in another package and copying its number would be exactly
 // the flattery the bake-off is trying to avoid.
 func TestShardIsOneCacheLine(t *testing.T) {
-	size := goutil.TypeFor[shard]().Size()
+	size := reflect.TypeFor[shard]().Size()
 	if size%cacheLine != 0 {
 		t.Errorf("a shard is %d bytes, which is not a multiple of %d: two shards will share a cache line",
 			size, cacheLine)
@@ -51,7 +50,7 @@ func TestShardIsOneCacheLine(t *testing.T) {
 	// adds a whole spare line rather than nothing; the same six fields with a
 	// plain mutex come to 48 and round up to one line. Half the saving is the
 	// smaller lock and half is that rounding, and the doc says so.
-	if rw, want := goutil.TypeFor[readWriteShard]().Size(), uintptr(2*cacheLine); rw != want {
+	if rw, want := reflect.TypeFor[readWriteShard]().Size(), uintptr(2*cacheLine); rw != want {
 		t.Errorf("a read-write shard is %d bytes, not %d: the doc compares one padded line against two",
 			rw, want)
 	}
@@ -66,8 +65,8 @@ func TestGCPointersPerEntryMatchesTheLayout(t *testing.T) {
 	// The map stores one string key and one engine.Record per entry, both
 	// inline in the map's slots, so the traced words are whatever those two
 	// types contain.
-	counted := float64(pointerWords(goutil.TypeFor[string]()) +
-		pointerWords(goutil.TypeFor[engine.Record]()))
+	counted := float64(pointerWords(reflect.TypeFor[string]()) +
+		pointerWords(reflect.TypeFor[engine.Record]()))
 
 	if claimed := (&Table{}).Traits().GCPointersPerEntry; claimed != counted {
 		t.Errorf("Traits claims %v garbage-collector pointers per entry, and the layout has %v",

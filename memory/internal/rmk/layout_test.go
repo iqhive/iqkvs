@@ -4,7 +4,6 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/memory/internal/pages"
 )
 
@@ -23,8 +22,8 @@ func TestEntriesHoldNoPointers(t *testing.T) {
 		name string
 		typ  reflect.Type
 	}{
-		{"index slot", goutil.TypeFor[slot]()},
-		{"payload entry", goutil.TypeFor[pages.Entry]()},
+		{"index slot", reflect.TypeFor[slot]()},
+		{"payload entry", reflect.TypeFor[pages.Entry]()},
 	} {
 		if path, found := pointerField(c.typ, c.name); found {
 			t.Errorf("%s holds a pointer; the collector would trace it once per entry", path)
@@ -85,7 +84,7 @@ func pointerField(t reflect.Type, path string) (string, bool) {
 func TestIndexSlotIsEightBytes(t *testing.T) {
 	const cacheLine = 64
 
-	typ := goutil.TypeFor[slot]()
+	typ := reflect.TypeFor[slot]()
 	if got := typ.Size(); got != slotBytes {
 		t.Errorf("a slot is %d bytes, want %d; the reported index size would be wrong", got, slotBytes)
 	}
@@ -110,7 +109,7 @@ func TestIndexSlotIsEightBytes(t *testing.T) {
 // keys in neighbouring shards contend for a line as surely as if they shared a
 // lock.
 func TestShardFitsWholeCacheLines(t *testing.T) {
-	if size := goutil.TypeFor[shard]().Size(); size%cacheLine != 0 {
+	if size := reflect.TypeFor[shard]().Size(); size%cacheLine != 0 {
 		t.Errorf("a shard is %d bytes, which is not a multiple of %d: two shards will share a cache line",
 			size, cacheLine)
 	}
@@ -121,7 +120,7 @@ func TestShardFitsWholeCacheLines(t *testing.T) {
 // every reading core, and the read path's freedom from shared writes would be
 // lost to a neighbouring field.
 func TestPublishedPointerIsAloneOnItsLine(t *testing.T) {
-	typ := goutil.TypeFor[shard]()
+	typ := reflect.TypeFor[shard]()
 	gen, ok := typ.FieldByName("gen")
 	if !ok {
 		t.Fatal("the shard has no field named gen; update this test with the layout")

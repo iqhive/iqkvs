@@ -70,14 +70,11 @@ func TestBarrierWaitsForEveryArrival(t *testing.T) {
 
 	var wg sync.WaitGroup
 	wg.Add(writers)
-
-	for remaining := writers; remaining > 0; remaining-- {
-
+	for range writers {
 		go func() {
 			defer wg.Done()
 			testhook.At("rm.grow")
 		}()
-
 	}
 
 	b.Wait(writers)
@@ -155,15 +152,11 @@ func TestFailAllocNegativeCountNeverStops(t *testing.T) {
 	f := testhook.NewFailAlloc("rm.grow", -1)
 	defer f.Close()
 
-	count := 5
-	for i := 0; i < count; i++ {
-
+	for i := range 5 {
 		if !testhook.AllocFails("rm.grow") {
 			t.Fatalf("AllocFails = false on call %d, want true for an unlimited hook", i+1)
 		}
-
 	}
-
 	if n := f.Fired(); n != 5 {
 		t.Errorf("Fired() = %d, want 5", n)
 	}

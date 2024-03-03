@@ -11,7 +11,6 @@ import (
 // migrating reports whether any shard is still reading from two tables.
 func migrating(e *Table) bool {
 	for i := range e.shards {
-		i := i
 		s := &e.shards[i]
 		s.mu.RLock()
 		open := s.old != nil
@@ -40,7 +39,6 @@ func inDrainedTable(e *Table, key string) bool {
 // this package decided on and the rebuilds the table did for itself.
 func counters(e *Table) (resizes, rebuilds uint64) {
 	for i := range e.shards {
-		i := i
 		s := &e.shards[i]
 		s.mu.RLock()
 		resizes += s.resizes
@@ -61,15 +59,10 @@ func write(t *testing.T, e *Table, key, value string) {
 func fill(t *testing.T, e *Table, prefix string, n int) []string {
 	t.Helper()
 	keys := make([]string, n)
-
-	count := n
-	for i := 0; i < count; i++ {
-
+	for i := range n {
 		keys[i] = prefix + strconv.Itoa(i)
 		write(t, e, keys[i], "v"+strconv.Itoa(i))
-
 	}
-
 	return keys
 }
 
@@ -87,7 +80,6 @@ func slowlyResizing(kind ResizeStrategy) *Table {
 // is the case that would notice if either stopped being true.
 func TestRangeDuringAMigrationYieldsEveryKeyExactlyOnce(t *testing.T) {
 	for _, kind := range []ResizeStrategy{Incremental, Cooperative} {
-		kind := kind
 		t.Run(strategyName(kind), func(t *testing.T) {
 			e := slowlyResizing(kind)
 			keys := fill(t, e, "k", 40)
@@ -126,7 +118,6 @@ func TestRangeDuringAMigrationYieldsEveryKeyExactlyOnce(t *testing.T) {
 // one, and the move overwrites the new value with the old.
 func TestAWriteIsNotUndoneByTheMigrationThatFollowsIt(t *testing.T) {
 	for _, kind := range []ResizeStrategy{Incremental, Cooperative} {
-		kind := kind
 		t.Run(strategyName(kind), func(t *testing.T) {
 			e := slowlyResizing(kind)
 			keys := fill(t, e, "k", 40)
@@ -189,25 +180,18 @@ func TestOneWriteMovesNoMoreThanTheBudget(t *testing.T) {
 		return s.old.Len()
 	}
 
-	count2 := 50
-	for step := 0; step <
-
-		// A key that is not in the table, so the write itself moves nothing and
-		// the whole difference is the migration's doing.
-		count2; step++ {
-
+	for step := range 50 {
 		before := drained()
 		if before == 0 {
 			break
 		}
-
+		// A key that is not in the table, so the write itself moves nothing and
+		// the whole difference is the migration's doing.
 		write(t, e, "fresh"+strconv.Itoa(step), "v")
 		if moved := before - drained(); moved > budget {
 			t.Fatalf("one write moved %d entries, which is past the budget of %d", moved, budget)
 		}
-
 	}
-
 }
 
 // Cooperative is Incremental with the readers helping, and this is the
@@ -222,7 +206,6 @@ func TestOnlyCooperativeReadersFinishTheMigration(t *testing.T) {
 		{Cooperative, false},
 		{Incremental, true},
 	} {
-		c := c
 		t.Run(strategyName(c.kind), func(t *testing.T) {
 			e := slowlyResizing(c.kind)
 			keys := fill(t, e, "k", 64)
@@ -231,15 +214,12 @@ func TestOnlyCooperativeReadersFinishTheMigration(t *testing.T) {
 			}
 
 			// Reads only. Nothing here takes a write path of its own.
-
-			for remaining := 8; remaining > 0; remaining-- {
-
+			for range 8 {
 				for _, k := range keys {
 					if _, ok := e.Get(e.Hash(k), k, 0); !ok {
 						t.Fatalf("%q was invisible during the migration", k)
 					}
 				}
-
 			}
 
 			if got := migrating(e); got != c.expect {
@@ -264,7 +244,6 @@ func TestOnlyCooperativeReadersFinishTheMigration(t *testing.T) {
 // table must never have grown itself.
 func TestOwnedGrowthIsNeverPreemptedByTheTable(t *testing.T) {
 	for _, kind := range []ResizeStrategy{Incremental, Cooperative, Fixed} {
-		kind := kind
 		t.Run(strategyName(kind), func(t *testing.T) {
 			// The owning strategies start far too small on purpose, so that
 			// the run is a few dozen resizes rather than none; Fixed is sized
@@ -279,12 +258,8 @@ func TestOwnedGrowthIsNeverPreemptedByTheTable(t *testing.T) {
 			if kind == Fixed {
 				n = int(e.Traits().MaxEntries)
 			}
-
-			count3 := n
-			for i := 0; i < count3; i++ {
-
+			for i := range n {
 				write(t, e, "k"+strconv.Itoa(i), "v")
-
 			}
 
 			resizes, rebuilds := counters(e)
@@ -315,12 +290,8 @@ func TestOwnedGrowthIsNeverPreemptedByTheTable(t *testing.T) {
 // inside a single write.
 func TestStopTheShardLeavesGrowthToTheTable(t *testing.T) {
 	e := New(Config{Shards: 1, Resize: StopTheShard, ExpectedEntries: 1})
-
-	count4 := 4000
-	for i := 0; i < count4; i++ {
-
+	for i := range 4000 {
 		write(t, e, "k"+strconv.Itoa(i), "v")
-
 	}
 
 	resizes, rebuilds := counters(e)
@@ -348,10 +319,7 @@ func TestExpiredEntriesAreAccountedWhereTheyAreDuringAMigration(t *testing.T) {
 	newMigrating := func(t *testing.T) (*Table, string) {
 		t.Helper()
 		e := slowlyResizing(Incremental)
-
-		count5 := 64
-		for i := 0; i < count5; i++ {
-
+		for i := range 64 {
 			key := "k" + strconv.Itoa(i)
 			_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
 				return engine.Record{Val: value, Exp: expiry}, engine.ActionSet, nil
@@ -359,19 +327,13 @@ func TestExpiredEntriesAreAccountedWhereTheyAreDuringAMigration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-
 		}
-
-		count6 := 64
-		for i := 0; i < count6; i++ {
-
+		for i := range 64 {
 			key := "k" + strconv.Itoa(i)
 			if inDrainedTable(e, key) {
 				return e, key
 			}
-
 		}
-
 		t.Fatal("nothing was waiting to be migrated, so this case tests nothing")
 		return nil, ""
 	}
@@ -420,10 +382,7 @@ func TestExpiredEntriesAreAccountedWhereTheyAreDuringAMigration(t *testing.T) {
 func TestSweepReachesTheTableBeingDrained(t *testing.T) {
 	e := slowlyResizing(Incremental)
 	const expiry = 100
-
-	count7 := 64
-	for i := 0; i < count7; i++ {
-
+	for i := range 64 {
 		key := "k" + strconv.Itoa(i)
 		_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
 			return engine.Record{Val: "v", Exp: expiry}, engine.ActionSet, nil
@@ -431,18 +390,14 @@ func TestSweepReachesTheTableBeingDrained(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-
 	}
-
 	if !migrating(e) {
 		t.Fatal("no migration is in flight, so this case tests nothing")
 	}
 
 	var expired []string
 	total := 0
-
-	for remaining2 := 100; remaining2 > 0; remaining2-- {
-
+	for range 100 {
 		n, _ := e.SweepShard(0, expiry+1, 16, func(k string, _ engine.Record) {
 			expired = append(expired, k)
 		})
@@ -450,9 +405,7 @@ func TestSweepReachesTheTableBeingDrained(t *testing.T) {
 		if n == 0 {
 			break
 		}
-
 	}
-
 	if total != 64 {
 		t.Errorf("the sweep reclaimed %d entries, want 64: it did not reach both tables", total)
 	}

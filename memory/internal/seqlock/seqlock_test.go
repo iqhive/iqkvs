@@ -85,30 +85,20 @@ func TestEveryKeySurvivesGrowth(t *testing.T) {
 	const keys = 4096
 	tbl := seqlock.New(seqlock.Config{Shards: 2})
 
-	count := keys
-	for i := 0; i < count;
-
-	// Checked as it goes rather than at the end, so that a key lost by one
-	// rebuild is not hidden by a later one putting the count right.
-	i++ {
-
+	for i := range keys {
 		set(t, tbl, "k"+strconv.Itoa(i), "v"+strconv.Itoa(i))
-
+		// Checked as it goes rather than at the end, so that a key lost by one
+		// rebuild is not hidden by a later one putting the count right.
 		if int64(i+1) != tbl.Len() {
 			t.Fatalf("after writing %d keys the table holds %d", i+1, tbl.Len())
 		}
-
 	}
-
-	count2 := keys
-	for i := 0; i < count2; i++ {
-
+	for i := range keys {
 		k := "k" + strconv.Itoa(i)
 		r, ok := tbl.Get(tbl.Hash(k), k, 0)
 		if !ok || r.Val != "v"+strconv.Itoa(i) {
 			t.Fatalf("%q reads back as %q found=%v", k, r.Val, ok)
 		}
-
 	}
 
 	var stats iqkvs.Stats
@@ -128,27 +118,16 @@ func TestTombstonesAreReclaimedByGrowth(t *testing.T) {
 	const keys = 512
 	tbl := seqlock.New(seqlock.Config{Shards: 1})
 
-	count3 := 8
-	for round := 0; round < count3; round++ {
-
-		count4 := keys
-		for i := 0; i < count4; i++ {
-
+	for round := range 8 {
+		for i := range keys {
 			set(t, tbl, "k"+strconv.Itoa(i), "v")
-
 		}
-
-		count5 := keys
-		for i := 0; i < count5; i++ {
-
+		for i := range keys {
 			del(t, tbl, "k"+strconv.Itoa(i))
-
 		}
-
 		if tbl.Len() != 0 || tbl.Bytes() != 0 {
 			t.Fatalf("round %d left Len=%d Bytes=%d", round, tbl.Len(), tbl.Bytes())
 		}
-
 	}
 
 	var stats iqkvs.Stats
@@ -172,14 +151,9 @@ func TestAReturnedValueSurvivesLaterWrites(t *testing.T) {
 	if !ok {
 		t.Fatal("the key was not found")
 	}
-
-	count6 := 100
-	for i := 0; i < count6; i++ {
-
+	for i := range 100 {
 		set(t, tbl, "k", "later"+strconv.Itoa(i))
-
 	}
-
 	if r.Val != "first" {
 		t.Errorf("the value handed to the caller became %q", r.Val)
 	}
@@ -203,21 +177,14 @@ func TestReadsAreCorrectAndRetryWhileWritersRun(t *testing.T) {
 	stop := make(chan struct{})
 	var torn, stale atomic.Int64
 
-	count7 :=
-
-		// Each writer owns a disjoint set of keys, so that a value it reads back
-		// can only be one it wrote. Sharing the keys would make a different value
-		// legitimate and the visibility assertion below meaningless.
-		writers
-	for w := 0; w < count7; w++ {
-		w := w
+	// Each writer owns a disjoint set of keys, so that a value it reads back
+	// can only be one it wrote. Sharing the keys would make a different value
+	// legitimate and the visibility assertion below meaningless.
+	for w := range writers {
 		writeWG.Add(1)
 		go func() {
 			defer writeWG.Done()
-
-			count8 := rounds
-			for i := 0; i < count8; i++ {
-
+			for i := range rounds {
 				k := "k" + strconv.Itoa(w+writers*(i%(keys/writers)))
 				value := strconv.Itoa(w*rounds + i)
 				set(t, tbl, k, value)
@@ -226,14 +193,10 @@ func TestReadsAreCorrectAndRetryWhileWritersRun(t *testing.T) {
 				if r, ok := tbl.Get(tbl.Hash(k), k, 0); !ok || r.Val != value {
 					stale.Add(1)
 				}
-
 			}
-
 		}()
-
 	}
-
-	for remaining := readers; remaining > 0; remaining-- {
+	for range readers {
 		readWG.Add(1)
 		go func() {
 			defer readWG.Done()
@@ -243,10 +206,7 @@ func TestReadsAreCorrectAndRetryWhileWritersRun(t *testing.T) {
 					return
 				default:
 				}
-
-				count9 := keys
-				for i := 0; i < count9; i++ {
-
+				for i := range keys {
 					k := "k" + strconv.Itoa(i)
 					if r, ok := tbl.Get(tbl.Hash(k), k, 0); ok {
 						// Every value written here is a number, so anything
@@ -256,12 +216,9 @@ func TestReadsAreCorrectAndRetryWhileWritersRun(t *testing.T) {
 							return
 						}
 					}
-
 				}
-
 			}
 		}()
-
 	}
 
 	writeWG.Wait()
@@ -291,9 +248,7 @@ func TestSweepingDoesNotDisturbConcurrentReads(t *testing.T) {
 	const keys = 256
 	tbl := seqlock.New(seqlock.Config{Shards: 4})
 
-	count10 := keys
-	for i := 0; i < count10; i++ {
-
+	for i := range keys {
 		k := "k" + strconv.Itoa(i)
 		exp := int64(0)
 		if i%2 == 0 {
@@ -305,14 +260,13 @@ func TestSweepingDoesNotDisturbConcurrentReads(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-
 	}
 
 	var wg sync.WaitGroup
 	stop := make(chan struct{})
 	var wrong atomic.Int64
 
-	for remaining2 := 4; remaining2 > 0; remaining2-- {
+	for range 4 {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -331,19 +285,13 @@ func TestSweepingDoesNotDisturbConcurrentReads(t *testing.T) {
 				}
 			}
 		}()
-
 	}
 
 	var reclaimed int
-
-	count11 := tbl.Shards()
-	for i := 0; i < count11; i++ {
-
+	for i := range tbl.Shards() {
 		n, _ := tbl.SweepShard(i, 2000, keys, nil)
 		reclaimed += n
-
 	}
-
 	close(stop)
 	wg.Wait()
 
@@ -363,19 +311,11 @@ func TestSweepingDoesNotDisturbConcurrentReads(t *testing.T) {
 // after the fact.
 func TestStatsReportWhatThisTableKnows(t *testing.T) {
 	tbl := seqlock.New(seqlock.Config{Shards: 1})
-
-	count12 := 100
-	for i := 0; i < count12; i++ {
-
+	for i := range 100 {
 		set(t, tbl, "k"+strconv.Itoa(i), "v")
-
 	}
-
-	count13 := 40
-	for i := 0; i < count13; i++ {
-
+	for i := range 40 {
 		del(t, tbl, "k"+strconv.Itoa(i))
-
 	}
 
 	var stats iqkvs.Stats

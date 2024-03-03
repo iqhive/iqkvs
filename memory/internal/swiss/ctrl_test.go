@@ -1,7 +1,7 @@
 package swiss
 
 import (
-	"math/rand"
+	"math/rand/v2"
 	"testing"
 )
 
@@ -19,13 +19,9 @@ func TestControlStatesCannotBeConfused(t *testing.T) {
 	}
 
 	seen := make(map[uint8]bool, 1<<ctrlBits)
-
-	count :=
-		// Far more hashes than there are fingerprints, so a fingerprint that
-		// escaped its seven bits for some hash would show up here.
-		uint64(1) << 16
-	for h := uint64(0); h < count; h++ {
-
+	// Far more hashes than there are fingerprints, so a fingerprint that
+	// escaped its seven bits for some hash would show up here.
+	for h := range uint64(1) << 16 {
 		fp := ctrlFull(h)
 		switch fp {
 		case ctrlEmpty:
@@ -37,9 +33,7 @@ func TestControlStatesCannotBeConfused(t *testing.T) {
 			t.Fatalf("hash %#x has fingerprint %#08b, which sets the state bit", h, fp)
 		}
 		seen[fp] = true
-
 	}
-
 	if len(seen) != 1<<ctrlBits {
 		t.Errorf("the encoding produced %d distinct fingerprints, want %d: it is not using all %d hash bits",
 			len(seen), 1<<ctrlBits, ctrlBits)
@@ -59,18 +53,14 @@ func TestControlStatesCannotBeConfused(t *testing.T) {
 // byte boundaries pass unnoticed, which is exactly the difference this package
 // documents and relies on.
 func TestMatchersAgreeWithReadingTheBytes(t *testing.T) {
-	rng := rand.New(rand.NewSource(1))
+	rng := rand.New(rand.NewPCG(1, 2))
 
-	for remaining := 20000; remaining > 0; remaining-- {
-
+	for range 20000 {
 		var want [GroupSize]uint8
 		w := emptyWord
-
-		count2 := GroupSize
-		for s := 0; s < count2; s++ {
-
+		for s := range GroupSize {
 			var c uint8
-			switch rng.Intn(3) {
+			switch rng.IntN(3) {
 			case 0:
 				c = ctrlEmpty
 			case 1:
@@ -80,53 +70,36 @@ func TestMatchersAgreeWithReadingTheBytes(t *testing.T) {
 			}
 			want[s] = c
 			w = withCtrl(w, s, c)
-
 		}
 
-		count3 := GroupSize
-		for s := 0; s < count3; s++ {
-
+		for s := range GroupSize {
 			if got := ctrlAt(w, s); got != want[s] {
 				t.Fatalf("ctrlAt(%#016x, %d) = %#08b, want %#08b", w, s, got, want[s])
 			}
-
 		}
 
-		count4 :=
-
-			// Probe for every fingerprint the encoding can make, plus both markers.
-			uint64(1) << ctrlBits
-		for probe := uint64(0); probe < count4; probe++ {
-
+		// Probe for every fingerprint the encoding can make, plus both markers.
+		for probe := range uint64(1) << ctrlBits {
 			checkMatch(t, w, want, ctrlFull(probe), matchByte(w, ctrlFull(probe)))
-
 		}
-
 		checkMatch(t, w, want, ctrlEmpty, matchEmpty(w))
 		checkMatch(t, w, want, ctrlDeleted, matchDeleted(w))
 
 		var free, occupied uint64
-
-		count5 := GroupSize
-		for s := 0; s < count5; s++ {
-
+		for s := range GroupSize {
 			if want[s]&0x80 != 0 {
 				free |= 0x80 << (s * 8)
 			} else {
 				occupied |= 0x80 << (s * 8)
 			}
-
 		}
-
 		if got := matchFree(w); got != free {
 			t.Fatalf("matchFree(%#016x) = %#016x, want %#016x", w, got, free)
 		}
 		if got := matchOccupied(w); got != occupied {
 			t.Fatalf("matchOccupied(%#016x) = %#016x, want %#016x", w, got, occupied)
 		}
-
 	}
-
 }
 
 // checkMatch compares a match word against the slots that actually hold c.
@@ -134,16 +107,11 @@ func checkMatch(t *testing.T, w uint64, want [GroupSize]uint8, c uint8, got uint
 	t.Helper()
 
 	var expect uint64
-
-	count6 := GroupSize
-	for s := 0; s < count6; s++ {
-
+	for s := range GroupSize {
 		if want[s] == c {
 			expect |= 0x80 << (s * 8)
 		}
-
 	}
-
 	if got != expect {
 		t.Fatalf("match for %#08b in %#016x = %#016x, want %#016x", c, w, got, expect)
 	}
@@ -153,21 +121,14 @@ func checkMatch(t *testing.T, w uint64, want [GroupSize]uint8, c uint8, got uint
 // every caller writes. It is checked here so that the callers do not each have
 // to be trusted to have written it correctly.
 func TestSlotIndexWalksAMatchWordInOrder(t *testing.T) {
-
-	count7 := uint64(1) << GroupSize
-	for bits := uint64(0); bits < count7; bits++ {
-
+	for bits := range uint64(1) << GroupSize {
 		var m uint64
 		var want []int
-
-		count8 := GroupSize
-		for s := 0; s < count8; s++ {
-
+		for s := range GroupSize {
 			if bits&(1<<s) != 0 {
 				m |= 0x80 << (s * 8)
 				want = append(want, s)
 			}
-
 		}
 
 		var got []int
@@ -182,7 +143,5 @@ func TestSlotIndexWalksAMatchWordInOrder(t *testing.T) {
 				t.Fatalf("walking %#016x visited %v, want %v", m, got, want)
 			}
 		}
-
 	}
-
 }

@@ -3,8 +3,6 @@ package seqlock
 import (
 	"reflect"
 	"testing"
-
-	"github.com/iqhive/iqkvs/internal/goutil"
 )
 
 // gcPointers counts the words the garbage collector has to trace in a value of
@@ -53,13 +51,13 @@ func gcPointers(t reflect.Type) float64 {
 }
 
 func TestGCPointersPerEntry(t *testing.T) {
-	inSlot := gcPointers(goutil.TypeFor[slot]())
+	inSlot := gcPointers(reflect.TypeFor[slot]())
 	if inSlot != 2 {
 		t.Errorf("a slot holds %v traced pointers, expected the key and the value pointer", inSlot)
 	}
 	// The value pointer leads to a string, which the collector traces as well.
 	// Counting the slot alone would understate the cost by a third.
-	behindTheValuePointer := gcPointers(goutil.TypeFor[string]())
+	behindTheValuePointer := gcPointers(reflect.TypeFor[string]())
 
 	got := inSlot + behindTheValuePointer
 	if want := New(Config{Shards: 1}).Traits().GCPointersPerEntry; got != want {
@@ -71,7 +69,7 @@ func TestGCPointersPerEntry(t *testing.T) {
 // for its own size, so the size is a constant. A constant nobody checks is a
 // number that drifts the first time a field is added.
 func TestSlotIsTheSizeTheStatsClaim(t *testing.T) {
-	if got := goutil.TypeFor[slot]().Size(); got != slotBytes {
+	if got := reflect.TypeFor[slot]().Size(); got != slotBytes {
 		t.Errorf("a slot is %d bytes and slotBytes says %d, so Stats reports the wrong index size", got, slotBytes)
 	}
 }
@@ -80,7 +78,7 @@ func TestSlotIsTheSizeTheStatsClaim(t *testing.T) {
 // If two shards share a cache line they contend anyway, through the hardware
 // rather than through the lock, and no amount of shard tuning fixes it.
 func TestShardFitsWholeCacheLines(t *testing.T) {
-	size := goutil.TypeFor[shard]().Size()
+	size := reflect.TypeFor[shard]().Size()
 	if size%cacheLine != 0 {
 		t.Errorf("a shard is %d bytes, which is not a multiple of %d: two shards will share a cache line",
 			size, cacheLine)
@@ -95,7 +93,7 @@ func TestShardFitsWholeCacheLines(t *testing.T) {
 // every write invalidates the line every reader is loading, and the design has
 // reintroduced by accident exactly the sharing it removed on purpose.
 func TestTheReadPathSharesNoCacheLineWithAWrite(t *testing.T) {
-	st := goutil.TypeFor[shard]()
+	st := reflect.TypeFor[shard]()
 	read := map[string]bool{"seq": true, "tab": true}
 
 	var readLimit uintptr

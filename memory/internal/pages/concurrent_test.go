@@ -32,9 +32,7 @@ func TestReadersOfOldGenerationsAreUnaffectedByAWriter(t *testing.T) {
 		defer wg.Done()
 		defer close(stop)
 
-		count := writes
-		for i := 0; i < count; i++ {
-
+		for i := range writes {
 			v := published.Load()
 			var (
 				next *pages.Vector
@@ -51,12 +49,10 @@ func TestReadersOfOldGenerationsAreUnaffectedByAWriter(t *testing.T) {
 				return
 			}
 			published.Store(next)
-
 		}
-
 	}()
 
-	for remaining := readers; remaining > 0; remaining-- {
+	for range readers {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -78,8 +74,7 @@ func TestReadersOfOldGenerationsAreUnaffectedByAWriter(t *testing.T) {
 					return true
 				})
 
-				for remaining2 := rereads; remaining2 > 0; remaining2-- {
-
+				for range rereads {
 					if held.Len() != n {
 						t.Errorf("a held generation changed length from %d to %d", n, held.Len())
 						return
@@ -96,12 +91,9 @@ func TestReadersOfOldGenerationsAreUnaffectedByAWriter(t *testing.T) {
 							return
 						}
 					}
-
 				}
-
 			}
 		}()
-
 	}
 
 	wg.Wait()
@@ -122,10 +114,7 @@ func TestConcurrentWritersFromOneGenerationDoNotShareTheirPages(t *testing.T) {
 		results [2]*pages.Vector
 		ids     [2]pages.ID
 	)
-
-	count2 := 2
-	for i := 0; i < count2; i++ {
-		i := i
+	for i := range 2 {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -141,9 +130,7 @@ func TestConcurrentWritersFromOneGenerationDoNotShareTheirPages(t *testing.T) {
 			}
 			results[i], ids[i] = next, id
 		}()
-
 	}
-
 	wg.Wait()
 
 	if got, _ := base.Get(7); got != entry(6) {
@@ -203,17 +190,11 @@ func TestSerialisedWritersAreNeverHandedAnIDTwice(t *testing.T) {
 	// synchronisation that the vector would otherwise be getting for free.
 	recorded := make([][]appended, writers)
 	var wg sync.WaitGroup
-
-	count3 := writers
-	for w := 0; w < count3; w++ {
-		w := w
+	for w := range writers {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-
-			count4 := appends
-			for i := 0; i < count4; i++ {
-
+			for i := range appends {
 				seed := uint64(w*appends + i)
 
 				mu.Lock()
@@ -228,13 +209,9 @@ func TestSerialisedWritersAreNeverHandedAnIDTwice(t *testing.T) {
 					return
 				}
 				recorded[w] = append(recorded[w], appended{id: id, seed: seed})
-
 			}
-
 		}()
-
 	}
-
 	wg.Wait()
 
 	final := published.Load()

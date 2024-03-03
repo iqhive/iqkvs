@@ -4,13 +4,12 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 )
 
 // ShardTypeForTest exposes the shard's layout to the package's external test,
 // which is where the rest of the assertions live.
-func ShardTypeForTest() reflect.Type { return goutil.TypeFor[shard]() }
+func ShardTypeForTest() reflect.Type { return reflect.TypeFor[shard]() }
 
 // TestShardFitsWholeCacheLines protects the sharding itself.
 //
@@ -21,7 +20,7 @@ func ShardTypeForTest() reflect.Type { return goutil.TypeFor[shard]() }
 // with nothing in the code to show why. The writer fields are sized to fill a
 // line exactly, so this is also what fails when a ninth counter is added.
 func TestShardFitsWholeCacheLines(t *testing.T) {
-	size := goutil.TypeFor[shard]().Size()
+	size := reflect.TypeFor[shard]().Size()
 	if size%cacheLine != 0 {
 		t.Errorf("a shard is %d bytes, which is not a multiple of %d: two shards will share a cache line",
 			size, cacheLine)
@@ -37,7 +36,7 @@ func TestShardFitsWholeCacheLines(t *testing.T) {
 // on every reading core, and the property this engine is built around would be
 // lost to a neighbouring field rather than to anything visible in the code.
 func TestLayoutShardIsolatesThePublishedHead(t *testing.T) {
-	shardType := goutil.TypeFor[shard]()
+	shardType := reflect.TypeFor[shard]()
 
 	head, ok := shardType.FieldByName("head")
 	if !ok {
@@ -65,7 +64,7 @@ func TestLayoutShardIsolatesThePublishedHead(t *testing.T) {
 // the chain length suggests, which would show up as a read regression with no
 // change on the read path to explain it.
 func TestLayoutEntIsOneCacheLine(t *testing.T) {
-	if size := goutil.TypeFor[ent]().Size(); size != cacheLine {
+	if size := reflect.TypeFor[ent]().Size(); size != cacheLine {
 		t.Errorf("an ent is %d bytes, want %d", size, cacheLine)
 	}
 }
@@ -78,7 +77,7 @@ func TestLayoutEntIsOneCacheLine(t *testing.T) {
 // out, every write would allocate twice and the claim would quietly become
 // half true.
 func TestLayoutLayerCarriesItsOwnSingleEntry(t *testing.T) {
-	layerType := goutil.TypeFor[layer]()
+	layerType := reflect.TypeFor[layer]()
 	one, ok := layerType.FieldByName("one")
 	if !ok {
 		t.Fatal("the layer no longer carries its own single-entry array")
@@ -87,7 +86,7 @@ func TestLayoutLayerCarriesItsOwnSingleEntry(t *testing.T) {
 		t.Errorf("the layer's inline entry array is %v", one.Type)
 	}
 
-	want := goutil.TypeFor[*layer]().Size() + goutil.TypeFor[[]ent]().Size() + goutil.TypeFor[ent]().Size()
+	want := reflect.TypeFor[*layer]().Size() + reflect.TypeFor[[]ent]().Size() + reflect.TypeFor[ent]().Size()
 	if size := layerType.Size(); size != want {
 		t.Errorf("a layer is %d bytes, want %d; a field has been added without a note about what it costs per write",
 			size, want)

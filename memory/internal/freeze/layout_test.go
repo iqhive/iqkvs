@@ -1,9 +1,8 @@
 package freeze
 
 import (
+	"reflect"
 	"testing"
-
-	"github.com/iqhive/iqkvs/internal/goutil"
 )
 
 // Sharding exists so that goroutines working on unrelated keys do not contend.
@@ -13,7 +12,7 @@ import (
 // the writer's half is a decision somebody takes rather than a regression
 // nobody sees.
 func TestShardFitsWholeCacheLines(t *testing.T) {
-	size := goutil.TypeFor[shard]().Size()
+	size := reflect.TypeFor[shard]().Size()
 	if size%cacheLine != 0 {
 		t.Errorf("a shard is %d bytes, which is not a multiple of %d: two shards will share a cache line",
 			size, cacheLine)
@@ -59,8 +58,8 @@ func TestTheWritersFieldsAreACacheLineAwayFromThePublishedPointers(t *testing.T)
 // what a tombstone costs, which the documentation claims is eight bytes after
 // padding for the entries in the overlay and nothing at all for the rest.
 func TestOverlaySlotLayout(t *testing.T) {
-	slotType := goutil.TypeFor[slot]()
-	recType := goutil.TypeFor[slot]().Field(0).Type
+	slotType := reflect.TypeFor[slot]()
+	recType := reflect.TypeFor[slot]().Field(0).Type
 
 	if want := recType.Size() + 8; slotType.Size() != want {
 		t.Errorf("a slot is %d bytes and a record is %d: the tombstone flag costs %d bytes, not the 8 the documentation claims",
@@ -70,7 +69,7 @@ func TestOverlaySlotLayout(t *testing.T) {
 
 func fieldOffset(t *testing.T, name string) uintptr {
 	t.Helper()
-	f, ok := goutil.TypeFor[shard]().FieldByName(name)
+	f, ok := reflect.TypeFor[shard]().FieldByName(name)
 	if !ok {
 		t.Fatalf("the shard has no field named %q; update this test with the layout", name)
 	}

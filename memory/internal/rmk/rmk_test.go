@@ -35,7 +35,6 @@ func TestSingleShardTable(t *testing.T) {
 // spine, the largest the reverse. Both must answer the same contract.
 func TestTableAtBothEndsOfThePageSizeRange(t *testing.T) {
 	for _, size := range []int{pages.MinPageSize, pages.MaxPageSize} {
-		size := size
 		t.Run(strconv.Itoa(size), func(t *testing.T) {
 			enginetest.Run(t, func(t *testing.T) engine.Engine {
 				return rmk.New(rmk.Config{Shards: 2, PageSize: size})
@@ -150,14 +149,10 @@ func TestAValueMayBeKeptAcrossLaterWrites(t *testing.T) {
 	}
 	kept := r.Val
 
-	count := 1000
-	for i := 0; i < count; i++ {
-
+	for i := range 1000 {
 		set(t, e, "k", "overwrite-"+strconv.Itoa(i))
 		set(t, e, "other-"+strconv.Itoa(i), strings.Repeat("x", 128))
-
 	}
-
 	if kept != "original" {
 		t.Errorf("a value kept across later writes became %q; a published arena was written to", kept)
 	}
@@ -173,13 +168,9 @@ func TestWritesDoNotModifyAPublishedGeneration(t *testing.T) {
 	view := e.Snapshot()
 	defer view.Release()
 
-	count2 := 500
-	for i := 0; i < count2; i++ {
-
+	for i := range 500 {
 		set(t, e, "k"+strconv.Itoa(i), "v")
-
 	}
-
 	set(t, e, "k", "second")
 	del(t, e, "k7")
 
@@ -223,29 +214,21 @@ func TestManyKeysSurviveTheRebuilds(t *testing.T) {
 	e := rmk.New(rmk.Config{Shards: 4})
 	want := make(map[string]string, n)
 
-	count3 := n
-	for i := 0; i < count3; i++ {
-
+	for i := range n {
 		k, v := "key/"+strconv.Itoa(i), "value/"+strconv.Itoa(i)
 		set(t, e, k, v)
 		want[k] = v
-
 	}
-
 	// Delete two keys in five, which leaves the index full of tombstones and
 	// the payload vector full of orphans.
-	count4 := n
-	for i := 0; i < count4; i++ {
-
+	for i := range n {
 		if i%5 >= 2 {
 			continue
 		}
 		k := "key/" + strconv.Itoa(i)
 		del(t, e, k)
 		delete(want, k)
-
 	}
-
 	// Then write the survivors again, which is a payload write each.
 	for k := range want {
 		want[k] = "rewritten/" + k
@@ -264,17 +247,13 @@ func TestManyKeysSurviveTheRebuilds(t *testing.T) {
 			t.Fatalf("%q holds %q, want %q", k, r.Val, v)
 		}
 	}
-
-	count5 := n
-	for i := 0; i < count5; i++ {
-
+	for i := range n {
 		if i%5 < 2 {
 			k := "key/" + strconv.Itoa(i)
 			if _, ok := e.Get(e.Hash(k), k, 0); ok {
 				t.Fatalf("%q survived its deletion", k)
 			}
 		}
-
 	}
 
 	var got int
@@ -298,11 +277,8 @@ func TestOverwritingOneKeyDoesNotGrowForEver(t *testing.T) {
 	e := rmk.New(rmk.Config{Shards: 1})
 	value := strings.Repeat("v", 1024)
 
-	count6 := 2000
-	for i := 0; i < count6; i++ {
-
+	for i := range 2000 {
 		set(t, e, "k", value+strconv.Itoa(i))
-
 	}
 
 	stats := statsOf(e)
@@ -346,15 +322,11 @@ func TestOverwritingOneKeyDoesNotGrowForEver(t *testing.T) {
 func TestChurningEmptyValuesStillReclaimsPayloadSlots(t *testing.T) {
 	e := rmk.New(rmk.Config{Shards: 1})
 
-	count7 := 20000
-	for i := 0; i < count7; i++ {
-
+	for i := range 20000 {
 		k := "k" + strconv.Itoa(i)
 		set(t, e, k, "")
 		del(t, e, k)
-
 	}
-
 	if stats := statsOf(e); stats.Compactions == 0 {
 		t.Error("twenty thousand orphaned payload slots reclaimed nothing")
 	}
@@ -374,42 +346,29 @@ func TestRangeNeverMissesAKeyThatWasPresentThroughout(t *testing.T) {
 	)
 
 	e := rmk.New(rmk.Config{Shards: 4})
-
-	count8 := stable
-	for i := 0; i < count8; i++ {
-
+	for i := range stable {
 		set(t, e, "stable/"+strconv.Itoa(i), "v")
-
 	}
 
 	stop := make(chan struct{})
 	var failures atomic.Int64
 	var writers, readers sync.WaitGroup
 
-	count9 := 4
-	for w := 0; w < count9; w++ {
-		w := w
+	for w := range 4 {
 		writers.Add(1)
 		go func() {
 			defer writers.Done()
-
-			count10 := churn
-			for i := 0; i < count10; i++ {
-
+			for i := range churn {
 				k := "churn/" + strconv.Itoa(w) + "/" + strconv.Itoa(i)
 				set(t, e, k, strings.Repeat("x", 64))
 				// Overwrite a stable key as well, so that the walk is racing
 				// payload writes and structural ones at once.
 				set(t, e, "stable/"+strconv.Itoa(i%stable), strconv.Itoa(i))
 				del(t, e, k)
-
 			}
-
 		}()
-
 	}
-
-	for remaining := 2; remaining > 0; remaining-- {
+	for range 2 {
 		readers.Add(1)
 		go func() {
 			defer readers.Done()
@@ -432,7 +391,6 @@ func TestRangeNeverMissesAKeyThatWasPresentThroughout(t *testing.T) {
 				}
 			}
 		}()
-
 	}
 
 	writers.Wait()
@@ -558,26 +516,18 @@ func TestSmallDeletionsAmongLargeEntriesCompactOnTheOrphanCount(t *testing.T) {
 
 	e := rmk.New(rmk.Config{Shards: 1})
 	big := strings.Repeat("x", liveValue)
-
-	count11 := live
-	for i := 0; i < count11; i++ {
-
+	for i := range live {
 		set(t, e, "live/"+strconv.Itoa(i), big)
-
 	}
 
 	var worstWaste int64
-
-	count12 := churnPairs
-	for i := 0; i < count12; i++ {
-
+	for i := range churnPairs {
 		k := "churn/" + strconv.Itoa(i)
 		set(t, e, k, "")
 		del(t, e, k)
 		if w := statsOf(e).ArenaWaste; w > worstWaste {
 			worstWaste = w
 		}
-
 	}
 
 	stats := statsOf(e)
@@ -597,17 +547,12 @@ func TestSmallDeletionsAmongLargeEntriesCompactOnTheOrphanCount(t *testing.T) {
 	if e.Len() != live {
 		t.Errorf("Len = %d after the churn, want %d", e.Len(), live)
 	}
-
-	count13 := live
-	for i := 0; i < count13; i++ {
-
+	for i := range live {
 		k := "live/" + strconv.Itoa(i)
 		if r, ok := e.Get(e.Hash(k), k, 0); !ok || r.Val != big {
 			t.Errorf("%s did not survive the compactions: found=%v, %d bytes", k, ok, len(r.Val))
 		}
-
 	}
-
 }
 
 // The bake-off writes one value shared by every write in a cell, on the stated
@@ -630,30 +575,19 @@ func TestAnOverwriteWithTheStoredBytesIsCountedApartFromOneWithNew(t *testing.T)
 
 	shared := rmk.New(rmk.Config{Shards: 1})
 	distinct := rmk.New(rmk.Config{Shards: 1})
-
-	count14 := keys
-	for i := 0; i < count14; i++ {
-
+	for i := range keys {
 		k := "key/" + strconv.Itoa(i)
 		set(t, shared, k, value)
 		set(t, distinct, k, value)
-
 	}
-
 	afterInsert := statsOf(shared)
 
-	count15 := rounds
-	for round := 0; round < count15; round++ {
-
-		count16 := keys
-		for i := 0; i < count16; i++ {
-
+	for round := range rounds {
+		for i := range keys {
 			k := "key/" + strconv.Itoa(i)
 			set(t, shared, k, value)
 			set(t, distinct, k, value+strconv.Itoa(round))
-
 		}
-
 	}
 
 	const overwrites = uint64(keys * rounds)

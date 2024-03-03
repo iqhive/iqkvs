@@ -5,7 +5,6 @@ import (
 	"testing"
 	"unsafe"
 
-	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 	"github.com/iqhive/iqkvs/memory/internal/swiss"
 )
@@ -85,7 +84,7 @@ func pointerWords(t reflect.Type) int {
 // it does not. A Go map's overflow buckets are pointers it must follow, so this
 // is the one place the structure is cheaper to mark than the map it replaces.
 func TestGCPointersPerEntryMatchesTheLayout(t *testing.T) {
-	tableType := goutil.TypeFor[swiss.Table[engine.Record]]()
+	tableType := reflect.TypeFor[swiss.Table[engine.Record]]()
 
 	var (
 		perEntry  = -1
@@ -95,19 +94,16 @@ func TestGCPointersPerEntryMatchesTheLayout(t *testing.T) {
 	)
 	fieldType2 := tableType
 
-	for fieldIndex2, fieldCount2 := 0, fieldType2.NumField(); fieldIndex2 < fieldCount2;
-
-	// The entry element is the one holding the key, which is the only
-	// string in either type. Identifying it by what it holds rather than by
-	// what it is called keeps this case working when a field is renamed.
-	fieldIndex2++ {
+	for fieldIndex2, fieldCount2 := 0, fieldType2.NumField(); fieldIndex2 < fieldCount2; fieldIndex2++ {
 		f := fieldType2.Field(fieldIndex2)
 
 		if f.Type.Kind() != reflect.Slice {
 			continue
 		}
 		elem := f.Type.Elem()
-
+		// The entry element is the one holding the key, which is the only
+		// string in either type. Identifying it by what it holds rather than by
+		// what it is called keeps this case working when a field is renamed.
 		if hasStringField(elem) {
 			perEntry, entryName = pointerWords(elem), elem.String()
 		} else {
@@ -134,11 +130,7 @@ func hasStringField(t reflect.Type) bool {
 	}
 	fieldType3 := t
 
-	for fieldIndex3, fieldCount3 := 0, fieldType3.NumField(); fieldIndex3 < fieldCount3;
-
-	// The stored record is half of that count, and it is the half that would change
-	// if somebody added a field to it. Counting it separately says which half.
-	fieldIndex3++ {
+	for fieldIndex3, fieldCount3 := 0, fieldType3.NumField(); fieldIndex3 < fieldCount3; fieldIndex3++ {
 		f := fieldType3.Field(fieldIndex3)
 
 		if f.Type.Kind() == reflect.String {
@@ -150,8 +142,10 @@ func hasStringField(t reflect.Type) bool {
 	return false
 }
 
+// The stored record is half of that count, and it is the half that would change
+// if somebody added a field to it. Counting it separately says which half.
 func TestTheStoredRecordHoldsOnePointer(t *testing.T) {
-	if got := pointerWords(goutil.TypeFor[engine.Record]()); got != 1 {
+	if got := pointerWords(reflect.TypeFor[engine.Record]()); got != 1 {
 		t.Errorf("engine.Record holds %d pointer words, want 1: the value string's data pointer", got)
 	}
 }

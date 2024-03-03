@@ -34,7 +34,6 @@ func strategies() []struct {
 // resizes would pass a suite run once.
 func TestTable(t *testing.T) {
 	for _, c := range strategies() {
-		c := c
 		t.Run(c.name, func(t *testing.T) {
 			enginetest.Run(t, func(*testing.T) engine.Engine {
 				return New(Config{Shards: 4, Resize: c.kind, ExpectedEntries: 256})
@@ -49,7 +48,6 @@ func TestTable(t *testing.T) {
 // resize protocol is untested by the very suite that is meant to cover it.
 func TestTableWhileResizing(t *testing.T) {
 	for _, c := range strategies() {
-		c := c
 		if c.kind == Fixed {
 			// Fixed cannot be undersized on purpose: refusing writes is what it
 			// does when it is, and the suite reads that as a failure.
@@ -67,7 +65,6 @@ func TestTableWhileResizing(t *testing.T) {
 // claims are checked against what the table does rather than trusted.
 func TestTraitsSayWhatTheTableDoes(t *testing.T) {
 	for _, c := range strategies() {
-		c := c
 		t.Run(c.name, func(t *testing.T) {
 			e := New(Config{Shards: 4, Resize: c.kind, ExpectedEntries: 64})
 			tr := e.Traits()
@@ -117,16 +114,12 @@ func TestFixedRefusesPastItsCapacity(t *testing.T) {
 		t.Fatalf("a fixed table reports no capacity")
 	}
 
-	count := capacity
-	for i := int64(0); i < count; i++ {
-
+	for i := range capacity {
 		key := "k" + strconv.FormatInt(i, 10)
 		if _, err := e.Update(e.Hash(key), key, 0, set("v")); err != nil {
 			t.Fatalf("write %d of %d failed: %v", i+1, capacity, err)
 		}
-
 	}
-
 	if got := e.Len(); got != capacity {
 		t.Fatalf("the table holds %d entries at its reported capacity of %d", got, capacity)
 	}
@@ -186,15 +179,11 @@ func TestFixedRefusesABatchItCannotFit(t *testing.T) {
 // differ in.
 func TestStatsReportRebuilds(t *testing.T) {
 	e := New(Config{Shards: 1, Resize: Incremental, ExpectedEntries: 1})
-
-	count2 := 500
-	for i := 0; i < count2; i++ {
-
+	for i := range 500 {
 		key := "k" + strconv.Itoa(i)
 		if _, err := e.Update(e.Hash(key), key, 0, set("v")); err != nil {
 			t.Fatal(err)
 		}
-
 	}
 
 	var s iqkvs.Stats

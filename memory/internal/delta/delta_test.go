@@ -59,9 +59,7 @@ func TestChainNeverGrowsPastMaxChain(t *testing.T) {
 		tbl := delta.New(delta.Config{Shards: 1, MaxChain: maxChain})
 		h := tbl.Hash("probe")
 
-		count := 500
-		for i := 0; i < count; i++ {
-
+		for i := range 500 {
 			k := "k" + strconv.Itoa(i%37)
 			if i%5 == 4 {
 				del(t, tbl, k)
@@ -72,9 +70,7 @@ func TestChainNeverGrowsPastMaxChain(t *testing.T) {
 				t.Fatalf("MaxChain=%d: the chain reached %d layers after %d writes",
 					maxChain, got, i+1)
 			}
-
 		}
-
 	}
 }
 
@@ -95,62 +91,40 @@ func TestTheMissPathWalksTheWholeChain(t *testing.T) {
 	tbl := delta.New(delta.Config{Shards: 1, MaxChain: maxChain})
 	probe := tbl.Hash("probe")
 
-	count2 :=
-
-		// Fill and then overflow the chain once, so that these keys are in the
-		// base and nowhere else.
-		maxChain + 1
-	for i := 0; i < count2; i++ {
-
+	// Fill and then overflow the chain once, so that these keys are in the
+	// base and nowhere else.
+	for i := range maxChain + 1 {
 		set(t, tbl, "base"+strconv.Itoa(i), "b")
-
 	}
-
 	if got := delta.ChainLenForTest(tbl, probe); got != 0 {
 		t.Fatalf("the chain is %d layers after the collapsing write, want 0", got)
 	}
 
-	count3 :=
-
-		// Now build the chain back up to exactly its bound.
-		maxChain
-	for i := 0; i < count3; i++ {
-
+	// Now build the chain back up to exactly its bound.
+	for i := range maxChain {
 		set(t, tbl, "layer"+strconv.Itoa(i), "l")
-
 	}
-
 	if got := delta.ChainLenForTest(tbl, probe); got != maxChain {
 		t.Fatalf("the chain is %d layers, want %d", got, maxChain)
 	}
 
-	count4 :=
-
-		// Every layer position must still answer. The oldest of these sits at the
-		// far end of the walk, so finding it is what proves the walk does not stop
-		// early.
-		maxChain
-	for i := 0; i < count4; i++ {
-
+	// Every layer position must still answer. The oldest of these sits at the
+	// far end of the walk, so finding it is what proves the walk does not stop
+	// early.
+	for i := range maxChain {
 		k := "layer" + strconv.Itoa(i)
 		if r, ok := tbl.Get(tbl.Hash(k), k, 0); !ok || r.Val != "l" {
 			t.Errorf("%q is unreachable at chain depth %d", k, maxChain-i)
 		}
-
 	}
 
-	count5 :=
-
-		// The base is reached only after all eight layers have been examined: this
-		// is the k+1st lookup, and it is the one a broken walk loses.
-		maxChain + 1
-	for i := 0; i < count5; i++ {
-
+	// The base is reached only after all eight layers have been examined: this
+	// is the k+1st lookup, and it is the one a broken walk loses.
+	for i := range maxChain + 1 {
 		k := "base" + strconv.Itoa(i)
 		if r, ok := tbl.Get(tbl.Hash(k), k, 0); !ok || r.Val != "b" {
 			t.Errorf("%q is unreachable through a chain of %d layers", k, maxChain)
 		}
-
 	}
 
 	// And the miss itself: eight layers and a base, all of which say no.
@@ -192,16 +166,10 @@ func TestCollapseDropsATombstoneWhoseKeyIsAbsentFromTheBase(t *testing.T) {
 		t.Fatal("the key reached the base before any collapse")
 	}
 
-	count6 :=
-
-		// Force a collapse; the tombstone and the value it hides both go.
-		8
-	for i := 0; i < count6; i++ {
-
+	// Force a collapse; the tombstone and the value it hides both go.
+	for i := range 8 {
 		set(t, tbl, "other"+strconv.Itoa(i), "v")
-
 	}
-
 	if delta.ChainLenForTest(tbl, h) >= 4 {
 		t.Fatal("no collapse happened, so this proves nothing")
 	}
@@ -224,13 +192,9 @@ func TestDeletingAnAbsentKeyPublishesNothing(t *testing.T) {
 	h := tbl.Hash("never-written")
 
 	before := delta.ChainLenForTest(tbl, h)
-
-	for remaining := 20; remaining > 0; remaining-- {
-
+	for range 20 {
 		del(t, tbl, "never-written")
-
 	}
-
 	if got := delta.ChainLenForTest(tbl, h); got != before {
 		t.Errorf("twenty deletions of an absent key grew the chain from %d to %d layers", before, got)
 	}
@@ -257,11 +221,8 @@ func TestAHeldHeadIsUnaffectedByManyCollapses(t *testing.T) {
 	tbl := delta.New(delta.Config{Shards: 2, MaxChain: 3})
 	const keys = 50
 
-	count7 := keys
-	for i := 0; i < count7; i++ {
-
+	for i := range keys {
 		set(t, tbl, "k"+strconv.Itoa(i), "original")
-
 	}
 
 	held := tbl.Snapshot()
@@ -270,34 +231,23 @@ func TestAHeldHeadIsUnaffectedByManyCollapses(t *testing.T) {
 		t.Fatalf("the held view sees %d entries, want %d", held.Len(), keys)
 	}
 
-	count8 :=
-
-		// Enough writes to collapse both shards many times over, including
-		// overwrites of every key the held view can see and deletions of half of
-		// them, so that the held view is wrong about the table in every way it
-		// could be.
-		40
-	for round := 0; round < count8; round++ {
-
-		count9 := keys
-		for i := 0; i < count9; i++ {
-
+	// Enough writes to collapse both shards many times over, including
+	// overwrites of every key the held view can see and deletions of half of
+	// them, so that the held view is wrong about the table in every way it
+	// could be.
+	for round := range 40 {
+		for i := range keys {
 			set(t, tbl, "k"+strconv.Itoa(i), "round"+strconv.Itoa(round))
-
 		}
-
 		for i := 0; i < keys; i += 2 {
 			del(t, tbl, "k"+strconv.Itoa(i))
 		}
 		for i := 0; i < keys; i += 2 {
 			set(t, tbl, "k"+strconv.Itoa(i), "round"+strconv.Itoa(round))
 		}
-
 	}
 
-	count10 := keys
-	for i := 0; i < count10; i++ {
-
+	for i := range keys {
 		k := "k" + strconv.Itoa(i)
 		r, ok := held.Get(tbl.Hash(k), k, 0)
 		if !ok {
@@ -306,9 +256,7 @@ func TestAHeldHeadIsUnaffectedByManyCollapses(t *testing.T) {
 		if r.Val != "original" {
 			t.Fatalf("the held view now shows %q for %q; a published generation was modified", r.Val, k)
 		}
-
 	}
-
 	if held.Len() != keys {
 		t.Errorf("the held view now reports %d entries, want %d", held.Len(), keys)
 	}
@@ -348,17 +296,11 @@ func TestAKeyPresentThroughoutIsNeverMissed(t *testing.T) {
 	stop := make(chan struct{})
 
 	var writeErrs atomic.Int64
-
-	count11 := 4
-	for w := 0; w < count11; w++ {
-		w := w
+	for w := range 4 {
 		writeWG.Add(1)
 		go func() {
 			defer writeWG.Done()
-
-			count12 := 2000
-			for i := 0; i < count12; i++ {
-
+			for i := range 2000 {
 				k := "churn" + strconv.Itoa(w) + "-" + strconv.Itoa(i%16)
 				var err error
 				if i%3 == 2 {
@@ -370,16 +312,11 @@ func TestAKeyPresentThroughoutIsNeverMissed(t *testing.T) {
 					writeErrs.Add(1)
 					return
 				}
-
 			}
-
 		}()
-
 	}
-
 	h := tbl.Hash("stable")
-
-	for remaining2 := 4; remaining2 > 0; remaining2-- {
+	for range 4 {
 		readWG.Add(1)
 		go func() {
 			defer readWG.Done()
@@ -400,7 +337,6 @@ func TestAKeyPresentThroughoutIsNeverMissed(t *testing.T) {
 				}
 			}
 		}()
-
 	}
 
 	writeWG.Wait()
@@ -428,12 +364,8 @@ func TestAKeyPresentThroughoutIsNeverMissed(t *testing.T) {
 func TestRangeDoesNotMissAKeyPresentThroughout(t *testing.T) {
 	tbl := delta.New(delta.Config{Shards: 2, MaxChain: 3})
 	const stable = 32
-
-	count13 := stable
-	for i := 0; i < count13; i++ {
-
+	for i := range stable {
 		set(t, tbl, "s"+strconv.Itoa(i), "constant")
-
 	}
 
 	var (
@@ -445,10 +377,7 @@ func TestRangeDoesNotMissAKeyPresentThroughout(t *testing.T) {
 	writeWG.Add(1)
 	go func() {
 		defer writeWG.Done()
-
-		count14 := 4000
-		for i := 0; i < count14; i++ {
-
+		for i := range 4000 {
 			k := "churn" + strconv.Itoa(i%24)
 			var err error
 			if i%4 == 3 {
@@ -460,9 +389,7 @@ func TestRangeDoesNotMissAKeyPresentThroughout(t *testing.T) {
 				bad.Add(1)
 				return
 			}
-
 		}
-
 	}()
 	readWG.Add(1)
 	go func() {
@@ -478,20 +405,14 @@ func TestRangeDoesNotMissAKeyPresentThroughout(t *testing.T) {
 				seen[k]++
 				return true
 			})
-
-			count15 := stable
-			for i := 0;
-			// Exactly once: missing means the merge dropped it, twice
-			// means the base copy was yielded alongside a layer copy.
-			i < count15; i++ {
-
+			for i := range stable {
+				// Exactly once: missing means the merge dropped it, twice
+				// means the base copy was yielded alongside a layer copy.
 				if seen["s"+strconv.Itoa(i)] != 1 {
 					bad.Add(1)
 					return
 				}
-
 			}
-
 		}
 	}()
 
@@ -517,10 +438,7 @@ func TestPublishedCountMatchesTheBaseAfterACollapse(t *testing.T) {
 	h := tbl.Hash("probe")
 
 	live := map[string]struct{}{}
-
-	count16 := 400
-	for i := 0; i < count16; i++ {
-
+	for i := range 400 {
 		k := "k" + strconv.Itoa(i%29)
 		switch i % 4 {
 		case 3:
@@ -539,9 +457,7 @@ func TestPublishedCountMatchesTheBaseAfterACollapse(t *testing.T) {
 		if got, want := tbl.Len(), int64(len(live)); got != want {
 			t.Fatalf("Len is %d after %d operations, want %d", got, i+1, want)
 		}
-
 	}
-
 }
 
 // TestStatsShowWhatTheChainIsSaving reports the cost of the design.
@@ -555,12 +471,8 @@ func TestPublishedCountMatchesTheBaseAfterACollapse(t *testing.T) {
 func TestStatsShowWhatTheChainIsSaving(t *testing.T) {
 	const maxChain = 8
 	tbl := delta.New(delta.Config{Shards: 1, MaxChain: maxChain})
-
-	count17 := 90
-	for i := 0; i < count17; i++ {
-
+	for i := range 90 {
 		set(t, tbl, "k"+strconv.Itoa(i), "v")
-
 	}
 
 	stats := &iqkvs.Stats{}
@@ -593,12 +505,8 @@ func TestStatsShowWhatTheChainIsSaving(t *testing.T) {
 // operator watches when memory is the constraint rather than latency.
 func TestOverlayEntriesReportsWhatTheChainHolds(t *testing.T) {
 	tbl := delta.New(delta.Config{Shards: 1, MaxChain: 8})
-
-	count18 := 3
-	for i := 0; i < count18; i++ {
-
+	for i := range 3 {
 		set(t, tbl, "k"+strconv.Itoa(i), "v")
-
 	}
 
 	stats := &iqkvs.Stats{}
@@ -681,13 +589,9 @@ func TestBytesTrackWhatIsPhysicallyHeld(t *testing.T) {
 
 	// Each of these rewrites happens after the entry expired, so the update
 	// sees no entry while the table is still physically holding one.
-
-	for remaining3 := 20; remaining3 > 0; remaining3-- {
-
+	for range 20 {
 		setTTL(t, tbl, "key", "value", 1000, 1500)
-
 	}
-
 	if tbl.Bytes() != want {
 		t.Errorf("Bytes = %d after twenty rewrites of an expired entry, want %d", tbl.Bytes(), want)
 	}
@@ -780,14 +684,10 @@ func TestABatchCannotEscapeTheReadPathBound(t *testing.T) {
 
 	hashes := make([]uint64, 0, batch)
 	keys := make([]string, 0, batch)
-
-	count19 := batch
-	for i := 0; i < count19; i++ {
-
+	for i := range batch {
 		key := "k" + strconv.Itoa(i)
 		keys = append(keys, key)
 		hashes = append(hashes, tbl.Hash(key))
-
 	}
 
 	if _, err := tbl.UpdateMany(hashes, keys, 0,

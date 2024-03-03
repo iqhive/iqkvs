@@ -139,7 +139,7 @@ func TestAMergeNeverHidesAKeyFromAConcurrentReader(t *testing.T) {
 	writeWG.Add(1)
 	go func() { defer writeWG.Done(); w.write(t, writes) }()
 
-	for remaining := readers; remaining > 0; remaining-- {
+	for range readers {
 		readWG.Add(1)
 		go func() {
 			defer readWG.Done()
@@ -162,7 +162,6 @@ func TestAMergeNeverHidesAKeyFromAConcurrentReader(t *testing.T) {
 				}
 			}
 		}()
-
 	}
 
 	writeWG.Wait()
@@ -205,7 +204,7 @@ func TestRangeSeesEveryKeyExactlyOnceWhileMergesRun(t *testing.T) {
 	writeWG.Add(1)
 	go func() { defer writeWG.Done(); w.write(t, writes) }()
 
-	for remaining2 := readers; remaining2 > 0; remaining2-- {
+	for range readers {
 		readWG.Add(1)
 		go func() {
 			defer readWG.Done()
@@ -243,7 +242,6 @@ func TestRangeSeesEveryKeyExactlyOnceWhileMergesRun(t *testing.T) {
 				}
 			}
 		}()
-
 	}
 
 	writeWG.Wait()
@@ -283,7 +281,7 @@ func TestASnapshotNeverShowsAValueOlderThanACompletedWrite(t *testing.T) {
 	writeWG.Add(1)
 	go func() { defer writeWG.Done(); w.write(t, writes) }()
 
-	for remaining3 := readers; remaining3 > 0; remaining3-- {
+	for range readers {
 		readWG.Add(1)
 		go func() {
 			defer readWG.Done()
@@ -311,7 +309,6 @@ func TestASnapshotNeverShowsAValueOlderThanACompletedWrite(t *testing.T) {
 				view.Release()
 			}
 		}()
-
 	}
 
 	writeWG.Wait()
@@ -362,39 +359,24 @@ func TestClearNeverResurrectsATombstonedKey(t *testing.T) {
 	go func() {
 		defer writeWG.Done()
 		for round := 1; round <= rounds; round++ {
-
-			count2 := ghosts
-			for i := 0; i <
-
-				// Enough writes to push every shard past the limit, so that the
-				// ghosts are in the frozen table and a delete has to tombstone them
-				// rather than remove them.
-				count2; i++ {
-
+			for i := range ghosts {
 				set(t, e, ghost(round, i), "v")
-
 			}
-
-			count3 := e.Shards() * limit * 2
-			for i := 0; i < count3; i++ {
-
+			// Enough writes to push every shard past the limit, so that the
+			// ghosts are in the frozen table and a delete has to tombstone them
+			// rather than remove them.
+			for i := range e.Shards() * limit * 2 {
 				set(t, e, "filler"+strconv.Itoa(round)+"-"+strconv.Itoa(i), "v")
-
 			}
-
-			count4 := ghosts
-			for i := 0; i < count4; i++ {
-
+			for i := range ghosts {
 				del(t, e, ghost(round, i))
-
 			}
-
 			buried.Store(int64(round))
 			e.Clear()
 		}
 	}()
 
-	for remaining4 := readers; remaining4 > 0; remaining4-- {
+	for range readers {
 		readWG.Add(1)
 		go func() {
 			defer readWG.Done()
@@ -408,20 +390,14 @@ func TestClearNeverResurrectsATombstonedKey(t *testing.T) {
 				if round == 0 {
 					continue
 				}
-
-				count5 := ghosts
-				for i := 0; i < count5; i++ {
-
+				for i := range ghosts {
 					k := ghost(round, i)
 					if _, ok := e.Get(e.Hash(k), k, 0); ok {
 						resurrected.Add(1)
 					}
-
 				}
-
 			}
 		}()
-
 	}
 
 	writeWG.Wait()

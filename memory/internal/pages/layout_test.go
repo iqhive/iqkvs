@@ -5,7 +5,6 @@ import (
 	"testing"
 	"unsafe"
 
-	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/memory/internal/pages"
 )
 
@@ -62,7 +61,7 @@ func TestEntryLayoutIsPinned(t *testing.T) {
 // page into memory the mark phase has to walk, and the cost is proportional to
 // the number of entries the store holds rather than to the work it is doing.
 func TestEntryContainsNoPointers(t *testing.T) {
-	if path, found := pointerField(goutil.TypeFor[pages.Entry](), "Entry"); found {
+	if path, found := pointerField(reflect.TypeFor[pages.Entry](), "Entry"); found {
 		t.Errorf("%s holds a pointer; a page must be invisible to the garbage collector", path)
 	}
 }

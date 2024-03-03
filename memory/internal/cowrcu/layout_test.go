@@ -5,13 +5,12 @@ import (
 	"testing"
 	"unsafe"
 
-	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 )
 
 // ShardTypeForTest exposes the shard's layout to the package's external test,
 // which is where the rest of the cache-line assertions live.
-func ShardTypeForTest() reflect.Type { return goutil.TypeFor[shard]() }
+func ShardTypeForTest() reflect.Type { return reflect.TypeFor[shard]() }
 
 // A shard is written by one writer and read by every core at once, so its
 // layout decides how much coherence traffic a read costs. This pins the
@@ -21,7 +20,7 @@ func ShardTypeForTest() reflect.Type { return goutil.TypeFor[shard]() }
 func TestShardLayout(t *testing.T) {
 	const cacheLine = 64
 
-	typ := goutil.TypeFor[shard]()
+	typ := reflect.TypeFor[shard]()
 	if got, want := typ.Size(), uintptr(192); got != want {
 		t.Errorf("a shard is %d bytes, want %d; the padding no longer matches the fields", got, want)
 	}
@@ -113,8 +112,8 @@ func countPointers(typ reflect.Type) int {
 // generations the table is holding, is not a constant at all and is measured at
 // run time by TestTheCollectorCountFollowsTheGenerationsTheTableHolds.
 func TestPointersPerEntryPerGenerationAreCountedFromTheLayout(t *testing.T) {
-	inKey := countPointers(goutil.TypeFor[string]())
-	inRecord := countPointers(goutil.TypeFor[engine.Record]())
+	inKey := countPointers(reflect.TypeFor[string]())
+	inRecord := countPointers(reflect.TypeFor[engine.Record]())
 	if counted := inKey + inRecord; counted != pointersPerEntryPerGeneration {
 		t.Errorf("a map entry holds %d pointers, %d in the key and %d in the record, "+
 			"and this engine prices a generation at %d per entry",

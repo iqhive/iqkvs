@@ -102,10 +102,7 @@ func (c *treeCheck) node(n *node, depth uint, prefix uint64) {
 	}
 
 	pos := 0
-
-	count := uint32(fanout)
-	for idx := uint32(0); idx < count; idx++ {
-
+	for idx := range uint32(fanout) {
 		if n.bitmap&(1<<idx) == 0 {
 			continue
 		}
@@ -123,9 +120,7 @@ func (c *treeCheck) node(n *node, depth uint, prefix uint64) {
 		default:
 			c.t.Fatalf("depth %d branch %d: an occupied slot holds nothing", depth, idx)
 		}
-
 	}
-
 }
 
 func (c *treeCheck) collisionNode(n *node, depth uint, prefix uint64) {
@@ -223,12 +218,8 @@ func deleteKey(t *testing.T, tbl *Table, key string) {
 // so the claim is asserted rather than described.
 func TestAWriteCopiesOnlyThePathToTheLeaf(t *testing.T) {
 	tbl := New(Config{})
-
-	count2 := 20000
-	for i := 0; i < count2; i++ {
-
+	for i := range 20000 {
 		setKey(t, tbl, "key"+strconv.Itoa(i), "v")
-
 	}
 
 	before := map[*node]bool{}
@@ -270,7 +261,6 @@ func TestDeletionLeavesNoEmptyOrUndersizedNodes(t *testing.T) {
 		{"spread", nil},
 		{"narrow", narrowHasher{keep: 8}},
 	} {
-		h := h
 		t.Run(h.name, func(t *testing.T) {
 			cfg := Config{}
 			if h.hasher != nil {
@@ -279,48 +269,31 @@ func TestDeletionLeavesNoEmptyOrUndersizedNodes(t *testing.T) {
 			tbl := New(cfg)
 
 			const n = 2000
-
-			count3 := n
-			for i := 0; i < count3; i++ {
-
+			for i := range n {
 				setKey(t, tbl, "key"+strconv.Itoa(i), "v")
-
 			}
-
 			checkTree(t, tbl)
 
-			count4 := n
-			for i := 0; i < count4; i++ {
-
+			for i := range n {
 				if i%3 == 0 {
 					continue
 				}
 				deleteKey(t, tbl, "key"+strconv.Itoa(i))
-
 			}
-
 			left := checkTree(t, tbl)
-
-			count5 := n
-			for i := 0; i < count5; i++ {
-
+			for i := range n {
 				key := "key" + strconv.Itoa(i)
 				_, ok := left[key]
 				if want := i%3 == 0; ok != want {
 					t.Fatalf("%q reachable=%v, want %v", key, ok, want)
 				}
-
 			}
 
-			count6 := n
-			for i := 0; i < count6; i++ {
-
+			for i := range n {
 				if i%3 == 0 {
 					deleteKey(t, tbl, "key"+strconv.Itoa(i))
 				}
-
 			}
-
 			if got := checkTree(t, tbl); len(got) != 0 {
 				t.Fatalf("%d entries survived deleting everything", len(got))
 			}
@@ -453,10 +426,7 @@ func TestSweepingLeavesAWellFormedTree(t *testing.T) {
 
 	const n = 600
 	permanent := map[string]bool{}
-
-	count7 := n
-	for i := 0; i < count7; i++ {
-
+	for i := range n {
 		key := "key" + strconv.Itoa(i)
 		exp := int64(0)
 		if i%2 == 0 {
@@ -470,23 +440,18 @@ func TestSweepingLeavesAWellFormedTree(t *testing.T) {
 		if err != nil {
 			t.Fatalf("writing %q: %v", key, err)
 		}
-
 	}
 
 	// A budget of seven so that the sweep takes many passes, which is how the
 	// front end actually drives it: a little at a time, never a stall.
 	reclaimed := 0
-
-	for remaining := n; remaining > 0; remaining-- {
-
+	for range n {
 		got, next := tbl.SweepShard(0, 2000, 7, nil)
 		reclaimed += got
 		if got == 0 && next == 0 {
 			break
 		}
-
 	}
-
 	if reclaimed != n/2 {
 		t.Fatalf("the sweep reclaimed %d entries, want %d", reclaimed, n/2)
 	}
@@ -513,12 +478,8 @@ func TestSweepingLeavesAWellFormedTree(t *testing.T) {
 func TestPointerCountMatchesTheTreeItDescribes(t *testing.T) {
 	for _, n := range []int{1_000, 10_000, 100_000} {
 		tbl := New(Config{})
-
-		count8 := n
-		for i := 0; i < count8; i++ {
-
+		for i := range n {
 			setKey(t, tbl, "key"+strconv.Itoa(i), "v")
-
 		}
 
 		nodes := map[*node]bool{}
@@ -593,19 +554,14 @@ func TestDeletingAnExpiredEntryStillRemovesIt(t *testing.T) {
 // of them.
 func TestASweepThatReclaimsNothingPublishesNothing(t *testing.T) {
 	tbl := New(Config{})
-
-	count9 := 20
-	for i := 0; i < count9; i++ {
-
+	for i := range 20 {
 		setExpiringKey(t, tbl, "key"+strconv.Itoa(i), "v", 1000)
-
 	}
 
 	before := tbl.published.Load()
 	publications := tbl.publications.Load()
 
-	for remaining2 := 10; remaining2 > 0; remaining2-- {
-
+	for range 10 {
 		reclaimed, next := tbl.SweepShard(0, 2000, 0, nil)
 		if reclaimed != 0 {
 			t.Fatalf("a sweep with no budget reclaimed %d entries", reclaimed)
@@ -613,7 +569,6 @@ func TestASweepThatReclaimsNothingPublishesNothing(t *testing.T) {
 		if next != 1000 {
 			t.Fatalf("the sweep reports the next expiry as %d, want 1000", next)
 		}
-
 	}
 
 	if got := tbl.published.Load(); got != before {

@@ -133,13 +133,11 @@ func TestReadsDoNotTouchTheContentionCounter(t *testing.T) {
 	before := &iqkvs.Stats{}
 	e.Stats(before)
 
-	for remaining := 1000; remaining > 0; remaining-- {
-
+	for range 1000 {
 		if _, ok := e.Get(e.Hash("k"), "k", 0); !ok {
 			t.Fatal("the entry vanished")
 		}
 		e.Get(e.Hash("absent"), "absent", 0)
-
 	}
 
 	after := &iqkvs.Stats{}
@@ -201,15 +199,10 @@ func TestAnUnsweptExpiredEntryIsInvisibleAndStillCounted(t *testing.T) {
 	}
 
 	var reclaimed int
-
-	count := e.Shards()
-	for i := 0; i < count; i++ {
-
+	for i := range e.Shards() {
 		n, _ := e.SweepShard(i, expiry, 100, nil)
 		reclaimed += n
-
 	}
-
 	if reclaimed != 1 {
 		t.Errorf("the sweep reclaimed %d entries, want 1", reclaimed)
 	}

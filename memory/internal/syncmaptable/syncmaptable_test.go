@@ -70,17 +70,11 @@ func TestCountersStayExactUnderConcurrentWriters(t *testing.T) {
 		wg       sync.WaitGroup
 		failures atomic.Int64
 	)
-
-	count := writers
-	for w := 0; w < count; w++ {
-		w := w
+	for w := range writers {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-
-			count2 := perWriter
-			for i := 0; i < count2; i++ {
-
+			for i := range perWriter {
 				k := "w" + strconv.Itoa(w) + "-" + strconv.Itoa(i)
 				if set(tbl, k, value, 0) != nil {
 					failures.Add(1)
@@ -96,13 +90,9 @@ func TestCountersStayExactUnderConcurrentWriters(t *testing.T) {
 					failures.Add(1)
 					return
 				}
-
 			}
-
 		}()
-
 	}
-
 	wg.Wait()
 	if n := failures.Load(); n != 0 {
 		t.Fatalf("%d writer(s) failed", n)
@@ -112,22 +102,15 @@ func TestCountersStayExactUnderConcurrentWriters(t *testing.T) {
 		wantEntries int64
 		wantBytes   int64
 	)
-
-	count3 := writers
-	for w := 0; w < count3; w++ {
-
-		count4 := perWriter
-		for i := 0; i < count4; i++ {
-
+	for w := range writers {
+		for i := range perWriter {
 			if i%deletedShare == 0 {
 				continue
 			}
 			k := "w" + strconv.Itoa(w) + "-" + strconv.Itoa(i)
 			wantEntries++
 			wantBytes += int64(len(k) + len(value))
-
 		}
-
 	}
 
 	if got := tbl.Len(); got != wantEntries {
@@ -164,19 +147,11 @@ func TestBudgetedSweepsEventuallyReclaimEverything(t *testing.T) {
 		expiry    = 1000
 		now       = 2000
 	)
-
-	count5 := expiring
-	for i := 0; i < count5; i++ {
-
+	for i := range expiring {
 		putExpiring(t, tbl, "e"+strconv.Itoa(i), "v", expiry)
-
 	}
-
-	count6 := permanent
-	for i := 0; i < count6; i++ {
-
+	for i := range permanent {
 		put(t, tbl, "p"+strconv.Itoa(i), "v")
-
 	}
 
 	var (
@@ -230,12 +205,8 @@ func TestRangeVisitsEveryKeyPresentThroughout(t *testing.T) {
 		churn  = 256
 		rounds = 50
 	)
-
-	count7 := stable
-	for i := 0; i < count7; i++ {
-
+	for i := range stable {
 		put(t, tbl, "stable-"+strconv.Itoa(i), "v")
-
 	}
 
 	stop := make(chan struct{})
@@ -243,10 +214,7 @@ func TestRangeVisitsEveryKeyPresentThroughout(t *testing.T) {
 		wg       sync.WaitGroup
 		failures atomic.Int64
 	)
-
-	count8 := 4
-	for w := 0; w < count8; w++ {
-		w := w
+	for w := range 4 {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -263,11 +231,9 @@ func TestRangeVisitsEveryKeyPresentThroughout(t *testing.T) {
 				}
 			}
 		}()
-
 	}
 
-	for remaining := rounds; remaining > 0; remaining-- {
-
+	for range rounds {
 		seen := make(map[string]struct{}, stable)
 		tbl.Range(0, func(k string, _ engine.Record) bool {
 			if _, dup := seen[k]; dup {
@@ -276,21 +242,15 @@ func TestRangeVisitsEveryKeyPresentThroughout(t *testing.T) {
 			seen[k] = struct{}{}
 			return true
 		})
-
-		count9 := stable
-		for i := 0; i < count9; i++ {
-
+		for i := range stable {
 			k := "stable-" + strconv.Itoa(i)
 			if _, ok := seen[k]; !ok {
 				close(stop)
 				wg.Wait()
 				t.Fatalf("Range missed %q, which was present for the whole walk", k)
 			}
-
 		}
-
 	}
-
 	close(stop)
 	wg.Wait()
 }

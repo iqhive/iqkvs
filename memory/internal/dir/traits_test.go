@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 	"github.com/iqhive/iqkvs/memory/internal/swiss"
 )
@@ -75,7 +74,7 @@ func TestGCPointersPerEntryIsCountedFromTheStructure(t *testing.T) {
 	// What one stored entry costs, in either segment type. Both segments store
 	// the key beside an engine.Record, so the traced words are whatever those
 	// two types hold.
-	entry := pointerWords(goutil.TypeFor[string]()) + pointerWords(goutil.TypeFor[engine.Record]())
+	entry := pointerWords(reflect.TypeFor[string]()) + pointerWords(reflect.TypeFor[engine.Record]())
 	if entry != entryPointers {
 		t.Errorf("an entry holds %d traced words and the trait counts %d per entry", entry, entryPointers)
 	}
@@ -83,7 +82,7 @@ func TestGCPointersPerEntryIsCountedFromTheStructure(t *testing.T) {
 	// What the directory costs per segment. This is the term that was reported
 	// as one: an interface value is a type word and a data word, and the
 	// collector traces both.
-	if got := pointerWords(goutil.TypeFor[segment]()); got != segmentRefPointers {
+	if got := pointerWords(reflect.TypeFor[segment]()); got != segmentRefPointers {
 		t.Errorf("a directory entry holds %d traced words and the trait counts %d per segment",
 			got, segmentRefPointers)
 	}
@@ -92,7 +91,7 @@ func TestGCPointersPerEntryIsCountedFromTheStructure(t *testing.T) {
 	// table holds its groups and its entries as slices, and both headers are
 	// pointers the collector follows; its control groups hold no pointers, so
 	// they add nothing here.
-	swissWords := pointerWords(goutil.TypeFor[swiss.Table[engine.Record]]())
+	swissWords := pointerWords(reflect.TypeFor[swiss.Table[engine.Record]]())
 	if got := newSwissSeg(0).gcPointers(DefaultSegmentSize); got != swissWords {
 		t.Errorf("a swiss segment claims %d traced words of its own and its table holds %d",
 			got, swissWords)
@@ -107,7 +106,6 @@ func TestGCPointersPerEntryIsCountedFromTheStructure(t *testing.T) {
 	// And the trait itself, assembled from the counted parts rather than from
 	// the expression in Traits.
 	for _, c := range candidates() {
-		c := c
 		t.Run(c.name, func(t *testing.T) {
 			const segSize = DefaultSegmentSize
 			perSegment := segmentRefPointers
@@ -144,7 +142,6 @@ func TestSegmentsHoldTheShareTheTraitAmortisesOver(t *testing.T) {
 	)
 
 	for _, c := range candidates() {
-		c := c
 		t.Run(c.name, func(t *testing.T) {
 			tbl := c.new(Config{Shards: 1, SegmentSize: segSize})
 			var (
@@ -189,9 +186,7 @@ func TestSegmentsHoldTheShareTheTraitAmortisesOver(t *testing.T) {
 // the minimum over a handful of runs is the structure and the rest is noise.
 func heapObjects(build func() any) int {
 	best := -1
-
-	for remaining := 16; remaining > 0; remaining-- {
-
+	for range 16 {
 		var before, after runtime.MemStats
 		runtime.GC()
 		runtime.ReadMemStats(&before)
@@ -201,9 +196,7 @@ func heapObjects(build func() any) int {
 		if n := int(after.Mallocs - before.Mallocs); best < 0 || n < best {
 			best = n
 		}
-
 	}
-
 	return best
 }
 
@@ -224,7 +217,6 @@ func filledKeys(n int) []string {
 func TestBucketMapSegmentStructuralFloor(t *testing.T) {
 	keys := filledKeys(4096)
 	for _, hint := range []int{4, 8, 9, 32, 52, 64, 256, 512, 1024, 4096} {
-		hint := hint
 		objects := heapObjects(func() any {
 			seg := newMapSeg(hint)
 			for i := 0; i < hint; i++ {

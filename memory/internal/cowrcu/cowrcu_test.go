@@ -43,31 +43,19 @@ func TestSingleShardTable(t *testing.T) {
 // passing and moved this one from zero allocations to four.
 func TestAPublicationAllocatesNothing(t *testing.T) {
 	tbl := cowrcu.New(cowrcu.Config{Shards: 1})
-
-	count := 512
-	for i := 0; i <
-
-		// Warm every slot before measuring, since the first three publications on
-		// a shard legitimately allocate their payloads.
-		count; i++ {
-
+	for i := range 512 {
 		set(t, tbl, "k"+strconv.Itoa(i), "v")
-
 	}
-
-	count2 := 8
-	for i := 0; i <
-
-		// Everything the measurement does not mean to count is built outside it:
-		// the values, because strconv.Itoa allocates, and the update function,
-		// because a closure created per call allocates once for its capture. What
-		// is left inside is the write and the publication.
-		count2; i++ {
-
+	// Warm every slot before measuring, since the first three publications on
+	// a shard legitimately allocate their payloads.
+	for i := range 8 {
 		set(t, tbl, "warm", strconv.Itoa(i))
-
 	}
 
+	// Everything the measurement does not mean to count is built outside it:
+	// the values, because strconv.Itoa allocates, and the update function,
+	// because a closure created per call allocates once for its capture. What
+	// is left inside is the write and the publication.
 	values := make([]string, 256)
 	for i := range values {
 		values[i] = strconv.Itoa(i)
@@ -104,17 +92,13 @@ func TestARecycledGenerationIsEmptiedBeforeItIsRefilled(t *testing.T) {
 	set(t, tbl, "victim", "value")
 	del(t, tbl, "victim")
 
-	count3 := 6
-	for i := 0; i < count3; i++ {
-
+	for i := range 6 {
 		set(t, tbl, "other", strconv.Itoa(i))
 		if _, found := tbl.Get(tbl.Hash("victim"), "victim", 0); found {
 			t.Fatalf("the deleted key came back after %d further publications; "+
 				"a recycled generation was refilled without being emptied", i+1)
 		}
-
 	}
-
 }
 
 // A published generation must be immutable while anyone can reach it, which is
@@ -126,13 +110,9 @@ func TestWritesDoNotDisturbAnEarlierSnapshot(t *testing.T) {
 	view := tbl.Snapshot()
 	defer view.Release()
 
-	count4 := 100
-	for i := 0; i < count4; i++ {
-
+	for i := range 100 {
 		set(t, tbl, "k"+strconv.Itoa(i), "v")
-
 	}
-
 	set(t, tbl, "k", "second")
 
 	r, found := view.Get(tbl.Hash("k"), "k", 0)
@@ -154,27 +134,19 @@ func TestHeldSnapshotsDoNotStallWriters(t *testing.T) {
 	set(t, tbl, "k", "v")
 
 	views := make([]engine.Snapshot, 0, 4)
-
-	for remaining := 4; remaining > 0; remaining-- {
-
+	for range 4 {
 		v := tbl.Snapshot()
 		defer v.Release()
 		views = append(views, v)
 		set(t, tbl, "k", "v")
-
 	}
 
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-
-		count5 := 100
-		for i := 0; i < count5; i++ {
-
+		for i := range 100 {
 			set(t, tbl, "k", strconv.Itoa(i))
-
 		}
-
 	}()
 
 	select {
@@ -192,12 +164,8 @@ func TestHeldSnapshotsDoNotStallWriters(t *testing.T) {
 // is the case that did not.
 func TestWritingFromInsideRangeMakesProgress(t *testing.T) {
 	tbl := cowrcu.New(cowrcu.Config{Shards: 1})
-
-	count6 := 8
-	for i := 0; i < count6; i++ {
-
+	for i := range 8 {
 		set(t, tbl, "k"+strconv.Itoa(i), "v")
-
 	}
 
 	done := make(chan struct{})
@@ -266,12 +234,8 @@ func TestTwoGoroutinesWritingFromInsideRangeMakeProgress(t *testing.T) {
 // here rather than left to the test binary's.
 func starveOneShardRing(t *testing.T, tbl *cowrcu.Table) {
 	t.Helper()
-
-	count7 := 4
-	for i := 0; i < count7; i++ {
-
+	for i := range 4 {
 		set(t, tbl, "k"+strconv.Itoa(i), "v")
-
 	}
 
 	firstPinned, secondPinned := make(chan struct{}), make(chan struct{})
@@ -341,33 +305,22 @@ func starveOneShardRing(t *testing.T, tbl *cowrcu.Table) {
 func TestRecordsOutliveTheGenerationTheyCameFrom(t *testing.T) {
 	tbl := cowrcu.New(cowrcu.Config{Shards: 1})
 	const keys = 32
-
-	count8 := keys
-	for i := 0; i < count8; i++ {
-
+	for i := range keys {
 		set(t, tbl, "k"+strconv.Itoa(i), "value-"+strconv.Itoa(i))
-
 	}
 
 	held := make([]engine.Record, 0, keys)
-
-	count9 := keys
-	for i := 0; i < count9; i++ {
-
+	for i := range keys {
 		k := "k" + strconv.Itoa(i)
 		r, ok := tbl.Get(tbl.Hash(k), k, 0)
 		if !ok {
 			t.Fatalf("%q was not found", k)
 		}
 		held = append(held, r)
-
 	}
 
-	count10 := 500
-	for i := 0; i < count10; i++ {
-
+	for i := range 500 {
 		set(t, tbl, "churn"+strconv.Itoa(i), "v")
-
 	}
 
 	for i, r := range held {
@@ -389,12 +342,8 @@ func TestConcurrentReadersIteratorsAndWriters(t *testing.T) {
 		readers = 4
 		rounds  = 400
 	)
-
-	count11 := keys
-	for i := 0; i < count11; i++ {
-
+	for i := range keys {
 		set(t, tbl, "k"+strconv.Itoa(i), "0")
-
 	}
 
 	var writeWG, readWG sync.WaitGroup
@@ -408,28 +357,17 @@ func TestConcurrentReadersIteratorsAndWriters(t *testing.T) {
 		bad = append(bad, msg)
 	}
 
-	count12 := writers
-	for w := 0; w < count12; w++ {
-		w := w
+	for w := range writers {
 		writeWG.Add(1)
 		go func() {
 			defer writeWG.Done()
-
-			count13 := rounds
-			for i := 0; i < count13; i++ {
-
+			for i := range rounds {
 				k := "k" + strconv.Itoa((w*rounds+i)%keys)
 				set(t, tbl, k, strconv.Itoa(i))
-
 			}
-
 		}()
-
 	}
-
-	count14 := readers
-	for r := 0; r < count14; r++ {
-		r := r
+	for r := range readers {
 		readWG.Add(1)
 		go func() {
 			defer readWG.Done()
@@ -441,18 +379,13 @@ func TestConcurrentReadersIteratorsAndWriters(t *testing.T) {
 				}
 				switch r % 3 {
 				case 0:
-					{
-						count15 := keys
-						for i := 0; i < count15; i++ {
-
-							k := "k" + strconv.Itoa(i)
-							if rec, ok := tbl.Get(tbl.Hash(k), k, 0); ok {
-								if _, err := strconv.Atoi(rec.Val); err != nil {
-									report("a read returned a value that was never written: " + rec.Val)
-									return
-								}
+					for i := range keys {
+						k := "k" + strconv.Itoa(i)
+						if rec, ok := tbl.Get(tbl.Hash(k), k, 0); ok {
+							if _, err := strconv.Atoi(rec.Val); err != nil {
+								report("a read returned a value that was never written: " + rec.Val)
+								return
 							}
-
 						}
 					}
 				case 1:
@@ -482,7 +415,6 @@ func TestConcurrentReadersIteratorsAndWriters(t *testing.T) {
 				}
 			}
 		}()
-
 	}
 
 	writeWG.Wait()
@@ -496,12 +428,8 @@ func TestConcurrentReadersIteratorsAndWriters(t *testing.T) {
 
 func TestStatsReportPublicationsAndRetention(t *testing.T) {
 	tbl := cowrcu.New(cowrcu.Config{Shards: 4})
-
-	count16 := 10
-	for i := 0; i < count16; i++ {
-
+	for i := range 10 {
 		set(t, tbl, "k"+strconv.Itoa(i), "v")
-
 	}
 
 	stats := &iqkvs.Stats{}
@@ -551,17 +479,11 @@ func TestStatsReportPublicationsAndRetention(t *testing.T) {
 // the same fix removed.
 func TestTheCollectorCountFollowsTheGenerationsTheTableHolds(t *testing.T) {
 	tbl := cowrcu.New(cowrcu.Config{Shards: 1})
-
-	count17 := 8
-	for i := 0; i <
-
-		// A ring nobody starves: three generations, two pointers an entry in each.
-		count17; i++ {
-
+	for i := range 8 {
 		set(t, tbl, "warm"+strconv.Itoa(i), "v")
-
 	}
 
+	// A ring nobody starves: three generations, two pointers an entry in each.
 	if got := tbl.GenerationsAllocated(); got != rcu.Slots {
 		t.Fatalf("a warm shard holds %d generations, want %d; the rest of this test is about what happens past that", got, rcu.Slots)
 	}

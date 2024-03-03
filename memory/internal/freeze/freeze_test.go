@@ -163,12 +163,8 @@ func TestTheAmortisationFactorIsReported(t *testing.T) {
 		writes = 200
 	)
 	e := freeze.New(freeze.Config{Shards: 1, OverlayLimit: limit})
-
-	count := writes
-	for i := 0; i < count; i++ {
-
+	for i := range writes {
 		set(t, e, "k"+strconv.Itoa(i), "v")
-
 	}
 
 	stats := &iqkvs.Stats{}
@@ -201,12 +197,8 @@ func TestAStoreOfADeclaredSizeActuallyMerges(t *testing.T) {
 	)
 
 	e := freeze.New(freeze.Config{Shards: shards, ExpectedEntries: entries})
-
-	count2 := entries
-	for i := 0; i < count2; i++ {
-
+	for i := range entries {
 		set(t, e, "k"+strconv.Itoa(i), "v")
-
 	}
 
 	stats := &iqkvs.Stats{}
@@ -262,9 +254,7 @@ func TestSweepReclaimsAcrossTheFreezeLine(t *testing.T) {
 	before := e.Len()
 	expired := map[string]bool{}
 	var reclaimed int
-
-	for remaining := 10; remaining > 0; remaining-- {
-
+	for range 10 {
 		n, next := e.SweepShard(0, deadline, 100, func(k string, _ engine.Record) {
 			expired[k] = true
 		})
@@ -272,9 +262,7 @@ func TestSweepReclaimsAcrossTheFreezeLine(t *testing.T) {
 		if next == 0 {
 			break
 		}
-
 	}
-
 	if reclaimed != 2 {
 		t.Errorf("the sweep reclaimed %d entries, want 2", reclaimed)
 	}
