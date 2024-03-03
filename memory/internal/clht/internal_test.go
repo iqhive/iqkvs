@@ -498,17 +498,12 @@ func setKeyExp(t *testing.T, tbl *Table, key, value string, exp int64) {
 func keyInBucket(t *testing.T, tbl *Table, idx int) string {
 	t.Helper()
 	g := tbl.cur.Load()
-
-	count2 := 1 << 20
-	for i := 0; i < count2; i++ {
-
+	for i := range 1 << 20 {
 		k := "k" + strconv.Itoa(i)
 		if int(tbl.Hash(k)&g.mask) == idx {
 			return k
 		}
-
 	}
-
 	t.Fatalf("no key of the form kN lands in bucket %d", idx)
 	return ""
 }

@@ -139,7 +139,6 @@ func New(cfg Config) *Table {
 		perShard = cfg.ExpectedEntries/shards + 1
 	}
 	for i := range t.shards {
-		i := i
 		s := &t.shards[i]
 		s.ring = rcu.NewRing(func() *generation {
 			s.allocations.Add(1)
@@ -303,7 +302,6 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 
 	if !atomicBatch {
 		for i, k := range keys {
-			i := i
 			r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
 				return fn(i, cur, found)
 			})
@@ -362,13 +360,9 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 		if found && cur.Expired(now) {
 			cur, found = engine.Record{}, false
 		}
-
-		count :=
-			// A later key in the batch must see what an earlier one did, or a batch
-			// touching the same key twice behaves differently from two writes.
-			i
-		for j := 0; j < count; j++ {
-
+		// A later key in the batch must see what an earlier one did, or a batch
+		// touching the same key twice behaves differently from two writes.
+		for j := range i {
 			if plan[j].key == k {
 				switch plan[j].action {
 				case engine.ActionSet:
@@ -380,7 +374,6 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 				case engine.ActionNone:
 				}
 			}
-
 		}
 
 		next, action, err := fn(i, cur, found)
@@ -409,7 +402,6 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	}
 
 	for i, p := range plan {
-		p := p
 		results[i] = engine.Result{Action: p.action, Prev: p.cur, PrevFound: p.found}
 		m := built[p.s].p
 		switch p.action {
@@ -465,7 +457,6 @@ func (t *Table) lockOrder(hs []uint64) []int {
 func (t *Table) Range(now int64, fn func(string, engine.Record) bool) {
 	var g rcu.Guard
 	for i := range t.shards {
-		i := i
 		s := &t.shards[i]
 		if stopped := t.rangeShard(s, &g, now, fn); stopped {
 			return
@@ -504,7 +495,6 @@ func (t *Table) Len() int64 {
 	var n int64
 	var g rcu.Guard
 	for i := range t.shards {
-		i := i
 		s := &t.shards[i]
 		n += int64(len(s.ring.Acquire(&g).entries))
 		s.ring.Release(&g)
@@ -524,7 +514,6 @@ func (t *Table) Bytes() int64 {
 // Clear removes every entry.
 func (t *Table) Clear() {
 	for i := range t.shards {
-		i := i
 		s := &t.shards[i]
 		s.mu.Lock()
 		slot := s.ring.Reserve()
@@ -769,7 +758,6 @@ func (t *Table) Snapshot() engine.Snapshot {
 	copies := make([]map[string]engine.Record, len(t.shards))
 	var g rcu.Guard
 	for i := range t.shards {
-		i := i
 		s := &t.shards[i]
 		copies[i] = maps.Clone(s.ring.Acquire(&g).entries)
 		s.ring.Release(&g)

@@ -34,13 +34,9 @@ func TestWritesDoNotModifyAPublishedGeneration(t *testing.T) {
 	view := e.Snapshot()
 	defer view.Release()
 
-	count := 100
-	for i := 0; i < count; i++ {
-
+	for i := range 100 {
 		set(t, e, "k"+strconv.Itoa(i), "v")
-
 	}
-
 	set(t, e, "k", "second")
 
 	r, found := view.Get(e.Hash("k"), "k", 0)
@@ -74,12 +70,8 @@ func TestReleasedSnapshotDropsItsReferences(t *testing.T) {
 
 func TestPublicationsAreCounted(t *testing.T) {
 	e := cow.New(cow.Config{Shards: 4})
-
-	count2 := 10
-	for i := 0; i < count2; i++ {
-
+	for i := range 10 {
 		set(t, e, "k"+strconv.Itoa(i), "v")
-
 	}
 
 	stats := &iqkvs.Stats{}

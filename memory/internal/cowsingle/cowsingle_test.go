@@ -44,13 +44,9 @@ func TestWritesDoNotModifyAPublishedGeneration(t *testing.T) {
 	view := e.Snapshot()
 	defer view.Release()
 
-	count := 100
-	for i := 0; i < count; i++ {
-
+	for i := range 100 {
 		set(t, e, "k"+strconv.Itoa(i), "v")
-
 	}
-
 	set(t, e, "k", "second")
 
 	r, found := view.Get(e.Hash("k"), "k", 0)
@@ -91,12 +87,8 @@ func TestReleasedSnapshotAnswersNothing(t *testing.T) {
 func TestRangeObservesOneInstant(t *testing.T) {
 	e := cowsingle.New(cowsingle.Config{})
 	const original = 100
-
-	count2 := original
-	for i := 0; i < count2; i++ {
-
+	for i := range original {
 		set(t, e, "k"+strconv.Itoa(i), "v")
-
 	}
 
 	seen := 0
@@ -130,24 +122,16 @@ func TestRangeObservesOneInstant(t *testing.T) {
 func TestSnapshotRangeSeesTheWholeStoreAtOneInstant(t *testing.T) {
 	e := cowsingle.New(cowsingle.Config{})
 	const original = 50
-
-	count3 := original
-	for i := 0; i < count3; i++ {
-
+	for i := range original {
 		set(t, e, "k"+strconv.Itoa(i), "before")
-
 	}
 
 	view := e.Snapshot()
 	defer view.Release()
 
-	count4 := original
-	for i := 0; i < count4; i++ {
-
+	for i := range original {
 		set(t, e, "k"+strconv.Itoa(i), "after")
-
 	}
-
 	set(t, e, "added-later", "v")
 
 	seen := 0
@@ -168,12 +152,8 @@ func TestSnapshotRangeSeesTheWholeStoreAtOneInstant(t *testing.T) {
 // the number the sharded table is meant to divide.
 func TestPublicationsAreCounted(t *testing.T) {
 	e := cowsingle.New(cowsingle.Config{})
-
-	count5 := 10
-	for i := 0; i < count5; i++ {
-
+	for i := range 10 {
 		set(t, e, "k"+strconv.Itoa(i), "v")
-
 	}
 
 	stats := &iqkvs.Stats{}
@@ -246,10 +226,7 @@ func TestNonAtomicBatchKeepsItsEarlierWrites(t *testing.T) {
 func TestRevisionsAreGloballyOrdered(t *testing.T) {
 	e := cowsingle.New(cowsingle.Config{})
 	var previous uint64
-
-	count6 := 20
-	for i := 0; i < count6; i++ {
-
+	for i := range 20 {
 		k := "k" + strconv.Itoa(i)
 		set(t, e, k, "v")
 		r, _ := e.Get(e.Hash(k), k, 0)
@@ -257,9 +234,7 @@ func TestRevisionsAreGloballyOrdered(t *testing.T) {
 			t.Fatalf("%q got revision %d, which did not increase past %d", k, r.Ver, previous)
 		}
 		previous = r.Ver
-
 	}
-
 }
 
 func set(t *testing.T, e engine.Engine, key, value string) {

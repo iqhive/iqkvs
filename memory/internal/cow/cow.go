@@ -228,7 +228,6 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 
 	if !atomicBatch {
 		for i, k := range keys {
-			i := i
 			r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
 				return fn(i, cur, found)
 			})
@@ -292,13 +291,9 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 		if found && cur.Expired(now) {
 			cur, found = engine.Record{}, false
 		}
-
-		count :=
-			// A later key in the batch must see what an earlier one did, or a batch
-			// touching the same key twice behaves differently from two writes.
-			i
-		for j := 0; j < count; j++ {
-
+		// A later key in the batch must see what an earlier one did, or a batch
+		// touching the same key twice behaves differently from two writes.
+		for j := range i {
 			if plan[j].key == k {
 				switch plan[j].action {
 				case engine.ActionSet:
@@ -310,7 +305,6 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 				case engine.ActionNone:
 				}
 			}
-
 		}
 
 		next, action, err := fn(i, cur, found)
@@ -326,7 +320,6 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	// One clone per touched shard, however many keys land in it.
 	clones := map[*shard]map[string]engine.Record{}
 	for _, p := range plan {
-		p := p
 		if p.action == engine.ActionNone {
 			continue
 		}
@@ -336,7 +329,6 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	}
 
 	for i, p := range plan {
-		p := p
 		results[i] = engine.Result{Action: p.action, Prev: p.cur, PrevFound: p.found}
 		m := clones[p.s]
 		switch p.action {
@@ -370,11 +362,8 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	}
 
 	for s, m := range clones {
-		s, m := s, m
-		{
-			s.entries.Store(&m)
-			s.publications.Add(1)
-		}
+		s.entries.Store(&m)
+		s.publications.Add(1)
 	}
 	return results, nil
 }
@@ -432,7 +421,6 @@ func (t *Table) Bytes() int64 {
 // Clear removes every entry.
 func (t *Table) Clear() {
 	for i := range t.shards {
-		i := i
 		s := &t.shards[i]
 		s.mu.Lock()
 		empty := map[string]engine.Record{}

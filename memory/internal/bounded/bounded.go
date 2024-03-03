@@ -209,7 +209,6 @@ func New(cfg Config) *Table {
 	base := maxEntries / int64(shards)
 	over := maxEntries % int64(shards)
 	for i := range t.shards {
-		i := i
 		s := &t.shards[i]
 		s.capacity = base
 		if int64(i) < over {
@@ -505,7 +504,6 @@ type heldKeys struct {
 func (k *heldKeys) build(plan []planned) {
 	k.names = make(map[string]struct{}, len(plan))
 	for i := range plan {
-		i := i
 		p := &plan[i]
 		if p.phys && !p.superseded() && p.action != engine.ActionNone {
 			k.names[p.key] = struct{}{}
@@ -585,7 +583,6 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 
 	if !atomicBatch {
 		for i, k := range keys {
-			i := i
 			r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
 				return fn(i, cur, found)
 			})
@@ -634,21 +631,17 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 		// step that decided anything is remembered as well, because this step,
 		// if it decides anything itself, is what supersedes it.
 		prevDecided := -1
-
-		count := i
-		for j := 0;
-		// The hash is tested first, and it is what this walk reads. Two
-		// steps for one key have one hash, so a mismatch settles it without
-		// touching the plan at all, and the hashes are eight bytes each
-		// against the plan's ninety-six: on a batch of a thousand keys this
-		// walk is the batch's largest single cost, and which array it reads
-		// decides most of it. Nothing else is tracked here for the same
-		// reason. Two more values carried across this walk cost a fifth of
-		// the whole batch on a thousand keys, because they are two more
-		// values live across a loop the compiler otherwise keeps in
-		// registers.
-		j < count; j++ {
-
+		for j := range i {
+			// The hash is tested first, and it is what this walk reads. Two
+			// steps for one key have one hash, so a mismatch settles it without
+			// touching the plan at all, and the hashes are eight bytes each
+			// against the plan's ninety-six: on a batch of a thousand keys this
+			// walk is the batch's largest single cost, and which array it reads
+			// decides most of it. Nothing else is tracked here for the same
+			// reason. Two more values carried across this walk cost a fifth of
+			// the whole batch on a thousand keys, because they are two more
+			// values live across a loop the compiler otherwise keeps in
+			// registers.
 			if hs[j] != hs[i] || plan[j].key != k {
 				continue
 			}
@@ -665,7 +658,6 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 				cur, found = engine.Record{}, false
 			case engine.ActionNone:
 			}
-
 		}
 
 		next, action, err := fn(i, cur, found)
@@ -715,7 +707,6 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 		priced[at].plan, priced[at].held = plan, held
 	}
 	for i := range plan {
-		i := i
 		p := &plan[i]
 		if p.superseded() || p.action == engine.ActionNone {
 			continue
@@ -735,11 +726,8 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	}
 
 	for at, idx := range order {
-		at, idx := at, idx
-		{
-			if err := t.reserveForPlanLocked(&t.shards[idx], &priced[at]); err != nil {
-				return results, err
-			}
+		if err := t.reserveForPlanLocked(&t.shards[idx], &priced[at]); err != nil {
+			return results, err
 		}
 	}
 
@@ -866,7 +854,6 @@ func (t *Table) lockOrder(hs []uint64) []int {
 // is the one thing an admission-based policy is chosen to survive.
 func (t *Table) Range(now int64, fn func(string, engine.Record) bool) {
 	for i := range t.shards {
-		i := i
 		s := &t.shards[i]
 		s.mu.RLock()
 		// Collected under the lock and yielded outside it, so that a callback
@@ -897,7 +884,6 @@ func (t *Table) Range(now int64, fn func(string, engine.Record) bool) {
 func (t *Table) Len() int64 {
 	var n int64
 	for i := range t.shards {
-		i := i
 		s := &t.shards[i]
 		s.mu.RLock()
 		n += int64(s.tbl.Len())
@@ -910,7 +896,6 @@ func (t *Table) Len() int64 {
 func (t *Table) Bytes() int64 {
 	var n int64
 	for i := range t.shards {
-		i := i
 		s := &t.shards[i]
 		s.mu.RLock()
 		n += s.bytes
@@ -927,7 +912,6 @@ func (t *Table) Bytes() int64 {
 // events would drown the events that mean something.
 func (t *Table) Clear() {
 	for i := range t.shards {
-		i := i
 		s := &t.shards[i]
 		s.mu.Lock()
 		// Revisions carry on from where they were, because a revision that
@@ -1046,7 +1030,6 @@ func (t *Table) Stats(dst *iqkvs.Stats) {
 		index       int64
 	)
 	for i := range t.shards {
-		i := i
 		s := &t.shards[i]
 		evicted += s.evicted.Load()
 		rejected += s.rejected.Load()

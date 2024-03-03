@@ -179,7 +179,6 @@ type view struct {
 func (v *view) find(h uint64, key string) (engine.Record, bool) {
 	for l := v.top; l != nil; l = l.next {
 		for i := range l.ents {
-			i := i
 			e := &l.ents[i]
 			if e.h == h && e.key == key {
 				if e.tomb {
@@ -218,7 +217,6 @@ func (v *view) collapse() map[string]engine.Record {
 		l := items[position]
 		{
 			for i := range l.ents {
-				i := i
 				e := &l.ents[i]
 				if e.tomb {
 					delete(m, e.key)
@@ -255,7 +253,6 @@ func (v *view) visit(now int64, fn func(string, engine.Record) bool) bool {
 	shadowed := make(map[string]struct{}, v.n)
 	for l := v.top; l != nil; l = l.next {
 		for i := range l.ents {
-			i := i
 			e := &l.ents[i]
 			if _, dup := shadowed[e.key]; dup {
 				continue
@@ -549,7 +546,6 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 
 	if !atomicBatch {
 		for i, k := range keys {
-			i := i
 			r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
 				return fn(i, cur, found)
 			})
@@ -619,16 +615,12 @@ func (t *Table) planBatch(hs []uint64, keys []string, now int64, fn func(int, en
 		idx := ihash.Shard(hs[i], len(t.shards))
 		prev, present := views[idx].find(hs[i], k)
 
-		count2 :=
-
-			// A later key in the batch must see what an earlier one did, or a
-			// batch touching the same key twice behaves differently from two
-			// writes. Both the logical and the physical state have to carry
-			// forward: the logical one decides what fn sees, the physical one
-			// decides the entry count and the byte accounting.
-			i
-		for j := 0; j < count2; j++ {
-
+		// A later key in the batch must see what an earlier one did, or a
+		// batch touching the same key twice behaves differently from two
+		// writes. Both the logical and the physical state have to carry
+		// forward: the logical one decides what fn sees, the physical one
+		// decides the entry count and the byte accounting.
+		for j := range i {
 			if plan[j].key != k {
 				continue
 			}
@@ -641,7 +633,6 @@ func (t *Table) planBatch(hs []uint64, keys []string, now int64, fn func(int, en
 				}
 			case engine.ActionNone:
 			}
-
 		}
 
 		cur, found := prev, present
@@ -673,7 +664,6 @@ func (t *Table) applyBatchLocked(plan []planned, views map[int]*view, results []
 	bytes := make(map[int]int64, len(views))
 
 	for i := range plan {
-		i := i
 		p := &plan[i]
 		s := &t.shards[p.sidx]
 
@@ -702,7 +692,6 @@ func (t *Table) applyBatchLocked(plan []planned, views map[int]*view, results []
 	}
 
 	for idx, list := range ents {
-		idx := idx
 		s := &t.shards[idx]
 		s.bytes.Add(bytes[idx])
 		t.appendManyLocked(s, views[idx], list, counts[idx])
@@ -787,7 +776,6 @@ func (t *Table) Bytes() int64 {
 // Clear removes every entry.
 func (t *Table) Clear() {
 	for i := range t.shards {
-		i := i
 		s := &t.shards[i]
 		s.mu.Lock()
 		s.bytes.Store(0)
@@ -907,7 +895,6 @@ func (t *Table) Stats(dst *iqkvs.Stats) {
 		pending      int64
 	)
 	for i := range t.shards {
-		i := i
 		s := &t.shards[i]
 		publications += s.publications.Load()
 		structural += s.structural.Load()
