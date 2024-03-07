@@ -53,10 +53,7 @@ func TestNoOverlayOutgrowsTheLimitUnderOrdinaryWrites(t *testing.T) {
 	const entries = 10_000
 
 	tb := New(Config{Shards: 64, ExpectedEntries: entries})
-
-	count := entries
-	for i := 0; i < count; i++ {
-
+	for i := range entries {
 		k := "k" + strconv.Itoa(i)
 		if _, err := tb.Update(tb.Hash(k), k, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
 			return engine.Record{Val: "v"}, engine.ActionSet, nil
@@ -69,7 +66,5 @@ func TestNoOverlayOutgrowsTheLimitUnderOrdinaryWrites(t *testing.T) {
 					j, n, tb.limit, i+1)
 			}
 		}
-
 	}
-
 }

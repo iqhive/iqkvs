@@ -37,17 +37,12 @@ func TestAWriteClonesOneSegmentAndSharesTheRest(t *testing.T) {
 		{"RM-D/map", New},
 		{"RM-C/swiss", NewSwiss},
 	} {
-		build := build
 		t.Run(build.name, func(t *testing.T) {
 			// One shard, so every write lands in the directory under test, and
 			// small segments, so there are many of them to share.
 			tbl := build.new(Config{Shards: 1, SegmentSize: 4})
-
-			count := 64
-			for i := 0; i < count; i++ {
-
+			for i := range 64 {
 				write(t, tbl, "key-"+strconv.Itoa(i), "original")
-
 			}
 
 			before := tbl.shards[0].dir.Load()
@@ -102,12 +97,8 @@ func TestAWriteClonesOneSegmentAndSharesTheRest(t *testing.T) {
 // much as the writes it exists to replace.
 func TestABatchClonesEachSegmentOnce(t *testing.T) {
 	tbl := New(Config{Shards: 1, SegmentSize: 1024})
-
-	count2 := 16
-	for i := 0; i < count2; i++ {
-
+	for i := range 16 {
 		write(t, tbl, "key-"+strconv.Itoa(i), "original")
-
 	}
 
 	before := tbl.shards[0].dir.Load()

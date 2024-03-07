@@ -42,14 +42,9 @@ func TestASweepThatFillsTheOverlayMerges(t *testing.T) {
 	)
 
 	e := freeze.New(freeze.Config{Shards: 1, OverlayLimit: limit})
-
-	count := expiring
-	for i := 0; i < count; i++ {
-
+	for i := range expiring {
 		setWithExpiry(t, e, "exp"+strconv.Itoa(i), "value", deadline)
-
 	}
-
 	set(t, e, "permanent", "value")
 	// Everything into the frozen table, so that the sweep has nothing it can do
 	// but tombstone, which is the case this test exists for.

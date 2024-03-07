@@ -259,7 +259,6 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 
 	if !atomicBatch {
 		for i, k := range keys {
-			i := i
 			r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
 				return fn(i, cur, found)
 			})
@@ -321,10 +320,7 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 		if found && cur.Expired(now) {
 			cur, found = engine.Record{}, false
 		}
-
-		count := i
-		for j := 0; j < count; j++ {
-
+		for j := range i {
 			if plan[j].key == k {
 				switch plan[j].action {
 				case engine.ActionSet:
@@ -336,9 +332,7 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 				case engine.ActionNone:
 				}
 			}
-
 		}
-
 		next, action, err := fn(i, cur, found)
 		if err != nil {
 			return results, err
@@ -396,7 +390,6 @@ func (t *Table) lockOrder(hs []uint64) []int {
 // not seen. That is why this table does not claim a consistent range.
 func (t *Table) Range(now int64, fn func(string, engine.Record) bool) {
 	for i := range t.shards {
-		i := i
 		s := &t.shards[i]
 		s.mu.Lock()
 		// Collected under the lock and yielded outside it, so that a callback
@@ -428,7 +421,6 @@ func (t *Table) Range(now int64, fn func(string, engine.Record) bool) {
 func (t *Table) Len() int64 {
 	var n int64
 	for i := range t.shards {
-		i := i
 		s := &t.shards[i]
 		s.mu.Lock()
 		n += int64(len(s.entries))
@@ -441,7 +433,6 @@ func (t *Table) Len() int64 {
 func (t *Table) Bytes() int64 {
 	var n int64
 	for i := range t.shards {
-		i := i
 		s := &t.shards[i]
 		s.mu.Lock()
 		n += s.bytes
@@ -453,7 +444,6 @@ func (t *Table) Bytes() int64 {
 // Clear removes every entry.
 func (t *Table) Clear() {
 	for i := range t.shards {
-		i := i
 		s := &t.shards[i]
 		s.mu.Lock()
 		s.entries = make(map[string]engine.Record)

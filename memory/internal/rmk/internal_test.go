@@ -18,12 +18,8 @@ import (
 // not a copy of it.
 func TestOnlyStructuralWritesRebuildTheIndex(t *testing.T) {
 	tbl := New(Config{Shards: 1})
-
-	count := 1000
-	for i := 0; i < count; i++ {
-
+	for i := range 1000 {
 		put(t, tbl, "key/"+strconv.Itoa(i), "value", 0)
-
 	}
 
 	before := tbl.shards[0].gen.Load()
@@ -83,12 +79,9 @@ func TestAPublishedGenerationIsNeverWrittenAgain(t *testing.T) {
 		t.Fatal("the entry was not stored")
 	}
 
-	count2 := 200
-	for i := 0; i < count2; i++ {
-
+	for i := range 200 {
 		put(t, tbl, "k", "value/"+strconv.Itoa(i), 0)
 		put(t, tbl, "other/"+strconv.Itoa(i), "value", 0)
-
 	}
 
 	for i := range slots {
@@ -163,16 +156,12 @@ func TestChurningEmptyValuesReachesTheOrphanTriggerAndNotTheByteOne(t *testing.T
 		worstDead = max(worstDead, g.dead)
 		widestCharge = max(widestCharge, int64(len(key)))
 	}
-
-	count3 := pairs
-	for i := 0; i < count3; i++ {
-
+	for i := range pairs {
 		k := "k" + strconv.Itoa(i)
 		put(t, tbl, k, "", 0)
 		sample(k)
 		drop(t, tbl, k)
 		sample(k)
-
 	}
 
 	if tbl.shards[0].compactions.Load() == 0 {

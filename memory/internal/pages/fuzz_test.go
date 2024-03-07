@@ -50,21 +50,13 @@ func FuzzPayloadPages(f *testing.F) {
 	// on its own exercises a write derived from a generation many steps old
 	// rather than waiting for the engine to discover the shape.
 	branching := make([]byte, 0, 600)
-
-	count := 200
-	for step := 0; step <
-
-		// the three high bits select a branch, the low three an append
-		count; step++ {
-
+	for step := range 200 {
 		op := byte(0)
 		if step%5 == 4 {
-			op = 0xe0
+			op = 0xe0 // the three high bits select a branch, the low three an append
 		}
 		branching = append(branching, op, byte(step*3), byte(step*11))
-
 	}
-
 	f.Add(branching)
 
 	f.Fuzz(func(t *testing.T, program []byte) {
@@ -187,19 +179,14 @@ func FuzzPayloadPages(f *testing.F) {
 				// the whole run and re-reading it asserted one slot.
 				keepFrom := len(held) - maxGenerations + 1
 				anchor := 0
-
-				count2 := keepFrom
-				for i := 0; i < count2; i++ {
-
+				for i := range keepFrom {
 					if entries := len(held[i].want) - 1; entries > retired {
 						retired = entries
 					}
 					if len(held[i].want) > len(held[anchor].want) {
 						anchor = i
 					}
-
 				}
-
 				held = append(held[anchor:anchor+1], held[keepFrom:]...)
 				if len(held[0].want) == 1 {
 					t.Fatalf("step %d: the retained old generation holds no entries, so re-reading it checks nothing", step)

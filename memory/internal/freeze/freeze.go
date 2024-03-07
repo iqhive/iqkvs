@@ -521,7 +521,6 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 
 	if !atomicBatch {
 		for i, k := range keys {
-			i := i
 			r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
 				return fn(i, cur, found)
 			})
@@ -577,13 +576,9 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 		s := t.shardFor(hs[i])
 		held, present := lookup(*s.overlay.Load(), *s.frozen.Load(), k)
 
-		count :=
-
-			// A later key in the batch must see what an earlier one did, or a batch
-			// touching the same key twice behaves differently from two writes.
-			i
-		for j := 0; j < count; j++ {
-
+		// A later key in the batch must see what an earlier one did, or a batch
+		// touching the same key twice behaves differently from two writes.
+		for j := range i {
 			if plan[j].key == k {
 				switch plan[j].action {
 				case engine.ActionSet:
@@ -595,7 +590,6 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 				case engine.ActionNone:
 				}
 			}
-
 		}
 
 		cur, found := held, present
@@ -621,7 +615,6 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	// One overlay copy per touched shard, however many keys land in it.
 	clones := make(map[*shard]overlayMap, len(order))
 	for _, p := range plan {
-		p := p
 		if p.action == engine.ActionNone || (p.action == engine.ActionDelete && !p.present) {
 			continue
 		}
@@ -634,7 +627,6 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	}
 
 	for i, p := range plan {
-		p := p
 		results[i] = engine.Result{Action: p.action, Prev: p.cur, PrevFound: p.found}
 		if p.action == engine.ActionNone || (p.action == engine.ActionDelete && !p.present) {
 			continue
@@ -664,11 +656,8 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	// Every overlay is published before any shard is allowed to spend time on a
 	// rebuild, so that the batch becomes visible as promptly as it can.
 	for s, m := range clones {
-		s, m := s, m
-		{
-			s.overlay.Store(&m)
-			s.publications.Add(1)
-		}
+		s.overlay.Store(&m)
+		s.publications.Add(1)
 	}
 	for s, m := range clones {
 		if len(m) >= t.limit {
@@ -779,7 +768,6 @@ func (t *Table) Bytes() int64 {
 // tombstone had just been discarded would come back from the dead.
 func (t *Table) Clear() {
 	for i := range t.shards {
-		i := i
 		s := &t.shards[i]
 		s.mu.Lock()
 		f := make(frozenMap)
@@ -949,7 +937,6 @@ func (t *Table) Stats(dst *iqkvs.Stats) {
 		overlay      uint64
 	)
 	for i := range t.shards {
-		i := i
 		s := &t.shards[i]
 		publications += s.publications.Load()
 		merges += s.merges.Load()

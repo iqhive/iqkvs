@@ -559,7 +559,6 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 
 	if !atomicBatch {
 		for i, k := range keys {
-			i := i
 			r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
 				return fn(i, cur, found)
 			})
@@ -606,15 +605,11 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 			cur, found = engine.Record{}, false
 		}
 
-		count :=
-
-			// A later key in the batch must see what an earlier one did to the same
-			// key, or a batch touching a key twice behaves differently from two
-			// writes. The physical state has to follow as well, or the second write
-			// counts an insertion the first one already counted.
-			i
-		for j := 0; j < count; j++ {
-
+		// A later key in the batch must see what an earlier one did to the same
+		// key, or a batch touching a key twice behaves differently from two
+		// writes. The physical state has to follow as well, or the second write
+		// counts an insertion the first one already counted.
+		for j := range i {
 			if plan[j].key != k {
 				continue
 			}
@@ -627,7 +622,6 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 				prev, present = engine.Record{}, false
 			case engine.ActionNone:
 			}
-
 		}
 
 		next, action, err := fn(i, cur, found)
@@ -645,7 +639,6 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	// clone per touched segment within it.
 	muts := make(map[int]*mutation, len(order))
 	for i, p := range plan {
-		p := p
 		results[i] = engine.Result{Action: p.action, Prev: p.cur, PrevFound: p.found}
 		if p.action == engine.ActionNone || (p.action == engine.ActionDelete && !p.present) {
 			continue
@@ -672,7 +665,6 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	}
 
 	for si, m := range muts {
-		si := si
 		t.publish(&t.shards[si], m)
 	}
 	return results, nil
@@ -741,7 +733,6 @@ func (t *Table) Bytes() int64 {
 // would make every write on the way back up clone it.
 func (t *Table) Clear() {
 	for i := range t.shards {
-		i := i
 		s := &t.shards[i]
 		s.mu.Lock()
 		s.dir.Store(t.emptyDirectory())
@@ -782,7 +773,6 @@ func (t *Table) SweepShard(idx int, now int64, budget int, onExpire func(string,
 		next    int64
 	)
 	for si, seg := range published.segs {
-		si := si
 		seg.rang(func(k string, r engine.Record) bool {
 			if r.Exp == 0 {
 				return true

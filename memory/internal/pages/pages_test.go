@@ -32,10 +32,7 @@ func newVector(t *testing.T, pageSize int) *pages.Vector {
 // fill appends n entries and returns the vector holding all of them.
 func fill(t *testing.T, v *pages.Vector, n int) *pages.Vector {
 	t.Helper()
-
-	count := n
-	for i := 0; i < count; i++ {
-
+	for i := range n {
 		next, id, err := v.Append(entry(uint64(i)))
 		if err != nil {
 			t.Fatalf("Append(%d): %v", i, err)
@@ -44,9 +41,7 @@ func fill(t *testing.T, v *pages.Vector, n int) *pages.Vector {
 			t.Fatalf("Append(%d) returned id %d, want %d: ids must be dense and start at one", i, id, want)
 		}
 		v = next
-
 	}
-
 	return v
 }
 
@@ -126,17 +121,12 @@ func TestEveryAppendedEntryReadsBack(t *testing.T) {
 		if want := 4; v.Pages() != want {
 			t.Errorf("page size %d: Pages = %d, want %d", size, v.Pages(), want)
 		}
-
-		count2 := v.Len()
-		for i := 0; i < count2; i++ {
-
+		for i := range v.Len() {
 			got, ok := v.Get(pages.ID(i + 1))
 			if !ok || got != entry(uint64(i)) {
 				t.Fatalf("page size %d: Get(%d) = %+v ok=%v, want %+v", size, i+1, got, ok, entry(uint64(i)))
 			}
-
 		}
-
 	}
 }
 
@@ -147,21 +137,15 @@ func TestWithLeavesTheOlderGenerationUntouched(t *testing.T) {
 	old := fill(t, newVector(t, 64), n)
 
 	current := old
-
-	count3 := n
-	for i := 0; i < count3; i++ {
-
+	for i := range n {
 		next, err := current.With(pages.ID(i+1), entry(uint64(i)+1_000_000))
 		if err != nil {
 			t.Fatalf("With(%d): %v", i+1, err)
 		}
 		current = next
-
 	}
 
-	count4 := n
-	for i := 0; i < count4; i++ {
-
+	for i := range n {
 		got, ok := old.Get(pages.ID(i + 1))
 		if !ok || got != entry(uint64(i)) {
 			t.Fatalf("the old generation's entry %d changed to %+v; a shared page was written", i+1, got)
@@ -170,9 +154,7 @@ func TestWithLeavesTheOlderGenerationUntouched(t *testing.T) {
 		if !ok || got != entry(uint64(i)+1_000_000) {
 			t.Fatalf("the new generation's entry %d is %+v; the write did not land", i+1, got)
 		}
-
 	}
-
 	if old.Len() != n || current.Len() != n {
 		t.Errorf("With changed the length: old %d, new %d", old.Len(), current.Len())
 	}
@@ -184,16 +166,12 @@ func TestAppendLeavesTheOlderGenerationUntouched(t *testing.T) {
 	old := fill(t, newVector(t, 64), 64)
 
 	current := old
-
-	count5 := 64
-	for i := 0; i < count5; i++ {
-
+	for i := range 64 {
 		next, _, err := current.Append(entry(uint64(i) + 500))
 		if err != nil {
 			t.Fatalf("Append: %v", err)
 		}
 		current = next
-
 	}
 
 	if old.Len() != 64 {
@@ -202,16 +180,11 @@ func TestAppendLeavesTheOlderGenerationUntouched(t *testing.T) {
 	if _, ok := old.Get(65); ok {
 		t.Error("the old generation can see an entry appended after it was published")
 	}
-
-	count6 := 64
-	for i := 0; i < count6; i++ {
-
+	for i := range 64 {
 		if got, _ := old.Get(pages.ID(i + 1)); got != entry(uint64(i)) {
 			t.Fatalf("the old generation's entry %d changed to %+v", i+1, got)
 		}
-
 	}
-
 }
 
 // Compact is how a table reclaims slots it no longer references. The remap is
@@ -232,10 +205,7 @@ func TestCompactDropsUnreferencedEntriesAndRemapsTheRest(t *testing.T) {
 	}
 
 	var wantLen int
-
-	count7 := n
-	for i := 0; i < count7; i++ {
-
+	for i := range n {
 		old := pages.ID(i + 1)
 		if !keep(old, pages.Entry{}) {
 			if remap[old] != 0 {
@@ -251,7 +221,6 @@ func TestCompactDropsUnreferencedEntriesAndRemapsTheRest(t *testing.T) {
 		if !ok || got != entry(uint64(i)) {
 			t.Fatalf("compacted entry %d is %+v ok=%v, want %+v", remap[old], got, ok, entry(uint64(i)))
 		}
-
 	}
 
 	if compacted.Len() != wantLen {
@@ -274,10 +243,7 @@ func TestCompactWithNoPredicateKeepsEverything(t *testing.T) {
 	if compacted.Len() != v.Len() {
 		t.Fatalf("repacking changed the length from %d to %d", v.Len(), compacted.Len())
 	}
-
-	count8 := v.Len()
-	for i := 0; i < count8; i++ {
-
+	for i := range v.Len() {
 		id := pages.ID(i + 1)
 		if remap[id] != id {
 			t.Fatalf("repacking moved id %d to %d", id, remap[id])
@@ -285,9 +251,7 @@ func TestCompactWithNoPredicateKeepsEverything(t *testing.T) {
 		if got, _ := compacted.Get(id); got != entry(uint64(i)) {
 			t.Fatalf("repacked entry %d is %+v", id, got)
 		}
-
 	}
-
 }
 
 // Compacting everything away leaves a vector that is empty rather than one
@@ -404,7 +368,6 @@ func TestCompactOfANilVectorStillHonoursTheRemapContract(t *testing.T) {
 // gives back.
 func TestRangeAndCompactSeeExactlyWhatGetSees(t *testing.T) {
 	for _, size := range []int{64, 512} {
-		size := size
 		v := fill(t, newVector(t, size), 2*size+5)
 
 		// Rewrite a scattering of entries first, so that the vector is spread

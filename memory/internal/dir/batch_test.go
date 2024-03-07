@@ -38,7 +38,6 @@ func twoKeysInDifferentShards(t *testing.T, tbl *Table) (string, string) {
 // It fails instantly if the sort goes; the test below it says why that matters.
 func TestBatchLockOrderDoesNotDependOnKeyOrder(t *testing.T) {
 	for _, c := range candidates() {
-		c := c
 		t.Run(c.name, func(t *testing.T) {
 			tbl := c.new(Config{Shards: 8})
 			a, b := twoKeysInDifferentShards(t, tbl)
@@ -78,7 +77,6 @@ func TestConcurrentBatchesInOppositeOrdersDoNotDeadlock(t *testing.T) {
 	const guard = 20 * time.Second
 
 	for _, c := range candidates() {
-		c := c
 		t.Run(c.name, func(t *testing.T) {
 			tbl := c.new(Config{Shards: 8, SegmentSize: 8})
 			a, b := twoKeysInDifferentShards(t, tbl)
@@ -99,25 +97,15 @@ func TestConcurrentBatchesInOppositeOrdersDoNotDeadlock(t *testing.T) {
 			wg.Add(2)
 			go func() {
 				defer wg.Done()
-
-				count := rounds
-				for i := 0; i < count; i++ {
-
+				for i := range rounds {
 					batch([]string{a, b}, "forward-"+strconv.Itoa(i))
-
 				}
-
 			}()
 			go func() {
 				defer wg.Done()
-
-				count2 := rounds
-				for i := 0; i < count2; i++ {
-
+				for i := range rounds {
 					batch([]string{b, a}, "backward-"+strconv.Itoa(i))
-
 				}
-
 			}()
 
 			done := make(chan struct{})
