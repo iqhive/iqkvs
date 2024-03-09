@@ -275,7 +275,6 @@ func New(cfg Config) *Table {
 		name:     strategyName(cfg.Resize),
 	}
 	for i := range t.shards {
-		i := i
 		t.reset(&t.shards[i])
 	}
 	t.capacity = t.shards[0].limit
@@ -502,7 +501,6 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 
 	if !atomicBatch {
 		for i, k := range keys {
-			i := i
 			r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
 				return fn(i, cur, found)
 			})
@@ -554,7 +552,6 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 		}
 	}
 	for _, idx := range order {
-		idx := idx
 		if err := t.ensureRoom(&t.shards[idx], need[idx]); err != nil {
 			return results, err
 		}
@@ -579,10 +576,7 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 		if found && cur.Expired(now) {
 			cur, found = engine.Record{}, false
 		}
-
-		count := i
-		for j := 0; j < count; j++ {
-
+		for j := range i {
 			if plan[j].key == k {
 				switch plan[j].action {
 				case engine.ActionSet:
@@ -592,9 +586,7 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 				case engine.ActionNone:
 				}
 			}
-
 		}
-
 		next, action, err := fn(i, cur, found)
 		if err != nil {
 			return results, err
@@ -641,7 +633,6 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	// moves its budget's worth. Without this a store written only through
 	// batches would keep a migration open for ever.
 	for _, idx := range order {
-		idx := idx
 		t.advance(&t.shards[idx])
 	}
 	return results, nil
@@ -678,7 +669,6 @@ func (t *Table) Range(now int64, fn func(string, engine.Record) bool) {
 	}
 
 	for i := range t.shards {
-		i := i
 		s := &t.shards[i]
 		s.mu.RLock()
 		// Collected under the lock and yielded outside it, so that a callback
@@ -720,7 +710,6 @@ func (s *shard) entryCount() int {
 func (t *Table) Len() int64 {
 	var n int64
 	for i := range t.shards {
-		i := i
 		s := &t.shards[i]
 		s.mu.RLock()
 		n += int64(s.entryCount())
@@ -733,7 +722,6 @@ func (t *Table) Len() int64 {
 func (t *Table) Bytes() int64 {
 	var n int64
 	for i := range t.shards {
-		i := i
 		s := &t.shards[i]
 		s.mu.RLock()
 		n += s.bytes
@@ -745,7 +733,6 @@ func (t *Table) Bytes() int64 {
 // Clear removes every entry.
 func (t *Table) Clear() {
 	for i := range t.shards {
-		i := i
 		s := &t.shards[i]
 		s.mu.Lock()
 		t.reset(s)
@@ -882,7 +869,6 @@ func (t *Table) Stats(dst *iqkvs.Stats) {
 		index       int64
 	)
 	for i := range t.shards {
-		i := i
 		s := &t.shards[i]
 		contentions += s.contentions.Load()
 		s.mu.RLock()

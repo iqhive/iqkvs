@@ -48,13 +48,9 @@ func TestASweptShardGivesItsDeadKeysBack(t *testing.T) {
 	tbl := New(Config{Shards: 1})
 	s := &tbl.shards[0]
 
-	count := keys
-	for i := 0; i < count; i++ {
-
+	for i := range keys {
 		setExpiringForTest(t, tbl, "k"+strconv.Itoa(i), "v", 1000)
-
 	}
-
 	grown := len(s.tab.Load().slots)
 	if grown <= minSlots {
 		t.Fatalf("the shard array is %d slots after %d writes, so this test grew nothing", grown, keys)
@@ -95,22 +91,14 @@ func TestDeletingEveryKeyGivesTheSlotArrayBack(t *testing.T) {
 	tbl := New(Config{Shards: 1})
 	s := &tbl.shards[0]
 
-	count2 := keys
-	for i := 0; i < count2; i++ {
-
+	for i := range keys {
 		setForTest(t, tbl, "k"+strconv.Itoa(i), "v")
-
 	}
-
 	if grown := len(s.tab.Load().slots); grown <= minSlots {
 		t.Fatalf("the shard array is %d slots after %d writes, so this test grew nothing", grown, keys)
 	}
-
-	count3 := keys
-	for i := 0; i < count3; i++ {
-
+	for i := range keys {
 		deleteForTest(t, tbl, "k"+strconv.Itoa(i))
-
 	}
 
 	if tbl.Len() != 0 || tbl.Bytes() != 0 {
@@ -148,41 +136,27 @@ func TestDeadSlotsNeverOutnumberLiveOnes(t *testing.T) {
 		}
 	}
 
-	count4 := keys
-	for i := 0; i < count4; i++ {
-
+	for i := range keys {
 		setForTest(t, tbl, "k"+strconv.Itoa(i), "v")
 		check("writing key", i)
-
 	}
-
 	// Deleted from the end backwards, so that the deletions are not walking the
 	// probe runs in the order the insertions built them.
 	for i := keys - 1; i >= 0; i-- {
 		deleteForTest(t, tbl, "k"+strconv.Itoa(i))
 		check("deleting key", i)
 	}
-
-	count5 :=
-		// A second round over the same shard, which now starts from the smallest
-		// array again, so the rule is exercised on a shard that has already been
-		// compacted rather than only on a fresh one.
-		keys
-	for i := 0; i < count5; i++ {
-
+	// A second round over the same shard, which now starts from the smallest
+	// array again, so the rule is exercised on a shard that has already been
+	// compacted rather than only on a fresh one.
+	for i := range keys {
 		setForTest(t, tbl, "k"+strconv.Itoa(i), "v")
 		check("rewriting key", i)
-
 	}
-
-	count6 := keys
-	for i := 0; i < count6; i++ {
-
+	for i := range keys {
 		deleteForTest(t, tbl, "k"+strconv.Itoa(i))
 		check("redeleting key", i)
-
 	}
-
 }
 
 // A rebuild copies every live entry into a new array and rehashes nothing, so
@@ -198,13 +172,9 @@ func TestACompactionKeepsEveryLiveEntry(t *testing.T) {
 	tbl := New(Config{Shards: 1})
 	s := &tbl.shards[0]
 
-	count7 := keys
-	for i := 0; i < count7; i++ {
-
+	for i := range keys {
 		setForTest(t, tbl, "k"+strconv.Itoa(i), "v"+strconv.Itoa(i))
-
 	}
-
 	grown := s.resizes.Load()
 
 	// Half the keys go, which cannot grow anything, so every rebuild counted
@@ -264,18 +234,12 @@ func TestAnEmptiedShardStopsHoldingItsKeyStrings(t *testing.T) {
 	tbl := New(Config{Shards: 1})
 
 	base := heapHeld()
-
-	count8 := keys
-	for i := 0;
-	// Each key is its own heap object, and long enough that the strings
-	// dominate the reading rather than the slot array does.
-	i < count8; i++ {
-
+	for i := range keys {
+		// Each key is its own heap object, and long enough that the strings
+		// dominate the reading rather than the slot array does.
 		k := strconv.Itoa(i) + strings.Repeat("k", keyBytes)
 		setExpiringForTest(t, tbl, k, "v", 1000)
-
 	}
-
 	grown := heapHeld() - base
 	if grown < keys*keyBytes/2 {
 		t.Fatalf("the table grew the heap by %d bytes for %d keys of %d bytes, so this measurement is not "+
@@ -317,15 +281,10 @@ func TestABatchDeletionGivesTheSlotArrayBack(t *testing.T) {
 	s := &tbl.shards[0]
 
 	ks := make([]string, keys)
-
-	count9 := keys
-	for i := 0; i < count9; i++ {
-
+	for i := range keys {
 		ks[i] = "k" + strconv.Itoa(i)
 		setForTest(t, tbl, ks[i], "v")
-
 	}
-
 	if grown := len(s.tab.Load().slots); grown <= minSlots {
 		t.Fatalf("the shard array is %d slots after %d writes, so this test grew nothing", grown, keys)
 	}
@@ -355,13 +314,9 @@ func TestACompactionInsideABatchKeepsEveryLiveEntry(t *testing.T) {
 	tbl := New(Config{Shards: 1})
 	s := &tbl.shards[0]
 
-	count10 := keys
-	for i := 0; i < count10; i++ {
-
+	for i := range keys {
 		setForTest(t, tbl, "k"+strconv.Itoa(i), "v"+strconv.Itoa(i))
-
 	}
-
 	grown := s.resizes.Load()
 
 	// Half the keys go, in one batch, which cannot grow anything, so a rebuild

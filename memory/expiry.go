@@ -76,9 +76,7 @@ func (s *store) sweepOnce() {
 	var reclaimed int
 	notify := s.hub.hasSubscribers()
 
-	count := s.table.Shards()
-	for i := 0; i < count; i++ {
-
+	for i := range s.table.Shards() {
 		n, _ := s.table.SweepShard(i, now, budget, func(key string, r engine.Record) {
 			s.entries.Add(-1)
 			if notify {
@@ -94,7 +92,6 @@ func (s *store) sweepOnce() {
 			}
 		})
 		reclaimed += n
-
 	}
 
 	s.sweepRuns.Add(1)

@@ -98,14 +98,9 @@ func TestImageRoundTripCarriesEveryEntryAndNothingElse(t *testing.T) {
 		"binary\x00\xffkey": "\x00\xff\xfe binary value",
 		"empty-value":       "",
 	}
-
-	count := 200
-	for i := 0; i < count; i++ {
-
+	for i := range 200 {
 		want["key-"+strconv.Itoa(i)] = "value-" + strconv.Itoa(i)
-
 	}
-
 	for k, v := range want {
 		if err := source.SetString(ctx, k, v); err != nil {
 			t.Fatalf("populating the source: %v", err)
@@ -169,16 +164,11 @@ func TestAnEmptyStoreImagesAndEmptiesItsTarget(t *testing.T) {
 	image := saveImage(t, newImageStore(t, imageConfig(clock)))
 
 	target := newImageStore(t, imageConfig(clock))
-
-	count2 := 10
-	for i := 0; i < count2; i++ {
-
+	for i := range 10 {
 		if err := target.SetString(ctx, "k"+strconv.Itoa(i), "v"); err != nil {
 			t.Fatal(err)
 		}
-
 	}
-
 	if err := target.LoadImage(ctx, bytes.NewReader(image)); err != nil {
 		t.Fatalf("loading an empty image: %v", err)
 	}
@@ -202,16 +192,11 @@ func TestACorruptImageLeavesTheStoreExactlyAsItWas(t *testing.T) {
 	ctx := testutil.CleanupContext(t)
 
 	source := newImageStore(t, imageConfig(clock))
-
-	count3 := 50
-	for i := 0; i < count3; i++ {
-
+	for i := range 50 {
 		if err := source.SetString(ctx, "k"+strconv.Itoa(i), "v"+strconv.Itoa(i)); err != nil {
 			t.Fatal(err)
 		}
-
 	}
-
 	good := saveImage(t, source)
 
 	truncated := bytes.Clone(good)[:len(good)-8]
@@ -247,7 +232,6 @@ func TestACorruptImageLeavesTheStoreExactlyAsItWas(t *testing.T) {
 	}
 
 	for name, image := range cases {
-		image := image
 		t.Run(name, func(t *testing.T) {
 			target := newImageStore(t, imageConfig(clock))
 			if err := target.SetString(ctx, "existing", "original"); err != nil {
@@ -292,16 +276,11 @@ func TestAnImageBiggerThanTheStoreIsRefusedWhole(t *testing.T) {
 	ctx := testutil.CleanupContext(t)
 
 	source := newImageStore(t, imageConfig(clock))
-
-	count4 := 5
-	for i := 0; i < count4; i++ {
-
+	for i := range 5 {
 		if err := source.SetString(ctx, "k"+strconv.Itoa(i), "a value of some length"); err != nil {
 			t.Fatal(err)
 		}
-
 	}
-
 	image := saveImage(t, source)
 
 	bounded := imageConfig(clock)
@@ -344,27 +323,18 @@ func TestALoadTellsWatchersTheirViewWasReplaced(t *testing.T) {
 	ctx := testutil.CleanupContext(t)
 
 	source := newImageStore(t, imageConfig(clock))
-
-	count5 := 5
-	for i := 0; i < count5; i++ {
-
+	for i := range 5 {
 		if err := source.SetString(ctx, "new"+strconv.Itoa(i), "v"); err != nil {
 			t.Fatal(err)
 		}
-
 	}
-
 	image := saveImage(t, source)
 
 	target := newImageStore(t, imageConfig(clock))
-
-	count6 := 5
-	for i := 0; i < count6; i++ {
-
+	for i := range 5 {
 		if err := target.SetString(ctx, "old"+strconv.Itoa(i), "v"); err != nil {
 			t.Fatal(err)
 		}
-
 	}
 
 	// Subscribing happens here rather than in the goroutine, because the
@@ -445,16 +415,11 @@ func TestALoadIsOneStepForAReader(t *testing.T) {
 	images := make([][]byte, 0, 2)
 	for _, value := range []string{"alpha", "beta"} {
 		source := newImageStore(t, memory.Config{Engine: memory.EngineCOWSingle})
-
-		count7 := keys
-		for i := 0; i < count7; i++ {
-
+		for i := range keys {
 			if err := source.SetString(ctx, "k"+strconv.Itoa(i), value); err != nil {
 				t.Fatal(err)
 			}
-
 		}
-
 		images = append(images, saveImage(t, source))
 	}
 	if err := target.LoadImage(ctx, bytes.NewReader(images[0])); err != nil {
@@ -484,10 +449,7 @@ func TestALoadIsOneStepForAReader(t *testing.T) {
 			view := target.Snapshot()
 			var first string
 			uniform := true
-
-			count8 := keys
-			for i := 0; i < count8; i++ {
-
+			for i := range keys {
 				value, found := view.LoadString("k" + strconv.Itoa(i))
 				switch {
 				case !found:
@@ -497,9 +459,7 @@ func TestALoadIsOneStepForAReader(t *testing.T) {
 				case value != first:
 					uniform = false
 				}
-
 			}
-
 			view.Release()
 
 			views.Add(1)
@@ -510,15 +470,11 @@ func TestALoadIsOneStepForAReader(t *testing.T) {
 		}
 	}()
 
-	count9 := 40
-	for i := 0; i < count9; i++ {
-
+	for i := range 40 {
 		if err := target.LoadImage(ctx, bytes.NewReader(images[i%2])); err != nil {
 			t.Fatal(err)
 		}
-
 	}
-
 	close(stop)
 	<-done
 
@@ -741,16 +697,11 @@ func FuzzLoadImage(f *testing.F) {
 		defer func() { _ = st.Close() }()
 
 		ctx := testutil.CleanupContext(t)
-
-		count10 := 4
-		for i := 0; i < count10; i++ {
-
+		for i := range 4 {
 			if err := st.SetString(ctx, "kept"+strconv.Itoa(i), "value"); err != nil {
 				t.Fatal(err)
 			}
-
 		}
-
 		before := contentsOf(t, st)
 
 		if err := st.LoadImage(ctx, bytes.NewReader(data)); err != nil {

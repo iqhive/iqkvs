@@ -276,7 +276,6 @@ func (t *Table) UpdateMany(_ []uint64, keys []string, now int64, fn func(int, en
 
 	if !atomicBatch {
 		for i, k := range keys {
-			i := i
 			r, err := t.Update(0, k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
 				return fn(i, cur, found)
 			})
@@ -311,14 +310,10 @@ func (t *Table) UpdateMany(_ []uint64, keys []string, now int64, fn func(int, en
 	for i, k := range keys {
 		cur, found := t.Get(0, k, now)
 		_, present := t.generation().Load(k)
-
-		count :=
-			// A batch that names the same key twice must see its own earlier
-			// decision, not the stored record, or the second write would be based
-			// on a state that never existed.
-			i
-		for j := 0; j < count; j++ {
-
+		// A batch that names the same key twice must see its own earlier
+		// decision, not the stored record, or the second write would be based
+		// on a state that never existed.
+		for j := range i {
 			if plan[j].key == k {
 				switch plan[j].action {
 				case engine.ActionSet:
@@ -330,9 +325,7 @@ func (t *Table) UpdateMany(_ []uint64, keys []string, now int64, fn func(int, en
 				case engine.ActionNone:
 				}
 			}
-
 		}
-
 		next, action, err := fn(i, cur, found)
 		if err != nil {
 			return results, err

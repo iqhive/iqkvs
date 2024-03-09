@@ -11,14 +11,9 @@ import (
 // anybody can fix.
 func hashOf(s string) uint64 {
 	h := uint64(0xcbf29ce484222325)
-
-	count := len(s)
-	for i := 0; i < count; i++ {
-
+	for i := range len(s) {
 		h = (h ^ uint64(s[i])) * 0x100000001b3
-
 	}
-
 	h ^= h >> 33
 	h *= 0xff51afd7ed558ccd
 	h ^= h >> 29
@@ -56,10 +51,7 @@ func checkTable[V any](tb testing.TB, t *Table[V]) {
 	var full, dead int
 	for g := range t.groups {
 		w := t.groups[g].ctrl
-
-		count2 := GroupSize
-		for s := 0; s < count2; s++ {
-
+		for s := range GroupSize {
 			switch ctrlAt(w, s) {
 			case ctrlEmpty:
 			case ctrlDeleted:
@@ -67,9 +59,7 @@ func checkTable[V any](tb testing.TB, t *Table[V]) {
 			default:
 				full++
 			}
-
 		}
-
 	}
 	if full != len(t.entries) {
 		tb.Fatalf("%d slots hold keys but the entry vector has %d", full, len(t.entries))
@@ -84,7 +74,6 @@ func checkTable[V any](tb testing.TB, t *Table[V]) {
 
 	seen := make(map[string]bool, len(t.entries))
 	for i := range t.entries {
-		i := i
 		e := &t.entries[i]
 		if seen[e.key] {
 			tb.Fatalf("key %q is stored twice", e.key)
@@ -130,31 +119,23 @@ func TestPutGetDelete(t *testing.T) {
 	}
 
 	const n = 2000
-
-	count3 := n
-	for i := 0; i < count3; i++ {
-
+	for i := range n {
 		k := "key/" + strconv.Itoa(i)
 		if _, replaced := tbl.Put(hashOf(k), k, i); replaced {
 			t.Fatalf("inserting %q reported replacing a value", k)
 		}
-
 	}
-
 	checkTable(t, tbl)
 	if tbl.Len() != n {
 		t.Fatalf("Len = %d, want %d", tbl.Len(), n)
 	}
 
-	count4 := n
-	for i := 0; i < count4; i++ {
-
+	for i := range n {
 		k := "key/" + strconv.Itoa(i)
 		v, ok := tbl.Get(hashOf(k), k)
 		if !ok || v != i {
 			t.Fatalf("Get(%q) = (%d, %v), want (%d, true)", k, v, ok, i)
 		}
-
 	}
 
 	// Deleting every other key and reading the rest is what a table with holes
@@ -168,9 +149,7 @@ func TestPutGetDelete(t *testing.T) {
 	}
 	checkTable(t, tbl)
 
-	count5 := n
-	for i := 0; i < count5; i++ {
-
+	for i := range n {
 		k := "key/" + strconv.Itoa(i)
 		v, ok := tbl.Get(hashOf(k), k)
 		switch {
@@ -179,9 +158,7 @@ func TestPutGetDelete(t *testing.T) {
 		case i%2 == 1 && (!ok || v != i):
 			t.Fatalf("Get(%q) = (%d, %v) after unrelated deletions", k, v, ok)
 		}
-
 	}
-
 }
 
 func TestPutReplacesInPlace(t *testing.T) {
@@ -209,13 +186,9 @@ func TestPutReplacesInPlace(t *testing.T) {
 // which is the one thing that design must never do.
 func TestCloneIsIndependent(t *testing.T) {
 	original := New[int](0)
-
-	count6 := 500
-	for i := 0; i < count6; i++ {
-
+	for i := range 500 {
 		k := "key/" + strconv.Itoa(i)
 		original.Put(hashOf(k), k, i)
-
 	}
 
 	clone := original.Clone()
@@ -224,18 +197,12 @@ func TestCloneIsIndependent(t *testing.T) {
 		t.Fatalf("the clone holds %d entries, the original %d", clone.Len(), original.Len())
 	}
 
-	count7 :=
-
-		// Change the copy in every way there is: replace, delete and insert enough
-		// to force it to rebuild.
-		500
-	for i := 0; i < count7; i++ {
-
+	// Change the copy in every way there is: replace, delete and insert enough
+	// to force it to rebuild.
+	for i := range 500 {
 		k := "key/" + strconv.Itoa(i)
 		clone.Put(hashOf(k), k, -i)
-
 	}
-
 	for i := 0; i < 500; i += 3 {
 		k := "key/" + strconv.Itoa(i)
 		clone.Delete(hashOf(k), k)
@@ -250,18 +217,13 @@ func TestCloneIsIndependent(t *testing.T) {
 	if original.Len() != 500 {
 		t.Fatalf("the original holds %d entries after the copy was written, want 500", original.Len())
 	}
-
-	count8 := 500
-	for i := 0; i < count8; i++ {
-
+	for i := range 500 {
 		k := "key/" + strconv.Itoa(i)
 		v, ok := original.Get(hashOf(k), k)
 		if !ok || v != i {
 			t.Fatalf("the original's %q reads (%d, %v) after the copy was written, want (%d, true)", k, v, ok, i)
 		}
-
 	}
-
 	for i := 500; i < 3000; i++ {
 		k := "key/" + strconv.Itoa(i)
 		if _, ok := original.Get(hashOf(k), k); ok {
@@ -273,16 +235,11 @@ func TestCloneIsIndependent(t *testing.T) {
 func TestRangeVisitsEveryEntryExactlyOnce(t *testing.T) {
 	tbl := New[int](0)
 	want := map[string]int{}
-
-	count9 := 400
-	for i := 0; i < count9; i++ {
-
+	for i := range 400 {
 		k := "key/" + strconv.Itoa(i)
 		tbl.Put(hashOf(k), k, i)
 		want[k] = i
-
 	}
-
 	for i := 0; i < 400; i += 5 {
 		k := "key/" + strconv.Itoa(i)
 		tbl.Delete(hashOf(k), k)
@@ -325,15 +282,11 @@ func TestCollisionStorm(t *testing.T) {
 	tbl := New[int](0)
 	model := map[string]int{}
 
-	count10 := 600
-	for i := 0; i < count10; i++ {
-
+	for i := range 600 {
 		k := "key/" + strconv.Itoa(i)
 		tbl.Put(clusteredHashOf(k), k, i)
 		model[k] = i
-
 	}
-
 	checkTable(t, tbl)
 
 	for i := 0; i < 600; i += 2 {
@@ -357,19 +310,14 @@ func TestCollisionStorm(t *testing.T) {
 	if tbl.Len() != len(model) {
 		t.Fatalf("Len = %d, want %d", tbl.Len(), len(model))
 	}
-
-	count11 := 600
-	for i := 0; i < count11; i++ {
-
+	for i := range 600 {
 		k := "key/" + strconv.Itoa(i)
 		v, ok := tbl.Get(clusteredHashOf(k), k)
 		want, wantOK := model[k]
 		if ok != wantOK || (ok && v != want) {
 			t.Fatalf("Get(%q) = (%d, %v), want (%d, %v)", k, v, ok, want, wantOK)
 		}
-
 	}
-
 }
 
 // A table churned at a steady size must reuse its space rather than grow.
@@ -379,15 +327,10 @@ func TestChurnDoesNotGrowTheTable(t *testing.T) {
 	const live = 1000
 
 	tbl := New[int](live)
-
-	count12 := live
-	for i := 0; i < count12; i++ {
-
+	for i := range live {
 		k := "key/" + strconv.Itoa(i)
 		tbl.Put(hashOf(k), k, i)
-
 	}
-
 	capacityAtRest := tbl.Metrics().Capacity
 
 	for i := live; i < live+200*live; i++ {
@@ -414,13 +357,9 @@ func TestChurnDoesNotGrowTheTable(t *testing.T) {
 // for one. A regression here is a one-line change somewhere else.
 func TestTheReadPathDoesNotAllocate(t *testing.T) {
 	tbl := New[int](1024)
-
-	count13 := 1000
-	for i := 0; i < count13; i++ {
-
+	for i := range 1000 {
 		k := "key/" + strconv.Itoa(i)
 		tbl.Put(hashOf(k), k, i)
-
 	}
 
 	const hit = "key/500"

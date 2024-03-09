@@ -62,15 +62,10 @@ func TestABatchOfOverwritesGrowsNothing(t *testing.T) {
 	s := &tbl.shards[0]
 
 	ks := make([]string, keys)
-
-	count := keys
-	for i := 0; i < count; i++ {
-
+	for i := range keys {
 		ks[i] = "k" + strconv.Itoa(i)
 		setForTest(t, tbl, ks[i], "v")
-
 	}
-
 	slots, resizes := len(s.tab.Load().slots), s.resizes.Load()
 	if slots <= minSlots {
 		t.Fatalf("the shard array is %d slots after %d writes, so this test grew nothing", slots, keys)
