@@ -30,24 +30,48 @@ type WriteOptions struct {
 
 // GetResult is one entry of a batch read. It carries a per-key error so that
 // one failing key does not discard the other results.
-type GetResult struct {
+//
+// It is [TypedResult] over bytes. The two are one type rather than two with the
+// same fields so that a typed store of bytes, whose batch read yields typed
+// results, is a [BatchReader] and not merely something shaped like one.
+type GetResult = TypedResult[[]byte]
+
+// TypedResult is one entry of a batch read, for values of type T.
+//
+// It carries a per-key error so that one failing key does not discard the
+// other results. Over bytes it is [GetResult], what every store's batch read
+// returns; a [TypedStore] returns it over its own value type, decoded.
+type TypedResult[T any] struct {
 	// Key is the key this result is for, echoed back so that results can be
 	// matched without relying on position.
 	Key string
-	// Value is the value read; nil when the key was absent or failed.
-	Value []byte
+	// Value is the value read. It is the zero value, which for [GetResult] is
+	// nil, when the key was absent or failed.
+	Value T
 	// Found reports whether the key was present.
 	Found bool
-	// Err is the error for this key alone, if any.
+	// Err is the error for this key alone, if any. A typed store reports a
+	// value it cannot decode here, as corrupt data, and the rest of the batch
+	// stands.
 	Err error
 }
 
 // SetItem is one entry of a batch write.
-type SetItem struct {
+//
+// It is [TypedItem] over bytes, for the same reason [GetResult] is
+// [TypedResult] over bytes: a typed store of bytes then takes the batch every
+// other store takes.
+type SetItem = TypedItem[[]byte]
+
+// TypedItem is one entry of a batch write, for a value of type T.
+//
+// Over bytes it is [SetItem], what every store's batch write takes; a
+// [TypedStore] takes it over its own value type and encodes each value.
+type TypedItem[T any] struct {
 	// Key is the key to write.
 	Key string
 	// Value is the value to store.
-	Value []byte
+	Value T
 	// TTL is the expiry for this item. Zero means persistent.
 	TTL time.Duration
 }

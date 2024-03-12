@@ -131,8 +131,9 @@ type TTLWriter interface {
 	// silent, so this interface refuses it.
 	//
 	// The expiry is rounded up to the store's declared resolution, never down,
-	// so a key never disappears before the caller asked. It begins when the
-	// backend accepts the write, not when the call was made.
+	// and a key never disappears before the caller asked; see
+	// [TTLDescriptor.Resolution]. It begins when the backend accepts the
+	// write, not when the call was made.
 	SetTTL(ctx context.Context, key string, value []byte, ttl time.Duration) error
 }
 
@@ -500,12 +501,24 @@ type Transactor interface {
 // Its methods take no context: the transaction's context governs it, and
 // passing a different one per operation would allow a caller to cancel half a
 // transaction.
-type Tx interface {
+//
+// It is [TypedTx] over bytes, so that a typed store of bytes, whose Txn hands
+// its function a typed handle, is a [Transactor].
+type Tx = TypedTx[[]byte]
+
+// TypedTx is the handle inside a transaction, for values of type T.
+//
+// Its methods take no context: the transaction's context governs it, and
+// passing a different one per operation would allow a caller to cancel half a
+// transaction. Over bytes it is [Tx], the handle every store's Txn gives; a
+// [TypedStore] gives it over its own value type, decoding on Get and encoding
+// on Set.
+type TypedTx[T any] interface {
 	// Get returns the value under key, including anything this transaction has
 	// already written to it.
-	Get(key string) (value []byte, found bool, err error)
+	Get(key string) (value T, found bool, err error)
 	// Set stores value under key within the transaction.
-	Set(key string, value []byte, o WriteOptions) error
+	Set(key string, value T, o WriteOptions) error
 	// Delete removes key within the transaction.
 	Delete(key string) error
 }

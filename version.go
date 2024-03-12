@@ -45,9 +45,21 @@ func (v Version) String() string {
 }
 
 // VersionedValue is a value together with the version it was read at.
-type VersionedValue struct {
+//
+// It is [TypedVersionedValue] over bytes, so that a typed store of bytes, whose
+// versioned read returns a typed value, is a [VersionedReader].
+type VersionedValue = TypedVersionedValue[[]byte]
+
+// TypedVersionedValue is a value of type T together with the version it was
+// read at.
+//
+// Over bytes it is [VersionedValue], what every store's versioned read
+// returns; a [TypedStore] returns it over its own value type, decoded. The
+// version is the store's own either way, because a version identifies a state
+// of the key and not the bytes it holds.
+type TypedVersionedValue[T any] struct {
 	// Value is the value, which belongs to the caller.
-	Value []byte
+	Value T
 	// Version identifies this state of the key.
 	Version Version
 	// ExpiresAt is when the value expires, if the store can report it and the

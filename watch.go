@@ -64,17 +64,36 @@ func (e EventType) String() string {
 }
 
 // Event describes one change.
-type Event struct {
+//
+// It is [TypedEvent] over bytes, so that a typed store of bytes, whose Watch
+// yields typed events, is a [Watcher] rather than a lookalike of one.
+type Event = TypedEvent[[]byte]
+
+// TypedEvent describes one change, for values of type T.
+//
+// Over bytes it is [Event], what every store's Watch yields; a [TypedStore]
+// yields it over its own value type, with Value and Prev decoded.
+type TypedEvent[T any] struct {
 	// Type says what happened.
 	Type EventType
 	// Key is the affected key. It is empty for events that describe the
 	// subscription rather than a key, such as lagging and reset.
 	Key string
 	// Value is the new value, when the subscription requested values and the
-	// event has one. It belongs to the caller. It is nil for removals.
-	Value []byte
-	// Prev is the previous value, when requested and available.
-	Prev []byte
+	// event has one. It belongs to the caller. It is the zero value, which for
+	// [Event] is nil, for removals.
+	//
+	// For an [Event], which carries bytes, presence is what nil decides: a
+	// value that is there is non-nil even when it holds no bytes, and nil means
+	// there is none. A store whose wire format cannot tell an empty value from
+	// an absent one, which protocol buffers cannot, restores the distinction
+	// before it publishes the event. Without that, a typed store reading events
+	// decodes the empty case as a valid zero value while every other read of
+	// the same key reports it as corrupt.
+	Value T
+	// Prev is the previous value, when requested and available, and the zero
+	// value otherwise.
+	Prev T
 	// Version identifies the state the key reached, on stores with versions.
 	Version Version
 	// Time is when the change happened, as the store observed it.
@@ -97,6 +116,9 @@ func WatchChan(ctx context.Context, seq PairVisitor[Event, error], buffer int) (
 	if buffer <= 0 {
 		buffer = DefaultWatchBuffer
 	}
+	// The one channel in the library with a buffer above one, kept by the
+	// maintainer's decision: its size is the caller's, who has the load the
+	// house rule asks a larger buffer to be justified by.
 	ch := make(chan Event, buffer)
 	done := make(chan struct{})
 	var err error

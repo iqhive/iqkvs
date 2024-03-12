@@ -143,7 +143,7 @@ type Wrapper struct{ Reader }
 }
 
 // Dropping the equals sign from an alias declaration makes the snapshot
-// report a distinct type.
+// report a distinct type. GetResult is an alias of TypedResult[[]byte].
 func TestAliasesAreDistinguishedFromDefinedTypes(t *testing.T) {
 	defined := snapshotOf(t, "package p\n\ntype Pair[T any] struct{ A, B T }\ntype Bytes Pair[[]byte]\n")
 	alias := snapshotOf(t, "package p\n\ntype Pair[T any] struct{ A, B T }\ntype Bytes = Pair[[]byte]\n")

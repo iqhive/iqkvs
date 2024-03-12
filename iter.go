@@ -8,14 +8,24 @@ import (
 )
 
 // ScanEntry is one entry of an enumeration.
-type ScanEntry struct {
+//
+// It is [TypedEntry] over bytes, so that a typed store of bytes, whose Scan
+// yields typed entries, is a [Scanner] rather than a lookalike of one.
+type ScanEntry = TypedEntry[[]byte]
+
+// TypedEntry is one entry of an enumeration, for values of type T.
+//
+// Over bytes it is [ScanEntry], what every store's Scan yields; a [TypedStore]
+// yields it over its own value type, with the value decoded.
+type TypedEntry[T any] struct {
 	// Key is the entry's key.
 	Key string
-	// Value is the entry's value when [ScanOptions.Values] was set. It belongs
-	// to the caller and stays valid indefinitely: a driver never hands out a
-	// buffer whose lifetime is tied to an iterator or a transaction, because
-	// such a buffer turns an ordinary-looking read into a use-after-free.
-	Value []byte
+	// Value is the entry's value when [ScanOptions.Values] was set, and the
+	// zero value otherwise. It belongs to the caller and stays valid
+	// indefinitely: a driver never hands out a buffer whose lifetime is tied to
+	// an iterator or a transaction, because such a buffer turns an
+	// ordinary-looking read into a use-after-free.
+	Value T
 	// Version identifies this state of the key, when the store has versions.
 	Version Version
 	// ExpiresAt is when the entry expires, when the store reports it.
@@ -55,6 +65,69 @@ func SeqIter(ctx context.Context, it Iterator) PairVisitor[ScanEntry, error] {
 func IterSeq(seq PairVisitor[ScanEntry, error]) Iterator {
 	next, stop := sequtil.Pull2(seq)
 	return &seqIterator{next: next, stop: stop}
+}
+
+// scanOffered reports whether a descriptor offers the walk o asks for: an
+// ordered scan for a range or a reverse walk, [CapConsistentScan] for a
+// consistent walk, and a resumable enumeration for a cursor.
+//
+// [MapKeys] always builds its iterator from its own sequence with [IterSeq],
+// and [DefaultTTL] does over a store with only a sequence; each asks it before
+// building one. A sequence can refuse only once it is pulled, so where the
+// store underneath refuses such a walk from its sequence, the refusal would
+// otherwise reach the caller from the iterator's Err after Next has returned
+// false, and a caller who tests the error NewIterator returned for
+// [ErrUnsupported] would take the empty iterator for an empty answer.
+func scanOffered(d Descriptor, o ScanOptions) bool {
+	ordered := d.Capabilities.Has(CapOrderedScan) && d.Scan.Ordered
+	switch {
+	case !ordered && (o.Start != "" || o.End != "" || o.Direction == Reverse):
+		return false
+	case o.Consistent && !d.Capabilities.Has(CapConsistentScan):
+		return false
+	case o.Cursor != "" && !d.Scan.Resumable:
+		return false
+	}
+	return true
+}
+
+// refusedScan returns the error a wrapper owes a caller whose walk it answers
+// itself rather than passing to the store underneath: invalid, when
+// [ScanOptions.Validate] refused the options, and otherwise unsupported,
+// because the wrapper's descriptor does not offer the walk. closed is the
+// wrapper's own record that it has been closed.
+//
+// The store underneath, had it been asked, might have said something else
+// first. The memory engines at their default report a nil context, then a
+// closed store, then a cancelled context, before they validate options or
+// judge a walk, and a wrapper answering in their place that said unsupported
+// instead would tell a closed store's caller to change the request when what
+// has to change is when it is made. So those three come first here too, in
+// that order. A store underneath that was closed other than through the
+// wrapper is not seen: only the wrapper's Close sets closed.
+func refusedScan(ctx context.Context, closed bool, driver string, invalid error) error {
+	switch {
+	case ctx == nil:
+		return &OpError{
+			Operation: OpScan, Driver: driver, Kind: KindInvalid,
+			Retry: RetryNever, Err: ErrInvalidArgument,
+		}
+	case closed:
+		return &OpError{
+			Operation: OpScan, Driver: driver, Kind: KindClosed,
+			Retry: RetryNever, Err: ErrClosed,
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if invalid != nil {
+		return invalid
+	}
+	return &OpError{
+		Operation: OpScan, Driver: driver, Kind: KindUnsupported,
+		Retry: RetryNever, Err: ErrUnsupported,
+	}
 }
 
 type seqIterator struct {
