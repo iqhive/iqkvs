@@ -94,7 +94,7 @@ helpers.go: "time: Stop called on uninitialized Timer" escapes to heap
 helpers.go: &BatchError{...} escapes to heap
 helpers.go: &OpError{...} escapes to heap
 helpers.go: &wrappedError{...} escapes to heap
-helpers.go: make([]GetResult, 0, len(keys)) escapes to heap
+helpers.go: make([]TypedResult[[]uint8], 0, len(keys)) escapes to heap
 helpers.go: make(map[string][]byte, len(results)) escapes to heap
 internal/clock/clock.go: &Coarse{...} escapes to heap
 internal/clock/clock.go: &Fake{} escapes to heap
@@ -124,7 +124,7 @@ iter.go: &OpError{...} escapes to heap
 iter.go: &seqIterator{...} escapes to heap
 iter.go: &wrappedError{...} escapes to heap
 iter.go: func literal escapes to heap
-iter.go: make([]ScanEntry, 0, min(limit, 1024)) escapes to heap
+iter.go: make([]TypedEntry[[]uint8], 0, min(limit, 1024)) escapes to heap
 iter.go: make([]string, 0, min(limit, 1024)) escapes to heap
 iter.go: scansByIterator{...} escapes to heap
 mapkeys.go: "iqkvs: MapKeys requires a mapper" escapes to heap
@@ -246,8 +246,8 @@ memory/watch.go: &subscriber{...} escapes to heap
 memory/watch.go: &watchHub{...} escapes to heap
 memory/watch.go: func literal escapes to heap
 memory/watch.go: make([]*subscriber, 0, len(h.subs)) escapes to heap
-memory/watch.go: make([]iqkvs.Event, 0, cap(s.events)) escapes to heap
-memory/watch.go: make([]iqkvs.Event, 0, min(buffer, 64)) escapes to heap
+memory/watch.go: make([]iqkvs.TypedEvent[[]uint8], 0, cap(s.events)) escapes to heap
+memory/watch.go: make([]iqkvs.TypedEvent[[]uint8], 0, min(buffer, 64)) escapes to heap
 memory/watch.go: map[int]*subscriber{} escapes to heap
 memory/write.go: &iqkvs.OpError{...} escapes to heap
 memory/write.go: &iqkvs.wrappedError{...} escapes to heap

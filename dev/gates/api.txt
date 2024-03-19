@@ -167,22 +167,10 @@ field Descriptor.Support map[Capability]SupportLevel
 field Descriptor.TTL TTLDescriptor
 field Descriptor.TxnIsolation TxnIsolation
 field Descriptor.Watch WatchDescriptor
-field Event.Compacted bool
-field Event.Dropped uint64
-field Event.Key string
-field Event.Prev []byte
-field Event.Time time.Time
-field Event.Type EventType
-field Event.Value []byte
-field Event.Version Version
 field ExpirationInfo.ExpiresAt time.Time
 field ExpirationInfo.Precision time.Duration
 field ExpirationInfo.Remaining time.Duration
 field ExpirationInfo.State ExpirationState
-field GetResult.Err error
-field GetResult.Found bool
-field GetResult.Key string
-field GetResult.Value []byte
 field Limits.ConfigDependent bool
 field Limits.MaxBatchBytes int
 field Limits.MaxBatchOps int
@@ -218,10 +206,6 @@ field ScanDescriptor.Ordered bool
 field ScanDescriptor.Resumable bool
 field ScanDescriptor.ServerSide bool
 field ScanDescriptor.Snapshot bool
-field ScanEntry.ExpiresAt time.Time
-field ScanEntry.Key string
-field ScanEntry.Value []byte
-field ScanEntry.Version Version
 field ScanOptions.BatchSize int
 field ScanOptions.Consistent bool
 field ScanOptions.Cursor string
@@ -233,9 +217,6 @@ field ScanOptions.Prefix string
 field ScanOptions.Start string
 field ScanOptions.Unbounded bool
 field ScanOptions.Values bool
-field SetItem.Key string
-field SetItem.TTL time.Duration
-field SetItem.Value []byte
 field Stats.ArenaBytes int64
 field Stats.ArenaWaste int64
 field Stats.BatchKeys uint64
@@ -293,15 +274,26 @@ field TypedEntry.ExpiresAt time.Time
 field TypedEntry.Key string
 field TypedEntry.Value T
 field TypedEntry.Version Version
+field TypedEvent.Compacted bool
+field TypedEvent.Dropped uint64
+field TypedEvent.Key string
+field TypedEvent.Prev T
+field TypedEvent.Time time.Time
+field TypedEvent.Type EventType
+field TypedEvent.Value T
+field TypedEvent.Version Version
+field TypedItem.Key string
+field TypedItem.TTL time.Duration
+field TypedItem.Value T
 field TypedResult.Err error
 field TypedResult.Found bool
 field TypedResult.Key string
 field TypedResult.Value T
+field TypedVersionedValue.ExpiresAt time.Time
+field TypedVersionedValue.Value T
+field TypedVersionedValue.Version Version
 field Version.Driver string
 field Version.Token []byte
-field VersionedValue.ExpiresAt time.Time
-field VersionedValue.Value []byte
-field VersionedValue.Version Version
 field WatchDescriptor.PrevBearing bool
 field WatchDescriptor.SubjectToCompaction bool
 field WatchDescriptor.Tier WatchTier
@@ -391,28 +383,47 @@ func (*TimeoutStore) Txn(ctx context.Context, fn func(Tx) error) (error)
 func (*TimeoutStore) Unwrap() (Store)
 func (*TimeoutStore) View(ctx context.Context, key string, fn func([]byte) error) (bool, error)
 func (*TimeoutStore) Watch(ctx context.Context, o WatchOptions) (PairVisitor[Event, error])
+func (*TypedStore[T]) AtomicDeleteMany(ctx context.Context, keys []string) (error)
+func (*TypedStore[T]) AtomicSetMany(ctx context.Context, items []TypedItem[T]) (error)
+func (*TypedStore[T]) Bytes(ctx context.Context) (int64, error)
 func (*TypedStore[T]) Clear(ctx context.Context) (error)
 func (*TypedStore[T]) Close() (error)
 func (*TypedStore[T]) CompareAndDelete(ctx context.Context, key string, expected Version) (bool, error)
 func (*TypedStore[T]) CompareAndSwap(ctx context.Context, key string, expected Version, v T, o WriteOptions) (bool, Version, error)
+func (*TypedStore[T]) CompareAndSwapValue(ctx context.Context, key string, old, replacement T, o WriteOptions) (bool, error)
 func (*TypedStore[T]) Create(ctx context.Context, key string, v T, o WriteOptions) (bool, error)
 func (*TypedStore[T]) Delete(ctx context.Context, key string) (error)
 func (*TypedStore[T]) DeleteMany(ctx context.Context, keys []string) (error)
+func (*TypedStore[T]) DeletePrefix(ctx context.Context, prefix string) (error)
 func (*TypedStore[T]) Descriptor() (Descriptor)
 func (*TypedStore[T]) Exists(ctx context.Context, key string) (bool, error)
+func (*TypedStore[T]) Expiration(ctx context.Context, key string) (ExpirationInfo, error)
+func (*TypedStore[T]) Features() (FeatureSet)
+func (*TypedStore[T]) Flush(ctx context.Context) (error)
 func (*TypedStore[T]) Get(ctx context.Context, key string) (T, bool, error)
-func (*TypedStore[T]) GetMany(ctx context.Context, keys []string) ([]TypedResult[T], error)
-func (*TypedStore[T]) GetVersioned(ctx context.Context, key string) (T, Version, bool, error)
+func (*TypedStore[T]) GetAndTouch(ctx context.Context, key string, ttl time.Duration) (T, bool, error)
+func (*TypedStore[T]) GetMany(ctx context.Context, keys []string, dst []TypedResult[T]) ([]TypedResult[T], error)
+func (*TypedStore[T]) GetVersioned(ctx context.Context, key string) (TypedVersionedValue[T], bool, error)
+func (*TypedStore[T]) Increment(ctx context.Context, key string, delta int64, ttl time.Duration) (int64, error)
 func (*TypedStore[T]) Keys(ctx context.Context, o ScanOptions) (PairVisitor[string, error])
 func (*TypedStore[T]) Len(ctx context.Context) (int64, error)
+func (*TypedStore[T]) LenPrefix(ctx context.Context, prefix string) (int64, error)
+func (*TypedStore[T]) LoadImage(ctx context.Context, r io.Reader) (error)
+func (*TypedStore[T]) Persist(ctx context.Context, key string) (bool, error)
 func (*TypedStore[T]) Ping(ctx context.Context) (error)
 func (*TypedStore[T]) Replace(ctx context.Context, key string, v T, o WriteOptions) (bool, error)
+func (*TypedStore[T]) Revision(ctx context.Context, key string) (uint64, bool, error)
+func (*TypedStore[T]) SaveImage(ctx context.Context, w io.Writer) (error)
 func (*TypedStore[T]) Scan(ctx context.Context, o ScanOptions) (PairVisitor[TypedEntry[T], error])
 func (*TypedStore[T]) Set(ctx context.Context, key string, v T) (error)
-func (*TypedStore[T]) SetMany(ctx context.Context, items map[string]T) (error)
+func (*TypedStore[T]) SetMany(ctx context.Context, items []TypedItem[T]) (error)
 func (*TypedStore[T]) SetTTL(ctx context.Context, key string, v T, ttl time.Duration) (error)
 func (*TypedStore[T]) Swap(ctx context.Context, key string, v T, o WriteOptions) (T, bool, error)
+func (*TypedStore[T]) Touch(ctx context.Context, key string, ttl time.Duration) (bool, error)
+func (*TypedStore[T]) Txn(ctx context.Context, fn func(TypedTx[T]) error) (error)
 func (*TypedStore[T]) Unwrap() (Store)
+func (*TypedStore[T]) View(ctx context.Context, key string, fn func(value T) error) (bool, error)
+func (*TypedStore[T]) Watch(ctx context.Context, o WatchOptions) (PairVisitor[TypedEvent[T], error])
 func (Atomicity) String() (string)
 func (Capability) Has(want Capability) (bool)
 func (Capability) HasAny(want Capability) (bool)
@@ -568,9 +579,9 @@ method Swapper.Swap(ctx context.Context, key string, value []byte, o WriteOption
 method TTLWriter.SetTTL(ctx context.Context, key string, value []byte, ttl time.Duration) error
 method Toucher.Touch(ctx context.Context, key string, ttl time.Duration) (found bool, err error)
 method Transactor.Txn(ctx context.Context, fn func(Tx) error) error
-method Tx.Delete(key string) error
-method Tx.Get(key string) (value []byte, found bool, err error)
-method Tx.Set(key string, value []byte, o WriteOptions) error
+method TypedTx.Delete(key string) error
+method TypedTx.Get(key string) (value T, found bool, err error)
+method TypedTx.Set(key string, value T, o WriteOptions) error
 method Unwrapper.Unwrap() Store
 method ValueCompareAndSwapper.CompareAndSwapValue(ctx context.Context, key string, old, replacement []byte, o WriteOptions) (swapped bool, err error)
 method VersionedReader.GetVersioned(ctx context.Context, key string) (VersionedValue, bool, error)
@@ -598,7 +609,7 @@ type Deleter interface
 type Descriptor struct
 type Durability uint8
 type ErrorKind uint8
-type Event struct
+type Event = TypedEvent[[]byte]
 type EventType uint8
 type Exister interface
 type ExpirationInfo struct
@@ -608,7 +619,7 @@ type ExpirationState uint8
 type FeatureProvider interface
 type FeatureSet struct
 type Flusher interface
-type GetResult struct
+type GetResult = TypedResult[[]byte]
 type GetToucher interface
 type IdentityCodec interface
 type Imager interface
@@ -637,10 +648,10 @@ type Retention uint8
 type RetryClass uint8
 type ScanDescriptor struct
 type ScanDirection uint8
-type ScanEntry struct
+type ScanEntry = TypedEntry[[]byte]
 type ScanOptions struct
 type Scanner interface
-type SetItem struct
+type SetItem = TypedItem[[]byte]
 type Sizer interface
 type Stats struct
 type Statser interface
@@ -654,18 +665,22 @@ type TTLWriter interface
 type TimeoutStore struct
 type Toucher interface
 type Transactor interface
-type Tx interface
+type Tx = TypedTx[[]byte]
 type TxnIsolation uint8
 type TxnOptions struct
 type TypedEntry struct[T any]
+type TypedEvent struct[T any]
+type TypedItem struct[T any]
 type TypedResult struct[T any]
 type TypedStore struct[T any]
+type TypedTx interface[T any]
+type TypedVersionedValue struct[T any]
 type Unwrapper interface
 type ValueCompareAndSwapper interface
 type ValueVisitor[V any] func(func(V) bool)
 type Version struct
 type VersionedReader interface
-type VersionedValue struct
+type VersionedValue = TypedVersionedValue[[]byte]
 type Viewer interface
 type WatchDescriptor struct
 type WatchOptions struct
