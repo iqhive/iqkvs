@@ -11,7 +11,7 @@ import (
 // setKey writes a value and fails the test if the table refuses.
 func setKey(t *testing.T, tbl *Table, key, value string) {
 	t.Helper()
-	_, err := tbl.Update(tbl.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+	_, err := tbl.Update(tbl.Hash(key), key, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{Val: value}, engine.ActionSet, nil
 	})
 	if err != nil {
@@ -183,7 +183,7 @@ func TestAnAtomicBatchRetriesRatherThanWritingIntoAFrozenBucket(t *testing.T) {
 	for i, k := range keys {
 		hs[i] = tbl.Hash(k)
 	}
-	_, err := tbl.UpdateMany(hs, keys, 0, func(_ int, cur engine.Record, found bool) (engine.Record, engine.Action, error) {
+	_, err := tbl.UpdateMany(hs, keys, 0, func(_ int, cur engine.Record, found, _ bool) (engine.Record, engine.Action, error) {
 		if !found || cur.Val != "before" {
 			t.Errorf("the batch saw %q found=%v", cur.Val, found)
 		}
@@ -345,8 +345,9 @@ func TestClearDoesNotUncountAWriteThatOvertookIt(t *testing.T) {
 	if got := tbl.Len(); got != 1 {
 		t.Errorf("Len is %d after a clear that a single write overtook, want 1", got)
 	}
-	if got, want := tbl.Bytes(), int64(len(keys[0])+len("overtook")); got != want {
-		t.Errorf("Bytes is %d, want %d", got, want)
+	if gotKeys, gotValues := tbl.Bytes(); gotKeys != int64(len(keys[0])) || gotValues != int64(len("overtook")) {
+		t.Errorf("the table reports %d bytes of keys and %d of values, want %d and %d",
+			gotKeys, gotValues, len(keys[0]), len("overtook"))
 	}
 	r, ok := tbl.Get(tbl.Hash(keys[0]), keys[0], 0)
 	if !ok || r.Val != "overtook" {
@@ -406,7 +407,7 @@ func TestAnAtomicBatchStraddlingTheMarkerDoesNotDuplicateAKey(t *testing.T) {
 
 	batch := []string{moved, stay}
 	hs := []uint64{tbl.Hash(moved), tbl.Hash(stay)}
-	if _, err := tbl.UpdateMany(hs, batch, 0, func(_ int, cur engine.Record, found bool) (engine.Record, engine.Action, error) {
+	if _, err := tbl.UpdateMany(hs, batch, 0, func(_ int, cur engine.Record, found, _ bool) (engine.Record, engine.Action, error) {
 		if !found || cur.Val != "before" {
 			t.Errorf("the batch saw %q found=%v, want %q", cur.Val, found, "before")
 		}
@@ -426,16 +427,18 @@ func TestAnAtomicBatchStraddlingTheMarkerDoesNotDuplicateAKey(t *testing.T) {
 	}
 
 	want := int64(len(keys))
-	wantBytes := int64(0)
+	wantKeys, wantValues := int64(0), int64(0)
 	for _, k := range keys {
-		wantBytes += int64(len(k) + len("before"))
+		wantKeys += int64(len(k))
+		wantValues += int64(len("before"))
 	}
-	wantBytes -= int64(len(batch) * (len("before") - len("after")))
+	wantValues -= int64(len(batch) * (len("before") - len("after")))
 	if got := tbl.Len(); got != want {
 		t.Errorf("Len is %d after a batch over keys that all existed, want %d: the batch inserted a key it should have overwritten", got, want)
 	}
-	if got := tbl.Bytes(); got != wantBytes {
-		t.Errorf("Bytes is %d, want %d: a duplicated entry is charged twice", got, wantBytes)
+	if keys, values := tbl.Bytes(); keys != wantKeys || values != wantValues {
+		t.Errorf("the table reports %d bytes of keys and %d of values, want %d and %d: "+
+			"a duplicated entry is charged twice", keys, values, wantKeys, wantValues)
 	}
 
 	// Counting the yields rather than the distinct keys is what catches the
@@ -486,7 +489,7 @@ func TestAnAtomicBatchStraddlingTheMarkerDoesNotDuplicateAKey(t *testing.T) {
 // refuses.
 func setKeyExp(t *testing.T, tbl *Table, key, value string, exp int64) {
 	t.Helper()
-	_, err := tbl.Update(tbl.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+	_, err := tbl.Update(tbl.Hash(key), key, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{Val: value, Exp: exp}, engine.ActionSet, nil
 	})
 	if err != nil {
@@ -582,7 +585,7 @@ func TestASweepDoesNotZeroAStripeAWriterGotBehind(t *testing.T) {
 	if got := tbl.Len(); got != 0 {
 		t.Errorf("Len is %d after both sweeps, want 0: an expired entry is unreclaimable", got)
 	}
-	if got := tbl.Bytes(); got != 0 {
-		t.Errorf("Bytes is %d after both sweeps, want 0", got)
+	if keys, values := tbl.Bytes(); keys != 0 || values != 0 {
+		t.Errorf("the table reports %d bytes of keys and %d of values after both sweeps", keys, values)
 	}
 }

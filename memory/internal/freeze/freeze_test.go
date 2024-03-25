@@ -87,12 +87,14 @@ func TestDeletionAccountsForItsBytesBeforeTheMergeReclaimsThem(t *testing.T) {
 	e := freeze.New(freeze.Config{Shards: 1, OverlayLimit: 64})
 
 	set(t, e, "key", "value")
-	if want := int64(len("key") + len("value")); e.Bytes() != want {
-		t.Fatalf("Bytes = %d, want %d", e.Bytes(), want)
+	if keys, values := e.Bytes(); keys != int64(len("key")) || values != int64(len("value")) {
+		t.Fatalf("the table reports %d bytes of keys and %d of values, want %d and %d",
+			keys, values, len("key"), len("value"))
 	}
 	del(t, e, "key")
-	if e.Bytes() != 0 || e.Len() != 0 {
-		t.Errorf("after a deletion, Bytes=%d Len=%d", e.Bytes(), e.Len())
+	if keys, values := e.Bytes(); keys != 0 || values != 0 || e.Len() != 0 {
+		t.Errorf("after a deletion, the table reports %d bytes of keys, %d of values and Len=%d",
+			keys, values, e.Len())
 	}
 }
 
@@ -106,10 +108,15 @@ func TestOverwritingAcrossTheFreezeLineAccountsForTheDifference(t *testing.T) {
 	set(t, e, "key", "short")
 	mergeShard(t, e, "filler")
 
-	before := e.Bytes()
+	beforeKeys, beforeValues := e.Bytes()
 	set(t, e, "key", "a much longer value")
-	if want := before + int64(len("a much longer value")-len("short")); e.Bytes() != want {
-		t.Errorf("Bytes = %d, want %d", e.Bytes(), want)
+	// The key is unchanged, so its half must be, which is the other way this
+	// goes wrong: an engine that added the key's bytes again on a write across
+	// the line would have passed on the total.
+	wantValues := beforeValues + int64(len("a much longer value")-len("short"))
+	if keys, values := e.Bytes(); keys != beforeKeys || values != wantValues {
+		t.Errorf("the table reports %d bytes of keys and %d of values, want %d and %d",
+			keys, values, beforeKeys, wantValues)
 	}
 }
 
@@ -310,7 +317,7 @@ func set(t *testing.T, e engine.Engine, key, value string) {
 
 func setWithExpiry(t *testing.T, e engine.Engine, key, value string, exp int64) {
 	t.Helper()
-	_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+	_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{Val: value, Exp: exp}, engine.ActionSet, nil
 	})
 	if err != nil {
@@ -320,7 +327,7 @@ func setWithExpiry(t *testing.T, e engine.Engine, key, value string, exp int64) 
 
 func del(t *testing.T, e engine.Engine, key string) {
 	t.Helper()
-	_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+	_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{}, engine.ActionDelete, nil
 	})
 	if err != nil {

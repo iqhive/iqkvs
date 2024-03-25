@@ -179,7 +179,7 @@ func TestBatchPublishesOnce(t *testing.T) {
 			hs[i] = e.Hash(k)
 		}
 
-		_, err := e.UpdateMany(hs, keys, 0, func(i int, _ engine.Record, _ bool) (engine.Record, engine.Action, error) {
+		_, err := e.UpdateMany(hs, keys, 0, func(i int, _ engine.Record, _, _ bool) (engine.Record, engine.Action, error) {
 			return engine.Record{Val: keys[i]}, engine.ActionSet, nil
 		}, atomicBatch)
 		if err != nil {
@@ -203,7 +203,7 @@ func TestNonAtomicBatchKeepsItsEarlierWrites(t *testing.T) {
 	hs := []uint64{e.Hash(keys[0]), e.Hash(keys[1])}
 
 	sentinel := errors.New("refused")
-	_, err := e.UpdateMany(hs, keys, 0, func(i int, _ engine.Record, _ bool) (engine.Record, engine.Action, error) {
+	_, err := e.UpdateMany(hs, keys, 0, func(i int, _ engine.Record, _, _ bool) (engine.Record, engine.Action, error) {
 		if i == 1 {
 			return engine.Record{}, engine.ActionNone, sentinel
 		}
@@ -239,7 +239,7 @@ func TestRevisionsAreGloballyOrdered(t *testing.T) {
 
 func set(t *testing.T, e engine.Engine, key, value string) {
 	t.Helper()
-	_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+	_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{Val: value}, engine.ActionSet, nil
 	})
 	if err != nil {

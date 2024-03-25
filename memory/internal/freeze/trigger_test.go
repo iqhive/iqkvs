@@ -90,7 +90,7 @@ func TestAnAtomicBatchThatFillsTheOverlayMerges(t *testing.T) {
 	}
 
 	before := merges(t, e)
-	if _, err := e.UpdateMany(hs, ks, 0, func(int, engine.Record, bool) (engine.Record, engine.Action, error) {
+	if _, err := e.UpdateMany(hs, ks, 0, func(int, engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{Val: "value"}, engine.ActionSet, nil
 	}, true); err != nil {
 		t.Fatalf("writing the batch: %v", err)

@@ -56,7 +56,7 @@ func (s *store) set(ctx context.Context, key, value string, o iqkvs.WriteOptions
 		s.markExpiryInUse()
 	}
 
-	res, err := s.update(key, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
+	res, err := s.update(key, func(cur engine.Record, found, _ bool) (engine.Record, engine.Action, error) {
 		if err := s.admit(op, !found); err != nil {
 			return engine.Record{}, engine.ActionNone, err
 		}
@@ -149,7 +149,7 @@ func (s *store) Delete(ctx context.Context, key string) error {
 	if err := s.check(ctx, iqkvs.OpDelete); err != nil {
 		return err
 	}
-	res, err := s.update(key, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+	res, err := s.update(key, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{}, engine.ActionDelete, nil
 	})
 	if err != nil {
@@ -192,7 +192,7 @@ func (s *store) conditional(ctx context.Context, op iqkvs.Operation, key, value 
 		s.markExpiryInUse()
 	}
 
-	res, err := s.update(key, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
+	res, err := s.update(key, func(cur engine.Record, found, _ bool) (engine.Record, engine.Action, error) {
 		if !want(found) {
 			// The condition not holding is an outcome, not a failure.
 			return engine.Record{}, engine.ActionNone, nil
@@ -231,7 +231,7 @@ func (s *store) Swap(ctx context.Context, key string, value []byte, o iqkvs.Writ
 		s.markExpiryInUse()
 	}
 
-	res, err := s.update(key, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
+	res, err := s.update(key, func(cur engine.Record, found, _ bool) (engine.Record, engine.Action, error) {
 		if err := s.admit(iqkvs.OpSwap, !found); err != nil {
 			return engine.Record{}, engine.ActionNone, err
 		}
@@ -273,7 +273,7 @@ func (s *store) CompareAndSwap(ctx context.Context, key string, expected iqkvs.V
 		s.markExpiryInUse()
 	}
 
-	res, err := s.update(key, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
+	res, err := s.update(key, func(cur engine.Record, found, _ bool) (engine.Record, engine.Action, error) {
 		// The zero version means "I expect this key not to exist".
 		if expected.IsZero() {
 			if found {
@@ -311,7 +311,7 @@ func (s *store) CompareAndDelete(ctx context.Context, key string, expected iqkvs
 		return false, s.err(iqkvs.OpCompareAndDelete, iqkvs.KindInvalid, err)
 	}
 
-	res, err := s.update(key, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
+	res, err := s.update(key, func(cur engine.Record, found, _ bool) (engine.Record, engine.Action, error) {
 		if !found || cur.Ver != rev || expected.IsZero() {
 			return engine.Record{}, engine.ActionNone, nil
 		}
@@ -345,7 +345,7 @@ func (s *store) CompareAndSwapValue(ctx context.Context, key string, old, replac
 		s.markExpiryInUse()
 	}
 
-	res, err := s.update(key, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
+	res, err := s.update(key, func(cur engine.Record, found, _ bool) (engine.Record, engine.Action, error) {
 		// An absent key matches no old value, including an empty one:
 		// otherwise "replace the empty value" would silently create keys.
 		if !found || cur.Val != oldStr {
@@ -379,7 +379,7 @@ func (s *store) Increment(ctx context.Context, key string, delta int64, ttl time
 	}
 
 	var result int64
-	res, err := s.update(key, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
+	res, err := s.update(key, func(cur engine.Record, found, _ bool) (engine.Record, engine.Action, error) {
 		var current int64
 		if found {
 			parsed, err := parseCounter(cur.Val)
@@ -440,7 +440,7 @@ func (s *store) Touch(ctx context.Context, key string, ttl time.Duration) (bool,
 	exp := s.expiryFor(ttl)
 	s.markExpiryInUse()
 
-	res, err := s.update(key, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
+	res, err := s.update(key, func(cur engine.Record, found, _ bool) (engine.Record, engine.Action, error) {
 		if !found {
 			return engine.Record{}, engine.ActionNone, nil
 		}
@@ -458,7 +458,7 @@ func (s *store) Persist(ctx context.Context, key string) (bool, error) {
 	if err := s.check(ctx, iqkvs.OpPersist); err != nil {
 		return false, err
 	}
-	res, err := s.update(key, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
+	res, err := s.update(key, func(cur engine.Record, found, _ bool) (engine.Record, engine.Action, error) {
 		if !found {
 			return engine.Record{}, engine.ActionNone, nil
 		}
@@ -482,7 +482,7 @@ func (s *store) GetAndTouch(ctx context.Context, key string, ttl time.Duration) 
 	exp := s.expiryFor(ttl)
 	s.markExpiryInUse()
 
-	res, err := s.update(key, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
+	res, err := s.update(key, func(cur engine.Record, found, _ bool) (engine.Record, engine.Action, error) {
 		if !found {
 			return engine.Record{}, engine.ActionNone, nil
 		}

@@ -163,7 +163,7 @@ func TestFixedRefusesABatchItCannotFit(t *testing.T) {
 		hs[i] = e.Hash(keys[i])
 	}
 
-	_, err := e.UpdateMany(hs, keys, 0, func(int, engine.Record, bool) (engine.Record, engine.Action, error) {
+	_, err := e.UpdateMany(hs, keys, 0, func(int, engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{Val: "v"}, engine.ActionSet, nil
 	}, true)
 	if !errors.Is(err, iqkvs.ErrCapacity) {
@@ -201,13 +201,13 @@ func TestStatsReportRebuilds(t *testing.T) {
 }
 
 func set(value string) engine.UpdateFunc {
-	return func(engine.Record, bool) (engine.Record, engine.Action, error) {
+	return func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{Val: value}, engine.ActionSet, nil
 	}
 }
 
 func del() engine.UpdateFunc {
-	return func(engine.Record, bool) (engine.Record, engine.Action, error) {
+	return func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{}, engine.ActionDelete, nil
 	}
 }

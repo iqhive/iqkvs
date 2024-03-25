@@ -7,13 +7,17 @@ import (
 // DefaultPolicy is the eviction policy an empty [Config.Policy] selects.
 const DefaultPolicy = "s3fifo"
 
+// RejectPolicy is the one name in [PolicyNames] whose policy discards nothing,
+// refusing the write instead.
+const RejectPolicy = "reject"
+
 // PolicyNames returns the names [Config.Policy] accepts, in a fixed order.
 //
 // It is a function rather than a table because a package-level slice is
 // mutable global state whatever the intention, and a caller that sorted or
 // truncated the returned slice would change what every later caller saw.
 func PolicyNames() []string {
-	return []string{"s3fifo", "fifo", "clock", "lru", "approxlru", "sampledlfu", "reject"}
+	return []string{"s3fifo", "fifo", "clock", "lru", "approxlru", "sampledlfu", RejectPolicy}
 }
 
 // newPolicy builds the named policy, and reports whether the name is one of
@@ -36,7 +40,7 @@ func newPolicy(name string, cfg evict.Config) (evict.Policy, bool) {
 		return evict.NewApproxLRU(cfg), true
 	case "sampledlfu":
 		return evict.NewSampledLFU(cfg), true
-	case "reject":
+	case RejectPolicy:
 		return evict.NewReject(cfg), true
 	default:
 		return nil, false

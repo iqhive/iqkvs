@@ -34,7 +34,7 @@ func TestAnUpdateReadsTheOverlayRatherThanTheFrozenTable(t *testing.T) {
 		seen  string
 		found bool
 	)
-	res, err := e.Update(e.Hash("k"), "k", 0, func(cur engine.Record, ok bool) (engine.Record, engine.Action, error) {
+	res, err := e.Update(e.Hash("k"), "k", 0, func(cur engine.Record, ok, _ bool) (engine.Record, engine.Action, error) {
 		seen, found = cur.Val, ok
 		return engine.Record{Val: cur.Val + "!"}, engine.ActionSet, nil
 	})

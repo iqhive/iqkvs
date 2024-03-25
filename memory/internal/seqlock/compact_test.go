@@ -14,7 +14,7 @@ import (
 // about.
 func setExpiringForTest(t *testing.T, tbl *Table, key, value string, exp int64) {
 	t.Helper()
-	_, err := tbl.Update(tbl.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+	_, err := tbl.Update(tbl.Hash(key), key, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{Val: value, Exp: exp}, engine.ActionSet, nil
 	})
 	if err != nil {
@@ -25,7 +25,7 @@ func setExpiringForTest(t *testing.T, tbl *Table, key, value string, exp int64) 
 // deleteForTest removes a key the way the front end would.
 func deleteForTest(t *testing.T, tbl *Table, key string) {
 	t.Helper()
-	_, err := tbl.Update(tbl.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+	_, err := tbl.Update(tbl.Hash(key), key, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{}, engine.ActionDelete, nil
 	})
 	if err != nil {
@@ -101,8 +101,9 @@ func TestDeletingEveryKeyGivesTheSlotArrayBack(t *testing.T) {
 		deleteForTest(t, tbl, "k"+strconv.Itoa(i))
 	}
 
-	if tbl.Len() != 0 || tbl.Bytes() != 0 {
-		t.Fatalf("the table reports Len=%d Bytes=%d after every key was deleted", tbl.Len(), tbl.Bytes())
+	if keys, values := tbl.Bytes(); tbl.Len() != 0 || keys != 0 || values != 0 {
+		t.Fatalf("the table reports Len=%d and %d bytes of keys and %d of values after every key "+
+			"was deleted", tbl.Len(), keys, values)
 	}
 	if got := s.tombs.Load(); got >= minTombs {
 		t.Errorf("%d tombstones survived the deletion of every key in the shard, want fewer than the %d "+
@@ -249,8 +250,9 @@ func TestAnEmptiedShardStopsHoldingItsKeyStrings(t *testing.T) {
 	if n, _ := tbl.SweepShard(0, 2000, keys, nil); n != keys {
 		t.Fatalf("the sweep reclaimed %d entries, want all %d", n, keys)
 	}
-	if tbl.Len() != 0 || tbl.Bytes() != 0 {
-		t.Fatalf("the table reports Len=%d Bytes=%d after everything expired", tbl.Len(), tbl.Bytes())
+	if keys, values := tbl.Bytes(); tbl.Len() != 0 || keys != 0 || values != 0 {
+		t.Fatalf("the table reports Len=%d and %d bytes of keys and %d of values after everything "+
+			"expired", tbl.Len(), keys, values)
 	}
 
 	held := heapHeld() - base
@@ -291,8 +293,9 @@ func TestABatchDeletionGivesTheSlotArrayBack(t *testing.T) {
 
 	batchDeleteForTest(t, tbl, ks)
 
-	if tbl.Len() != 0 || tbl.Bytes() != 0 {
-		t.Fatalf("the table reports Len=%d Bytes=%d after a batch deleted every key", tbl.Len(), tbl.Bytes())
+	if keys, values := tbl.Bytes(); tbl.Len() != 0 || keys != 0 || values != 0 {
+		t.Fatalf("the table reports Len=%d and %d bytes of keys and %d of values after a batch "+
+			"deleted every key", tbl.Len(), keys, values)
 	}
 	if got := s.tombs.Load(); got != 0 {
 		t.Errorf("%d tombstones survived the batch that emptied the shard, and each one holds its key string "+

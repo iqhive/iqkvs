@@ -112,7 +112,7 @@ func TestABatchClonesEachSegmentOnce(t *testing.T) {
 	for i, k := range keys {
 		hs[i] = tbl.Hash(k)
 	}
-	if _, err := tbl.UpdateMany(hs, keys, 0, func(int, engine.Record, bool) (engine.Record, engine.Action, error) {
+	if _, err := tbl.UpdateMany(hs, keys, 0, func(int, engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{Val: "batched"}, engine.ActionSet, nil
 	}, true); err != nil {
 		t.Fatal(err)
@@ -133,7 +133,7 @@ func TestABatchClonesEachSegmentOnce(t *testing.T) {
 
 func write(t *testing.T, tbl *Table, key, value string) {
 	t.Helper()
-	_, err := tbl.Update(tbl.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+	_, err := tbl.Update(tbl.Hash(key), key, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{Val: value}, engine.ActionSet, nil
 	})
 	if err != nil {

@@ -169,7 +169,7 @@ func (w *Wheel) Resolution() time.Duration { return time.Duration(w.tick) }
 
 // Record notes that a key gained or changed a deadline.
 func (w *Wheel) Record(key string, deadline int64) {
-	if deadline <= 0 {
+	if !hasDeadline(deadline) {
 		w.Forget(key)
 		return
 	}
@@ -376,22 +376,39 @@ func (w *Wheel) boundPending() {
 // tick's worth of deadlines that have not arrived. Keeping it ordered is what
 // stops those costing a walk on every step: see [Wheel.pushPending].
 //
-// Deadlines are positive by the time they reach here, since Record turns
-// anything else into a Forget, so truncating division is a floor.
+// A deadline is a signed instant, so the division is made a floor by hand.
+// Go truncates towards zero, which is a floor above the epoch and a ceiling
+// below it, and a deadline filed under the tick after the one containing it is
+// a deadline the hand has already passed when the entry arrives. It reaches the
+// pending list a tick late, and [Wheel.next] goes on naming the deadline
+// itself, so a caller sleeping until that moment steps, reclaims nothing and is
+// handed the same moment back. That is the spin the ordering of the pending
+// list exists to prevent, reappearing for every store whose clock is set before
+// the epoch.
 func (w *Wheel) tickFor(deadline int64) int64 {
-	return deadline / w.tick
+	tick := deadline / w.tick
+	if deadline < 0 && deadline%w.tick != 0 {
+		tick--
+	}
+	return tick
 }
 
 // place puts an entry in the level and slot its deadline calls for.
 func (w *Wheel) place(e wheelEntry) {
 	at := w.tickFor(e.deadline)
-	delta := at - w.curTick
-	if delta <= 0 {
+	if at <= w.curTick {
 		w.push(wheelPending, e)
 		return
 	}
+	// How far away it is, in unsigned arithmetic, because the two tick indices
+	// span the whole signed range: a deadline in 2262 and a hand set in 1900
+	// are further apart than a signed subtraction can say, and the wrap makes
+	// that pair read as due. The subtraction is exact here, since the hand is
+	// known to be behind the deadline.
+	//nolint:gosec // both operands are tick indices and the difference is taken modulo 2^64, which is exact for at > curTick
+	delta := uint64(at) - uint64(w.curTick)
 	for level := range wheelLevels {
-		if delta < int64(1)<<((level+1)*wheelSlotBits) {
+		if delta < uint64(1)<<((level+1)*wheelSlotBits) {
 			slot := int((at >> (level * wheelSlotBits)) & wheelSlotMask)
 			w.push(level*wheelSlots+slot, e)
 			return
@@ -407,17 +424,20 @@ func (w *Wheel) place(e wheelEntry) {
 
 // Step advances the wheel to now and reclaims up to budget expired keys.
 func (w *Wheel) Step(now int64, budget int, expire func(key string) bool) (int, int64) {
-	// A deadline is a Unix time and so is the clock, but nothing stops a caller
-	// or a fuzzer handing over a negative one, and shifting a negative tick
-	// index would put entries in slots that no advance ever visits.
-	now = max(now, 0)
-
+	// The clock reading is taken as it comes. It used to be raised to the epoch
+	// first, on the argument that shifting a negative tick index would put
+	// entries in slots no advance ever visits, and that is not what a negative
+	// index does: an arithmetic shift of one is a floor division and the slot
+	// mask takes the low six bits, which name a slot in range whatever the
+	// sign. What raising it did instead was hold the hand at the epoch for
+	// every store whose clock is set before it, so nothing ever cascaded and
+	// every entry that reached the pending list was due at once.
 	if !w.started {
 		w.started = true
-		w.curTick = now / w.tick
+		w.curTick = w.tickFor(now)
 		w.restage()
 	} else {
-		w.advance(now / w.tick)
+		w.advance(w.tickFor(now))
 	}
 
 	reclaimed := 0
@@ -455,8 +475,15 @@ func (w *Wheel) advance(target int64) {
 // cascadeLevel empties the slots of one level that the advance crossed.
 func (w *Wheel) cascadeLevel(level int, from, target int64) {
 	shift := level * wheelSlotBits
-	crossed := (target >> shift) - (from >> shift)
-	if crossed <= 0 {
+	// Unsigned for the reason [Wheel.place] gives: the hand may have started
+	// before the epoch and ended after it, and the signed difference of two
+	// slot indices that far apart wraps into a negative, which reads as a level
+	// this advance did not cross and leaves its entries where they are. The
+	// caller has already established that the hand moved forwards, so the
+	// subtraction below is the true distance.
+	//nolint:gosec // both operands are slot indices of a hand that only moves forwards, so the difference is exact
+	crossed := uint64(target>>shift) - uint64(from>>shift)
+	if crossed == 0 {
 		return
 	}
 	// Crossing more slots than the level has means the hand went all the way
@@ -465,7 +492,7 @@ func (w *Wheel) cascadeLevel(level int, from, target int64) {
 	crossed = min(crossed, wheelSlots)
 
 	base := from >> shift
-	for i := int64(1); i <= crossed; i++ {
+	for i := int64(1); i <= int64(crossed); i++ {
 		slot := int((base + i) & wheelSlotMask)
 		w.gather(level*wheelSlots + slot)
 	}

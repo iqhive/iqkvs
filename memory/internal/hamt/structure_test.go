@@ -183,7 +183,7 @@ func countNodes(n *node, into map[*node]bool) {
 
 func setKey(t *testing.T, tbl *Table, key, value string) {
 	t.Helper()
-	_, err := tbl.Update(tbl.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+	_, err := tbl.Update(tbl.Hash(key), key, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{Val: value}, engine.ActionSet, nil
 	})
 	if err != nil {
@@ -194,7 +194,7 @@ func setKey(t *testing.T, tbl *Table, key, value string) {
 // setExpiringKey writes a key that expires at exp, where zero is permanent.
 func setExpiringKey(t *testing.T, tbl *Table, key, value string, exp int64) {
 	t.Helper()
-	_, err := tbl.Update(tbl.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+	_, err := tbl.Update(tbl.Hash(key), key, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{Val: value, Exp: exp}, engine.ActionSet, nil
 	})
 	if err != nil {
@@ -204,7 +204,7 @@ func setExpiringKey(t *testing.T, tbl *Table, key, value string, exp int64) {
 
 func deleteKey(t *testing.T, tbl *Table, key string) {
 	t.Helper()
-	_, err := tbl.Update(tbl.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+	_, err := tbl.Update(tbl.Hash(key), key, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{}, engine.ActionDelete, nil
 	})
 	if err != nil {
@@ -302,8 +302,9 @@ func TestDeletionLeavesNoEmptyOrUndersizedNodes(t *testing.T) {
 			if len(nodes) != 1 {
 				t.Errorf("an emptied tree kept %d nodes; only the root should remain", len(nodes))
 			}
-			if tbl.Len() != 0 || tbl.Bytes() != 0 {
-				t.Errorf("an emptied tree reports Len=%d Bytes=%d", tbl.Len(), tbl.Bytes())
+			if keys, values := tbl.Bytes(); tbl.Len() != 0 || keys != 0 || values != 0 {
+				t.Errorf("an emptied tree reports Len=%d and %d bytes of keys and %d of values",
+					tbl.Len(), keys, values)
 			}
 		})
 	}
@@ -406,12 +407,14 @@ func FuzzTrieStructure(f *testing.F) {
 		if got := tbl.Len(); got != int64(len(model)) {
 			t.Fatalf("Len is %d, want %d", got, len(model))
 		}
-		var bytes int64
+		var wantKeys, wantValues int64
 		for k, v := range model {
-			bytes += int64(len(k) + len(v))
+			wantKeys += int64(len(k))
+			wantValues += int64(len(v))
 		}
-		if got := tbl.Bytes(); got != bytes {
-			t.Fatalf("Bytes is %d, want %d", got, bytes)
+		if keys, values := tbl.Bytes(); keys != wantKeys || values != wantValues {
+			t.Fatalf("the tree reports %d bytes of keys and %d of values, want %d and %d",
+				keys, values, wantKeys, wantValues)
 		}
 	})
 }
@@ -434,7 +437,7 @@ func TestSweepingLeavesAWellFormedTree(t *testing.T) {
 		} else {
 			permanent[key] = true
 		}
-		_, err := tbl.Update(tbl.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+		_, err := tbl.Update(tbl.Hash(key), key, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 			return engine.Record{Val: "v", Exp: exp}, engine.ActionSet, nil
 		})
 		if err != nil {
@@ -517,7 +520,7 @@ func TestDeletingAnExpiredEntryStillRemovesIt(t *testing.T) {
 	}
 
 	saw := false
-	_, err := tbl.Update(tbl.Hash("gone"), "gone", now, func(_ engine.Record, found bool) (engine.Record, engine.Action, error) {
+	_, err := tbl.Update(tbl.Hash("gone"), "gone", now, func(_ engine.Record, found, _ bool) (engine.Record, engine.Action, error) {
 		saw = found
 		return engine.Record{}, engine.ActionDelete, nil
 	})
@@ -537,8 +540,10 @@ func TestDeletingAnExpiredEntryStillRemovesIt(t *testing.T) {
 		t.Errorf("Len is %d after deleting an expired entry, want %d: the entry is still "+
 			"being counted", got, want)
 	}
-	if got, want := tbl.Bytes(), int64(len("stays")+len("v")); got != want {
-		t.Errorf("Bytes is %d, want %d: the deleted entry's key and value are still counted", got, want)
+	if keys, values := tbl.Bytes(); keys != int64(len("stays")) || values != int64(len("v")) {
+		t.Errorf("the tree reports %d bytes of keys and %d of values, want %d and %d: "+
+			"the deleted entry's key and value are still counted",
+			keys, values, len("stays"), len("v"))
 	}
 	if reclaimed, _ := tbl.SweepShard(0, now, 128, nil); reclaimed != 0 {
 		t.Errorf("the sweeper reclaimed %d entries that a delete had already removed", reclaimed)

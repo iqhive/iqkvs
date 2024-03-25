@@ -120,9 +120,16 @@ func nextPow2(n uint64) uint64 {
 
 // Record counts one sighting of a key.
 //
-// The store calls it for every read and for every write, hit or miss, because
-// the filter's job is to know how often a key is asked for and not how often it
-// was found.
+// The store calls it for every write, and for the reads that [ReadSampler]
+// passes on, which is one in a power of two of the reads that found an entry.
+// A read that found nothing is not offered here and does not need to be: the
+// store that missed is about to write the key it missed on, and that write is
+// the sighting.
+//
+// The sampled read is recorded where the read happens rather than being queued
+// for later, because a queue deep enough to hold a read-heavy store's evidence
+// between two writes is not a queue any bounded structure here can offer;
+// [ReadSampler] sets out what that costs a read and what was tried instead.
 func (t *TinyLFU) Record(id uint64) {
 	if !t.knock(id) {
 		// A first sighting stays in the doorkeeper. Spending sketch counters on
@@ -175,6 +182,25 @@ func (t *TinyLFU) Estimate(id uint64) uint32 {
 		est++
 	}
 	return est
+}
+
+// Reset zeroes the sketch and the doorkeeper.
+//
+// It is [TinyLFU.maybeReset] without the halving and without the threshold: the
+// caller is not asking the filter to let the past fade but to have no past at
+// all, which is what a store that has just discarded every entry needs. The
+// lock is the same one, so a reset and a halving cannot interleave.
+func (t *TinyLFU) Reset() {
+	t.resetMu.Lock()
+	defer t.resetMu.Unlock()
+
+	for i := range t.sketch {
+		t.sketch[i].Store(0)
+	}
+	for i := range t.door {
+		t.door[i].Store(0)
+	}
+	t.additions.Store(0)
 }
 
 // Name identifies the filter.

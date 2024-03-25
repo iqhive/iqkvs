@@ -106,14 +106,29 @@ type writeState struct {
 	// a single monotonic sequence satisfies that for every key at once.
 	rev atomic.Uint64
 
-	// entries and bytes are the counts sync.Map cannot keep for itself.
-	entries atomic.Int64
-	bytes   atomic.Int64
+	// entries and the two byte totals are the counts sync.Map cannot keep for
+	// itself. The bytes are counted apart, keys from values, because the front
+	// end reports them as two numbers; see [engine.Engine.Bytes]. An overwrite
+	// moves only the second of them.
+	entries  atomic.Int64
+	keyBytes atomic.Int64
+	valBytes atomic.Int64
 
 	// minExp is the earliest expiry written since the last complete sweep, or
 	// zero if nothing expires. It is what lets a store with no expiring entries
 	// skip the sweep without walking the map.
 	minExp atomic.Int64
+
+	// onChange is the front end's publication hook. It is called from inside
+	// the section a change is applied in, because the order a subscriber needs
+	// only exists in there; see [engine.ChangeHook]. Nil when nothing is
+	// subscribed to the table, which is a plain field rather than an atomic
+	// because it is installed before the table is shared.
+	//
+	// Placed ahead of the contention counter rather than after it so that the
+	// writer's fields still fit inside one cache line, which is what
+	// TestWriteStateIsPaddedAwayFromTheReadPath measures.
+	onChange engine.ChangeHook
 
 	// contentions counts the writers that had to wait for mu. It is the number
 	// that makes this design's one weakness visible before it becomes a
@@ -207,12 +222,12 @@ func (t *Table) applyLocked(key string, now int64, fn engine.UpdateFunc) (engine
 	// what the caller saw.
 	_, present := t.generation().Load(key)
 
-	next, action, err := fn(cur, found)
+	next, action, err := fn(cur, found, present)
 	if err != nil {
 		return engine.Result{}, err
 	}
 
-	res := engine.Result{Action: action, Prev: cur, PrevFound: found}
+	res := engine.Result{Action: action, Prev: cur, PrevFound: found, PrevPresent: present}
 	switch action {
 	case engine.ActionSet:
 		res.Next = t.storeLocked(key, next)
@@ -226,6 +241,10 @@ func (t *Table) applyLocked(key string, now int64, fn engine.UpdateFunc) (engine
 		}
 	case engine.ActionNone:
 	}
+	// Published before the write mutex is released, so that this change and
+	// every other change to this key reach a subscriber in the order they were
+	// applied; see [engine.ChangeHook].
+	t.publishChangeLocked(key, res)
 	return res, nil
 }
 
@@ -238,9 +257,10 @@ func (t *Table) storeLocked(key string, rec engine.Record) engine.Record {
 	// the write are one pass over sync.Map rather than two.
 	prev, loaded := t.generation().Swap(key, rec)
 	if loaded {
-		t.w.bytes.Add(int64(len(rec.Val)) - int64(len(prev.(engine.Record).Val)))
+		t.w.valBytes.Add(int64(len(rec.Val)) - int64(len(prev.(engine.Record).Val)))
 	} else {
-		t.w.bytes.Add(int64(len(key) + len(rec.Val)))
+		t.w.keyBytes.Add(int64(len(key)))
+		t.w.valBytes.Add(int64(len(rec.Val)))
 		t.w.entries.Add(1)
 	}
 
@@ -259,7 +279,8 @@ func (t *Table) deleteLocked(key string) bool {
 	if !loaded {
 		return false
 	}
-	t.w.bytes.Add(-int64(len(key) + len(prev.(engine.Record).Val)))
+	t.w.keyBytes.Add(-int64(len(key)))
+	t.w.valBytes.Add(-int64(len(prev.(engine.Record).Val)))
 	t.w.entries.Add(-1)
 	return true
 }
@@ -271,13 +292,13 @@ func (t *Table) deleteLocked(key string) bool {
 // any, so a rejected batch leaves nothing behind. A reader can still see it
 // half applied, because the keys reach sync.Map one at a time and this table
 // has no way to publish several at once.
-func (t *Table) UpdateMany(_ []uint64, keys []string, now int64, fn func(int, engine.Record, bool) (engine.Record, engine.Action, error), atomicBatch bool) ([]engine.Result, error) {
+func (t *Table) UpdateMany(_ []uint64, keys []string, now int64, fn engine.BatchFunc, atomicBatch bool) ([]engine.Result, error) {
 	results := make([]engine.Result, len(keys))
 
 	if !atomicBatch {
 		for i, k := range keys {
-			r, err := t.Update(0, k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
-				return fn(i, cur, found)
+			r, err := t.Update(0, k, now, func(cur engine.Record, found, present bool) (engine.Record, engine.Action, error) {
+				return fn(i, cur, found, present)
 			})
 			if err != nil {
 				return results, err
@@ -326,7 +347,7 @@ func (t *Table) UpdateMany(_ []uint64, keys []string, now int64, fn func(int, en
 				}
 			}
 		}
-		next, action, err := fn(i, cur, found)
+		next, action, err := fn(i, cur, found, present)
 		if err != nil {
 			return results, err
 		}
@@ -334,7 +355,7 @@ func (t *Table) UpdateMany(_ []uint64, keys []string, now int64, fn func(int, en
 	}
 
 	for i, p := range plan {
-		results[i] = engine.Result{Action: p.action, Prev: p.cur, PrevFound: p.found}
+		results[i] = engine.Result{Action: p.action, Prev: p.cur, PrevFound: p.found, PrevPresent: p.present}
 		switch p.action {
 		case engine.ActionSet:
 			results[i].Next = t.storeLocked(p.key, p.next)
@@ -344,6 +365,11 @@ func (t *Table) UpdateMany(_ []uint64, keys []string, now int64, fn func(int, en
 			}
 		case engine.ActionNone:
 		}
+		// Inside the batch's own lock, for the reason the single-key path
+		// publishes inside it: a key changed by a batch is a key changed, and a
+		// subscriber that saw batch and single writes in an order nothing
+		// decided would have no ordering at all.
+		t.publishChangeLocked(p.key, results[i])
 	}
 	return results, nil
 }
@@ -372,9 +398,15 @@ func (t *Table) Range(now int64, fn func(string, engine.Record) bool) {
 // sync.Map cannot count without walking itself.
 func (t *Table) Len() int64 { return t.w.entries.Load() }
 
-// Bytes returns the size of the keys and values held, from the same counter
-// discipline as [Table.Len].
-func (t *Table) Bytes() int64 { return t.w.bytes.Load() }
+// Bytes returns the bytes of keys and of values held, counted apart, from the
+// same counter discipline as [Table.Len].
+//
+// The two are loaded one after the other rather than under the write mutex, so
+// a write between the loads is in one number and not the other; taking the
+// mutex would make a question about sizes wait behind every writer.
+func (t *Table) Bytes() (keys, values int64) {
+	return t.w.keyBytes.Load(), t.w.valBytes.Load()
+}
 
 // Clear removes every entry.
 //
@@ -387,7 +419,8 @@ func (t *Table) Clear() {
 
 	t.m.Store(new(sync.Map))
 	t.w.entries.Store(0)
-	t.w.bytes.Store(0)
+	t.w.keyBytes.Store(0)
+	t.w.valBytes.Store(0)
 	t.w.minExp.Store(0)
 }
 
@@ -399,6 +432,16 @@ func (t *Table) Clear() {
 // so the sweeper treats the table as one piece and this number is not
 // comparable with the sharded tables' shard counts.
 func (t *Table) Shards() int { return 1 }
+
+// Fence waits for the write already inside this table to finish publishing.
+//
+// One pass over the one lock, which is what this table's section is: every
+// mutation takes it before it calls the caller's function and has stored the
+// record before it lets it go, so a lock taken once since the caller barred
+// new writes leaves nothing a walk would miss. That the map beneath partitions
+// itself does not matter here, because no writer reaches it without this lock.
+// Nothing is held when this returns; see [engine.Engine.Fence].
+func (t *Table) Fence() { engine.Fence(&t.w.mu) }
 
 // SweepShard removes up to budget expired entries.
 //
@@ -464,6 +507,52 @@ func (t *Table) SweepShard(_ int, now int64, budget int, onExpire func(string, e
 
 	t.w.minExp.Store(earliest)
 	return reclaimed, earliest
+}
+
+// ExpireKeys removes the named entries whose deadline has really passed.
+//
+// There is one partition, so the index names it and nothing else, and the whole
+// batch runs under the one write mutex this table has.
+//
+// The earliest pending expiry is deliberately left alone; see
+// [engine.Engine.ExpireKeys] for why an early hint is the safe direction.
+func (t *Table) ExpireKeys(_ int, now int64, keys []string, onExpire func(string, engine.Record)) int {
+	t.lockWrite()
+	defer t.w.mu.Unlock()
+
+	reclaimed := 0
+	for _, k := range keys {
+		v, ok := t.generation().Load(k)
+		if !ok {
+			continue
+		}
+		r := v.(engine.Record)
+		if !r.Expired(now) {
+			continue
+		}
+		if onExpire != nil {
+			onExpire(k, r)
+		}
+		if t.deleteLocked(k) {
+			reclaimed++
+		}
+	}
+	return reclaimed
+}
+
+// SetChangeHook installs the front end's publication hook.
+func (t *Table) SetChangeHook(fn engine.ChangeHook) { t.w.onChange = fn }
+
+// publishChangeLocked hands the front end a change this table has just applied,
+// while the section that applied it is still held.
+//
+// An update that decided nothing changed nothing, so it is not a change and is
+// not published: a subscriber told about a compare-and-swap that did not swap
+// would record a write that never happened.
+func (t *Table) publishChangeLocked(key string, res engine.Result) {
+	if t.w.onChange != nil && res.Action != engine.ActionNone {
+		t.w.onChange(key, res)
+	}
 }
 
 // Traits describes this table.

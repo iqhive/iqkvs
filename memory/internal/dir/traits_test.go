@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/iqhive/iqkvs"
+
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 	"github.com/iqhive/iqkvs/memory/internal/swiss"
 )
@@ -174,7 +176,117 @@ func TestSegmentsHoldTheShareTheTraitAmortisesOver(t *testing.T) {
 				t.Errorf("occupancy swept %.4f to %.4f of the configured size, not the half to "+
 					"whole this constant is the mean of", lowest, highest)
 			}
+
+			// The share above is a directory-wide mean, and it is only what a
+			// segment holds if the entries reach the whole directory. A
+			// widening that allocated segments it then never addressed would
+			// report this same mean while every segment it did address held a
+			// multiple of it.
+			requireEverySegmentAddressed(t, tbl, strconv.Itoa(total)+" writes one at a time")
 		})
+	}
+}
+
+// A widening addresses every segment it allocates, by both of the routes a
+// directory here widens by.
+//
+// The check above rides on a test that writes one key at a time, and a single
+// write can only ever take a shard one doubling past its occupancy. An atomic
+// batch applies all of its keys into one generation and publishes once, so it
+// can take a shard several doublings past in one widening, and that is the
+// arithmetic with two numbers in it: how many segments to allocate, and how many
+// of them the mask reaches. Watching only the single-write route meant a directory that
+// allocated the segments the entries needed and addressed one doubling of them
+// passed this package entire.
+//
+// Nothing else notices such a directory. The counts, the reads, the walks, the
+// widening schedule and the reported occupancy all stay exactly right, because
+// every one of them goes through the same mask. What is wrong is the segment a
+// write clones, which is then a multiple of the occupancy the caller configured
+// and grows with every doubling the mask is behind.
+//
+// One shard, so that the keys land in the one directory being watched, and the
+// default occupancy, so that a batch of a few hundred keys is several doublings.
+func TestAWideningAddressesEverySegmentItAllocates(t *testing.T) {
+	const size = DefaultSegmentSize
+
+	for _, c := range candidates() {
+		t.Run(c.name+"/one write at a time", func(t *testing.T) {
+			tbl := c.new(Config{Shards: 1, SegmentSize: size})
+			// Past three doublings, one write at a time, so that the route is
+			// exercised more than once and every one of them is a write that
+			// could only ever be one doubling behind.
+			for i := range 4*size + 1 {
+				write(t, tbl, "key-"+strconv.Itoa(i), "v")
+			}
+			stats := &iqkvs.Stats{}
+			tbl.Stats(stats)
+			if stats.Resizes != 3 {
+				t.Fatalf("the directory widened %d times over %d writes at an occupancy of %d, "+
+					"and this route is one doubling per widening", stats.Resizes, 4*size+1, size)
+			}
+			requireEverySegmentAddressed(t, tbl, "writes one at a time past three doublings")
+		})
+
+		t.Run(c.name+"/a batch of several doublings", func(t *testing.T) {
+			tbl := c.new(Config{Shards: 1, SegmentSize: size})
+			keys := make([]string, 8*size)
+			for i := range keys {
+				keys[i] = "key-" + strconv.Itoa(i)
+			}
+			hs := make([]uint64, len(keys))
+			for i, k := range keys {
+				hs[i] = tbl.Hash(k)
+			}
+			if _, err := tbl.UpdateMany(hs, keys, 0,
+				func(int, engine.Record, bool, bool) (engine.Record, engine.Action, error) {
+					return engine.Record{Val: "v"}, engine.ActionSet, nil
+				}, true); err != nil {
+				t.Fatalf("writing %d keys as one batch: %v", len(keys), err)
+			}
+
+			// One widening covering the lot, which is what makes this the other
+			// route rather than a slower version of the first.
+			stats := &iqkvs.Stats{}
+			tbl.Stats(stats)
+			if stats.Resizes != 1 {
+				t.Fatalf("the batch widened the directory %d times, and this route exists to "+
+					"cover the widening that covers several doublings at once", stats.Resizes)
+			}
+			requireEverySegmentAddressed(t, tbl, "one batch of "+strconv.Itoa(len(keys))+" keys")
+		})
+	}
+}
+
+// requireEverySegmentAddressed checks that a shard's directory addresses every
+// segment it holds, and that its entries reach them.
+//
+// Two halves, because they are two failures. The mask is what a hash is taken
+// through, so a directory whose mask is narrower than its segments has paid for
+// width no key can reach at all; entries reaching most of the segments is the
+// weaker statement that the width it can reach is width it uses. Three quarters
+// rather than every segment, because which segment a key lands in is the
+// hasher's business and one empty segment is not a fault.
+func requireEverySegmentAddressed(t *testing.T, tbl *Table, after string) {
+	t.Helper()
+	d := tbl.shards[0].dir.Load()
+
+	if d.mask+1 != uint64(len(d.segs)) {
+		t.Fatalf("the directory holds %d segments and its mask addresses %d of them after %s, "+
+			"so the rest is width the table paid for, clones on every write and cannot use",
+			len(d.segs), d.mask+1, after)
+	}
+
+	occupied := 0
+	for _, seg := range d.segs {
+		if seg.len() > 0 {
+			occupied++
+		}
+	}
+	if occupied*4 < len(d.segs)*3 {
+		t.Errorf("%d of the %d segments hold anything after %s, so the entries reach part of "+
+			"the directory and the rest is width the table paid for, clones on every write and "+
+			"does not use", occupied, len(d.segs), after)
 	}
 }
 

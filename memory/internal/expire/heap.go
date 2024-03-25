@@ -59,7 +59,7 @@ func (h *Heap) Name() string { return "heap" }
 
 // Record notes that a key gained or changed a deadline.
 func (h *Heap) Record(key string, deadline int64) {
-	if deadline <= 0 {
+	if !hasDeadline(deadline) {
 		h.Forget(key)
 		return
 	}

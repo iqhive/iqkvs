@@ -178,9 +178,13 @@ type shard struct {
 	// the striped table and no more: several readers that have fallen back can
 	// still proceed together, and a shard under a writer heavy enough to defeat
 	// the counter degrades to the baseline rather than past it.
-	mu          sync.RWMutex
-	live        atomic.Int64
-	bytes       atomic.Int64
+	mu   sync.RWMutex
+	live atomic.Int64
+	// keyBytes and valBytes are the bytes of keys and of values held, counted
+	// apart because the front end reports them as two numbers; see
+	// [engine.Engine.Bytes]. An overwrite moves only the second of them.
+	keyBytes    atomic.Int64
+	valBytes    atomic.Int64
 	tombs       atomic.Int64
 	resizes     atomic.Uint64
 	contentions atomic.Uint64
@@ -190,7 +194,7 @@ type shard struct {
 	rev    uint64
 	minExp int64
 
-	_ [2*cacheLine - 80]byte
+	_ [2*cacheLine - 88]byte
 
 	retriesOdd     atomic.Uint64
 	retriesChanged atomic.Uint64
@@ -211,6 +215,13 @@ func (s *shard) end() { s.seq.Add(1) }
 type Table struct {
 	shards []shard
 	hasher ihash.Hasher
+
+	// onChange is the front end's publication hook. It is called from inside
+	// the section a change is applied in, because the order a subscriber needs
+	// only exists in there; see [engine.ChangeHook]. Nil when nothing is
+	// subscribed to the table, which is a plain field rather than an atomic
+	// because it is installed before the table is shared.
+	onChange engine.ChangeHook
 }
 
 // New returns a sequence-lock table.
@@ -365,15 +376,21 @@ func (t *Table) Update(h uint64, key string, now int64, fn engine.UpdateFunc) (e
 		cur, found = engine.Record{}, false
 	}
 
-	next, action, err := fn(cur, found)
+	next, action, err := fn(cur, found, present)
 	if err != nil {
 		return engine.Result{}, err
 	}
 
-	res := engine.Result{Action: action, Prev: cur, PrevFound: found}
+	res := engine.Result{Action: action, Prev: cur, PrevFound: found, PrevPresent: present}
 	if action == engine.ActionNone || (action == engine.ActionDelete && !present) {
 		// Nothing is going to change, so no window is opened and no reader is
 		// made to retry for an update that did nothing.
+		//
+		// A subscriber is still told about the delete of a key that was not
+		// there, because that is what every table here reports and what the
+		// front end has always turned into an event. Skipping it only on this
+		// table would make the stream depend on which engine was configured.
+		t.publishChangeLocked(key, res)
 		return res, nil
 	}
 
@@ -399,6 +416,10 @@ func (t *Table) Update(h uint64, key string, now int64, fn engine.UpdateFunc) (e
 	if action == engine.ActionSet {
 		res.Next = next
 	}
+	// Published before the shard is released, so that this change and every
+	// other change to this key reach a subscriber in the order the shard
+	// applied them; see [engine.ChangeHook].
+	t.publishChangeLocked(key, res)
 	return res, nil
 }
 
@@ -437,21 +458,21 @@ func (s *shard) applyLocked(h uint64, key string, action engine.Action, prev eng
 			// revision and the expiry visible together.
 			sl.hash.Store(stamp(h))
 			s.live.Add(1)
-			s.bytes.Add(int64(len(key)))
+			s.keyBytes.Add(int64(len(key)))
 		} else {
 			if !present {
 				// Reusing the tombstone this key left behind. The key is
 				// already in the slot and must not be written again.
 				s.tombs.Add(-1)
 				s.live.Add(1)
-				s.bytes.Add(int64(len(key)))
+				s.keyBytes.Add(int64(len(key)))
 			}
 			sl.ver.Store(next.Ver)
 			sl.exp.Store(next.Exp)
 			sl.val.Store(&val)
 		}
 
-		s.bytes.Add(int64(len(next.Val)) - int64(len(prev.Val)))
+		s.valBytes.Add(int64(len(next.Val)) - int64(len(prev.Val)))
 		if next.Exp != 0 && (s.minExp == 0 || next.Exp < s.minExp) {
 			s.minExp = next.Exp
 		}
@@ -476,7 +497,8 @@ func (s *shard) removeLocked(sl *slot, key string, prev engine.Record) {
 	sl.val.Store(nil)
 	s.live.Add(-1)
 	s.tombs.Add(1)
-	s.bytes.Add(-int64(len(key) + len(prev.Val)))
+	s.keyBytes.Add(-int64(len(key)))
+	s.valBytes.Add(-int64(len(prev.Val)))
 }
 
 // ensureRoomLocked grows the slot array when taking n more entries would push
@@ -564,13 +586,13 @@ func (s *shard) rebuildLocked(tb *table, n int64) {
 }
 
 // UpdateMany applies fn to several keys.
-func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, engine.Record, bool) (engine.Record, engine.Action, error), atomicBatch bool) ([]engine.Result, error) {
+func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn engine.BatchFunc, atomicBatch bool) ([]engine.Result, error) {
 	results := make([]engine.Result, len(keys))
 
 	if !atomicBatch {
 		for i, k := range keys {
-			r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
-				return fn(i, cur, found)
+			r, err := t.Update(hs[i], k, now, func(cur engine.Record, found, present bool) (engine.Record, engine.Action, error) {
+				return fn(i, cur, found, present)
 			})
 			if err != nil {
 				return results, err
@@ -628,9 +650,9 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 
 	for i, k := range keys {
 		s := t.shardFor(hs[i])
-		// Only the visible view is planned. What is physically in the slot is
-		// read again when the batch is applied, because an earlier key in the
-		// same batch may have changed it since.
+		// What the plan holds is what the callback is shown. What the result
+		// reports about the slot is read again when the batch is applied,
+		// because an earlier key in the same batch may have changed it since.
 		_, cur, live := s.currentLocked(hs[i], k)
 		found := live
 		if found && cur.Expired(now) {
@@ -648,20 +670,29 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 		// produces such a write because it builds every expiry by adding a
 		// positive duration to the clock, so this is left alone rather than
 		// made to differ from the engine the candidates are measured against.
+		//
+		// present is the physical view the callback is handed, replayed
+		// alongside the visible one. It starts at live and moves with the
+		// batch's own decisions, where live is kept at what the shard held
+		// before the batch began because that is the question the room and the
+		// window pricing below ask.
 		earlierSet := false
+		present := live
 		for j := range i {
 			if plan[j].key == k {
 				switch plan[j].action {
 				case engine.ActionSet:
 					cur, found = plan[j].next, true
+					present = true
 					earlierSet = true
 				case engine.ActionDelete:
 					cur, found = engine.Record{}, false
+					present = false
 				case engine.ActionNone:
 				}
 			}
 		}
-		next, action, err := fn(i, cur, found)
+		next, action, err := fn(i, cur, found, present)
 		if err != nil {
 			return results, err
 		}
@@ -729,7 +760,7 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 		_, prev, present := p.s.currentLocked(p.h, p.key)
 		p.s.applyLocked(p.h, p.key, p.action, prev, present, &p.next)
 
-		results[i] = engine.Result{Action: p.action, Prev: p.cur, PrevFound: p.found}
+		results[i] = engine.Result{Action: p.action, Prev: p.cur, PrevFound: p.found, PrevPresent: present}
 		if p.action == engine.ActionSet {
 			results[i].Next = p.next
 		}
@@ -738,9 +769,9 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 
 	for position := len(items) - 1; position >=
 
-		// A batch that deleted enough of a shard rebuilds it here, once every
-		// window it opened has been closed, so that a deletion made in a batch
-		// gives its key strings back on the same terms as one made on its own.
+		// After every window is closed and before any lock is released. A key
+		// changed by a batch is a key changed, so a subscriber has to see it in the
+		// same order as a single write of that key; see [engine.ChangeHook].
 		0; position-- {
 		oi, idx := position, items[position]
 
@@ -750,6 +781,13 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 
 	}
 
+	for i := range plan {
+		t.publishChangeLocked(plan[i].key, results[i])
+	}
+
+	// A batch that deleted enough of a shard rebuilds it here, once every
+	// window it opened has been closed, so that a deletion made in a batch
+	// gives its key strings back on the same terms as one made on its own.
 	for _, idx := range order {
 		t.shards[idx].compactLocked()
 	}
@@ -825,17 +863,21 @@ func (t *Table) Len() int64 {
 	return n
 }
 
-// Bytes returns the size of the keys and values held.
+// Bytes returns the bytes of keys and of values held, counted apart.
 //
 // A deleted key's bytes are given back here as soon as the deletion happens,
 // although the slot keeps the key string until the next rebuild. Reporting the
-// logical size is what makes the number comparable with the other engines'.
-func (t *Table) Bytes() int64 {
-	var n int64
+// logical size is what makes the numbers comparable with the other engines'.
+//
+// The counters are loaded one after another with no lock, so the pair describes
+// no single instant of the whole table, which is the looseness [Table.Len]
+// already has.
+func (t *Table) Bytes() (keys, values int64) {
 	for i := range t.shards {
-		n += t.shards[i].bytes.Load()
+		keys += t.shards[i].keyBytes.Load()
+		values += t.shards[i].valBytes.Load()
 	}
-	return n
+	return keys, values
 }
 
 // Clear removes every entry.
@@ -851,7 +893,8 @@ func (t *Table) Clear() {
 		s.tab.Store(newTable(minSlots))
 		s.end()
 		s.live.Store(0)
-		s.bytes.Store(0)
+		s.keyBytes.Store(0)
+		s.valBytes.Store(0)
 		s.tombs.Store(0)
 		s.minExp = 0
 		s.mu.Unlock()
@@ -860,6 +903,19 @@ func (t *Table) Clear() {
 
 // Shards returns the number of partitions.
 func (t *Table) Shards() int { return len(t.shards) }
+
+// Fence waits for the writes already inside this table to finish publishing.
+//
+// One pass over the shard locks, which is what this table's sections are: a
+// write takes its shard's lock before it calls the caller's function and has
+// published its entry before it lets the lock go, so a shard whose lock has
+// been taken once since the caller barred new writes holds nothing a walk
+// would miss. Nothing is held when this returns; see [engine.Engine.Fence].
+func (t *Table) Fence() {
+	for i := range t.shards {
+		engine.Fence(&t.shards[i].mu)
+	}
+}
 
 // SweepShard reclaims expired entries from one shard.
 func (t *Table) SweepShard(idx int, now int64, budget int, onExpire func(string, engine.Record)) (int, int64) {
@@ -931,6 +987,73 @@ func (t *Table) SweepShard(idx int, now int64, budget int, onExpire func(string,
 		}
 	}
 	return len(doomed), next
+}
+
+// ExpireKeys removes the named entries whose deadline has really passed.
+//
+// One window over the batch rather than one per key, which is why the shard is
+// named rather than worked out per key: a window holds every reader of the
+// shard off, so a pass that opened one per reclaimed key would stall readers
+// once per key instead of once per pass.
+//
+// The shard's earliest pending expiry is deliberately left alone; see
+// [engine.Engine.ExpireKeys] for why an early hint is the safe direction.
+func (t *Table) ExpireKeys(shard int, now int64, keys []string, onExpire func(string, engine.Record)) int {
+	s := &t.shards[shard]
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	type doom struct {
+		sl *slot
+		k  string
+		r  engine.Record
+	}
+	var doomed []doom
+	for _, k := range keys {
+		sl, prev, present := s.currentLocked(t.hasher.String(k), k)
+		if !present || !prev.Expired(now) {
+			continue
+		}
+		doomed = append(doomed, doom{sl, k, prev})
+	}
+	if len(doomed) == 0 {
+		return 0
+	}
+
+	s.begin()
+	for _, e := range doomed {
+		s.removeLocked(e.sl, e.k, e.r)
+	}
+	s.end()
+	// Reclamation is what makes tombstones in a store that expires rather than
+	// deletes, so it is the path that most needs to be able to reach a rebuild.
+	// Outside the window above, because a rebuild opens one of its own.
+	s.compactLocked()
+
+	// The callbacks run after the window has closed, and still under mu, for the
+	// reason [Table.SweepShard] gives.
+	if onExpire != nil {
+		for _, e := range doomed {
+			onExpire(e.k, e.r)
+		}
+	}
+	return len(doomed)
+}
+
+// SetChangeHook installs the front end's publication hook.
+func (t *Table) SetChangeHook(fn engine.ChangeHook) { t.onChange = fn }
+
+// publishChangeLocked hands the front end a change this table has just applied,
+// while the section that applied it is still held.
+//
+// An update that decided nothing changed nothing, so it is not a change and is
+// not published: a subscriber told about a compare-and-swap that did not swap
+// would record a write that never happened.
+func (t *Table) publishChangeLocked(key string, res engine.Result) {
+	if t.onChange != nil && res.Action != engine.ActionNone {
+		t.onChange(key, res)
+	}
 }
 
 // Traits describes this table.

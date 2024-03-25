@@ -24,14 +24,52 @@ type Stats struct {
 	Batches, BatchKeys uint64
 
 	// Lifecycle.
-	Expired  uint64
-	Evicted  uint64
-	Rejected uint64 // writes refused because a capacity limit was reached
+	Expired uint64
+	Evicted uint64
+	// Rejected counts every write the store turned away for want of room,
+	// whichever of the two reasons a store has for it, so that a caller
+	// watching one number sees them all.
+	Rejected uint64
+	// NotAdmitted is the part of Rejected that an admission filter refused,
+	// having judged the new entry not worth the resident entry it would have
+	// displaced. It is counted apart because the two are answered differently:
+	// the rest of Rejected wants a larger bound or a policy that evicts, and
+	// this wants a key the workload asks for more than once. Zero on a store
+	// with no admission filter, which is every store that has not configured
+	// one.
+	NotAdmitted uint64
 
 	// Size, logical and physical.
-	Entries    int64
+
+	// Entries is how many slots the store is holding, which is not always how
+	// many entries a caller can see. An entry whose deadline has passed and
+	// which no sweep has reached is invisible to every operation and is still
+	// occupying its slot, so it is counted here and is not counted by Len.
+	//
+	// Which of the two this is matters most at exactly the moment a caller
+	// looks it up, which is when a bounded store has started answering with
+	// [ErrCapacity]. That bound is kept against this number, so this is the
+	// number that explains the refusal, and a store refusing for capacity while
+	// Len reports nothing at all is a store whose entries have expired and not
+	// yet been reclaimed rather than a store with a broken bound.
+	Entries int64
+
+	// KeyBytes and ValueBytes are the bytes of keys and the bytes of values the
+	// store is holding, counted apart. Neither includes the other, so a caller
+	// sizing a cache of values reads ValueBytes and a caller who wants
+	// everything the contents come to adds them, which is what Store.Bytes
+	// returns. A store that fills one of them and not the other is reporting
+	// what it knows; a store that knows neither leaves both at zero, which is
+	// what a store whose keys and values are not bytes at all does.
+	//
+	// They take the physical view, as Entries does and Len does not. An entry
+	// whose deadline has passed and which no sweep has reached is invisible to
+	// every operation and its key and its value are still in memory, so these
+	// go on counting it until something reclaims it: the accounting of space
+	// follows what is physically there.
 	KeyBytes   int64
 	ValueBytes int64
+
 	IndexBytes int64
 	ArenaBytes int64
 	ArenaWaste int64

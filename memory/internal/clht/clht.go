@@ -388,9 +388,13 @@ func (b *bucket) moved() bool { return b.meta.Load()&movedBit != 0 }
 // That is what makes the totals correct across a resize without the migration
 // having to touch them.
 type counters struct {
-	n     atomic.Int64
-	bytes atomic.Int64
-	rev   atomic.Uint64
+	n atomic.Int64
+	// keyBytes and valBytes are the bytes of keys and of values this stripe
+	// holds, counted apart because the front end reports them as two numbers;
+	// see [engine.Engine.Bytes]. An overwrite moves only the second of them.
+	keyBytes atomic.Int64
+	valBytes atomic.Int64
+	rev      atomic.Uint64
 	// minExp is the earliest expiry the stripe is known to hold, or zero for a
 	// stripe the sweeper can skip entirely.
 	minExp atomic.Int64
@@ -401,7 +405,11 @@ type counters struct {
 	raced       atomic.Int64
 	probes      atomic.Uint64
 	contentions atomic.Uint64
-	_           [cacheLine - 56]byte
+	// There is no trailing padding because the eight words above fill exactly
+	// one cache line, so the next stripe's counters already start on a fresh
+	// one; TestCountersAreOneCacheLine is what says so. A ninth counter here
+	// would put two stripes' accounting on one line, and then counting a
+	// contention would create one.
 }
 
 // noteExpiry records that this stripe now holds an entry due at exp, so that
@@ -514,6 +522,13 @@ type Table struct {
 	// most one move is ever in flight. It is not on any operation's path: a
 	// writer that cannot take it immediately declines to start a resize.
 	resizeMu sync.Mutex
+
+	// onChange is the front end's publication hook. It is called from inside
+	// the section a change is applied in, because the order a subscriber needs
+	// only exists in there; see [engine.ChangeHook]. Nil when nothing is
+	// subscribed to the table, which is a plain field rather than an atomic
+	// because it is installed before the table is shared.
+	onChange engine.ChangeHook
 }
 
 // New returns a cache-line hash table.
@@ -712,12 +727,12 @@ func (t *Table) applyLocked(g *generation, head *bucket, h uint64, key string, n
 		cur, found = engine.Record{}, false
 	}
 
-	next, action, err := fn(cur, found)
+	next, action, err := fn(cur, found, present)
 	if err != nil {
 		return engine.Result{}, err
 	}
 
-	res := engine.Result{Action: action, Prev: cur, PrevFound: found}
+	res := engine.Result{Action: action, Prev: cur, PrevFound: found, PrevPresent: present}
 	switch action {
 	case engine.ActionSet:
 		next.Ver = st.rev.Add(1)
@@ -732,9 +747,9 @@ func (t *Table) applyLocked(g *generation, head *bucket, h uint64, key string, n
 		} else {
 			placeLocked(g, head, fresh)
 			st.n.Add(1)
-			st.bytes.Add(int64(len(key)))
+			st.keyBytes.Add(int64(len(key)))
 		}
-		st.bytes.Add(int64(len(next.Val)) - int64(len(prev.Val)))
+		st.valBytes.Add(int64(len(next.Val)) - int64(len(prev.Val)))
 		res.Next = next
 		if next.Exp != 0 {
 			st.noteExpiry(next.Exp)
@@ -745,11 +760,16 @@ func (t *Table) applyLocked(g *generation, head *bucket, h uint64, key string, n
 		if present {
 			clearLocked(holder, slot)
 			st.n.Add(-1)
-			st.bytes.Add(-int64(len(old.key) + len(prev.Val)))
+			st.keyBytes.Add(-int64(len(old.key)))
+			st.valBytes.Add(-int64(len(prev.Val)))
 		}
 
 	case engine.ActionNone:
 	}
+	// Published before the stripe is released, so that this change and every
+	// other change to this key reach a subscriber in the order the stripe
+	// applied them; see [engine.ChangeHook].
+	t.publishChangeLocked(key, res)
 	return res, nil
 }
 
@@ -843,7 +863,8 @@ func (t *Table) migrateBucket(g, next *generation, i int) {
 				// writer's entry is still there.
 				st := t.stripeFor(e.hash)
 				st.n.Add(-1)
-				st.bytes.Add(-int64(len(e.key) + len(e.rec.Val)))
+				st.keyBytes.Add(-int64(len(e.key)))
+				st.valBytes.Add(-int64(len(e.rec.Val)))
 				continue
 			}
 			t.reinsert(next, e)
@@ -868,13 +889,13 @@ func (t *Table) reinsert(next *generation, e *entry) {
 // An atomic batch is indivisible with respect to other writers, and not with
 // respect to readers: reads take no lock here, so one can fall between two of
 // the batch's stores and see it half applied. See the package documentation.
-func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, engine.Record, bool) (engine.Record, engine.Action, error), atomicBatch bool) ([]engine.Result, error) {
+func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn engine.BatchFunc, atomicBatch bool) ([]engine.Result, error) {
 	results := make([]engine.Result, len(keys))
 
 	if !atomicBatch {
 		for i, k := range keys {
-			r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
-				return fn(i, cur, found)
+			r, err := t.Update(hs[i], k, now, func(cur engine.Record, found, present bool) (engine.Record, engine.Action, error) {
+				return fn(i, cur, found, present)
 			})
 			if err != nil {
 				return results, err
@@ -905,7 +926,7 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 
 				order
 
-			for position2 := len(items2) - 1; position2 >=
+			for position2 := len(items2) - 1; position2 >= 0; position2-- {
 
 				// The marker is per bucket and the retry is per batch, so retrying
 				// in the successor with only some of these buckets migrated would
@@ -917,7 +938,6 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 				// one of its keys is then on the same side of the marker. That is at
 				// most one bucket per distinct bucket the batch touches, which is
 				// bounded work in the same way a helper's chunk is.
-				0; position2-- {
 
 				idx := items2[position2]
 				{
@@ -979,12 +999,15 @@ func lockOrder(g *generation, hs []uint64) []int {
 
 // applyBatchLocked decides every update before making any of them, so that a
 // rejected batch leaves no trace and no reader sees a partial one.
-func (t *Table) applyBatchLocked(g *generation, hs []uint64, keys []string, now int64, fn func(int, engine.Record, bool) (engine.Record, engine.Action, error), results []engine.Result) error {
+func (t *Table) applyBatchLocked(g *generation, hs []uint64, keys []string, now int64, fn engine.BatchFunc, results []engine.Result) error {
 	type planned struct {
-		cur    engine.Record
-		next   engine.Record
-		found  bool
-		action engine.Action
+		cur   engine.Record
+		next  engine.Record
+		found bool
+		// present is what is physically in the slot, which the batch plans
+		// alongside the visible view for the reason the single-key path does.
+		present bool
+		action  engine.Action
 	}
 	plan := make([]planned, len(keys))
 
@@ -993,7 +1016,8 @@ func (t *Table) applyBatchLocked(g *generation, hs []uint64, keys []string, now 
 		_, _, old, _ := findLocked(head, hs[i], k, ihash.Fingerprint(hs[i]))
 
 		var cur engine.Record
-		found := old != nil
+		present := old != nil
+		found := present
 		if found {
 			cur = old.rec
 		}
@@ -1008,25 +1032,25 @@ func (t *Table) applyBatchLocked(g *generation, hs []uint64, keys []string, now 
 			}
 			switch plan[j].action {
 			case engine.ActionSet:
-				cur, found = plan[j].next, true
+				cur, found, present = plan[j].next, true, true
 			case engine.ActionDelete:
-				cur, found = engine.Record{}, false
+				cur, found, present = engine.Record{}, false, false
 			case engine.ActionNone:
 			}
 		}
 
-		next, action, err := fn(i, cur, found)
+		next, action, err := fn(i, cur, found, present)
 		if err != nil {
 			return err
 		}
-		plan[i] = planned{cur: cur, next: next, found: found, action: action}
+		plan[i] = planned{cur: cur, next: next, found: found, present: present, action: action}
 	}
 
 	for i, k := range keys {
 		h := hs[i]
 		st := t.stripeFor(h)
 		head := &g.buckets[h&g.mask]
-		results[i] = engine.Result{Action: plan[i].action, Prev: plan[i].cur, PrevFound: plan[i].found}
+		results[i] = engine.Result{Action: plan[i].action, Prev: plan[i].cur, PrevFound: plan[i].found, PrevPresent: plan[i].present}
 
 		switch plan[i].action {
 		case engine.ActionSet:
@@ -1039,11 +1063,12 @@ func (t *Table) applyBatchLocked(g *generation, hs []uint64, keys []string, now 
 			if old != nil {
 				fresh.key = old.key
 				holder.slots[slot].Store(fresh)
-				st.bytes.Add(int64(len(rec.Val)) - int64(len(old.rec.Val)))
+				st.valBytes.Add(int64(len(rec.Val)) - int64(len(old.rec.Val)))
 			} else {
 				placeLocked(g, head, fresh)
 				st.n.Add(1)
-				st.bytes.Add(int64(len(k) + len(rec.Val)))
+				st.keyBytes.Add(int64(len(k)))
+				st.valBytes.Add(int64(len(rec.Val)))
 			}
 			results[i].Next = rec
 			if rec.Exp != 0 {
@@ -1055,11 +1080,17 @@ func (t *Table) applyBatchLocked(g *generation, hs []uint64, keys []string, now 
 			if old != nil {
 				clearLocked(holder, slot)
 				st.n.Add(-1)
-				st.bytes.Add(-int64(len(old.key) + len(old.rec.Val)))
+				st.keyBytes.Add(-int64(len(old.key)))
+				st.valBytes.Add(-int64(len(old.rec.Val)))
 			}
 
 		case engine.ActionNone:
 		}
+		// Inside the batch's own locks, for the reason the single-key path
+		// publishes inside the stripe's: a key changed by a batch is a key
+		// changed, and a subscriber that saw batch and single writes in an
+		// order nothing decided would have no ordering at all.
+		t.publishChangeLocked(k, results[i])
 	}
 	return nil
 }
@@ -1134,13 +1165,17 @@ func (t *Table) Len() int64 {
 	return n
 }
 
-// Bytes returns the size of the keys and values held.
-func (t *Table) Bytes() int64 {
-	var n int64
+// Bytes returns the bytes of keys and of values held, counted apart.
+//
+// The counters are loaded one after another with no lock, so the pair describes
+// no single instant of the whole table, which is the looseness [Table.Len]
+// already has.
+func (t *Table) Bytes() (keys, values int64) {
 	for i := range t.stripes {
-		n += t.stripes[i].bytes.Load()
+		keys += t.stripes[i].keyBytes.Load()
+		values += t.stripes[i].valBytes.Load()
 	}
-	return n
+	return keys, values
 }
 
 // Clear removes every entry.
@@ -1188,6 +1223,41 @@ func (t *Table) drainLocked() *generation {
 // is large, which is the point of this design.
 func (t *Table) Shards() int { return t.shards }
 
+// Fence waits for the writes already inside this table to finish publishing.
+//
+// One pass over the bucket locks, and not over the sweep partitions, because a
+// bucket is where this table's critical section is. A partition here is a
+// stride over the bucket array, so a partition holds as many buckets as the
+// table is large divided by the partition count, and a fence that entered one
+// section per partition would leave every other bucket of that partition
+// unvisited. The front end used to do exactly that, by probing one key per
+// value of the hash's shard function, and this table was the one it did not
+// reach: a store bounded at a few thousand, loaded with an image of exactly
+// its bound while writers created keys, settled above the bound, because the
+// writes in the buckets no probe reached were still in flight when the load
+// took its count. Which is why the question is asked of the table and not of
+// the hash; see
+// [engine.Engine.Fence].
+//
+// Every generation from the current one forward is covered, because a write
+// that entered an older one holds that bucket's lock and a migration cannot
+// finish while it does: a bucket is migrated under its own lock, and the
+// successor is published only once every bucket has been. So a write in a
+// generation this pass no longer starts from has already been copied into one
+// it does reach.
+//
+// Nothing is held when this returns, and no key is disturbed: a lock taken and
+// released changes no entry, no count and no revision.
+func (t *Table) Fence() {
+	for g := t.cur.Load(); g != nil; g = g.next.Load() {
+		for i := range g.buckets {
+			b := &g.buckets[i]
+			b.lock(t.stripeAt(i))
+			b.unlock()
+		}
+	}
+}
+
 // SweepShard reclaims expired entries from one shard.
 //
 // A shard's buckets and a shard's stripes are both a fixed stride through their
@@ -1228,6 +1298,64 @@ func (t *Table) SweepShard(idx int, now int64, budget int, onExpire func(string,
 	}
 
 	return s.reclaimed, publishExpiry(t.stripes, idx, t.shards, before, s.next)
+}
+
+// ExpireKeys removes the named entries whose deadline has really passed.
+//
+// The shard index is ignored. This table's partitions are strides over a bucket
+// array that is rebuilt when the table grows, so a key does not stay in the
+// partition the front end filed it under and the hint would send a lookup to
+// the wrong one; see [engine.Engine.ExpireKeys]. Each key is located from its
+// own hash instead, which is what every other path here does.
+//
+// A key at a time under its own head bucket's lock, which is the granularity
+// this table locks at anyway.
+func (t *Table) ExpireKeys(_ int, now int64, keys []string, onExpire func(string, engine.Record)) int {
+	reclaimed := 0
+	for _, k := range keys {
+		if t.expireOne(t.hasher.String(k), k, now, onExpire) {
+			reclaimed++
+		}
+	}
+	return reclaimed
+}
+
+// expireOne removes one entry if its deadline has really passed, and reports
+// whether it did.
+//
+// It follows a moved bucket into the successor generation exactly as
+// [Table.Update] does, because a reclamation that gave up on a bucket the
+// resize had frozen would leave the entry for ever.
+func (t *Table) expireOne(h uint64, key string, now int64, onExpire func(string, engine.Record)) bool {
+	g := t.cur.Load()
+	for {
+		head := &g.buckets[h&g.mask]
+		st := t.stripeFor(h)
+		head.lock(st)
+		if head.moved() {
+			head.unlock()
+			g = t.advance(g)
+			continue
+		}
+
+		holder, slot, old, probes := findLocked(head, h, key, ihash.Fingerprint(h))
+		st.probes.Add(probes)
+		if old == nil || !old.rec.Expired(now) {
+			head.unlock()
+			return false
+		}
+		if onExpire != nil {
+			onExpire(old.key, old.rec)
+		}
+		clearLocked(holder, slot)
+		// Charged back to the entry's own stripe, which is the one that counted
+		// it when it was written.
+		st.n.Add(-1)
+		st.keyBytes.Add(-int64(len(old.key)))
+		st.valBytes.Add(-int64(len(old.rec.Val)))
+		head.unlock()
+		return true
+	}
 }
 
 // publishExpiry records what a completed walk found as the partition's earliest
@@ -1329,9 +1457,25 @@ func (s *sweep) bucket(g *generation, i int) {
 			// counted it when it was written.
 			st := &s.stripes[e.hash&s.mask]
 			st.n.Add(-1)
-			st.bytes.Add(-int64(len(e.key) + len(e.rec.Val)))
+			st.keyBytes.Add(-int64(len(e.key)))
+			st.valBytes.Add(-int64(len(e.rec.Val)))
 			s.reclaimed++
 		}
+	}
+}
+
+// SetChangeHook installs the front end's publication hook.
+func (t *Table) SetChangeHook(fn engine.ChangeHook) { t.onChange = fn }
+
+// publishChangeLocked hands the front end a change this table has just applied,
+// while the section that applied it is still held.
+//
+// An update that decided nothing changed nothing, so it is not a change and is
+// not published: a subscriber told about a compare-and-swap that did not swap
+// would record a write that never happened.
+func (t *Table) publishChangeLocked(key string, res engine.Result) {
+	if t.onChange != nil && res.Action != engine.ActionNone {
+		t.onChange(key, res)
 	}
 }
 

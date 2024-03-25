@@ -293,7 +293,17 @@ type shard struct {
 
 	// head is the published view. Readers load it and nothing else.
 	head atomic.Pointer[view]
-	_    [cacheLine - 8]byte
+
+	// collapses counts chain collapses alone, which is the compaction this
+	// table performs.
+	//
+	// It shares the readers' line rather than the writer's, and that is
+	// deliberate. It moves only in a section that stores the head above it, so
+	// the line is already being invalidated when it is written, and the rest of
+	// the time no writer touches it at all. The writer's line below holds eight
+	// words and had no room for a ninth once the byte total became two numbers.
+	collapses atomic.Uint64
+	_         [cacheLine - 16]byte
 
 	// The writer's fields, together on their own line, so that one line is
 	// invalidated per write rather than several.
@@ -310,8 +320,11 @@ type shard struct {
 	// mu, and read only there, so it needs no atomic.
 	rev uint64
 
-	// bytes is the size of the keys and values physically held.
-	bytes atomic.Int64
+	// keyBytes and valBytes are the bytes of keys and of values physically
+	// held, counted apart because the front end reports them as two numbers;
+	// see [engine.Engine.Bytes]. An overwrite moves only the second of them.
+	keyBytes atomic.Int64
+	valBytes atomic.Int64
 
 	// minExp is the earliest expiry in this shard, or zero if nothing expires.
 	// It lets the sweeper skip a shard without locking or walking it, which is
@@ -327,10 +340,6 @@ type shard struct {
 	// visible: it should be about MaxChain to one.
 	publications atomic.Uint64
 	structural   atomic.Uint64
-
-	// collapses counts chain collapses alone, which is the compaction this
-	// table performs.
-	collapses atomic.Uint64
 
 	// There is no trailing padding because the eight words above fill exactly
 	// one cache line, so the next shard in the array already starts on a fresh
@@ -352,8 +361,15 @@ func (s *shard) publishLocked(v *view) {
 
 // Table is a base map with a chain of delta layers.
 type Table struct {
-	shards   []shard
-	hasher   ihash.Hasher
+	shards []shard
+	hasher ihash.Hasher
+
+	// onChange is the front end's publication hook. It is called from inside
+	// the section a change is applied in, because the order a subscriber needs
+	// only exists in there; see [engine.ChangeHook]. Nil when nothing is
+	// subscribed to the table, which is a plain field rather than an atomic
+	// because it is installed before the table is shared.
+	onChange engine.ChangeHook
 	maxChain int
 	maxScan  int
 }
@@ -422,7 +438,7 @@ func (t *Table) Update(h uint64, key string, now int64, fn engine.UpdateFunc) (e
 		cur, found = engine.Record{}, false
 	}
 
-	next, action, err := fn(cur, found)
+	next, action, err := fn(cur, found, present)
 	if err != nil {
 		return engine.Result{}, err
 	}
@@ -431,7 +447,7 @@ func (t *Table) Update(h uint64, key string, now int64, fn engine.UpdateFunc) (e
 	// one, so an action this table does not recognise changes nothing. Sharing
 	// the publication would mean writing a zero-valued entry for it, which
 	// would delete some other key.
-	res := engine.Result{Action: action, Prev: cur, PrevFound: found}
+	res := engine.Result{Action: action, Prev: cur, PrevFound: found, PrevPresent: present}
 	switch action {
 	case engine.ActionSet:
 		s.rev++
@@ -442,9 +458,12 @@ func (t *Table) Update(h uint64, key string, now int64, fn engine.UpdateFunc) (e
 		// but not been swept replaces those bytes rather than adding to them,
 		// and charging for the key twice would make Bytes drift upward over a
 		// long run of expiries.
-		countDelta, bytesDelta := setDeltas(key, next, prev, present)
+		countDelta, keyDelta, valDelta := setDeltas(key, next, prev, present)
 		widenExpiry(s, next.Exp)
-		s.bytes.Add(bytesDelta)
+		if keyDelta != 0 {
+			s.keyBytes.Add(keyDelta)
+		}
+		s.valBytes.Add(valDelta)
 		t.appendOneLocked(s, v, ent{key: key, rec: next, h: h}, countDelta)
 
 	case engine.ActionDelete:
@@ -458,26 +477,41 @@ func (t *Table) Update(h uint64, key string, now int64, fn engine.UpdateFunc) (e
 			// kept it counted in Len until the sweeper arrived. Removing it
 			// here is what every other engine does and what Len has to agree
 			// with.
+			//
+			// Still published, because a delete of a key that was not there is
+			// what every table here reports and what the front end has always
+			// turned into an event. Skipping it only on this table would make
+			// the stream depend on which engine the store was configured with.
+			t.publishChangeLocked(key, res)
 			return res, nil
 		}
-		s.bytes.Add(-int64(len(key) + len(prev.Val)))
+		s.keyBytes.Add(-int64(len(key)))
+		s.valBytes.Add(-int64(len(prev.Val)))
 		t.appendOneLocked(s, v, ent{key: key, h: h, tomb: true}, -1)
 
 	case engine.ActionNone:
 	}
+	// Published before the shard is released, so that this change and every
+	// other change to this key reach a subscriber in the order the shard
+	// applied them; see [engine.ChangeHook].
+	t.publishChangeLocked(key, res)
 	return res, nil
 }
 
 // setDeltas returns the entry-count and byte deltas a set produces.
-func setDeltas(key string, next, prev engine.Record, present bool) (count, bytes int64) {
-	bytes = int64(len(next.Val))
+//
+// The bytes come back as two numbers because they are reported as two; see
+// [engine.Engine.Bytes]. An overwrite moves only the value's, which is why the
+// key's is returned separately rather than folded into a total.
+func setDeltas(key string, next, prev engine.Record, present bool) (count, keyBytes, valBytes int64) {
+	valBytes = int64(len(next.Val))
 	if present {
-		bytes -= int64(len(prev.Val))
+		valBytes -= int64(len(prev.Val))
 	} else {
-		bytes += int64(len(key))
+		keyBytes = int64(len(key))
 		count = 1
 	}
-	return count, bytes
+	return count, keyBytes, valBytes
 }
 
 // widenExpiry lowers the shard's earliest-expiry hint if this entry expires
@@ -541,13 +575,13 @@ func (t *Table) publishLayerLocked(s *shard, v *view, l *layer, countDelta int64
 }
 
 // UpdateMany applies fn to several keys.
-func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, engine.Record, bool) (engine.Record, engine.Action, error), atomicBatch bool) ([]engine.Result, error) {
+func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn engine.BatchFunc, atomicBatch bool) ([]engine.Result, error) {
 	results := make([]engine.Result, len(keys))
 
 	if !atomicBatch {
 		for i, k := range keys {
-			r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
-				return fn(i, cur, found)
+			r, err := t.Update(hs[i], k, now, func(cur engine.Record, found, present bool) (engine.Record, engine.Action, error) {
+				return fn(i, cur, found, present)
 			})
 			if err != nil {
 				return results, err
@@ -609,7 +643,7 @@ type planned struct {
 }
 
 // planBatch decides every key's outcome without changing anything.
-func (t *Table) planBatch(hs []uint64, keys []string, now int64, fn func(int, engine.Record, bool) (engine.Record, engine.Action, error), views map[int]*view, results []engine.Result) ([]planned, error) {
+func (t *Table) planBatch(hs []uint64, keys []string, now int64, fn engine.BatchFunc, views map[int]*view, results []engine.Result) ([]planned, error) {
 	plan := make([]planned, len(keys))
 	for i, k := range keys {
 		idx := ihash.Shard(hs[i], len(t.shards))
@@ -620,6 +654,13 @@ func (t *Table) planBatch(hs []uint64, keys []string, now int64, fn func(int, en
 		// writes. Both the logical and the physical state have to carry
 		// forward: the logical one decides what fn sees, the physical one
 		// decides the entry count and the byte accounting.
+		//
+		// A delete clears the slot whatever the caller could see. Clearing it
+		// only when the earlier step had found something is the visible view
+		// guarding the physical one, and it left an earlier delete of an entry
+		// whose deadline had passed reporting the slot still occupied, so a
+		// second occurrence of that key was counted a second freed slot and
+		// this shard's own count fell by two for the one entry it lost.
 		for j := range i {
 			if plan[j].key != k {
 				continue
@@ -628,9 +669,7 @@ func (t *Table) planBatch(hs []uint64, keys []string, now int64, fn func(int, en
 			case engine.ActionSet:
 				prev, present = plan[j].next, true
 			case engine.ActionDelete:
-				if plan[j].found {
-					prev, present = engine.Record{}, false
-				}
+				prev, present = engine.Record{}, false
 			case engine.ActionNone:
 			}
 		}
@@ -640,7 +679,7 @@ func (t *Table) planBatch(hs []uint64, keys []string, now int64, fn func(int, en
 			cur, found = engine.Record{}, false
 		}
 
-		next, action, err := fn(i, cur, found)
+		next, action, err := fn(i, cur, found, present)
 		if err != nil {
 			return nil, err
 		}
@@ -648,7 +687,7 @@ func (t *Table) planBatch(hs []uint64, keys []string, now int64, fn func(int, en
 			key: k, next: next, prev: prev, cur: cur,
 			h: hs[i], sidx: idx, action: action, present: present, found: found,
 		}
-		results[i] = engine.Result{Action: action, Prev: cur, PrevFound: found}
+		results[i] = engine.Result{Action: action, Prev: cur, PrevFound: found, PrevPresent: present}
 	}
 	return plan, nil
 }
@@ -661,7 +700,8 @@ func (t *Table) planBatch(hs []uint64, keys []string, now int64, fn func(int, en
 func (t *Table) applyBatchLocked(plan []planned, views map[int]*view, results []engine.Result) {
 	ents := make(map[int][]ent, len(views))
 	counts := make(map[int]int64, len(views))
-	bytes := make(map[int]int64, len(views))
+	keyBytes := make(map[int]int64, len(views))
+	valBytes := make(map[int]int64, len(views))
 
 	for i := range plan {
 		p := &plan[i]
@@ -675,9 +715,10 @@ func (t *Table) applyBatchLocked(plan []planned, views map[int]*view, results []
 			s.rev++
 			p.next.Ver = s.rev
 			results[i].Next = p.next
-			count, delta := setDeltas(p.key, p.next, p.prev, p.present)
+			count, keyDelta, valDelta := setDeltas(p.key, p.next, p.prev, p.present)
 			counts[p.sidx] += count
-			bytes[p.sidx] += delta
+			keyBytes[p.sidx] += keyDelta
+			valBytes[p.sidx] += valDelta
 			widenExpiry(s, p.next.Exp)
 			ents[p.sidx] = upsert(ents[p.sidx], ent{key: p.key, rec: p.next, h: p.h})
 		case engine.ActionDelete:
@@ -685,7 +726,8 @@ func (t *Table) applyBatchLocked(plan []planned, views map[int]*view, results []
 				continue
 			}
 			counts[p.sidx]--
-			bytes[p.sidx] -= int64(len(p.key) + len(p.prev.Val))
+			keyBytes[p.sidx] -= int64(len(p.key))
+			valBytes[p.sidx] -= int64(len(p.prev.Val))
 			ents[p.sidx] = upsert(ents[p.sidx], ent{key: p.key, h: p.h, tomb: true})
 		case engine.ActionNone:
 		}
@@ -693,8 +735,16 @@ func (t *Table) applyBatchLocked(plan []planned, views map[int]*view, results []
 
 	for idx, list := range ents {
 		s := &t.shards[idx]
-		s.bytes.Add(bytes[idx])
+		s.keyBytes.Add(keyBytes[idx])
+		s.valBytes.Add(valBytes[idx])
 		t.appendManyLocked(s, views[idx], list, counts[idx])
+	}
+
+	// After the layers are published and before any lock is released. A key
+	// changed by a batch is a key changed, so a subscriber has to see it in the
+	// same order as a single write of that key; see [engine.ChangeHook].
+	for i := range plan {
+		t.publishChangeLocked(plan[i].key, results[i])
 	}
 }
 
@@ -764,13 +814,17 @@ func (t *Table) Len() int64 {
 	return n
 }
 
-// Bytes returns the size of the keys and values held.
-func (t *Table) Bytes() int64 {
-	var n int64
+// Bytes returns the bytes of keys and of values held, counted apart.
+//
+// The counters are loaded one after another with no lock, so the pair
+// describes no single instant of the whole table, which is the looseness
+// [Table.Len] already has.
+func (t *Table) Bytes() (keys, values int64) {
 	for i := range t.shards {
-		n += t.shards[i].bytes.Load()
+		keys += t.shards[i].keyBytes.Load()
+		values += t.shards[i].valBytes.Load()
 	}
-	return n
+	return keys, values
 }
 
 // Clear removes every entry.
@@ -778,7 +832,8 @@ func (t *Table) Clear() {
 	for i := range t.shards {
 		s := &t.shards[i]
 		s.mu.Lock()
-		s.bytes.Store(0)
+		s.keyBytes.Store(0)
+		s.valBytes.Store(0)
 		s.minExp.Store(0)
 		s.pending.Store(0)
 		s.structural.Add(1)
@@ -789,6 +844,19 @@ func (t *Table) Clear() {
 
 // Shards returns the number of partitions.
 func (t *Table) Shards() int { return len(t.shards) }
+
+// Fence waits for the writes already inside this table to finish publishing.
+//
+// One pass over the shard locks, which is what this table's sections are: a
+// write takes its shard's lock before it calls the caller's function and has
+// published its entry before it lets the lock go, so a shard whose lock has
+// been taken once since the caller barred new writes holds nothing a walk
+// would miss. Nothing is held when this returns; see [engine.Engine.Fence].
+func (t *Table) Fence() {
+	for i := range t.shards {
+		engine.Fence(&t.shards[i].mu)
+	}
+}
 
 // SweepShard reclaims expired entries from one shard.
 //
@@ -813,9 +881,9 @@ func (t *Table) SweepShard(idx int, now int64, budget int, onExpire func(string,
 	base := v.collapse()
 
 	var (
-		reclaimed int
-		next      int64
-		freed     int64
+		reclaimed        int
+		next             int64
+		keyGone, valGone int64
 	)
 	for k, r := range base {
 		if r.Exp == 0 {
@@ -827,7 +895,8 @@ func (t *Table) SweepShard(idx int, now int64, budget int, onExpire func(string,
 					onExpire(k, r)
 				}
 				delete(base, k)
-				freed += int64(len(k) + len(r.Val))
+				keyGone += int64(len(k))
+				valGone += int64(len(r.Val))
 				reclaimed++
 				continue
 			}
@@ -850,7 +919,8 @@ func (t *Table) SweepShard(idx int, now int64, budget int, onExpire func(string,
 		return 0, next
 	}
 
-	s.bytes.Add(-freed)
+	s.keyBytes.Add(-keyGone)
+	s.valBytes.Add(-valGone)
 	s.pending.Store(0)
 	if v.top != nil {
 		s.collapses.Add(1)
@@ -858,6 +928,78 @@ func (t *Table) SweepShard(idx int, now int64, budget int, onExpire func(string,
 	s.structural.Add(1)
 	s.publishLocked(&view{base: base, count: int64(len(base))})
 	return reclaimed, next
+}
+
+// ExpireKeys removes the named entries whose deadline has really passed.
+//
+// One layer of tombstones for the batch rather than one per key, which is why
+// the shard is named rather than worked out per key: a layer is a publication
+// and a link in the chain every later read walks, so a pass that published per
+// reclaimed key would lengthen that chain by the number of keys it reclaimed.
+//
+// What it frees is what a delete frees on this table, which is the accounting
+// and not yet the memory: the record stays underneath the tombstone until the
+// chain collapses, exactly as [Table.Update] describes for an ordinary
+// deletion. [Table.SweepShard] collapses and so frees at once, and that
+// difference is a property of this table rather than of the strategy driving
+// it.
+//
+// The shard's earliest pending expiry is deliberately left alone; see
+// [engine.Engine.ExpireKeys] for why an early hint is the safe direction.
+func (t *Table) ExpireKeys(shard int, now int64, keys []string, onExpire func(string, engine.Record)) int {
+	s := &t.shards[shard]
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	v := s.head.Load()
+	type victim struct {
+		key string
+		h   uint64
+		rec engine.Record
+	}
+	var victims []victim
+	for _, k := range keys {
+		h := t.hasher.String(k)
+		r, ok := v.find(h, k)
+		if !ok || !r.Expired(now) {
+			continue
+		}
+		victims = append(victims, victim{key: k, h: h, rec: r})
+	}
+	if len(victims) == 0 {
+		return 0
+	}
+
+	ents := make([]ent, 0, len(victims))
+	var keyGone, valGone int64
+	for _, vic := range victims {
+		if onExpire != nil {
+			onExpire(vic.key, vic.rec)
+		}
+		keyGone += int64(len(vic.key))
+		valGone += int64(len(vic.rec.Val))
+		ents = append(ents, ent{key: vic.key, h: vic.h, tomb: true})
+	}
+	s.keyBytes.Add(-keyGone)
+	s.valBytes.Add(-valGone)
+	t.appendManyLocked(s, v, ents, -int64(len(ents)))
+	return len(victims)
+}
+
+// SetChangeHook installs the front end's publication hook.
+func (t *Table) SetChangeHook(fn engine.ChangeHook) { t.onChange = fn }
+
+// publishChangeLocked hands the front end a change this table has just applied,
+// while the section that applied it is still held.
+//
+// An update that decided nothing changed nothing, so it is not a change and is
+// not published: a subscriber told about a compare-and-swap that did not swap
+// would record a write that never happened.
+func (t *Table) publishChangeLocked(key string, res engine.Result) {
+	if t.onChange != nil && res.Action != engine.ActionNone {
+		t.onChange(key, res)
+	}
 }
 
 // Traits describes this table.

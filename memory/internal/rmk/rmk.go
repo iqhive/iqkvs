@@ -41,7 +41,8 @@
 //     trades against the other two: it costs the size of the shard's index,
 //     which at three quarters load is eleven bytes an entry against the fifty
 //     a cloned map of the same entries copies, but it is still linear in the
-//     shard.
+//     shard. An ordered table, see below, adds a second copy of four bytes per
+//     live entry to this class and to nothing else.
 //
 // A store whose key set is stable and whose values are rewritten therefore
 // pays a page per write instead of a shard per write. A store that inserts and
@@ -120,7 +121,80 @@
 //
 // Range is consistent within a shard, because a generation is a fixed set of
 // entries, and is not one instant across shards. Keys come back in slot order,
-// which is neither insertion nor bytewise order.
+// which is neither insertion nor bytewise order, unless the table was built
+// ordered.
+//
+// # Ordered walks
+//
+// [Config.Ordered] makes [Table.Range] and a snapshot's walk visit keys in
+// bytewise order and makes Traits.Ordered say so. It is the one option this
+// table takes that changes what it promises rather than what it costs, so what
+// it promises is worth stating exactly.
+//
+// What is ordered is every walk, whole. A shard keeps, in the published
+// generation, the identifier of every entry its index names, sorted by key, and
+// a walk merges the shards' sorted runs, so the order holds across shards, holds
+// for a
+// snapshot, and holds for a walk that runs while another goroutine is writing:
+// a generation is immutable, so the run a walk is merging cannot be reordered
+// underneath it. There is no arrangement of keys, shards or concurrent writes
+// under which this table hands back a key smaller than one it has already
+// handed back.
+//
+// What is not ordered is time. The merge takes one generation per shard, so a
+// key written into a shard it has already taken is absent from the walk,
+// exactly as it is from an unordered walk, and Traits.RangeIsConsistent stays
+// false for an ordered table. Ordering and consistency are separate promises
+// and this option makes only the first. A walk that must be both is a
+// [Table.Snapshot], which is one instant and is ordered too.
+//
+// What it costs is the write, and only the write that changes the set of keys.
+// An insert finds the key's place with a binary search over the sorted run and
+// splices it in, which is a copy of four bytes per entry the index names beside
+// the index copy that class of write already pays; a delete and a sweep filter
+// the run, which is the same copy. A payload write and a metadata write pay
+// nothing at all, because neither changes which key names which payload. A read
+// pays nothing: the sorted run is read, never built. The B-RM suites measure the
+// size of the write cost.
+//
+// Per entry the index names, and not per entry a walk offers, because those are
+// two different numbers on a table that expires anything. An entry whose expiry
+// has passed is absent to every operation from that instant, but it holds its
+// slot until a sweep reaches it, and while it does it holds four bytes of the
+// run and is copied by every structural write. The run takes the index's view
+// deliberately: it has to name exactly what the index names, because a delete
+// addresses it by the identifier the index gave the entry and a compaction of an
+// ordered shard copies the shard by walking the run, and a run that had quietly
+// dropped what a walk cannot see would fail the first and lose entries in the
+// second. So the number to size a write or a shard's memory against is what the
+// shard holds. TestTheOrderedRunHoldsWhatTheIndexNamesAndNotWhatAWalkSees holds
+// both sides of that.
+//
+// A table built without the option is the table this package has always been.
+// The sorted run is nil, nothing ever copies it, no walk merges it, and the
+// counters the three write classes report are the same ones they always were.
+//
+// What such a table does still pay is the predicate that skips all of that, and
+// the sites are worth counting rather than waving at, because a previous count
+// of them was wrong in both directions and the count that replaced it left a
+// whole method out. There are thirteen. A site is an if that skips the work, so
+// the two places the flag is merely copied, into a trait and into a snapshot,
+// are not among them. There is one on each of the two structural write paths,
+// [Table.set] and [Table.remove]; three in [Table.compact], which are the run's
+// allocation, the choice of which order to copy in, and the append inside the
+// per-entry copy; three in [Table.SweepShard] and three more in
+// [Table.ExpireKeys], which in each case are the drop set's allocation, the
+// insertion into it inside the loop over the entries being reclaimed, and the
+// one rebuild afterwards; and one on each of the two walks, [Table.Range] and
+// the snapshot's. Three of the thirteen are reached per entry rather than once
+// per call, and they are the three named above as being inside a loop. Eight of
+// them test the flag itself, seven on the table and one on the snapshot's copy
+// of it, and it is fixed for the life of the table; the other five test a local
+// that same flag decided, which is the one answer one indirection later.
+// TestTheDocumentedPredicateSitesAreTheOnesInTheSource counts them from the
+// source, because a count nothing checks is a count that drifts. It counts every
+// file this package ships and not only the one this comment is in, because the
+// sentence is about what the table pays and the table is the package.
 //
 // A value is limited to what an [arena.Ref] can name, sixteen megabytes, and a
 // shard's arena to a terabyte. A shard holds at most [maxShardEntries].
@@ -190,6 +264,18 @@ type Config struct {
 	// default, because an engine constructor that cannot fail is worth more
 	// than a rejected dial.
 	PageSize int
+	// Ordered makes [Table.Range] and a snapshot's walk visit keys in bytewise
+	// order, and makes [Table.Traits] report Ordered.
+	//
+	// It is asked for rather than always on because it is paid for by the
+	// writes, not by the scans: a structural write also splices the new key
+	// into the shard's ordered identifiers, which is a second copy the size of
+	// what the shard's index names, the entries whose expiry has passed and
+	// which no sweep has reached yet included, beside the index copy it already
+	// pays. The two cheap write classes pay nothing, because neither changes
+	// the set of keys or which payload holds one. A table built without it is
+	// the table this package has always been, down to the counters.
+	Ordered bool
 }
 
 // generation is one published state of a shard: the three structures and the
@@ -205,12 +291,36 @@ type generation struct {
 	vec *pages.Vector
 	// arn holds the key and value bytes the payloads name.
 	arn *arena.Arena
+	// ord holds the identifier of every entry the index names, in bytewise
+	// order of the keys, and is nil unless the table was built ordered.
+	//
+	// It is four bytes an entry and it holds no pointer, so an ordered table
+	// costs the collector exactly what an unordered one costs it. It is
+	// rebuilt, never written, once published, for the same reason the index
+	// is: a reader holding an older generation keeps walking exactly what it
+	// was walking.
+	//
+	// Every entry means every entry, so its length is the shard's entries and
+	// never the entries a walk would offer. An entry whose expiry has passed
+	// and which no sweep has reached is in here, because it is still in the
+	// index, and a run that took the walk's view instead would be a run that
+	// [generation.withoutOrd] could not find a deleted key in and that
+	// [Table.compact] would lose entries through. The walk's view is applied
+	// where it belongs, in [ordCursor.advance], which skips such an entry
+	// because it is absent to every operation.
+	ord []uint32
 
 	// entries is the number of keys, expired ones included, because a key that
 	// has expired still occupies a slot until it is swept.
 	entries int64
-	// bytes is the size of the live keys and values.
-	bytes int64
+	// liveKeyBytes and liveValBytes are the sizes of the live keys and of the
+	// live values, counted apart because the front end reports them as two
+	// numbers; see [engine.Engine.Bytes]. Their sum is what the arena holds
+	// that is still named, which is what compaction weighs its waste against.
+	// The names carry the word live because [generation.keyBytes] is a
+	// different thing entirely: one entry's key, read out of the arena.
+	liveKeyBytes int64
+	liveValBytes int64
 	// dead is the arena bytes no live entry names any more.
 	dead int64
 	// orphans is the payload slots no live entry uses any more.
@@ -278,9 +388,20 @@ type shard struct {
 
 // Table is an RM-K table.
 type Table struct {
-	shards   []shard
-	hasher   ihash.Hasher
+	shards []shard
+	hasher ihash.Hasher
+
+	// onChange is the front end's publication hook. It is called from inside
+	// the section a change is applied in, because the order a subscriber needs
+	// only exists in there; see [engine.ChangeHook]. Nil when nothing is
+	// subscribed to the table, which is a plain field rather than an atomic
+	// because it is installed before the table is shared.
+	onChange engine.ChangeHook
 	pageSize int
+	// ordered is [Config.Ordered], read on every write that changes the set of
+	// keys and on every walk. It is a plain field because it is fixed before
+	// the table is shared.
+	ordered bool
 }
 
 // New returns an RM-K table.
@@ -294,7 +415,12 @@ func New(cfg Config) *Table {
 		h = ihash.NewMaphash()
 	}
 
-	t := &Table{shards: make([]shard, shards), hasher: h, pageSize: pageSizeFor(cfg.PageSize)}
+	t := &Table{
+		shards:   make([]shard, shards),
+		hasher:   h,
+		pageSize: pageSizeFor(cfg.PageSize),
+		ordered:  cfg.Ordered,
+	}
 	// A hint is a hint. Sizing the arena straight from it makes a large one a
 	// crash: at eight bytes an entry a hint of a billion asks for eight
 	// gigabytes before a key is written, past about two to the forty-fifth the
@@ -546,11 +672,11 @@ func (t *Table) updateLocked(s *shard, h uint64, key string, now int64, fn engin
 		cur, found = g.record(st.e)
 	}
 
-	next, action, err := fn(cur, found)
+	next, action, err := fn(cur, found, st.found)
 	if err != nil {
 		return engine.Result{}, err
 	}
-	res := engine.Result{Action: action, Prev: cur, PrevFound: found}
+	res := engine.Result{Action: action, Prev: cur, PrevFound: found, PrevPresent: st.found}
 	if action == engine.ActionNone {
 		return res, nil
 	}
@@ -566,10 +692,18 @@ func (t *Table) updateLocked(s *shard, h uint64, key string, now int64, fn engin
 		return engine.Result{}, err
 	}
 	if ng == g {
+		// A delete of a key that was not there derives no new generation. It
+		// is still published to a subscriber, because that is what every table
+		// here reports and what the front end has always turned into an event.
+		t.publishChangeLocked(key, res)
 		return res, nil
 	}
 	res.Next = stored
 	t.publish(s, ng)
+	// Published before the shard is released, so that this change and every
+	// other change to this key reach a subscriber in the order the shard
+	// applied them; see [engine.ChangeHook].
+	t.publishChangeLocked(key, res)
 	return res, nil
 }
 
@@ -646,9 +780,21 @@ func (t *Table) set(s *shard, g *generation, h uint64, key string, st site, next
 			x = x.clone()
 		}
 		x.place(h, sid)
+		if t.ordered {
+			// The key's place among the shard's keys is decided here, on the
+			// write that changes the set of keys, so that no walk has to
+			// decide it. This is the cost of the option, and it is paid only
+			// by this class of write.
+			ord, err := g.insertOrd(key, sid)
+			if err != nil {
+				return nil, engine.Record{}, err
+			}
+			ng.ord = ord
+		}
 		ng.idx, ng.vec = x, vec
 		ng.entries = g.entries + 1
-		ng.bytes = g.bytes + int64(len(key)) + int64(len(next.Val))
+		ng.liveKeyBytes = g.liveKeyBytes + int64(len(key))
+		ng.liveValBytes = g.liveValBytes + int64(len(next.Val))
 		s.structural.Add(1)
 
 	case classPayload, classMetadata:
@@ -658,7 +804,10 @@ func (t *Table) set(s *shard, g *generation, h uint64, key string, st site, next
 		}
 		ng.vec = vec
 		old := int64(st.e.KeyLen) + int64(st.e.ValLen)
-		ng.bytes = g.bytes - old + int64(len(key)) + int64(len(next.Val))
+		// The key is the same key, so its bytes do not move: the entry names
+		// the pair with one offset, so the old key's bytes become waste and
+		// the new copy of them replaces the count that was already there.
+		ng.liveValBytes = g.liveValBytes - int64(st.e.ValLen) + int64(len(next.Val))
 		if class == classPayload {
 			// The pair the entry named is now waste. The key is wasted along
 			// with the value because the entry names both with one offset,
@@ -689,10 +838,18 @@ func (t *Table) remove(s *shard, g *generation, st site) (*generation, engine.Re
 	x := g.idx.clone()
 	x.remove(st.pos)
 	ng.idx = x
+	if t.ordered {
+		ord, err := g.withoutOrd(uint32(st.id))
+		if err != nil {
+			return nil, engine.Record{}, err
+		}
+		ng.ord = ord
+	}
 
 	old := int64(st.e.KeyLen) + int64(st.e.ValLen)
 	ng.entries = g.entries - 1
-	ng.bytes = g.bytes - old
+	ng.liveKeyBytes = g.liveKeyBytes - int64(st.e.KeyLen)
+	ng.liveValBytes = g.liveValBytes - int64(st.e.ValLen)
 	ng.dead = g.dead + old
 	ng.orphans = g.orphans + 1
 	s.structural.Add(1)
@@ -790,7 +947,7 @@ func (t *Table) publish(s *shard, g *generation) {
 // accumulate when keys are deleted, and a store deleting keys whose values are
 // empty would otherwise grow its vector for ever without wasting a byte.
 func (g *generation) needsCompaction() bool {
-	if g.dead > compactFloorBytes && g.dead > g.bytes {
+	if g.dead > compactFloorBytes && g.dead > g.liveKeyBytes+g.liveValBytes {
 		return true
 	}
 	return g.orphans > compactFloorEntries && g.orphans > g.entries
@@ -805,48 +962,76 @@ func (g *generation) needsCompaction() bool {
 // where identifiers are renumbered, which is why an index and a vector from
 // different generations must never be used together.
 func (t *Table) compact(s *shard, g *generation) (*generation, bool) {
-	buf := make([]byte, 1, int(g.bytes)+1)
+	buf := make([]byte, 1, int(g.liveKeyBytes+g.liveValBytes)+1)
 	vec := newVector(t.pageSize)
 	x := newIndex(int(g.entries))
+	var ord []uint32
+	if t.ordered {
+		ord = make([]uint32, 0, len(g.ord))
+	}
 
-	for _, sl := range g.idx.slots {
-		if sl.id == idEmpty || sl.id == idDead {
-			continue
-		}
-		e, ok := g.vec.Get(pages.ID(sl.id))
+	// copy moves one entry into the structures being built, reporting whether
+	// it could.
+	copyEntry := func(id uint32) bool {
+		e, ok := g.vec.Get(pages.ID(id))
 		if !ok {
-			return nil, false
+			return false
 		}
 		key, ok := g.keyBytes(e)
 		if !ok {
-			return nil, false
+			return false
 		}
 		_, vr, ok := g.refs(e)
 		if !ok {
-			return nil, false
+			return false
 		}
 		val, err := g.arn.Bytes(vr)
 		if err != nil {
-			return nil, false
+			return false
 		}
 
 		off := uint64(len(buf))
 		if _, err := arena.NewRef(off+uint64(len(key)), len(val)); err != nil {
-			return nil, false
+			return false
 		}
 		buf = append(buf, key...)
 		buf = append(buf, val...)
 
-		next, id, err := vec.Append(pages.Entry{Off: off, Ver: e.Ver, Exp: e.Exp, KeyLen: e.KeyLen, ValLen: e.ValLen})
+		next, newID, err := vec.Append(pages.Entry{Off: off, Ver: e.Ver, Exp: e.Exp, KeyLen: e.KeyLen, ValLen: e.ValLen})
 		if err != nil {
-			return nil, false
+			return false
 		}
-		sid, ok := idFor(id)
+		sid, ok := idFor(newID)
 		if !ok {
-			return nil, false
+			return false
 		}
 		vec = next
 		x.place(t.hasher.Bytes(key), sid)
+		if ord != nil {
+			ord = append(ord, sid)
+		}
+		return true
+	}
+
+	if t.ordered {
+		// In key order, which renumbers the identifiers into key order too and
+		// lays the arena out that way, so an ordered walk of a compacted shard
+		// reads the arena forwards. Rebuilding the order is free here because
+		// the run being copied is already sorted.
+		for _, id := range g.ord {
+			if !copyEntry(id) {
+				return nil, false
+			}
+		}
+	} else {
+		for _, sl := range g.idx.slots {
+			if sl.id == idEmpty || sl.id == idDead {
+				continue
+			}
+			if !copyEntry(sl.id) {
+				return nil, false
+			}
+		}
 	}
 
 	arn, err := arena.New(slices.Clip(buf))
@@ -857,17 +1042,20 @@ func (t *Table) compact(s *shard, g *generation) (*generation, bool) {
 	// shard has published is a prefix of the old array and a reader may still
 	// be reading one.
 	s.buf = buf
-	return &generation{idx: x, vec: vec, arn: arn, entries: g.entries, bytes: g.bytes, rev: g.rev}, true
+	return &generation{
+		idx: x, vec: vec, arn: arn, ord: ord,
+		entries: g.entries, liveKeyBytes: g.liveKeyBytes, liveValBytes: g.liveValBytes, rev: g.rev,
+	}, true
 }
 
 // UpdateMany applies fn to several keys.
-func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, engine.Record, bool) (engine.Record, engine.Action, error), atomicBatch bool) ([]engine.Result, error) {
+func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn engine.BatchFunc, atomicBatch bool) ([]engine.Result, error) {
 	results := make([]engine.Result, len(keys))
 
 	if !atomicBatch {
 		for i, k := range keys {
-			r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
-				return fn(i, cur, found)
+			r, err := t.Update(hs[i], k, now, func(cur engine.Record, found, present bool) (engine.Record, engine.Action, error) {
+				return fn(i, cur, found, present)
 			})
 			if err != nil {
 				return results, err
@@ -902,13 +1090,16 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	}()
 
 	type planned struct {
-		key    string
-		h      uint64
-		s      *shard
-		cur    engine.Record
-		found  bool
-		next   engine.Record
-		action engine.Action
+		key   string
+		h     uint64
+		s     *shard
+		cur   engine.Record
+		found bool
+		// present is what is physically in the slot, which differs from found
+		// on an entry whose deadline has passed and which no sweep has reached.
+		present bool
+		next    engine.Record
+		action  engine.Action
 	}
 	plan := make([]planned, len(keys))
 
@@ -921,34 +1112,40 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 			cur   engine.Record
 			found bool
 		)
+		present := st.found
 		if st.found && !expired(st.e, now) {
 			cur, found = g.record(st.e)
 		}
 		// A later key in the batch must see what an earlier one did, or a batch
-		// touching the same key twice behaves differently from two writes.
+		// touching the same key twice behaves differently from two writes. The
+		// physical view is replayed with it, so the second write of one key
+		// reports the slot the first one filled.
 		for j := range i {
 			if plan[j].key != k {
 				continue
 			}
 			switch plan[j].action {
 			case engine.ActionSet:
-				cur, found = plan[j].next, true
+				cur, found, present = plan[j].next, true, true
 			case engine.ActionDelete:
-				cur, found = engine.Record{}, false
+				cur, found, present = engine.Record{}, false, false
 			case engine.ActionNone:
 			}
 		}
 
-		next, action, err := fn(i, cur, found)
+		next, action, err := fn(i, cur, found, present)
 		if err != nil {
 			return results, err
 		}
-		plan[i] = planned{key: k, h: hs[i], s: s, cur: cur, found: found, next: next, action: action}
+		plan[i] = planned{key: k, h: hs[i], s: s, cur: cur, found: found, present: present, next: next, action: action}
 	}
 
 	// One generation per touched shard, advanced key by key and published
-	// once, so a batch is one publication per shard however many keys it
-	// touches.
+	// once, so an atomic batch is one publication per shard however many keys
+	// it touches. A plain batch is not: it returned above, through
+	// [Table.Update] once per key, so it publishes once per key and costs
+	// exactly what those keys cost written one at a time. The two are one call
+	// with a flag, so it is worth saying which of them this is.
 	working := make(map[*shard]*generation, len(order))
 	marks := make(map[*shard]int, len(order))
 	for _, p := range plan {
@@ -959,7 +1156,7 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	}
 
 	for i, p := range plan {
-		results[i] = engine.Result{Action: p.action, Prev: p.cur, PrevFound: p.found}
+		results[i] = engine.Result{Action: p.action, Prev: p.cur, PrevFound: p.found, PrevPresent: p.present}
 		if p.action == engine.ActionNone {
 			continue
 		}
@@ -983,6 +1180,13 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 		}
 		t.publish(s, g)
 	}
+
+	// After the generations are published and before any lock is released. A
+	// key changed by a batch is a key changed, so a subscriber has to see it in
+	// the same order as a single write of that key; see [engine.ChangeHook].
+	for i, p := range plan {
+		t.publishChangeLocked(p.key, results[i])
+	}
 	return results, nil
 }
 
@@ -1003,11 +1207,26 @@ func (t *Table) lockOrder(hs []uint64) []int {
 }
 
 // Range visits every live entry.
+//
+// The order is bytewise across the whole table when the table was built
+// ordered, and slot order within a shard otherwise. Either way one generation
+// is taken per shard, and a generation is a fixed set of entries, so a walk
+// sees a snapshot of each shard even while it is being written and is not one
+// instant across shards. Ordering is the promise this option makes; the walk
+// being one instant is a different promise and is not made.
 func (t *Table) Range(now int64, fn func(string, engine.Record) bool) {
+	if t.ordered {
+		// Every generation is taken before the merge begins, because the merge
+		// needs all of them at once. It is the same one load per shard a
+		// snapshot takes.
+		gens := make([]*generation, len(t.shards))
+		for i := range t.shards {
+			gens[i] = t.shards[i].gen.Load()
+		}
+		mergeOrdered(gens, now, fn)
+		return
+	}
 	for i := range t.shards {
-		// One generation per shard, and a generation is a fixed set of
-		// entries, so this walks a snapshot of the shard even while it is
-		// being written. It is not one instant across shards.
 		if !t.shards[i].gen.Load().rangeLive(now, fn) {
 			return
 		}
@@ -1018,7 +1237,8 @@ func (t *Table) Range(now int64, fn func(string, engine.Record) bool) {
 // finished.
 //
 // The order is slot order, which is neither insertion nor bytewise order, and
-// it changes when the index is rebuilt.
+// it changes when the index is rebuilt. An ordered table walks
+// [mergeOrdered] instead and never reaches here.
 func (g *generation) rangeLive(now int64, fn func(string, engine.Record) bool) bool {
 	for _, sl := range g.idx.slots {
 		if sl.id == idEmpty || sl.id == idDead {
@@ -1052,13 +1272,18 @@ func (t *Table) Len() int64 {
 	return n
 }
 
-// Bytes returns the size of the keys and values held.
-func (t *Table) Bytes() int64 {
-	var n int64
+// Bytes returns the bytes of keys and of values held, counted apart.
+//
+// Each shard's pair comes from one published generation, so the two halves of
+// a shard's answer belong to the same instant of that shard. Across shards they
+// do not, for the reason [Table.Len] gives.
+func (t *Table) Bytes() (keys, values int64) {
 	for i := range t.shards {
-		n += t.shards[i].gen.Load().bytes
+		g := t.shards[i].gen.Load()
+		keys += g.liveKeyBytes
+		values += g.liveValBytes
 	}
-	return n
+	return keys, values
 }
 
 // Clear removes every entry.
@@ -1077,6 +1302,19 @@ func (t *Table) Clear() {
 // Shards returns the number of partitions.
 func (t *Table) Shards() int { return len(t.shards) }
 
+// Fence waits for the writes already inside this table to finish publishing.
+//
+// One pass over the shard locks, which is what this table's sections are: a
+// write takes its shard's lock before it calls the caller's function and has
+// published its entry before it lets the lock go, so a shard whose lock has
+// been taken once since the caller barred new writes holds nothing a walk
+// would miss. Nothing is held when this returns; see [engine.Engine.Fence].
+func (t *Table) Fence() {
+	for i := range t.shards {
+		engine.Fence(&t.shards[i].mu)
+	}
+}
+
 // SweepShard reclaims expired entries from one shard.
 func (t *Table) SweepShard(idx int, now int64, budget int, onExpire func(string, engine.Record)) (int, int64) {
 	s := &t.shards[idx]
@@ -1092,9 +1330,9 @@ func (t *Table) SweepShard(idx int, now int64, budget int, onExpire func(string,
 
 	g := s.gen.Load()
 	var (
-		due   []int
-		freed int64
-		next  int64
+		due              []int
+		keyGone, valGone int64
+		next             int64
 	)
 	for i, sl := range g.idx.slots {
 		if sl.id == idEmpty || sl.id == idDead {
@@ -1106,7 +1344,8 @@ func (t *Table) SweepShard(idx int, now int64, budget int, onExpire func(string,
 		}
 		if expired(e, now) && len(due) < budget {
 			due = append(due, i)
-			freed += int64(e.KeyLen) + int64(e.ValLen)
+			keyGone += int64(e.KeyLen)
+			valGone += int64(e.ValLen)
 			continue
 		}
 		// Everything still pending, and everything the budget did not reach,
@@ -1121,9 +1360,14 @@ func (t *Table) SweepShard(idx int, now int64, budget int, onExpire func(string,
 		return 0, next
 	}
 
-	// One rebuild of the index for the whole sweep, rather than one per entry.
+	// One rebuild of the index for the whole sweep, rather than one per entry,
+	// and one rebuild of the order beside it.
 	ng := *g
 	x := g.idx.clone()
+	var dropped map[uint32]struct{}
+	if t.ordered {
+		dropped = make(map[uint32]struct{}, len(due))
+	}
 	for _, pos := range due {
 		if onExpire != nil {
 			if e, ok := g.vec.Get(pages.ID(x.slots[pos].id)); ok {
@@ -1134,12 +1378,19 @@ func (t *Table) SweepShard(idx int, now int64, budget int, onExpire func(string,
 				}
 			}
 		}
+		if dropped != nil {
+			dropped[x.slots[pos].id] = struct{}{}
+		}
 		x.remove(pos)
 	}
 	ng.idx = x
+	if dropped != nil {
+		ng.ord = g.withoutOrdSet(dropped)
+	}
 	ng.entries = g.entries - int64(len(due))
-	ng.bytes = g.bytes - freed
-	ng.dead = g.dead + freed
+	ng.liveKeyBytes = g.liveKeyBytes - keyGone
+	ng.liveValBytes = g.liveValBytes - valGone
+	ng.dead = g.dead + keyGone + valGone
 	ng.orphans = g.orphans + int64(len(due))
 	s.structural.Add(1)
 	t.publish(s, &ng)
@@ -1147,12 +1398,99 @@ func (t *Table) SweepShard(idx int, now int64, budget int, onExpire func(string,
 	return len(due), next
 }
 
+// ExpireKeys removes the named entries whose deadline has really passed.
+//
+// One rebuild of the index for the batch rather than one per key, which is why
+// the shard is named rather than worked out per key: the index is immutable, so
+// every publication clones it, and a pass that published per reclaimed key
+// would pay that clone per key.
+//
+// The shard's earliest pending expiry is deliberately left alone; see
+// [engine.Engine.ExpireKeys] for why an early hint is the safe direction.
+func (t *Table) ExpireKeys(shard int, now int64, keys []string, onExpire func(string, engine.Record)) int {
+	s := &t.shards[shard]
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	g := s.gen.Load()
+	var (
+		due              []site
+		keyGone, valGone int64
+	)
+	for _, k := range keys {
+		st := g.find(t.hasher.String(k), k)
+		if !st.found || st.e.Exp == 0 || !expired(st.e, now) {
+			continue
+		}
+		due = append(due, st)
+		keyGone += int64(st.e.KeyLen)
+		valGone += int64(st.e.ValLen)
+	}
+	if len(due) == 0 {
+		return 0
+	}
+
+	ng := *g
+	x := g.idx.clone()
+	var dropped map[uint32]struct{}
+	if t.ordered {
+		dropped = make(map[uint32]struct{}, len(due))
+	}
+	for _, st := range due {
+		if onExpire != nil {
+			if key, ok := g.keyString(st.e); ok {
+				if r, ok := g.record(st.e); ok {
+					onExpire(key, r)
+				}
+			}
+		}
+		if dropped != nil {
+			dropped[x.slots[st.pos].id] = struct{}{}
+		}
+		x.remove(st.pos)
+	}
+	ng.idx = x
+	if dropped != nil {
+		ng.ord = g.withoutOrdSet(dropped)
+	}
+	ng.entries = g.entries - int64(len(due))
+	ng.liveKeyBytes = g.liveKeyBytes - keyGone
+	ng.liveValBytes = g.liveValBytes - valGone
+	ng.dead = g.dead + keyGone + valGone
+	ng.orphans = g.orphans + int64(len(due))
+	s.structural.Add(1)
+	t.publish(s, &ng)
+	return len(due)
+}
+
+// SetChangeHook installs the front end's publication hook.
+func (t *Table) SetChangeHook(fn engine.ChangeHook) { t.onChange = fn }
+
+// publishChangeLocked hands the front end a change this table has just applied,
+// while the section that applied it is still held.
+//
+// An update that decided nothing changed nothing, so it is not a change and is
+// not published: a subscriber told about a compare-and-swap that did not swap
+// would record a write that never happened.
+func (t *Table) publishChangeLocked(key string, res engine.Result) {
+	if t.onChange != nil && res.Action != engine.ActionNone {
+		t.onChange(key, res)
+	}
+}
+
 // Traits describes this table.
 func (t *Table) Traits() engine.Traits {
 	return engine.Traits{
 		Name: "immutable index over paged payloads in an arena",
-		// Slot order is not key order, and the index is rebuilt around a hash.
-		Ordered: false,
+		// Slot order is not key order, and the index is rebuilt around a hash,
+		// so this is true only when the table was asked to keep a second,
+		// ordered view of its identifiers and pays for it on every write that
+		// changes the set of keys. When it is true it is true of every walk:
+		// [Table.Range] and a snapshot's walk both merge the shards' sorted
+		// runs, so the order holds across shards and holds while a write is in
+		// flight.
+		Ordered: t.ordered,
 		// The three structures are one immutable generation behind one
 		// pointer, so a snapshot is one load per shard.
 		Snapshot: true,
@@ -1229,13 +1567,16 @@ func (t *Table) Snapshot() engine.Snapshot {
 	for i := range t.shards {
 		published[i] = t.shards[i].gen.Load()
 	}
-	return &snapshot{gens: published, shards: len(t.shards)}
+	return &snapshot{gens: published, shards: len(t.shards), ordered: t.ordered}
 }
 
 // snapshot is a fixed set of generations, one per shard.
 type snapshot struct {
 	gens   []*generation
 	shards int
+	// ordered is the table's [Config.Ordered], carried in so that a snapshot
+	// walks in the order the traits the caller read promised.
+	ordered bool
 }
 
 // Get returns the record for a key as of the snapshot.
@@ -1251,8 +1592,17 @@ func (s *snapshot) Get(h uint64, key string, now int64) (engine.Record, bool) {
 	return g.record(st.e)
 }
 
-// Range visits every live entry as of the snapshot.
+// Range visits every live entry as of the snapshot, in bytewise key order when
+// the table is ordered.
+//
+// This walk really is one instant, because the generations were all taken
+// before the snapshot was returned. That is a property of the snapshot and not
+// of the ordering.
 func (s *snapshot) Range(now int64, fn func(string, engine.Record) bool) {
+	if s.ordered {
+		mergeOrdered(s.gens, now, fn)
+		return
+	}
 	for _, g := range s.gens {
 		if !g.rangeLive(now, fn) {
 			return

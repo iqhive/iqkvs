@@ -385,7 +385,7 @@ func (s *store) replaceWithImage(entries []imageEntry, index map[string]struct{}
 			hashes[i] = s.table.Hash(k)
 		}
 		_, err := s.table.UpdateMany(hashes, keys, s.nowIfNeeded(),
-			func(i int, _ engine.Record, _ bool) (engine.Record, engine.Action, error) {
+			func(i int, _ engine.Record, _, _ bool) (engine.Record, engine.Action, error) {
 				if i < removals {
 					return engine.Record{}, engine.ActionDelete, nil
 				}

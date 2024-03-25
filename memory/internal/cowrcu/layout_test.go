@@ -17,11 +17,20 @@ func ShardTypeForTest() reflect.Type { return reflect.TypeFor[shard]() }
 // numbers, because a field added to the writer's block would silently push it
 // into the line the readers are loading and the cost would show up as an
 // unexplained regression in the bake-off rather than as a failing test.
+//
+// The shard is four lines rather than three because the byte total became two,
+// bytes of keys and bytes of values, which is what the front end reports; see
+// [engine.Engine.Bytes]. The eight words the writer's line holds were already
+// spoken for, so the fourth line carries the one field an ordinary write never
+// touches, the count of generations this shard has allocated, and the write
+// still invalidates one line. The alternative was a ninth word in the writer's
+// line, which would have cost every write a second invalidation to record a
+// number that moves three times in a shard's life.
 func TestShardLayout(t *testing.T) {
 	const cacheLine = 64
 
 	typ := reflect.TypeFor[shard]()
-	if got, want := typ.Size(), uintptr(192); got != want {
+	if got, want := typ.Size(), uintptr(256); got != want {
 		t.Errorf("a shard is %d bytes, want %d; the padding no longer matches the fields", got, want)
 	}
 	if typ.Size()%cacheLine != 0 {
@@ -43,13 +52,21 @@ func TestShardLayout(t *testing.T) {
 		}
 	}
 
-	// The writer's fields have to fit in the one line they were given. A ninth
-	// word would spill into the next line, which costs a second invalidation
-	// per write and, worse, would eventually reach back towards the ring
-	// pointer as the struct grew.
-	writer := typ.Size() - offsets["mu"]
-	if writer != cacheLine {
-		t.Errorf("the writer's block is %d bytes, want %d", writer, cacheLine)
+	// The fields an ordinary write touches have to fit in the one line they
+	// were given. A ninth word among them would spill into the next line, which
+	// costs a second invalidation per write and, worse, would eventually reach
+	// back towards the ring pointer as the struct grew. What is past that line
+	// is the allocation count, which a write does not touch.
+	allocations, ok := typ.FieldByName("allocations")
+	if !ok {
+		t.Fatal("the shard has no field named allocations; update this test with the layout")
+	}
+	if written := allocations.Offset - offsets["mu"]; written != cacheLine {
+		t.Errorf("the fields a write touches occupy %d bytes, want %d", written, cacheLine)
+	}
+	if allocations.Offset%cacheLine != 0 {
+		t.Errorf("allocations is at offset %d, which is in the line a write invalidates",
+			allocations.Offset)
 	}
 }
 

@@ -60,7 +60,7 @@ func TestContentionIsCounted(t *testing.T) {
 
 	go func() {
 		defer close(held)
-		_, err := e.Update(e.Hash("k"), "k", 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+		_, err := e.Update(e.Hash("k"), "k", 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 			close(holding)
 			<-release
 			return engine.Record{Val: "v"}, engine.ActionSet, nil
@@ -102,7 +102,7 @@ func TestContentionIsCounted(t *testing.T) {
 
 func set(t *testing.T, e engine.Engine, key, value string) {
 	t.Helper()
-	_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+	_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{Val: value}, engine.ActionSet, nil
 	})
 	if err != nil {

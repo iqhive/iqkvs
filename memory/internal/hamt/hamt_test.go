@@ -21,7 +21,7 @@ func TestTable(t *testing.T) {
 
 func set(t *testing.T, e engine.Engine, key, value string) {
 	t.Helper()
-	_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+	_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{Val: value}, engine.ActionSet, nil
 	})
 	if err != nil {
@@ -33,14 +33,14 @@ func set(t *testing.T, e engine.Engine, key, value string) {
 // call: they report failure rather than ending the test from the wrong
 // goroutine.
 func write(e engine.Engine, key, value string) bool {
-	_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+	_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{Val: value}, engine.ActionSet, nil
 	})
 	return err == nil
 }
 
 func erase(e engine.Engine, key string) bool {
-	_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+	_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{}, engine.ActionDelete, nil
 	})
 	return err == nil
@@ -49,7 +49,7 @@ func erase(e engine.Engine, key string) bool {
 // setExpiring writes a key that expires at exp, where zero is permanent.
 func setExpiring(t *testing.T, e engine.Engine, key, value string, exp int64) {
 	t.Helper()
-	_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+	_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{Val: value, Exp: exp}, engine.ActionSet, nil
 	})
 	if err != nil {
@@ -59,7 +59,7 @@ func setExpiring(t *testing.T, e engine.Engine, key, value string, exp int64) {
 
 func remove(t *testing.T, e engine.Engine, key string) {
 	t.Helper()
-	_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+	_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{}, engine.ActionDelete, nil
 	})
 	if err != nil {
@@ -297,7 +297,7 @@ func TestAnUnchangedUpdatePublishesNothing(t *testing.T) {
 	e.Stats(before)
 
 	for range 5 {
-		if _, err := e.Update(e.Hash("k"), "k", 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+		if _, err := e.Update(e.Hash("k"), "k", 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 			return engine.Record{}, engine.ActionNone, nil
 		}); err != nil {
 			t.Fatal(err)
@@ -436,7 +436,7 @@ func TestAnAtomicBatchTakesTheLargestChangeItMade(t *testing.T) {
 			for i, k := range tc.keys {
 				hs[i] = e.Hash(k)
 			}
-			if _, err := e.UpdateMany(hs, tc.keys, 0, func(int, engine.Record, bool) (engine.Record, engine.Action, error) {
+			if _, err := e.UpdateMany(hs, tc.keys, 0, func(int, engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 				return engine.Record{Val: "written"}, engine.ActionSet, nil
 			}, true); err != nil {
 				t.Fatalf("applying the batch: %v", err)
@@ -477,7 +477,7 @@ func TestAnAtomicBatchOfOverwritesStaysPayload(t *testing.T) {
 	for i, k := range keys {
 		hs[i] = e.Hash(k)
 	}
-	if _, err := e.UpdateMany(hs, keys, 0, func(int, engine.Record, bool) (engine.Record, engine.Action, error) {
+	if _, err := e.UpdateMany(hs, keys, 0, func(int, engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{Val: "written"}, engine.ActionSet, nil
 	}, true); err != nil {
 		t.Fatalf("applying the batch: %v", err)

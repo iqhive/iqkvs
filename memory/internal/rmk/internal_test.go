@@ -52,7 +52,7 @@ func TestOnlyStructuralWritesRebuildTheIndex(t *testing.T) {
 	}
 
 	// And a delete, which is structural for the same reason.
-	if _, err := tbl.Update(tbl.Hash("key/new"), "key/new", 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+	if _, err := tbl.Update(tbl.Hash("key/new"), "key/new", 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{}, engine.ActionDelete, nil
 	}); err != nil {
 		t.Fatal(err)
@@ -100,7 +100,7 @@ func TestAPublishedGenerationIsNeverWrittenAgain(t *testing.T) {
 
 func put(t *testing.T, tbl *Table, key, value string, exp int64) {
 	t.Helper()
-	if _, err := tbl.Update(tbl.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+	if _, err := tbl.Update(tbl.Hash(key), key, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{Val: value, Exp: exp}, engine.ActionSet, nil
 	}); err != nil {
 		t.Fatalf("writing %q: %v", key, err)
@@ -177,7 +177,7 @@ func TestChurningEmptyValuesReachesTheOrphanTriggerAndNotTheByteOne(t *testing.T
 
 func drop(t *testing.T, tbl *Table, key string) {
 	t.Helper()
-	if _, err := tbl.Update(tbl.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+	if _, err := tbl.Update(tbl.Hash(key), key, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{}, engine.ActionDelete, nil
 	}); err != nil {
 		t.Fatalf("deleting %q: %v", key, err)

@@ -84,7 +84,7 @@ func TestConcurrentBatchesInOppositeOrdersDoNotDeadlock(t *testing.T) {
 			batch := func(keys []string, value string) {
 				hs := []uint64{tbl.Hash(keys[0]), tbl.Hash(keys[1])}
 				_, err := tbl.UpdateMany(hs, keys, 0,
-					func(int, engine.Record, bool) (engine.Record, engine.Action, error) {
+					func(int, engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 						return engine.Record{Val: value}, engine.ActionSet, nil
 					}, true)
 				if err != nil {

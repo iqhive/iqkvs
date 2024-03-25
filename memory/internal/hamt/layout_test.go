@@ -46,9 +46,15 @@ func TestNodeLayout(t *testing.T) {
 			unsafe.Sizeof(leaf{}), cacheLine)
 	}
 
-	if got, want := unsafe.Sizeof(generation{}), uintptr(32); got != want {
-		t.Errorf("a generation is %d bytes, want %d: one is allocated per write, so its "+
-			"size is part of the write cost this design exists to keep small", got, want)
+	// One generation is allocated per write, so its size is part of the write
+	// cost this design exists to keep small. It holds five words rather than
+	// four because the byte total is reported as two numbers, bytes of keys and
+	// bytes of values; see [engine.Engine.Bytes]. The alternative was to keep
+	// the two outside the generation, and then a caller asking a tree how much
+	// it holds could be answered from a different instant than the tree it had
+	// just read, which is what travelling with the root exists to prevent.
+	if got, want := unsafe.Sizeof(generation{}), uintptr(40); got != want {
+		t.Errorf("a generation is %d bytes, want %d", got, want)
 	}
 }
 

@@ -321,7 +321,7 @@ func TestExpiredEntriesAreAccountedWhereTheyAreDuringAMigration(t *testing.T) {
 		e := slowlyResizing(Incremental)
 		for i := range 64 {
 			key := "k" + strconv.Itoa(i)
-			_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+			_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 				return engine.Record{Val: value, Exp: expiry}, engine.ActionSet, nil
 			})
 			if err != nil {
@@ -340,9 +340,10 @@ func TestExpiredEntriesAreAccountedWhereTheyAreDuringAMigration(t *testing.T) {
 
 	t.Run("Overwrite", func(t *testing.T) {
 		e, key := newMigrating(t)
-		wantLen, wantBytes := e.Len(), e.Bytes()
+		wantLen := e.Len()
+		wantKeys, wantValues := e.Bytes()
 
-		_, err := e.Update(e.Hash(key), key, expiry+1, func(_ engine.Record, found bool) (engine.Record, engine.Action, error) {
+		_, err := e.Update(e.Hash(key), key, expiry+1, func(_ engine.Record, found, _ bool) (engine.Record, engine.Action, error) {
 			if found {
 				t.Error("an expired entry in the drained table was reported as present")
 			}
@@ -355,14 +356,18 @@ func TestExpiredEntriesAreAccountedWhereTheyAreDuringAMigration(t *testing.T) {
 		if got := e.Len(); got != wantLen {
 			t.Errorf("Len is %d, want %d: the entry is now in both tables", got, wantLen)
 		}
-		if got := e.Bytes(); got != wantBytes {
-			t.Errorf("Bytes is %d, want %d: %d bytes were leaked and never come back", got, wantBytes, got-wantBytes)
+		if keys, values := e.Bytes(); keys != wantKeys || values != wantValues {
+			t.Errorf("the table reports %d bytes of keys and %d of values, want %d and %d: "+
+				"the difference was leaked and never comes back",
+				keys, values, wantKeys, wantValues)
 		}
 	})
 
 	t.Run("Delete", func(t *testing.T) {
 		e, key := newMigrating(t)
-		wantLen, wantBytes := e.Len()-1, e.Bytes()-int64(len(key)+len(value))
+		wantLen := e.Len() - 1
+		heldKeys, heldValues := e.Bytes()
+		wantKeys, wantValues := heldKeys-int64(len(key)), heldValues-int64(len(value))
 
 		if _, err := e.Update(e.Hash(key), key, expiry+1, del()); err != nil {
 			t.Fatal(err)
@@ -370,8 +375,9 @@ func TestExpiredEntriesAreAccountedWhereTheyAreDuringAMigration(t *testing.T) {
 		if got := e.Len(); got != wantLen {
 			t.Errorf("Len is %d, want %d: the deletion was skipped because the entry looked absent", got, wantLen)
 		}
-		if got := e.Bytes(); got != wantBytes {
-			t.Errorf("Bytes is %d, want %d", got, wantBytes)
+		if keys, values := e.Bytes(); keys != wantKeys || values != wantValues {
+			t.Errorf("the table reports %d bytes of keys and %d of values, want %d and %d",
+				keys, values, wantKeys, wantValues)
 		}
 	})
 }
@@ -384,7 +390,7 @@ func TestSweepReachesTheTableBeingDrained(t *testing.T) {
 	const expiry = 100
 	for i := range 64 {
 		key := "k" + strconv.Itoa(i)
-		_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+		_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 			return engine.Record{Val: "v", Exp: expiry}, engine.ActionSet, nil
 		})
 		if err != nil {
@@ -412,8 +418,9 @@ func TestSweepReachesTheTableBeingDrained(t *testing.T) {
 	if got := e.Len(); got != 0 {
 		t.Errorf("Len is %d after everything expired and was swept", got)
 	}
-	if got := e.Bytes(); got != 0 {
-		t.Errorf("Bytes is %d after everything was swept", got)
+	if keys, values := e.Bytes(); keys != 0 || values != 0 {
+		t.Errorf("the table reports %d bytes of keys and %d of values after everything was swept",
+			keys, values)
 	}
 	slices.Sort(expired)
 	if len(slices.Compact(expired)) != len(expired) {
@@ -461,7 +468,7 @@ func TestABatchThatForcesASecondResizeKeepsEveryKey(t *testing.T) {
 		keys[i] = "batch" + strconv.Itoa(i)
 		hs[i] = e.Hash(keys[i])
 	}
-	_, err := e.UpdateMany(hs, keys, 0, func(i int, _ engine.Record, _ bool) (engine.Record, engine.Action, error) {
+	_, err := e.UpdateMany(hs, keys, 0, func(i int, _ engine.Record, _, _ bool) (engine.Record, engine.Action, error) {
 		return engine.Record{Val: keys[i]}, engine.ActionSet, nil
 	}, true)
 	if err != nil {
@@ -504,7 +511,7 @@ func TestFixedAcceptsABatchOfOverwritesAtCapacity(t *testing.T) {
 		write(t, e, keys[i], "original")
 	}
 
-	_, err := e.UpdateMany(hs, keys, 0, func(i int, _ engine.Record, _ bool) (engine.Record, engine.Action, error) {
+	_, err := e.UpdateMany(hs, keys, 0, func(i int, _ engine.Record, _, _ bool) (engine.Record, engine.Action, error) {
 		return engine.Record{Val: "replacement" + strconv.Itoa(i)}, engine.ActionSet, nil
 	}, true)
 	if err != nil {
@@ -544,7 +551,7 @@ func TestABatchAdvancesTheMigration(t *testing.T) {
 	// anything and the whole difference is the migration's doing.
 	keys := []string{"k0"}
 	hs := []uint64{e.Hash("k0")}
-	_, err := e.UpdateMany(hs, keys, 0, func(int, engine.Record, bool) (engine.Record, engine.Action, error) {
+	_, err := e.UpdateMany(hs, keys, 0, func(int, engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{Val: "v"}, engine.ActionSet, nil
 	}, true)
 	if err != nil {

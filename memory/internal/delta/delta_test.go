@@ -582,9 +582,10 @@ func TestBytesTrackWhatIsPhysicallyHeld(t *testing.T) {
 	tbl := delta.New(delta.Config{Shards: 1, MaxChain: 4})
 	setTTL(t, tbl, "key", "value", 1000, 0)
 
-	want := int64(len("key") + len("value"))
-	if tbl.Bytes() != want {
-		t.Fatalf("Bytes = %d, want %d", tbl.Bytes(), want)
+	wantKeys, wantValues := int64(len("key")), int64(len("value"))
+	if keys, values := tbl.Bytes(); keys != wantKeys || values != wantValues {
+		t.Fatalf("the table reports %d bytes of keys and %d of values, want %d and %d",
+			keys, values, wantKeys, wantValues)
 	}
 
 	// Each of these rewrites happens after the entry expired, so the update
@@ -592,8 +593,9 @@ func TestBytesTrackWhatIsPhysicallyHeld(t *testing.T) {
 	for range 20 {
 		setTTL(t, tbl, "key", "value", 1000, 1500)
 	}
-	if tbl.Bytes() != want {
-		t.Errorf("Bytes = %d after twenty rewrites of an expired entry, want %d", tbl.Bytes(), want)
+	if keys, values := tbl.Bytes(); keys != wantKeys || values != wantValues {
+		t.Errorf("after twenty rewrites of an expired entry the table reports %d bytes of keys "+
+			"and %d of values, want %d and %d", keys, values, wantKeys, wantValues)
 	}
 	if tbl.Len() != 1 {
 		t.Errorf("Len = %d after twenty rewrites of one key, want 1", tbl.Len())
@@ -617,7 +619,7 @@ func TestAtomicBatchPublishesOneLayerPerShard(t *testing.T) {
 
 	before := delta.ChainLenForTest(tbl, hs[0])
 	if _, err := tbl.UpdateMany(hs, keys, 0,
-		func(i int, _ engine.Record, _ bool) (engine.Record, engine.Action, error) {
+		func(i int, _ engine.Record, _, _ bool) (engine.Record, engine.Action, error) {
 			return engine.Record{Val: keys[i]}, engine.ActionSet, nil
 		}, true); err != nil {
 		t.Fatal(err)
@@ -635,14 +637,14 @@ func TestAtomicBatchPublishesOneLayerPerShard(t *testing.T) {
 // because the concurrency tests call them from goroutines, where t.Fatalf is
 // not allowed to be reached.
 func writeKey(e engine.Engine, key, value string, exp, now int64) error {
-	_, err := e.Update(e.Hash(key), key, now, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+	_, err := e.Update(e.Hash(key), key, now, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{Val: value, Exp: exp}, engine.ActionSet, nil
 	})
 	return err
 }
 
 func deleteKey(e engine.Engine, key string) error {
-	_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+	_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{}, engine.ActionDelete, nil
 	})
 	return err
@@ -691,7 +693,7 @@ func TestABatchCannotEscapeTheReadPathBound(t *testing.T) {
 	}
 
 	if _, err := tbl.UpdateMany(hashes, keys, 0,
-		func(int, engine.Record, bool) (engine.Record, engine.Action, error) {
+		func(int, engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 			return engine.Record{Val: "v"}, engine.ActionSet, nil
 		}, true); err != nil {
 		t.Fatal(err)

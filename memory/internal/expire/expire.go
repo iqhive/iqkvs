@@ -34,14 +34,19 @@ package expire
 // Sweeper decides which keys have expired and when to look again.
 //
 // A deadline is nanoseconds since the Unix epoch, matching engine.Record.Exp.
-// Zero means no deadline, as it does there.
+// Zero means no deadline, as it does there, and zero is the only value that
+// means it. Everything else is an instant and is compared as a signed one, so a
+// deadline before the epoch is an ordinary deadline: a store's clock is a
+// public option that takes any instant, and one set to 1900 writes nothing
+// else. See [hasDeadline] for what reading the sign as the sentinel cost.
 type Sweeper interface {
 	// Record notes that a key gained or changed a deadline.
 	//
 	// Recording a key that is already known replaces its deadline. A deadline
-	// of zero or less means the key no longer expires, and is therefore exactly
+	// of zero means the key no longer expires, and is therefore exactly
 	// [Sweeper.Forget]: the caller should not have to special-case the entry
-	// that had its TTL taken away.
+	// that had its TTL taken away. A negative deadline means the opposite of
+	// that and is filed like any other.
 	Record(key string, deadline int64)
 
 	// Forget notes that a key was removed or made persistent.
@@ -98,6 +103,20 @@ func NewAll() []Sweeper {
 		NewLazy(),
 	}
 }
+
+// hasDeadline reports whether a value from engine.Record.Exp is a deadline at
+// all, rather than the sentinel that means the entry does not expire.
+//
+// It is one comparison, and it is a function for the reason earlierDeadline is:
+// every strategy that reclaims opens Record with this test, and the version of
+// it written by hand at each of those sites tests the sign instead. That reads
+// the whole of the range before 1970 as "no deadline", which costs nothing on a
+// store whose clock reads the present day and everything on one whose clock is
+// set before the epoch, where it is the only kind of deadline there is. All
+// three strategies that reclaim had it, so on such a store each of them dropped
+// every deadline it was ever filed, and a dropped deadline is not a late
+// reclamation: it is an entry no pass will ever name.
+func hasDeadline(deadline int64) bool { return deadline != 0 }
 
 // earlierDeadline returns the earlier of two deadlines, treating zero as "no
 // deadline" rather than as the earliest possible one.

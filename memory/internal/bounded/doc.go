@@ -28,7 +28,9 @@
 // A read takes the shard's read lock, probes groups of eight slots until it
 // meets an empty one, drops the lock, and then, only if the entry was found and
 // had not expired, hands the entry's identifier to the policy. Every read is
-// recorded; nothing is sampled. With the default S3-FIFO policy, and with the
+// recorded with the policy; it is the admission filter below, which is off
+// unless a caller asks for it, that hears about a sample of them instead. With
+// the default S3-FIFO policy, and with the
 // two others built on the same ring, that last step is one atomic add and one
 // atomic store into a cache-line-padded stripe chosen by the identifier, and it
 // takes no lock at all. So a read waits for a writer that holds its own shard's
@@ -36,16 +38,31 @@
 // not for another read, and not for the eviction policy, which is where a
 // bounded store usually puts the queue that the baseline does not have.
 //
-// There is no sampling knob, and the reason is arithmetic rather than taste.
-// Any correct sampler has to count reads somewhere, and a counter shared by the
-// readers of a shard is itself an atomic read-modify-write on one line. Sampling
-// one read in 2^k would therefore replace two shared atomic operations with
-// one, saving a single atomic store per read while throwing away 1-1/2^k of the
-// recency information the policy ranks on. The ring is already lossy where it
-// matters: it keeps the last sixteen reads per stripe between drains and
-// forgets the rest, so a burst is compressed whether or not the engine samples.
-// Spending the second atomic to record the reads that do fit is the better half
-// of that trade, and it is why the sampling rate here is one in one.
+// The policy has no sampling knob, and the reason is arithmetic rather than
+// taste. Any correct sampler has to count reads somewhere, and a counter shared
+// by the readers of a shard is itself an atomic read-modify-write on one line.
+// Sampling one read in 2^k would therefore replace two shared atomic operations
+// with one, saving a single atomic store per read while throwing away 1-1/2^k
+// of the recency information the policy ranks on. The ring is already lossy
+// where it matters: it keeps the last sixteen reads per stripe between drains
+// and forgets the rest, so a burst is compressed whether or not the engine
+// samples. Spending the second atomic to record the reads that do fit is the
+// better half of that trade, and it is why the policy's sampling rate is one in
+// one.
+//
+// An admission filter changes that paragraph's arithmetic and is the one thing
+// here that does. It is off unless a caller names it, and a store that has not
+// named one pays a load and a branch on a field the read has already fetched
+// and makes no call at all. A store that has named one pays, on every read that
+// finds an entry, one atomic increment of the shard's sampling number, and then
+// the filter's own counting on one such read in sixteen, which is several more
+// atomics on lines chosen by the key. That is a real fraction of a read and it
+// is why it is a filter rather than a default: the counter cannot be avoided
+// while the sampling stays even, because something has to vary per read and a
+// thing that varies per read is a word written per read.
+// BenchmarkGetWithAndWithoutAnAdmissionFilter is the pair of numbers,
+// memory/internal/evict.ReadSampler is what was tried instead, and
+// [Config.Admission] is where a caller is told before they choose.
 //
 // The policies that do not use the ring are available by name and are honestly
 // worse on this path: exact LRU takes an exclusive lock on every read, which

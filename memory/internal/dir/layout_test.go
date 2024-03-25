@@ -60,7 +60,13 @@ func TestDirectoryHeaderIsOneCacheLine(t *testing.T) {
 	if unsafe.Offsetof(d.mask) < unsafe.Offsetof(d.segs) {
 		t.Error("the mask sits before the segment slice, so a lookup reads them out of order")
 	}
-	if want := unsafe.Sizeof(d.segs) + 3*8; unsafe.Sizeof(d) != want {
+	// The slice header, the mask, the entry count and the two byte totals. The
+	// totals are two rather than one because the front end reports bytes of
+	// keys and bytes of values separately; see [engine.Engine.Bytes]. Keeping
+	// them in the generation is what makes a size and the entries it describes
+	// belong to the same directory, and the header still fits the one line a
+	// read pays for.
+	if want := unsafe.Sizeof(d.segs) + 4*8; unsafe.Sizeof(d) != want {
 		t.Errorf("a directory header is %d bytes, want %d: a field was added and the read path now touches more",
 			unsafe.Sizeof(d), want)
 	}

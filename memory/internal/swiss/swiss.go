@@ -267,6 +267,47 @@ func (t *Table[V]) Range(fn func(key string, val V) bool) {
 	}
 }
 
+// RangeFrom calls fn for every entry, beginning at the given position and
+// wrapping round once, and reports the position it stopped at.
+//
+// It is [Table.Range] for a walk that is looking for something rather than
+// visiting everything. Such a walk stops as soon as it has what it needs, and
+// without this the walk after it pays for the same prefix again; with it, that
+// walk begins where the last one stopped. Beginning anywhere costs nothing
+// here, because the entries are a dense vector and any position in it is a
+// valid place to start.
+//
+// The position is an index into that vector. Its order is neither insertion
+// order nor key order, and it moves as keys are removed, because removing an
+// entry puts the last one in its place. So a position is a hint about where to
+// resume and never a promise about which entry is there: a caller that must see
+// every entry asks for a whole walk rather than trusting one, and a caller
+// resuming from a stale position sees a live entry it has seen before or one it
+// has not, and never a slot that is not an entry. A position outside the vector
+// is treated as the beginning.
+//
+// The callback must not modify the table, exactly as [Table.Range]'s must not.
+func (t *Table[V]) RangeFrom(start int, fn func(key string, val V) bool) (stopped int) {
+	n := len(t.entries)
+	if n == 0 {
+		return 0
+	}
+	if start < 0 || start >= n {
+		start = 0
+	}
+	i := start
+	for range n {
+		if !fn(t.entries[i].key, t.entries[i].val) {
+			return i
+		}
+		i++
+		if i == n {
+			i = 0
+		}
+	}
+	return start
+}
+
 // Clone returns an independent copy of the table.
 //
 // It is two slice copies and no rehashing, because the index refers to entries

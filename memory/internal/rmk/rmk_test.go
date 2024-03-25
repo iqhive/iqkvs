@@ -97,7 +97,7 @@ func TestTheThreeWriteClassesAreDistinct(t *testing.T) {
 
 	// A metadata write: the same value with a new expiry. The bytes it would
 	// append are the bytes already there, so it must not touch the arena.
-	update(t, e, "k", 0, func(cur engine.Record, _ bool) (engine.Record, engine.Action, error) {
+	update(t, e, "k", 0, func(cur engine.Record, _, _ bool) (engine.Record, engine.Action, error) {
 		return engine.Record{Val: cur.Val, Exp: 5000}, engine.ActionSet, nil
 	})
 	afterMetadata := statsOf(e)
@@ -127,7 +127,7 @@ func TestTheThreeWriteClassesAreDistinct(t *testing.T) {
 	}
 
 	// A delete is structural again.
-	update(t, e, "k", 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+	update(t, e, "k", 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{}, engine.ActionDelete, nil
 	})
 	if got := statsOf(e).StructuralPublications; got != 2 {
@@ -402,29 +402,60 @@ func TestRangeNeverMissesAKeyThatWasPresentThroughout(t *testing.T) {
 	}
 }
 
-// A batch is one publication per shard however many keys it touches, which is
-// the whole reason the batch path derives one generation and publishes it once
-// rather than publishing per key.
-func TestABatchPublishesOncePerShard(t *testing.T) {
-	e := rmk.New(rmk.Config{Shards: 1})
+// An atomic batch is one publication per shard however many keys it touches,
+// which is the whole reason the atomic path derives one generation and
+// publishes it once rather than publishing per key. A plain batch is not: it is
+// applied key by key, through the path a single write takes, so it publishes
+// once per key and costs exactly what those keys cost written one at a time.
+//
+// Both are asked here because the two are one call with a flag, and the claim
+// used to be made of "a batch" with only the atomic one driven: four keys in one
+// shard through a plain batch make four publications, and nothing said so. What
+// the flag buys is the difference between these two arms, and an arm that
+// priced only one of them could not show it.
+//
+// The structural count is the same in both, because it counts writes that
+// changed the set of keys and four inserts are four such writes whichever way
+// they arrive. That is what keeps the publication count meaningful: it is the
+// republication this design pays for, not the work the caller asked for.
+//
+// One shard rather than the default, because the claim is a number per shard
+// and four keys spread over sixty-four shards would make it one publication per
+// shard whichever route they took.
+func TestAnAtomicBatchPublishesOncePerShardAndAPlainBatchPerKey(t *testing.T) {
 	keys := []string{"a", "b", "c", "d"}
-	hs := make([]uint64, len(keys))
-	for i, k := range keys {
-		hs[i] = e.Hash(k)
-	}
 
-	if _, err := e.UpdateMany(hs, keys, 0, func(i int, _ engine.Record, _ bool) (engine.Record, engine.Action, error) {
-		return engine.Record{Val: keys[i]}, engine.ActionSet, nil
-	}, true); err != nil {
-		t.Fatal(err)
-	}
+	for _, tc := range []struct {
+		name             string
+		atomicBatch      bool
+		wantPublications uint64
+	}{
+		{"plain", false, uint64(len(keys))},
+		{"atomic", true, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := rmk.New(rmk.Config{Shards: 1})
+			hs := make([]uint64, len(keys))
+			for i, k := range keys {
+				hs[i] = e.Hash(k)
+			}
 
-	stats := statsOf(e)
-	if stats.Publications != 1 {
-		t.Errorf("a batch of four keys in one shard made %d publications, want 1", stats.Publications)
-	}
-	if stats.StructuralPublications != 4 {
-		t.Errorf("a batch of four inserts counted %d structural writes, want 4", stats.StructuralPublications)
+			if _, err := e.UpdateMany(hs, keys, 0, func(i int, _ engine.Record, _, _ bool) (engine.Record, engine.Action, error) {
+				return engine.Record{Val: keys[i]}, engine.ActionSet, nil
+			}, tc.atomicBatch); err != nil {
+				t.Fatal(err)
+			}
+
+			stats := statsOf(e)
+			if stats.Publications != tc.wantPublications {
+				t.Errorf("a %s batch of %d keys in one shard made %d publications, want %d",
+					tc.name, len(keys), stats.Publications, tc.wantPublications)
+			}
+			if stats.StructuralPublications != uint64(len(keys)) {
+				t.Errorf("a %s batch of %d inserts counted %d structural writes, want %d",
+					tc.name, len(keys), stats.StructuralPublications, len(keys))
+			}
+		})
 	}
 }
 
@@ -436,7 +467,7 @@ func statsOf(e engine.Engine) iqkvs.Stats {
 
 func set(t *testing.T, e engine.Engine, key, value string) {
 	t.Helper()
-	_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+	_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{Val: value}, engine.ActionSet, nil
 	})
 	if err != nil {
@@ -446,7 +477,7 @@ func set(t *testing.T, e engine.Engine, key, value string) {
 
 func del(t *testing.T, e engine.Engine, key string) {
 	t.Helper()
-	_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+	_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{}, engine.ActionDelete, nil
 	})
 	if err != nil {
@@ -479,7 +510,7 @@ func TestALargeSizeHintIsNotACrash(t *testing.T) {
 	} {
 		tbl := rmk.New(rmk.Config{Shards: 4, ExpectedEntries: hint})
 		if _, err := tbl.Update(tbl.Hash("k"), "k", 0,
-			func(engine.Record, bool) (engine.Record, engine.Action, error) {
+			func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 				return engine.Record{Val: "v"}, engine.ActionSet, nil
 			}); err != nil {
 			t.Errorf("hint %d: %v", hint, err)
@@ -537,9 +568,9 @@ func TestSmallDeletionsAmongLargeEntriesCompactOnTheOrphanCount(t *testing.T) {
 	// The byte trigger fires only on waste greater than the live bytes. The
 	// live figure never dips below what it is at the end, so waste that never
 	// reached it cannot have fired that trigger at any point in the run.
-	if worstWaste >= e.Bytes() {
+	if live := enginetest.TotalBytes(e); worstWaste >= live {
 		t.Errorf("the waste reached %d bytes against %d bytes live, so the byte trigger may have fired and this test no longer isolates the orphan count",
-			worstWaste, e.Bytes())
+			worstWaste, live)
 	}
 
 	// Compaction renumbers every identifier, so the large entries are the

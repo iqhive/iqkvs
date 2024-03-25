@@ -55,7 +55,7 @@ func TestNoOverlayOutgrowsTheLimitUnderOrdinaryWrites(t *testing.T) {
 	tb := New(Config{Shards: 64, ExpectedEntries: entries})
 	for i := range entries {
 		k := "k" + strconv.Itoa(i)
-		if _, err := tb.Update(tb.Hash(k), k, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+		if _, err := tb.Update(tb.Hash(k), k, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 			return engine.Record{Val: "v"}, engine.ActionSet, nil
 		}); err != nil {
 			t.Fatalf("writing %q: %v", k, err)

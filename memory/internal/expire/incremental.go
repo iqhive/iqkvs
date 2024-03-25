@@ -58,7 +58,7 @@ func (s *Incremental) Name() string { return "incremental" }
 
 // Record notes that a key gained or changed a deadline.
 func (s *Incremental) Record(key string, deadline int64) {
-	if deadline <= 0 {
+	if !hasDeadline(deadline) {
 		s.Forget(key)
 		return
 	}

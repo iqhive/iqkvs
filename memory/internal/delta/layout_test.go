@@ -103,7 +103,7 @@ func TestOneWriteAllocatesOneLayer(t *testing.T) {
 	h := tbl.Hash("k")
 
 	allocs := testing.AllocsPerRun(200, func() {
-		_, err := tbl.Update(h, "k", 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+		_, err := tbl.Update(h, "k", 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 			return engine.Record{Val: "v"}, engine.ActionSet, nil
 		})
 		if err != nil {

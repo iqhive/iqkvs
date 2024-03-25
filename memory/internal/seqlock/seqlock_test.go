@@ -40,7 +40,7 @@ func TestPresizedTable(t *testing.T) {
 
 func set(t *testing.T, e engine.Engine, key, value string) {
 	t.Helper()
-	_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+	_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{Val: value}, engine.ActionSet, nil
 	})
 	if err != nil {
@@ -50,7 +50,7 @@ func set(t *testing.T, e engine.Engine, key, value string) {
 
 func del(t *testing.T, e engine.Engine, key string) {
 	t.Helper()
-	_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+	_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{}, engine.ActionDelete, nil
 	})
 	if err != nil {
@@ -125,8 +125,9 @@ func TestTombstonesAreReclaimedByGrowth(t *testing.T) {
 		for i := range keys {
 			del(t, tbl, "k"+strconv.Itoa(i))
 		}
-		if tbl.Len() != 0 || tbl.Bytes() != 0 {
-			t.Fatalf("round %d left Len=%d Bytes=%d", round, tbl.Len(), tbl.Bytes())
+		if keys, values := tbl.Bytes(); tbl.Len() != 0 || keys != 0 || values != 0 {
+			t.Fatalf("round %d left Len=%d and %d bytes of keys and %d of values",
+				round, tbl.Len(), keys, values)
 		}
 	}
 
@@ -254,7 +255,7 @@ func TestSweepingDoesNotDisturbConcurrentReads(t *testing.T) {
 		if i%2 == 0 {
 			exp = 1000
 		}
-		_, err := tbl.Update(tbl.Hash(k), k, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+		_, err := tbl.Update(tbl.Hash(k), k, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 			return engine.Record{Val: k, Exp: exp}, engine.ActionSet, nil
 		})
 		if err != nil {
@@ -362,7 +363,7 @@ func TestAWriteAllocatesOneObject(t *testing.T) {
 	set(t, tbl, "k", "v")
 	h := tbl.Hash("k")
 
-	fn := func(engine.Record, bool) (engine.Record, engine.Action, error) {
+	fn := func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{Val: "w"}, engine.ActionSet, nil
 	}
 	n := testing.AllocsPerRun(100, func() {

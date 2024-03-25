@@ -80,7 +80,7 @@ func TestContentionIsCounted(t *testing.T) {
 
 	go func() {
 		defer close(held)
-		_, err := e.Update(e.Hash("k"), "k", 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+		_, err := e.Update(e.Hash("k"), "k", 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 			close(holding)
 			<-release
 			return engine.Record{Val: "v"}, engine.ActionSet, nil
@@ -166,8 +166,9 @@ func TestOverwritingAnExpiredEntryWithAShorterValueAccountsForTheBytesThatAreThe
 	if got, want := e.Len(), int64(1); got != want {
 		t.Errorf("Len = %d, want %d: the expired entry was counted a second time", got, want)
 	}
-	if got, want := e.Bytes(), int64(len("key")+len("short")); got != want {
-		t.Errorf("Bytes = %d, want %d", got, want)
+	if gotKeys, gotValues := e.Bytes(); gotKeys != int64(len("key")) || gotValues != int64(len("short")) {
+		t.Errorf("the table reports %d bytes of keys and %d of values, want %d and %d",
+			gotKeys, gotValues, len("key"), len("short"))
 	}
 }
 
@@ -194,8 +195,10 @@ func TestAnUnsweptExpiredEntryIsInvisibleAndStillCounted(t *testing.T) {
 	if got := e.Len(); got != 1 {
 		t.Errorf("Len = %d after reading an expired entry, want 1: a read removed it", got)
 	}
-	if got, want := e.Bytes(), int64(len("key")+len("value")); got != want {
-		t.Errorf("Bytes = %d, want %d: the space an expired entry occupies is still occupied", got, want)
+	if gotKeys, gotValues := e.Bytes(); gotKeys != int64(len("key")) || gotValues != int64(len("value")) {
+		t.Errorf("the table reports %d bytes of keys and %d of values, want %d and %d: "+
+			"the space an expired entry occupies is still occupied",
+			gotKeys, gotValues, len("key"), len("value"))
 	}
 
 	var reclaimed int
@@ -206,8 +209,8 @@ func TestAnUnsweptExpiredEntryIsInvisibleAndStillCounted(t *testing.T) {
 	if reclaimed != 1 {
 		t.Errorf("the sweep reclaimed %d entries, want 1", reclaimed)
 	}
-	if e.Len() != 0 || e.Bytes() != 0 {
-		t.Errorf("after the sweep, Len=%d Bytes=%d", e.Len(), e.Bytes())
+	if keys, values := e.Bytes(); e.Len() != 0 || keys != 0 || values != 0 {
+		t.Errorf("after the sweep, Len=%d and %d bytes of keys and %d of values", e.Len(), keys, values)
 	}
 }
 
@@ -232,7 +235,7 @@ func set(t *testing.T, e engine.Engine, key, value string) {
 
 func put(t *testing.T, e engine.Engine, key, value string, exp, now int64) {
 	t.Helper()
-	_, err := e.Update(e.Hash(key), key, now, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+	_, err := e.Update(e.Hash(key), key, now, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{Val: value, Exp: exp}, engine.ActionSet, nil
 	})
 	if err != nil {

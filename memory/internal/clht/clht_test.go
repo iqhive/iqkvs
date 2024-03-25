@@ -220,7 +220,7 @@ func TestBucketContentionIsCounted(t *testing.T) {
 
 	go func() {
 		defer close(held)
-		_, err := e.Update(e.Hash("k"), "k", 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+		_, err := e.Update(e.Hash("k"), "k", 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 			close(holding)
 			<-release
 			return engine.Record{Val: "v"}, engine.ActionSet, nil
@@ -287,7 +287,7 @@ func TestOverlappingBatchesDoNotDeadlock(t *testing.T) {
 					for i, k := range order {
 						hs[i] = e.Hash(k)
 					}
-					if _, err := e.UpdateMany(hs, order, 0, func(_ int, _ engine.Record, _ bool) (engine.Record, engine.Action, error) {
+					if _, err := e.UpdateMany(hs, order, 0, func(_ int, _ engine.Record, _, _ bool) (engine.Record, engine.Action, error) {
 						return engine.Record{Val: "v"}, engine.ActionSet, nil
 					}, true); err != nil {
 						t.Error(err)
@@ -355,7 +355,7 @@ func TestClearUnderConcurrentWrites(t *testing.T) {
 
 func put(t *testing.T, e engine.Engine, key, value string, exp int64) {
 	t.Helper()
-	_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+	_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{Val: value, Exp: exp}, engine.ActionSet, nil
 	})
 	if err != nil {
@@ -365,7 +365,7 @@ func put(t *testing.T, e engine.Engine, key, value string, exp int64) {
 
 func del(t *testing.T, e engine.Engine, key string) {
 	t.Helper()
-	_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+	_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{}, engine.ActionDelete, nil
 	})
 	if err != nil {
@@ -432,8 +432,9 @@ func TestSweepDoesNotForgetAnExpiryRecordedWhileItRuns(t *testing.T) {
 	if got := e.Len(); got != 0 {
 		t.Errorf("Len is %d after every partition reported nothing pending: an expiry was forgotten", got)
 	}
-	if got := e.Bytes(); got != 0 {
-		t.Errorf("Bytes is %d after everything expired was reclaimed, want 0", got)
+	if keys, values := e.Bytes(); keys != 0 || values != 0 {
+		t.Errorf("the table reports %d bytes of keys and %d of values after everything expired "+
+			"was reclaimed", keys, values)
 	}
 }
 
@@ -522,7 +523,7 @@ func TestAnAtomicBatchIsIndivisibleToWritersAndNotToReaders(t *testing.T) {
 			default:
 			}
 			val := "g" + strconv.Itoa(gen)
-			if _, err := e.UpdateMany(hs, keys, 0, func(_ int, _ engine.Record, _ bool) (engine.Record, engine.Action, error) {
+			if _, err := e.UpdateMany(hs, keys, 0, func(_ int, _ engine.Record, _, _ bool) (engine.Record, engine.Action, error) {
 				return engine.Record{Val: val}, engine.ActionSet, nil
 			}, true); err != nil {
 				t.Error(err)
@@ -541,7 +542,7 @@ func TestAnAtomicBatchIsIndivisibleToWritersAndNotToReaders(t *testing.T) {
 		defer checker.Done()
 		seen := make([]string, width)
 		for range 20000 {
-			if _, err := e.UpdateMany(hs, keys, 0, func(i int, cur engine.Record, _ bool) (engine.Record, engine.Action, error) {
+			if _, err := e.UpdateMany(hs, keys, 0, func(i int, cur engine.Record, _, _ bool) (engine.Record, engine.Action, error) {
 				seen[i] = cur.Val
 				return engine.Record{}, engine.ActionNone, nil
 			}, true); err != nil {

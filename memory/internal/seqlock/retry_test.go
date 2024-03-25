@@ -12,7 +12,7 @@ import (
 // below say what they are about rather than repeating an update callback.
 func setForTest(t *testing.T, tbl *Table, key, value string) {
 	t.Helper()
-	_, err := tbl.Update(tbl.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+	_, err := tbl.Update(tbl.Hash(key), key, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{Val: value}, engine.ActionSet, nil
 	})
 	if err != nil {

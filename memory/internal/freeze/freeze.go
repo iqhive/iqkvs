@@ -249,29 +249,49 @@ type shard struct {
 	overlay atomic.Pointer[overlayMap]
 	// frozen is the large published generation. It is loaded second.
 	frozen atomic.Pointer[frozenMap]
-	_      [cacheLine - 16]byte
+
+	// The merge's own counters share the readers' line, and that is deliberate
+	// rather than a place they happened to fit. They are written in one place,
+	// [Table.mergeLocked], which stores both of the pointers above them in the
+	// same section, so the line is invalidated by the merge whatever else is on
+	// it; a merge that also touched a line of its own would cost a second
+	// invalidation for nothing. The rest of the time no writer touches them at
+	// all, which is what the fields below cannot say.
+	merges          atomic.Uint64
+	rebuildNanos    atomic.Uint64
+	rebuildNanosMax atomic.Uint64
+	_               [cacheLine - 40]byte
 
 	// The writer's fields, together on their own line. mu serialises writers;
 	// readers never take it. rev is plain because it is only ever touched with
 	// mu held, and the rest are atomic because the sweeper and the statistics
 	// read them without it.
 
-	mu     sync.Mutex
-	rev    uint64
-	bytes  atomic.Int64
-	minExp atomic.Int64
+	mu  sync.Mutex
+	rev uint64
+	// keyBytes and valBytes are the bytes of keys and of values this shard
+	// holds, counted apart because the front end reports them as two numbers;
+	// see [engine.Engine.Bytes]. An overwrite moves only the second of them.
+	keyBytes atomic.Int64
+	valBytes atomic.Int64
+	minExp   atomic.Int64
 
-	publications    atomic.Uint64
-	merges          atomic.Uint64
-	rebuildNanos    atomic.Uint64
-	rebuildNanosMax atomic.Uint64
+	publications atomic.Uint64
+	_            [cacheLine - 48]byte
 }
 
 // Table is a frozen map with a small mutable overlay.
 type Table struct {
 	shards []shard
 	hasher ihash.Hasher
-	limit  int
+
+	// onChange is the front end's publication hook. It is called from inside
+	// the section a change is applied in, because the order a subscriber needs
+	// only exists in there; see [engine.ChangeHook]. Nil when nothing is
+	// subscribed to the table, which is a plain field rather than an atomic
+	// because it is installed before the table is shared.
+	onChange engine.ChangeHook
+	limit    int
 }
 
 // New returns a frozen table with an overlay.
@@ -387,12 +407,12 @@ func (t *Table) applyLocked(s *shard, key string, now int64, fn engine.UpdateFun
 		cur, found = engine.Record{}, false
 	}
 
-	next, action, err := fn(cur, found)
+	next, action, err := fn(cur, found, present)
 	if err != nil {
 		return engine.Result{}, err
 	}
 
-	res := engine.Result{Action: action, Prev: cur, PrevFound: found}
+	res := engine.Result{Action: action, Prev: cur, PrevFound: found, PrevPresent: present}
 	if action == engine.ActionNone || (action == engine.ActionDelete && !present) {
 		// Nothing changes, so nothing is published. Deleting a key that is not
 		// there must not leave a tombstone: it would consume an overlay slot
@@ -402,6 +422,12 @@ func (t *Table) applyLocked(s *shard, key string, now int64, fn engine.UpdateFun
 		// An entry whose expiry has passed and which no sweep has reached is
 		// absent to the caller and still occupying space, and a delete that
 		// declined to remove it left it counted in Len until a sweep arrived.
+		//
+		// A subscriber is still told about the delete of a key that was not
+		// there, because that is what every table here reports and what the
+		// front end has always turned into an event. Skipping it only on this
+		// table would make the stream depend on which engine was configured.
+		t.publishChangeLocked(key, res)
 		return res, nil
 	}
 
@@ -419,9 +445,10 @@ func (t *Table) applyLocked(s *shard, key string, now int64, fn engine.UpdateFun
 		res.Next = next
 
 		if present {
-			s.bytes.Add(int64(len(next.Val)) - int64(len(held.Val)))
+			s.valBytes.Add(int64(len(next.Val)) - int64(len(held.Val)))
 		} else {
-			s.bytes.Add(int64(len(key)) + int64(len(next.Val)))
+			s.keyBytes.Add(int64(len(key)))
+			s.valBytes.Add(int64(len(next.Val)))
 		}
 		s.noteExpiryLocked(next.Exp)
 
@@ -431,13 +458,18 @@ func (t *Table) applyLocked(s *shard, key string, now int64, fn engine.UpdateFun
 		} else {
 			delete(updated, key)
 		}
-		s.bytes.Add(-(int64(len(key)) + int64(len(held.Val))))
+		s.keyBytes.Add(-int64(len(key)))
+		s.valBytes.Add(-int64(len(held.Val)))
 
 	case engine.ActionNone:
 	}
 
 	s.overlay.Store(&updated)
 	s.publications.Add(1)
+	// Published before the shard is released, so that this change and every
+	// other change to this key reach a subscriber in the order the shard
+	// applied them; see [engine.ChangeHook].
+	t.publishChangeLocked(key, res)
 	if len(updated) >= t.limit {
 		t.mergeLocked(s)
 	}
@@ -516,13 +548,13 @@ func (t *Table) mergeLocked(s *shard) {
 }
 
 // UpdateMany applies fn to several keys.
-func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, engine.Record, bool) (engine.Record, engine.Action, error), atomicBatch bool) ([]engine.Result, error) {
+func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn engine.BatchFunc, atomicBatch bool) ([]engine.Result, error) {
 	results := make([]engine.Result, len(keys))
 
 	if !atomicBatch {
 		for i, k := range keys {
-			r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
-				return fn(i, cur, found)
+			r, err := t.Update(hs[i], k, now, func(cur engine.Record, found, present bool) (engine.Record, engine.Action, error) {
+				return fn(i, cur, found, present)
 			})
 			if err != nil {
 				return results, err
@@ -578,15 +610,22 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 
 		// A later key in the batch must see what an earlier one did, or a batch
 		// touching the same key twice behaves differently from two writes.
+		//
+		// A delete clears the slot whatever the caller could see. It used to
+		// clear it only when the earlier step had found something, which is the
+		// visible view guarding the physical one: an earlier delete of an entry
+		// whose deadline had passed and which no sweep had reached removed the
+		// entry and left this saying the slot was still occupied, so a second
+		// occurrence of that key reported a second occupied slot and the front
+		// end gave the same place back twice. That is a bound that stops biting
+		// rather than one that bites early.
 		for j := range i {
 			if plan[j].key == k {
 				switch plan[j].action {
 				case engine.ActionSet:
 					held, present = plan[j].next, true
 				case engine.ActionDelete:
-					if plan[j].found {
-						held, present = engine.Record{}, false
-					}
+					held, present = engine.Record{}, false
 				case engine.ActionNone:
 				}
 			}
@@ -596,7 +635,7 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 		if found && cur.Expired(now) {
 			cur, found = engine.Record{}, false
 		}
-		next, action, err := fn(i, cur, found)
+		next, action, err := fn(i, cur, found, present)
 		if err != nil {
 			return results, err
 		}
@@ -627,7 +666,7 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	}
 
 	for i, p := range plan {
-		results[i] = engine.Result{Action: p.action, Prev: p.cur, PrevFound: p.found}
+		results[i] = engine.Result{Action: p.action, Prev: p.cur, PrevFound: p.found, PrevPresent: p.present}
 		if p.action == engine.ActionNone || (p.action == engine.ActionDelete && !p.present) {
 			continue
 		}
@@ -637,9 +676,10 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 			m[p.key] = slot{rec: p.next}
 			results[i].Next = p.next
 			if p.present {
-				p.s.bytes.Add(int64(len(p.next.Val)) - int64(len(p.held.Val)))
+				p.s.valBytes.Add(int64(len(p.next.Val)) - int64(len(p.held.Val)))
 			} else {
-				p.s.bytes.Add(int64(len(p.key)) + int64(len(p.next.Val)))
+				p.s.keyBytes.Add(int64(len(p.key)))
+				p.s.valBytes.Add(int64(len(p.next.Val)))
 			}
 			p.s.noteExpiryLocked(p.next.Exp)
 		case engine.ActionDelete:
@@ -648,7 +688,8 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 			} else {
 				delete(m, p.key)
 			}
-			p.s.bytes.Add(-(int64(len(p.key)) + int64(len(p.held.Val))))
+			p.s.keyBytes.Add(-int64(len(p.key)))
+			p.s.valBytes.Add(-int64(len(p.held.Val)))
 		case engine.ActionNone:
 		}
 	}
@@ -659,6 +700,14 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 		s.overlay.Store(&m)
 		s.publications.Add(1)
 	}
+
+	// After the overlays are published and before any lock is released. A key
+	// changed by a batch is a key changed, so a subscriber has to see it in the
+	// same order as a single write of that key; see [engine.ChangeHook].
+	for i, p := range plan {
+		t.publishChangeLocked(p.key, results[i])
+	}
+
 	for s, m := range clones {
 		if len(m) >= t.limit {
 			t.mergeLocked(s)
@@ -750,13 +799,17 @@ func (t *Table) Len() int64 {
 	return n
 }
 
-// Bytes returns the size of the keys and values held.
-func (t *Table) Bytes() int64 {
-	var n int64
+// Bytes returns the bytes of keys and of values held, counted apart.
+//
+// The counters are loaded one after another and no shard is held still, so the
+// pair describes no single instant of the whole table, which is the looseness
+// [Table.Len] already has.
+func (t *Table) Bytes() (keys, values int64) {
 	for i := range t.shards {
-		n += t.shards[i].bytes.Load()
+		keys += t.shards[i].keyBytes.Load()
+		values += t.shards[i].valBytes.Load()
 	}
-	return n
+	return keys, values
 }
 
 // Clear removes every entry.
@@ -774,7 +827,8 @@ func (t *Table) Clear() {
 		o := make(overlayMap)
 		s.frozen.Store(&f)
 		s.overlay.Store(&o)
-		s.bytes.Store(0)
+		s.keyBytes.Store(0)
+		s.valBytes.Store(0)
 		s.minExp.Store(0)
 		s.publications.Add(1)
 		s.mu.Unlock()
@@ -783,6 +837,19 @@ func (t *Table) Clear() {
 
 // Shards returns the number of partitions.
 func (t *Table) Shards() int { return len(t.shards) }
+
+// Fence waits for the writes already inside this table to finish publishing.
+//
+// One pass over the shard locks, which is what this table's sections are: a
+// write takes its shard's lock before it calls the caller's function and has
+// published its entry before it lets the lock go, so a shard whose lock has
+// been taken once since the caller barred new writes holds nothing a walk
+// would miss. Nothing is held when this returns; see [engine.Engine.Fence].
+func (t *Table) Fence() {
+	for i := range t.shards {
+		engine.Fence(&t.shards[i].mu)
+	}
+}
 
 // OverlayLimit returns the merge threshold this table settled on.
 //
@@ -859,13 +926,14 @@ func (t *Table) SweepShard(idx int, now int64, budget int, onExpire func(string,
 
 	updated := make(overlayMap, len(overlay)+len(expired))
 	maps.Copy(updated, overlay)
-	var freed int64
+	var keyGone, valGone int64
 	for _, k := range expired {
 		r, _ := lookup(overlay, frozen, k)
 		if onExpire != nil {
 			onExpire(k, r)
 		}
-		freed += int64(len(k)) + int64(len(r.Val))
+		keyGone += int64(len(k))
+		valGone += int64(len(r.Val))
 		if _, inFrozen := frozen[k]; inFrozen {
 			updated[k] = slot{dead: true}
 		} else {
@@ -873,7 +941,8 @@ func (t *Table) SweepShard(idx int, now int64, budget int, onExpire func(string,
 		}
 	}
 
-	s.bytes.Add(-freed)
+	s.keyBytes.Add(-keyGone)
+	s.valBytes.Add(-valGone)
 	s.overlay.Store(&updated)
 	s.publications.Add(1)
 	s.minExp.Store(next)
@@ -881,6 +950,83 @@ func (t *Table) SweepShard(idx int, now int64, budget int, onExpire func(string,
 		t.mergeLocked(s)
 	}
 	return len(expired), next
+}
+
+// ExpireKeys removes the named entries whose deadline has really passed.
+//
+// One overlay and one publication for the batch rather than one per key, which
+// is why the shard is named rather than worked out per key: publishing copies
+// the overlay, so a pass that published per reclaimed key would pay that copy
+// per key.
+//
+// The shard's earliest pending expiry is deliberately left alone; see
+// [engine.Engine.ExpireKeys] for why an early hint is the safe direction.
+func (t *Table) ExpireKeys(shard int, now int64, keys []string, onExpire func(string, engine.Record)) int {
+	s := &t.shards[shard]
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	frozen := *s.frozen.Load()
+	overlay := *s.overlay.Load()
+
+	type victim struct {
+		key string
+		rec engine.Record
+	}
+	var victims []victim
+	for _, k := range keys {
+		r, ok := lookup(overlay, frozen, k)
+		if !ok || !r.Expired(now) {
+			continue
+		}
+		victims = append(victims, victim{key: k, rec: r})
+	}
+	if len(victims) == 0 {
+		return 0
+	}
+
+	updated := make(overlayMap, len(overlay)+len(victims))
+	maps.Copy(updated, overlay)
+	var keyGone, valGone int64
+	for _, v := range victims {
+		if onExpire != nil {
+			onExpire(v.key, v.rec)
+		}
+		keyGone += int64(len(v.key))
+		valGone += int64(len(v.rec.Val))
+		// A frozen entry cannot be deleted, only shadowed, which is what the
+		// dead slot is for; one that lives in the overlay alone simply goes.
+		if _, inFrozen := frozen[v.key]; inFrozen {
+			updated[v.key] = slot{dead: true}
+		} else {
+			delete(updated, v.key)
+		}
+	}
+
+	s.keyBytes.Add(-keyGone)
+	s.valBytes.Add(-valGone)
+	s.overlay.Store(&updated)
+	s.publications.Add(1)
+	if len(updated) >= t.limit {
+		t.mergeLocked(s)
+	}
+	return len(victims)
+}
+
+// SetChangeHook installs the front end's publication hook.
+func (t *Table) SetChangeHook(fn engine.ChangeHook) { t.onChange = fn }
+
+// publishChangeLocked hands the front end a change this table has just applied,
+// while the section that applied it is still held.
+//
+// An update that decided nothing changed nothing, so it is not a change and is
+// not published: a subscriber told about a compare-and-swap that did not swap
+// would record a write that never happened.
+func (t *Table) publishChangeLocked(key string, res engine.Result) {
+	if t.onChange != nil && res.Action != engine.ActionNone {
+		t.onChange(key, res)
+	}
 }
 
 // Traits describes this table.

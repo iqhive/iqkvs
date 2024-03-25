@@ -100,7 +100,8 @@ func TestCountersStayExactUnderConcurrentWriters(t *testing.T) {
 
 	var (
 		wantEntries int64
-		wantBytes   int64
+		wantKeys    int64
+		wantValues  int64
 	)
 	for w := range writers {
 		for i := range perWriter {
@@ -109,15 +110,17 @@ func TestCountersStayExactUnderConcurrentWriters(t *testing.T) {
 			}
 			k := "w" + strconv.Itoa(w) + "-" + strconv.Itoa(i)
 			wantEntries++
-			wantBytes += int64(len(k) + len(value))
+			wantKeys += int64(len(k))
+			wantValues += int64(len(value))
 		}
 	}
 
 	if got := tbl.Len(); got != wantEntries {
 		t.Errorf("Len is %d, want %d", got, wantEntries)
 	}
-	if got := tbl.Bytes(); got != wantBytes {
-		t.Errorf("Bytes is %d, want %d", got, wantBytes)
+	if keys, values := tbl.Bytes(); keys != wantKeys || values != wantValues {
+		t.Errorf("the table reports %d bytes of keys and %d of values, want %d and %d",
+			keys, values, wantKeys, wantValues)
 	}
 
 	// The counter must agree with the table itself, not merely with the
@@ -292,14 +295,14 @@ func putExpiring(t *testing.T, tbl *syncmaptable.Table, key, value string, exp i
 // concurrent tests call them from goroutines that are not the test's own, where
 // Fatalf is not allowed.
 func set(tbl *syncmaptable.Table, key, value string, exp int64) error {
-	_, err := tbl.Update(tbl.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+	_, err := tbl.Update(tbl.Hash(key), key, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{Val: value, Exp: exp}, engine.ActionSet, nil
 	})
 	return err
 }
 
 func erase(tbl *syncmaptable.Table, key string) error {
-	_, err := tbl.Update(tbl.Hash(key), key, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+	_, err := tbl.Update(tbl.Hash(key), key, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 		return engine.Record{}, engine.ActionDelete, nil
 	})
 	return err

@@ -41,17 +41,59 @@
 // the compiler cannot inline. On a store whose working set already misses cache
 // that is one extra miss on every read.
 //
-// Growth. The directory doubles when the mean segment occupancy passes
-// SegmentSize, and doubling redistributes every entry in the shard, rehashing
-// every key because neither segment type gives its stored hashes back. One write
-// in every power of two therefore pays for the whole shard, so the write latency
-// distribution has a tail that RM-B does not have. RM-B has no tail because
-// every one of its writes is already the worst case.
+// Growth. The directory widens on the write that takes a shard past its segment
+// count times SegmentSize, and it doubles the segment count to do the widening,
+// so the count of entries that brings on the next one doubles with it. A shard
+// that starts with one segment therefore widens as it passes SegmentSize, then
+// as it passes twice SegmentSize, then four times, then eight; it does not widen
+// at three times, and a reader who takes the first two widenings for one per
+// multiple of the occupancy has the schedule wrong from the third onwards.
+// Widening redistributes every entry in the shard, rehashing every key because
+// neither segment type gives its stored hashes back. One write in every power of
+// two therefore pays for the whole shard, so the write latency distribution has
+// a tail that RM-B does not have. RM-B has no tail because every one of its
+// writes is already the worst case. The tail does not go away at the large end
+// of the occupancy this knob is swept over. It arrives half as often after each
+// widening as before it, because the entries needed to bring on the next one
+// have doubled, and it lays out a shard that has doubled, so each widening
+// carries twice as many entries as the one before less the one that paid for it.
+// That is the schedule read off the arithmetic and not a measurement.
+// TestTheConfiguredOccupancyDecidesWhenTheDirectoryWidens holds the first two
+// widenings at every occupancy the sweep names, and
+// TestADirectoryWideningRehashesTheWholeShard measures what a widening costs and
+// drives the schedule past the point where one per doubling and one per multiple
+// of the occupancy part company, which is the third: three widenings at
+// DefaultSegmentSize, which is the store a caller who configures nothing gets
+// and is not one of the sweep's sizes, four at an occupancy small enough to
+// reach them, three at a small one, and one at the largest occupancy swept,
+// where a further widening would be the same arithmetic at the price of laying
+// that shard out again. Both derive their
+// arithmetic from wideningAt, which states the rule once. An atomic batch is
+// published as one generation, so it widens once to whatever its keys need
+// rather than once per doubling. A plain batch is not: it is applied key by key,
+// through the same path a single write takes, so it widens once per doubling and
+// costs exactly what those keys cost written one at a time.
+// TestOnlyAnAtomicBatchWidensOnceForAllOfItsKeys holds both, on both segment
+// types.
+//
+// The count the rule is applied to is what the shard physically holds, and not
+// what a walk of it would visit. An entry whose deadline has passed and which no
+// sweep has reached is invisible to every operation and is still occupying its
+// slot, so it brings the next widening on exactly as a live entry does: a shard
+// filled with entries that all expired long ago widens on the same schedule as
+// one filled with live ones, while a walk of it visits nothing. That is the
+// count to size a store against, because it is the one the directory grows for,
+// and the gap between it and what a caller can see is what the sweeper has yet
+// to reclaim.
+// TestTheDirectoryWidensOnWhatTheShardHoldsAndNotOnWhatAWalkSees holds it.
 //
 // Memory. Many small segments cost more than one big map for the same entries:
 // each carries its own header and its own spare capacity. The directory itself
 // is 16 bytes per segment per generation, and every superseded generation stays
-// alive as long as a reader or a snapshot holds it.
+// alive as long as a reader or a snapshot holds it. SegmentSize does not add to
+// that on its own, because it says when the directory widens rather than how
+// much to allocate: a table built for a large occupancy and left empty holds
+// empty segments. ExpectedEntries is what asks for room in advance.
 //
 // Ordering and consistency. Range visits shards one after another, so a write to
 // a shard it has already passed is invisible to it. Within a shard it walks one
@@ -136,6 +178,12 @@ const meanOccupancyShare = 0.75
 // A segment this large is already the whole cost of a write, so a directory of
 // them buys nothing that RM-B does not, and the bound keeps the growth
 // arithmetic below well inside an int64 whatever a caller passes.
+//
+// A larger value is refused rather than reduced. Reducing it would build a
+// table that keeps an occupancy the caller did not name, with nothing in the
+// configuration, the traits or an error to say so, and the trait this table
+// reports divides by the occupancy, so a silent reduction would also make the
+// collector column it feeds describe a table nobody asked for.
 const maxSegmentSize = 1 << 24
 
 // maxSegments bounds a shard's directory.
@@ -162,6 +210,12 @@ type Config struct {
 	// SegmentSize is the mean segment occupancy the directory grows to keep. A
 	// larger segment copies more per write and costs less per read, because the
 	// directory it walks is smaller. Zero means [DefaultSegmentSize].
+	//
+	// It is an occupancy and not a capacity hint: it says when the directory
+	// widens, and it does not on its own make the table allocate for that many
+	// entries. ExpectedEntries is the field that sizes a store at construction.
+	// A negative value, or one past what a directory can keep, is refused
+	// rather than quietly turned into something else.
 	SegmentSize int
 }
 
@@ -180,8 +234,13 @@ type directory struct {
 	// n is the number of entries, including any that have expired but have not
 	// yet been swept.
 	n int64
-	// bytes is the size of the keys and values held.
-	bytes int64
+	// keyBytes and valBytes are the bytes of keys and of values held, counted
+	// apart because the front end reports them as two numbers; see
+	// [engine.Engine.Bytes]. They travel with the generation for the reason n
+	// does: a size read from somewhere else could belong to a directory the
+	// caller never saw.
+	keyBytes int64
+	valBytes int64
 }
 
 // index returns the segment a key with hash h belongs to.
@@ -229,8 +288,10 @@ type shard struct {
 	// the cost of this design made visible.
 	publications atomic.Uint64
 
-	// resizes counts the directory doublings, each of which rebuilt every
-	// segment in this shard.
+	// resizes counts the directory widenings, each of which rebuilt every
+	// segment in this shard. A widening that covers several doublings at once
+	// counts as the one rebuild it is, because this counter exists to explain
+	// latency outliers and one rebuild is one outlier.
 	resizes atomic.Uint64
 
 	// Trailing padding, so that a shard occupies whole cache lines and the next
@@ -242,12 +303,28 @@ type shard struct {
 
 // Table is a sharded copy-on-write directory of segments.
 type Table struct {
-	shards  []shard
-	hasher  ihash.Hasher
-	newSeg  func(hint int) segment
-	segSize int
+	shards []shard
+	hasher ihash.Hasher
+
+	// onChange is the front end's publication hook. It is called from inside
+	// the section a change is applied in, because the order a subscriber needs
+	// only exists in there; see [engine.ChangeHook]. Nil when nothing is
+	// subscribed to the table, which is a plain field rather than an atomic
+	// because it is installed before the table is shared.
+	onChange engine.ChangeHook
+	newSeg   func(hint int) segment
+	segSize  int
 	// initial is the segment count a shard starts with and returns to on Clear.
 	initial int
+	// initialHint is what one of those segments is built to hold, which is what
+	// ExpectedEntries says a shard will put in it and not the occupancy at
+	// which the directory doubles. The two are different numbers and using the
+	// occupancy here made a table allocate for a full segment per shard before
+	// it held anything: at the top of the range this knob is swept across that
+	// is hundreds of megabytes of empty table, and because a write clones the
+	// segment it touches, every write in the store's early life would clone
+	// that emptiness as well.
+	initialHint int
 	// segPointers is how many words the collector traces per segment: the
 	// directory's interface value, plus whatever the segment type's own
 	// structure adds on top of it. It is asked of the segment type at
@@ -280,10 +357,17 @@ func newTable(cfg Config, name string, newSeg func(int) segment) *Table {
 		shards = 64
 	}
 	segSize := cfg.SegmentSize
-	if segSize <= 0 {
+	switch {
+	case segSize == 0:
 		segSize = DefaultSegmentSize
+	case segSize < 0:
+		panic("iqkvs: dir: SegmentSize must not be negative")
+	case segSize > maxSegmentSize:
+		// Refused rather than reduced: see [maxSegmentSize]. A caller whose
+		// number was quietly lowered has a table keeping an occupancy they
+		// never named and nothing anywhere to tell them so.
+		panic("iqkvs: dir: SegmentSize is past the largest occupancy a directory keeps")
 	}
-	segSize = min(segSize, maxSegmentSize)
 	h := cfg.Hasher
 	if h == nil {
 		h = ihash.NewMaphash()
@@ -307,22 +391,34 @@ func newTable(cfg Config, name string, newSeg func(int) segment) *Table {
 	if cfg.ExpectedEntries > 0 {
 		perShard = cfg.ExpectedEntries/shards + 1
 	}
-	t.initial = segmentsFor(perShard, segSize)
+	t.initial = segmentsFor(1, int64(perShard), segSize)
+	// Divided by the segments it is spread over, so that a shard expecting
+	// nothing builds segments that hold nothing. A segment that fills past its
+	// hint grows itself, which costs one rebuild of a segment and never a
+	// rehash of the shard.
+	t.initialHint = perShard / t.initial
 	for i := range t.shards {
 		t.shards[i].dir.Store(t.emptyDirectory())
 	}
 	return t
 }
 
-// segmentsFor returns the power-of-two segment count that holds n entries at the
-// configured occupancy.
+// segmentsFor returns the power-of-two segment count that holds n entries at
+// the configured occupancy, never fewer than the count a directory already has.
+//
+// It counts all the way up rather than one doubling at a time because a single
+// batch can add more entries than several doublings would cover, and a
+// directory that grew by one doubling per publication would then keep an
+// occupancy many times the configured one until enough further writes had
+// arrived to double it away. Each of those writes would rehash the shard, so
+// the arrears are paid at the worst price there is.
 //
 // This is a function rather than a table because a table of sizes would be
 // package-level mutable state in all but name, and because the answer is three
 // instructions.
-func segmentsFor(n, segSize int) int {
-	segs := 1
-	for segs < maxSegments && int64(segs)*int64(segSize) < int64(n) {
+func segmentsFor(have int, n int64, segSize int) int {
+	segs := max(have, 1)
+	for segs < maxSegments && n > int64(segs)*int64(segSize) {
 		segs *= 2
 	}
 	return segs
@@ -336,7 +432,7 @@ func (t *Table) emptyDirectory() *directory {
 		mask: uint64(t.initial - 1),
 	}
 	for i := range d.segs {
-		d.segs[i] = t.newSeg(t.segSize)
+		d.segs[i] = t.newSeg(t.initialHint)
 	}
 	return d
 }
@@ -413,19 +509,20 @@ func (m *mutation) segment(idx uint64) segment {
 // no operation could explain.
 func (m *mutation) set(idx, h uint64, key string, next, prev engine.Record, present bool) {
 	m.segment(idx).put(h, key, next)
-	m.dir.bytes += int64(len(next.Val))
+	m.dir.valBytes += int64(len(next.Val))
 	if present {
-		m.dir.bytes -= int64(len(prev.Val))
+		m.dir.valBytes -= int64(len(prev.Val))
 		return
 	}
-	m.dir.bytes += int64(len(key))
+	m.dir.keyBytes += int64(len(key))
 	m.dir.n++
 }
 
 // remove deletes an entry that is physically present.
 func (m *mutation) remove(idx, h uint64, key string, prev engine.Record) {
 	m.segment(idx).del(h, key)
-	m.dir.bytes -= int64(len(key) + len(prev.Val))
+	m.dir.keyBytes -= int64(len(key))
+	m.dir.valBytes -= int64(len(prev.Val))
 	m.dir.n--
 }
 
@@ -449,31 +546,44 @@ func (s *shard) noteExpiry(exp int64) {
 
 // publish installs a generation, growing the directory first if the entries have
 // outgrown it.
+//
+// The grown directory is the one the entries need and not the next size up. A
+// single write can only ever outgrow the directory by one doubling, but an
+// atomic batch applies every one of its keys into one generation before it is
+// published, so an atomic batch of thousands into a young shard outgrows it by
+// many. A plain batch arrives here once per key, having taken [Table.Update] for
+// each of them, so it is the single-write case repeated and never the other
+// one. Growing once per
+// publication left such a shard at many times the occupancy it was configured
+// to keep, and the reads and writes that followed paid for it until enough
+// further writes had doubled the arrears away one rehash at a time.
 func (t *Table) publish(s *shard, m *mutation) {
 	d := m.dir
-	if len(d.segs) < maxSegments && d.n > int64(len(d.segs))*int64(t.segSize) {
-		d = t.split(d)
+	if segs := segmentsFor(len(d.segs), d.n, t.segSize); segs != len(d.segs) {
+		d = t.grow(d, segs)
 		s.resizes.Add(1)
 	}
 	s.dir.Store(d)
 	s.publications.Add(1)
 }
 
-// split doubles a directory and redistributes every entry into it.
+// grow widens a directory to segs segments and redistributes every entry into
+// it.
 //
 // It rehashes every key, because neither segment type hands back the hashes it
 // stored, and storing a hash beside every record to avoid this would cost eight
 // bytes an entry for ever to save work that happens once per doubling. The cost
 // is a write that takes as long as the shard is large, once in every power of
-// two.
-func (t *Table) split(d *directory) *directory {
-	segs := len(d.segs) * 2
+// two, and it is the same cost however many doublings the one widening covers:
+// the entries are placed once, into their final segments.
+func (t *Table) grow(d *directory, segs int) *directory {
 	next := &directory{
 		segs: make([]segment, segs),
-		//nolint:gosec // segs is a power of two bounded by twice maxSegments.
-		mask:  uint64(segs - 1),
-		n:     d.n,
-		bytes: d.bytes,
+		//nolint:gosec // segs is a power of two bounded by maxSegments.
+		mask:     uint64(segs - 1),
+		n:        d.n,
+		keyBytes: d.keyBytes,
+		valBytes: d.valBytes,
 	}
 	for i := range next.segs {
 		next.segs[i] = t.newSeg(t.segSize)
@@ -505,12 +615,12 @@ func (t *Table) Update(h uint64, key string, now int64, fn engine.UpdateFunc) (e
 		cur, found = engine.Record{}, false
 	}
 
-	next, action, err := fn(cur, found)
+	next, action, err := fn(cur, found, present)
 	if err != nil {
 		return engine.Result{}, err
 	}
 
-	res := engine.Result{Action: action, Prev: cur, PrevFound: found}
+	res := engine.Result{Action: action, Prev: cur, PrevFound: found, PrevPresent: present}
 	switch action {
 	case engine.ActionNone:
 		return res, nil
@@ -527,15 +637,25 @@ func (t *Table) Update(h uint64, key string, now int64, fn engine.UpdateFunc) (e
 
 	case engine.ActionDelete:
 		if !present {
-			// Nothing to copy and nothing to publish: a generation identical to
-			// the one already published would cost a directory clone and tell
-			// readers nothing.
+			// Nothing to copy and nothing to publish to readers: a generation
+			// identical to the one already published would cost a directory
+			// clone and tell them nothing.
+			//
+			// A subscriber is told, because a delete of a key that was not
+			// there is what every table here reports and what the front end has
+			// always turned into an event. Skipping it only on this table would
+			// make the stream depend on which engine was configured.
+			t.publishChangeLocked(key, res)
 			return res, nil
 		}
 		m := begin(published)
 		m.remove(idx, h, key, prev)
 		t.publish(s, &m)
 	}
+	// Published before the shard is released, so that this change and every
+	// other change to this key reach a subscriber in the order the shard
+	// applied them; see [engine.ChangeHook].
+	t.publishChangeLocked(key, res)
 	return res, nil
 }
 
@@ -554,13 +674,13 @@ type planned struct {
 }
 
 // UpdateMany applies fn to several keys.
-func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, engine.Record, bool) (engine.Record, engine.Action, error), atomicBatch bool) ([]engine.Result, error) {
+func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn engine.BatchFunc, atomicBatch bool) ([]engine.Result, error) {
 	results := make([]engine.Result, len(keys))
 
 	if !atomicBatch {
 		for i, k := range keys {
-			r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
-				return fn(i, cur, found)
+			r, err := t.Update(hs[i], k, now, func(cur engine.Record, found, present bool) (engine.Record, engine.Action, error) {
+				return fn(i, cur, found, present)
 			})
 			if err != nil {
 				return results, err
@@ -624,7 +744,7 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 			}
 		}
 
-		next, action, err := fn(i, cur, found)
+		next, action, err := fn(i, cur, found, present)
 		if err != nil {
 			return results, err
 		}
@@ -639,7 +759,7 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	// clone per touched segment within it.
 	muts := make(map[int]*mutation, len(order))
 	for i, p := range plan {
-		results[i] = engine.Result{Action: p.action, Prev: p.cur, PrevFound: p.found}
+		results[i] = engine.Result{Action: p.action, Prev: p.cur, PrevFound: p.found, PrevPresent: p.present}
 		if p.action == engine.ActionNone || (p.action == engine.ActionDelete && !p.present) {
 			continue
 		}
@@ -666,6 +786,13 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 
 	for si, m := range muts {
 		t.publish(&t.shards[si], m)
+	}
+
+	// After the generations are published and before any lock is released. A
+	// key changed by a batch is a key changed, so a subscriber has to see it in
+	// the same order as a single write of that key; see [engine.ChangeHook].
+	for i, p := range plan {
+		t.publishChangeLocked(p.key, results[i])
 	}
 	return results, nil
 }
@@ -716,13 +843,18 @@ func (t *Table) Len() int64 {
 	return n
 }
 
-// Bytes returns the size of the keys and values held.
-func (t *Table) Bytes() int64 {
-	var n int64
+// Bytes returns the bytes of keys and of values held, counted apart.
+//
+// Each shard's pair comes from one published directory, so the two halves of a
+// shard's answer belong to the same generation. Across shards they do not, for
+// the reason [Table.Len] gives.
+func (t *Table) Bytes() (keys, values int64) {
 	for i := range t.shards {
-		n += t.shards[i].dir.Load().bytes
+		d := t.shards[i].dir.Load()
+		keys += d.keyBytes
+		values += d.valBytes
 	}
-	return n
+	return keys, values
 }
 
 // Clear removes every entry.
@@ -744,6 +876,19 @@ func (t *Table) Clear() {
 
 // Shards returns the number of partitions.
 func (t *Table) Shards() int { return len(t.shards) }
+
+// Fence waits for the writes already inside this table to finish publishing.
+//
+// One pass over the shard locks, which is what this table's sections are: a
+// write takes its shard's lock before it calls the caller's function and has
+// published its entry before it lets the lock go, so a shard whose lock has
+// been taken once since the caller barred new writes holds nothing a walk
+// would miss. Nothing is held when this returns; see [engine.Engine.Fence].
+func (t *Table) Fence() {
+	for i := range t.shards {
+		engine.Fence(&t.shards[i].mu)
+	}
+}
 
 // SweepShard reclaims expired entries from one shard.
 //
@@ -813,6 +958,69 @@ func (t *Table) SweepShard(idx int, now int64, budget int, onExpire func(string,
 	return len(victims), next
 }
 
+// ExpireKeys removes the named entries whose deadline has really passed.
+//
+// One mutation and one publication for the batch rather than one per key, which
+// is why the shard is named rather than worked out per key: a directory
+// publication clones the segment table, so a pass that published per reclaimed
+// key would pay that clone per key.
+//
+// The shard's earliest pending expiry is deliberately left alone; see
+// [engine.Engine.ExpireKeys] for why an early hint is the safe direction.
+func (t *Table) ExpireKeys(shard int, now int64, keys []string, onExpire func(string, engine.Record)) int {
+	s := &t.shards[shard]
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	published := s.dir.Load()
+	type victim struct {
+		seg uint64
+		h   uint64
+		key string
+		rec engine.Record
+	}
+	var victims []victim
+	for _, k := range keys {
+		h := t.hasher.String(k)
+		si := published.index(h)
+		r, ok := published.segs[si].get(h, k)
+		if !ok || !r.Expired(now) {
+			continue
+		}
+		victims = append(victims, victim{seg: si, h: h, key: k, rec: r})
+	}
+	if len(victims) == 0 {
+		return 0
+	}
+
+	m := begin(published)
+	for _, v := range victims {
+		if onExpire != nil {
+			onExpire(v.key, v.rec)
+		}
+		m.remove(v.seg, v.h, v.key, v.rec)
+	}
+	s.dir.Store(m.dir)
+	s.publications.Add(1)
+	return len(victims)
+}
+
+// SetChangeHook installs the front end's publication hook.
+func (t *Table) SetChangeHook(fn engine.ChangeHook) { t.onChange = fn }
+
+// publishChangeLocked hands the front end a change this table has just applied,
+// while the section that applied it is still held.
+//
+// An update that decided nothing changed nothing, so it is not a change and is
+// not published: a subscriber told about a compare-and-swap that did not swap
+// would record a write that never happened.
+func (t *Table) publishChangeLocked(key string, res engine.Result) {
+	if t.onChange != nil && res.Action != engine.ActionNone {
+		t.onChange(key, res)
+	}
+}
+
 // Traits describes this table.
 func (t *Table) Traits() engine.Traits {
 	return engine.Traits{
@@ -862,9 +1070,10 @@ func (t *Table) Stats(dst *iqkvs.Stats) {
 	// structural. Reporting it is the point: the number the bake-off wants is
 	// how much smaller the copying got, not whether copying stopped.
 	dst.StructuralPublications = publications
-	// A resize is a directory doubling, which rebuilt every segment in one
-	// shard. It is reported because it is the only unbounded write in this
-	// engine and the only thing that can explain a latency outlier.
+	// A resize is a directory widening, which rebuilt every segment in one
+	// shard and rehashed every key in it. It is reported because it is the only
+	// unbounded write in this engine and the only thing that can explain a
+	// latency outlier.
 	dst.Resizes = resizes
 	// The directory plus the segments' own indexes. The directory is the term
 	// that grows until it dominates the write cost, so it is worth watching on

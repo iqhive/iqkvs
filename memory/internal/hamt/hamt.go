@@ -137,10 +137,15 @@ type node struct {
 // count from a different instant than the tree it reads would be a snapshot of
 // nothing in particular.
 type generation struct {
-	root   *node
-	count  int64
-	bytes  int64
-	minExp int64
+	root  *node
+	count int64
+	// keyBytes and valBytes are the bytes of keys and of values this tree
+	// holds, counted apart because the front end reports them as two numbers;
+	// see [engine.Engine.Bytes]. They travel with the root for the reason the
+	// count does.
+	keyBytes int64
+	valBytes int64
+	minExp   int64
 }
 
 // Table is a persistent hash array mapped trie.
@@ -175,11 +180,20 @@ type Table struct {
 
 	hasher ihash.Hasher
 
-	// The writer's fields now fill a cache line exactly, so there is no
-	// trailing padding: adding it would have to be a whole further line, since
-	// a zero-length field at the end of a struct is padded out anyway.
-	// TestTableSeparatesReadersFromWriters holds the table to the size that
-	// makes this true.
+	// onChange is the front end's publication hook. It is called from inside
+	// the section a change is applied in, because the order a subscriber needs
+	// only exists in there; see [engine.ChangeHook]. Nil when nothing is
+	// subscribed to the table, which is a plain field rather than an atomic
+	// because it is installed before the table is shared.
+	onChange engine.ChangeHook
+
+	// Trailing padding, because the writer's fields are one word past a cache
+	// line rather than filling one exactly. Without it the eight bytes the hook
+	// spilled into would be shared with whatever the allocator places after the
+	// table, and every write would dirty that neighbour's line.
+	// TestTableSeparatesReadersFromWriters holds the table to a whole number of
+	// lines, which is what makes that true.
+	_ [cacheLine - 8]byte
 }
 
 // New returns an empty trie.
@@ -474,19 +488,23 @@ func (t *Table) applyLocked(g generation, h uint64, key string, now int64, fn en
 	prev := lookup(g.root, h, key)
 
 	var cur engine.Record
+	// present is what is physically in the slot and found is what an operation
+	// can see, and they differ on exactly one entry: one whose deadline has
+	// passed and which no sweep has reached.
+	present := prev != nil
 	found := false
-	if prev != nil && !prev.rec.Expired(now) {
+	if present && !prev.rec.Expired(now) {
 		// An expired entry is absent to every operation from the moment it
 		// expires, whatever the sweeper has yet to do about it.
 		cur, found = prev.rec, true
 	}
 
-	next, action, err := fn(cur, found)
+	next, action, err := fn(cur, found, present)
 	if err != nil {
 		return g, engine.Result{}, changeNone, err
 	}
 
-	res := engine.Result{Action: action, Prev: cur, PrevFound: found}
+	res := engine.Result{Action: action, Prev: cur, PrevFound: found, PrevPresent: present}
 	switch action {
 	case engine.ActionNone:
 		return g, res, changeNone, nil
@@ -500,12 +518,13 @@ func (t *Table) applyLocked(g generation, h uint64, key string, now int64, fn en
 		if added {
 			made = changeShape
 			g.count++
-			g.bytes += int64(len(key)) + int64(len(next.Val))
+			g.keyBytes += int64(len(key))
+			g.valBytes += int64(len(next.Val))
 		} else {
 			// The key is already there, expired or not, so only the value's
 			// size changes. Counting the key again because the old entry had
 			// expired would inflate the total for as long as the sweeper took.
-			g.bytes += int64(len(next.Val)) - int64(len(prev.rec.Val))
+			g.valBytes += int64(len(next.Val)) - int64(len(prev.rec.Val))
 		}
 		if next.Exp != 0 && (g.minExp == 0 || next.Exp < g.minExp) {
 			// Widen the expiry hint. It is only a hint: after a deletion it may
@@ -529,7 +548,8 @@ func (t *Table) applyLocked(g generation, h uint64, key string, now int64, fn en
 		}
 		g.root = root
 		g.count--
-		g.bytes -= int64(len(key)) + int64(len(prev.rec.Val))
+		g.keyBytes -= int64(len(key))
+		g.valBytes -= int64(len(prev.rec.Val))
 		return g, res, changeShape, nil
 	}
 	return g, res, changeNone, nil
@@ -547,6 +567,10 @@ func (t *Table) Update(h uint64, key string, now int64, fn engine.UpdateFunc) (e
 	if made != changeNone {
 		t.publish(&g, made)
 	}
+	// Published before the writer's lock is released, so that this change and
+	// every other change to this key reach a subscriber in the order they were
+	// applied; see [engine.ChangeHook].
+	t.publishChangeLocked(key, res)
 	return res, nil
 }
 
@@ -555,13 +579,13 @@ func (t *Table) Update(h uint64, key string, now int64, fn engine.UpdateFunc) (e
 // An atomic batch is one publication of a tree built privately, so there is no
 // lock ordering to get right and no partially applied batch to unwind: a batch
 // that fails is a tree that is dropped.
-func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, engine.Record, bool) (engine.Record, engine.Action, error), atomicBatch bool) ([]engine.Result, error) {
+func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn engine.BatchFunc, atomicBatch bool) ([]engine.Result, error) {
 	results := make([]engine.Result, len(keys))
 
 	if !atomicBatch {
 		for i, k := range keys {
-			r, err := t.Update(hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
-				return fn(i, cur, found)
+			r, err := t.Update(hs[i], k, now, func(cur engine.Record, found, present bool) (engine.Record, engine.Action, error) {
+				return fn(i, cur, found, present)
 			})
 			if err != nil {
 				return results, err
@@ -577,8 +601,8 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	g := *t.published.Load()
 	batch := changeNone
 	for i, k := range keys {
-		next, res, made, err := t.applyLocked(g, hs[i], k, now, func(cur engine.Record, found bool) (engine.Record, engine.Action, error) {
-			return fn(i, cur, found)
+		next, res, made, err := t.applyLocked(g, hs[i], k, now, func(cur engine.Record, found, present bool) (engine.Record, engine.Action, error) {
+			return fn(i, cur, found, present)
 		})
 		if err != nil {
 			return results, err
@@ -590,6 +614,13 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn func(int, e
 	}
 	if batch != changeNone {
 		t.publish(&g, batch)
+	}
+
+	// After the tree is published and before the lock is released. A key
+	// changed by a batch is a key changed, so a subscriber has to see it in the
+	// same order as a single write of that key; see [engine.ChangeHook].
+	for i, k := range keys {
+		t.publishChangeLocked(k, results[i])
 	}
 	return results, nil
 }
@@ -611,8 +642,15 @@ func (t *Table) Range(now int64, fn func(string, engine.Record) bool) {
 // Len returns the number of entries.
 func (t *Table) Len() int64 { return t.published.Load().count }
 
-// Bytes returns the size of the keys and values held.
-func (t *Table) Bytes() int64 { return t.published.Load().bytes }
+// Bytes returns the bytes of keys and of values held, counted apart.
+//
+// Both come from the one published generation, so they describe the same
+// instant of the same tree, which is what makes them safe to subtract from one
+// another or to add together.
+func (t *Table) Bytes() (keys, values int64) {
+	g := t.published.Load()
+	return g.keyBytes, g.valBytes
+}
 
 // Clear removes every entry.
 //
@@ -640,6 +678,15 @@ func (t *Table) Clear() {
 // with a high expiry rate, or accept that this candidate is for stores whose
 // keys are overwritten rather than expired.
 func (t *Table) Shards() int { return 1 }
+
+// Fence waits for the write already inside this table to finish publishing.
+//
+// One pass over the one lock, which is what this table's section is: a write
+// takes it before it calls the caller's function and has published the new
+// root before it lets it go, so a lock taken once since the caller barred new
+// writes leaves nothing a walk would miss. Nothing is held when this returns;
+// see [engine.Engine.Fence].
+func (t *Table) Fence() { engine.Fence(&t.mu) }
 
 // SweepShard reclaims expired entries.
 func (t *Table) SweepShard(shard int, now int64, budget int, onExpire func(string, engine.Record)) (int, int64) {
@@ -690,7 +737,8 @@ func (t *Table) SweepShard(shard int, now int64, budget int, onExpire func(strin
 		}
 		g.root = root
 		g.count--
-		g.bytes -= int64(len(l.key)) + int64(len(l.rec.Val))
+		g.keyBytes -= int64(len(l.key))
+		g.valBytes -= int64(len(l.rec.Val))
 		reclaimed++
 		if onExpire != nil {
 			onExpire(l.key, l.rec)
@@ -716,6 +764,67 @@ func (t *Table) SweepShard(shard int, now int64, budget int, onExpire func(strin
 	}
 	t.publish(&g, made)
 	return reclaimed, next
+}
+
+// ExpireKeys removes the named entries whose deadline has really passed.
+//
+// There is one partition, so the index names it and nothing else. One
+// publication for the batch rather than one per key, because a publication is
+// what the counter that exposes this table's write cost counts.
+//
+// The earliest pending expiry is deliberately left alone; see
+// [engine.Engine.ExpireKeys] for why an early hint is the safe direction.
+func (t *Table) ExpireKeys(_ int, now int64, keys []string, onExpire func(string, engine.Record)) int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	g := *t.published.Load()
+	reclaimed := 0
+	for _, k := range keys {
+		h := t.hasher.String(k)
+		l := lookup(g.root, h, k)
+		if l == nil || !l.rec.Expired(now) {
+			continue
+		}
+		root, _, removed := dissoc(g.root, h, k, 0)
+		if !removed {
+			continue
+		}
+		if root == nil {
+			root = &node{}
+		}
+		g.root = root
+		g.count--
+		g.keyBytes -= int64(len(k))
+		g.valBytes -= int64(len(l.rec.Val))
+		reclaimed++
+		if onExpire != nil {
+			onExpire(k, l.rec)
+		}
+	}
+	if reclaimed == 0 {
+		// Nothing went, so the tree is the one already published and
+		// republishing it would put a sweep in a column that exists to report
+		// what writes cost.
+		return 0
+	}
+	t.publish(&g, changeShape)
+	return reclaimed
+}
+
+// SetChangeHook installs the front end's publication hook.
+func (t *Table) SetChangeHook(fn engine.ChangeHook) { t.onChange = fn }
+
+// publishChangeLocked hands the front end a change this table has just applied,
+// while the section that applied it is still held.
+//
+// An update that decided nothing changed nothing, so it is not a change and is
+// not published: a subscriber told about a compare-and-swap that did not swap
+// would record a write that never happened.
+func (t *Table) publishChangeLocked(key string, res engine.Result) {
+	if t.onChange != nil && res.Action != engine.ActionNone {
+		t.onChange(key, res)
+	}
 }
 
 // Traits describes this table.

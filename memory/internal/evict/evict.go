@@ -86,9 +86,51 @@ type Policy interface {
 // to be worth the victim, and it is the reason a small cache under a Zipf load
 // holds its hit ratio while a scan runs through it.
 type Admission interface {
+	// Record counts one sighting of an entry, whether or not that entry is
+	// stored and whether or not it ever will be.
+	//
+	// A filter that hears only about the entries it turned away knows nothing
+	// about the entries it is defending, and a candidate always beats a
+	// resident whose sightings were never counted. The store therefore counts
+	// every write here.
+	//
+	// It counts reads too, and only a sample of them, and the sample is
+	// recorded from the read itself rather than folded in later. A filter that
+	// heard about writes alone would rank a key written once and read for ever
+	// level with a key written once and never wanted again, which is the whole
+	// of what a read-through cache is asking it to tell apart; but the counting
+	// here is several atomic read-modify-writes, so a store that did it on
+	// every read would spend more than the filter defends. [ReadSampler] is
+	// where that trade is made. What it costs the filter is accuracy about keys
+	// read only a handful of times, and what it costs the store is stated
+	// there, because a sampler that varies per read is a word written per
+	// read.
+	Record(id uint64)
+
 	// Admit reports whether an entry of the given cost is worth displacing the
 	// proposed victim.
+	//
+	// It counts the candidate as Record does, because the request that brought
+	// the store here is itself a sighting of it. A candidate that went
+	// uncounted while it was being refused could never accumulate the evidence
+	// that would let it in, so the door would stay shut for the life of the
+	// store.
 	Admit(id uint64, cost int64, victim uint64, victimCost int64) bool
+
+	// Reset forgets every sighting, leaving the filter as a new one of the same
+	// shape.
+	//
+	// A store that has thrown its entries away needs a filter that has thrown
+	// its opinions away, or a cleared cache spends its first thousands of
+	// writes being refused on behalf of keys that are no longer there. It is a
+	// method rather than the store building a replacement because reads reach a
+	// filter through [ReadSampler] with no lock held, and a filter swapped
+	// under a lock its readers do not take is a data race.
+	//
+	// It is safe to call while reads are being recorded. A sighting that races
+	// with it is kept or lost according to the race, which is the same answer
+	// this structure gives to any two sightings that race with each other.
+	Reset()
 
 	// Name identifies the filter in the descriptor and in benchmark output.
 	Name() string
@@ -156,5 +198,31 @@ func Policies(cfg Config) []Policy {
 		NewSampledLFU(cfg),
 		NewS3FIFO(cfg),
 		NewReject(cfg),
+	}
+}
+
+// AdmissionNames returns the names [NewAdmission] accepts, in a fixed order.
+//
+// It is a function rather than a package-level slice for the reason [Policies]
+// is one: a package-level slice is mutable global state whatever the intention,
+// and a caller that sorted or truncated the returned slice would change what
+// every later caller saw.
+func AdmissionNames() []string {
+	return []string{"tinylfu"}
+}
+
+// NewAdmission builds the named admission filter, and reports whether the name
+// is one of [AdmissionNames].
+//
+// It is a switch rather than a map from name to constructor for the reason
+// [AdmissionNames] is a function, and the name is reported back rather than
+// quietly resolved to a default because a store that fell back to another
+// filter would report one filter in its descriptor and run another.
+func NewAdmission(name string, cfg Config) (Admission, bool) {
+	switch name {
+	case "tinylfu":
+		return NewTinyLFU(cfg), true
+	default:
+		return nil, false
 	}
 }

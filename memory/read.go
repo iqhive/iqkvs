@@ -62,7 +62,7 @@ func (s *store) writeMany(ctx context.Context, op iqkvs.Operation, items []iqkvs
 	}
 
 	results, err := s.table.UpdateMany(hashes, keys, s.nowIfNeeded(),
-		func(i int, _ engine.Record, found bool) (engine.Record, engine.Action, error) {
+		func(i int, _ engine.Record, found, _ bool) (engine.Record, engine.Action, error) {
 			if err := s.admit(op, !found); err != nil {
 				return engine.Record{}, engine.ActionNone, err
 			}
@@ -102,7 +102,7 @@ func (s *store) deleteMany(ctx context.Context, keys []string, atomic bool) erro
 	}
 
 	results, err := s.table.UpdateMany(hashes, keys, s.nowIfNeeded(),
-		func(int, engine.Record, bool) (engine.Record, engine.Action, error) {
+		func(int, engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 			return engine.Record{}, engine.ActionDelete, nil
 		}, atomic)
 	if err != nil {
@@ -308,7 +308,7 @@ func (s *store) Bytes(ctx context.Context) (int64, error) {
 	if err := s.check(ctx, iqkvs.OpBytes); err != nil {
 		return -1, err
 	}
-	return s.table.Bytes(), nil
+	return combinedEngineBytes(s.table), nil
 }
 
 // Clear removes everything.
@@ -359,7 +359,7 @@ func (s *store) Stats() iqkvs.Stats {
 	st.EventsDelivered = delivered
 	st.EventsDropped = dropped
 
-	st.ValueBytes = s.table.Bytes()
+	st.ValueBytes = combinedEngineBytes(s.table)
 	s.table.Stats(&st)
 	return st
 }

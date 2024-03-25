@@ -2,7 +2,7 @@ package bounded_test
 
 import (
 	"math"
-	"math/rand"
+	"math/rand/v2"
 	"slices"
 	"strconv"
 	"testing"
@@ -37,19 +37,14 @@ type zipfStream struct {
 func newZipfStream(n int, theta float64, seed uint64) *zipfStream {
 	cum := make([]float64, n)
 	var sum float64
-
-	count := n
-	for i := 0; i < count; i++ {
-
+	for i := range n {
 		sum += 1 / math.Pow(float64(i+1), theta)
 		cum[i] = sum
-
 	}
-
 	for i := range cum {
 		cum[i] /= sum
 	}
-	return &zipfStream{cum: cum, rng: rand.New(rand.NewSource(int64(seed)))}
+	return &zipfStream{cum: cum, rng: rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15))}
 }
 
 func (z *zipfStream) next() string {
@@ -163,7 +158,6 @@ func (x *external) put(key string) {
 // because it belongs to the bake-off.
 func TestHitRatioMatchesThePolicyDrivenExternally(t *testing.T) {
 	for _, name := range bounded.PolicyNames() {
-		name := name
 		t.Run(name, func(t *testing.T) {
 			// A seeded hasher rather than the default randomly seeded one, so
 			// that the numbers this test logs are the same on every run and a
@@ -199,9 +193,7 @@ func runIntegrated(t *testing.T, policy string, shards int, hasher ihash.Hasher)
 	z := newZipfStream(zipfKeys, zipfTheta, zipfSeed)
 
 	var hits int
-
-	for remaining := zipfOps; remaining > 0; remaining-- {
-
+	for range zipfOps {
 		k := z.next()
 		if _, ok := e.Get(e.Hash(k), k, 0); ok {
 			hits++
@@ -209,14 +201,12 @@ func runIntegrated(t *testing.T, policy string, shards int, hasher ihash.Hasher)
 		}
 		// A miss is filled, which is what a cache in front of something slower
 		// does and what makes the hit ratio mean anything.
-		if _, err := e.Update(e.Hash(k), k, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+		if _, err := e.Update(e.Hash(k), k, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 			return engine.Record{Val: "v"}, engine.ActionSet, nil
 		}); err != nil && policy != "reject" {
 			t.Fatalf("write failed: %v", err)
 		}
-
 	}
-
 	if err := e.CheckInvariantsForTest(); err != nil {
 		t.Fatal(err)
 	}
@@ -230,18 +220,14 @@ func runExternal(policy string, hasher ihash.Hasher) float64 {
 	z := newZipfStream(zipfKeys, zipfTheta, zipfSeed)
 
 	var hits int
-
-	for remaining2 := zipfOps; remaining2 > 0; remaining2-- {
-
+	for range zipfOps {
 		k := z.next()
 		if x.get(k) {
 			hits++
 			continue
 		}
 		x.put(k)
-
 	}
-
 	return float64(hits) / float64(zipfOps)
 }
 
@@ -264,12 +250,8 @@ func TestTheBoundIsPerShardAndCostsWhatTheImbalanceCosts(t *testing.T) {
 			Policy:     "fifo",
 			Hasher:     ihash.NewWyHashSeeded(zipfSeed),
 		})
-
-		count2 := capacity
-		for i := 0; i < count2; i++ {
-
+		for i := range capacity {
 			put(t, e, "key"+strconv.Itoa(i), "v", 0)
-
 		}
 
 		held := e.Len()
@@ -299,56 +281,35 @@ func TestAdmissionThroughTheStore(t *testing.T) {
 
 	e := bounded.New(bounded.Config{Shards: 1, MaxEntries: capacity, Policy: "s3fifo"})
 
-	count3 :=
-
-		// A working set that is read more than once, which is the evidence S3-FIFO
-		// promotes on.
-		hot
-	for i := 0; i < count3; i++ {
-
+	// A working set that is read more than once, which is the evidence S3-FIFO
+	// promotes on.
+	for i := range hot {
 		put(t, e, "hot"+strconv.Itoa(i), "v", 0)
-
 	}
-
-	for remaining3 := 4; remaining3 > 0; remaining3-- {
-
-		count4 := hot
-		for i := 0; i < count4; i++ {
-
+	for range 4 {
+		for i := range hot {
 			k := "hot" + strconv.Itoa(i)
 			if _, ok := e.Get(e.Hash(k), k, 0); !ok {
 				t.Fatalf("%q was not stored", k)
 			}
-
 		}
-
 	}
 
-	count5 :=
-
-		// A scan of keys that are never asked for again, ten times the size of the
-		// cache. This is what an admission filter exists to survive.
-		scan
-	for i := 0; i < count5; i++ {
-
+	// A scan of keys that are never asked for again, ten times the size of the
+	// cache. This is what an admission filter exists to survive.
+	for i := range scan {
 		k := "scan" + strconv.Itoa(i)
 		put(t, e, k, "v", 0)
 		e.Get(e.Hash(k), k, 0)
-
 	}
 
 	survivors := 0
-
-	count6 := hot
-	for i := 0; i < count6; i++ {
-
+	for i := range hot {
 		k := "hot" + strconv.Itoa(i)
 		if _, ok := e.Get(e.Hash(k), k, 0); ok {
 			survivors++
 		}
-
 	}
-
 	t.Logf("after a scan of %d one-hit-wonder keys through a cache of %d, %d of %d twice-read keys survived",
 		scan, capacity, survivors, hot)
 
@@ -369,14 +330,9 @@ func TestAGhostedKeyComesBackIntoTheMainQueue(t *testing.T) {
 	e := bounded.New(bounded.Config{Shards: 1, MaxEntries: capacity, Policy: "s3fifo"})
 
 	put(t, e, "returning", "v", 0)
-
-	count7 := scan
-	for i := 0; i < count7; i++ {
-
+	for i := range scan {
 		put(t, e, "first-scan"+strconv.Itoa(i), "v", 0)
-
 	}
-
 	if _, ok := e.Get(e.Hash("returning"), "returning", 0); ok {
 		t.Fatal("the key was meant to be discarded by the first scan and was not; the test proves nothing")
 	}
@@ -385,12 +341,8 @@ func TestAGhostedKeyComesBackIntoTheMainQueue(t *testing.T) {
 	// distinguishes them: neither is ever read.
 	put(t, e, "returning", "v", 0)
 	put(t, e, "newcomer", "v", 0)
-
-	count8 := scan
-	for i := 0; i < count8; i++ {
-
+	for i := range scan {
 		put(t, e, "second-scan"+strconv.Itoa(i), "v", 0)
-
 	}
 
 	_, returned := e.Get(e.Hash("returning"), "returning", 0)

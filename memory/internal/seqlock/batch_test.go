@@ -24,7 +24,7 @@ func hashesForTest(tbl *Table, keys []string) []uint64 {
 func batchSetForTest(t *testing.T, tbl *Table, keys []string, value string) {
 	t.Helper()
 	_, err := tbl.UpdateMany(hashesForTest(tbl, keys), keys, 0,
-		func(int, engine.Record, bool) (engine.Record, engine.Action, error) {
+		func(int, engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 			return engine.Record{Val: value}, engine.ActionSet, nil
 		}, true)
 	if err != nil {
@@ -37,7 +37,7 @@ func batchSetForTest(t *testing.T, tbl *Table, keys []string, value string) {
 func batchDeleteForTest(t *testing.T, tbl *Table, keys []string) {
 	t.Helper()
 	_, err := tbl.UpdateMany(hashesForTest(tbl, keys), keys, 0,
-		func(int, engine.Record, bool) (engine.Record, engine.Action, error) {
+		func(int, engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 			return engine.Record{}, engine.ActionDelete, nil
 		}, true)
 	if err != nil {
@@ -167,7 +167,7 @@ func TestABatchThatWaitsForAShardIsCountedAsContention(t *testing.T) {
 	errs := make(chan error, 1)
 	go func() {
 		_, err := tbl.UpdateMany([]uint64{tbl.Hash("k")}, []string{"k"}, 0,
-			func(int, engine.Record, bool) (engine.Record, engine.Action, error) {
+			func(int, engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 				return engine.Record{Val: "v"}, engine.ActionSet, nil
 			}, true)
 		errs <- err

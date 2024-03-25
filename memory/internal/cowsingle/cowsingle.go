@@ -63,9 +63,11 @@ const (
 	// pointer and the hasher interface.
 	readerBytes = 8 + 16
 
-	// writerBytes is what the fields only writers touch occupy: the mutex and
-	// four counters.
-	writerBytes = 8 + 8 + 8 + 8 + 8
+	// writerBytes is what the fields only writers touch occupy: the mutex, five
+	// counters and the front end's publication hook. The fifth counter is the
+	// second half of the byte total, which is reported as bytes of keys and
+	// bytes of values rather than as one number; see [engine.Engine.Bytes].
+	writerBytes = 8 + 8 + 8 + 8 + 8 + 8 + 8
 )
 
 // Table is an unsharded copy-on-write map.
@@ -102,8 +104,11 @@ type Table struct {
 	// every write to it happens under mu.
 	minExp atomic.Int64
 
-	// bytes is the size of the keys and values held.
-	bytes atomic.Int64
+	// keyBytes and valBytes are the bytes of keys and of values held, counted
+	// apart because the front end reports them as two numbers; see
+	// [engine.Engine.Bytes]. An overwrite moves only the second of them.
+	keyBytes atomic.Int64
+	valBytes atomic.Int64
 
 	// rev allocates revisions. One counter for the whole store means revisions
 	// are globally ordered here, which the sharded tables do not promise.
@@ -112,6 +117,13 @@ type Table struct {
 	// publications counts how many times the map has been replaced, which is
 	// the cost of this design made visible.
 	publications atomic.Uint64
+
+	// onChange is the front end's publication hook. It is called from inside
+	// the section a change is applied in, because the order a subscriber needs
+	// only exists in there; see [engine.ChangeHook]. Nil when nothing is
+	// subscribed to the table, which is a plain field rather than an atomic
+	// because it is installed before the table is shared.
+	onChange engine.ChangeHook
 
 	// Trailing padding, so that the table occupies whole cache lines and cannot
 	// share its last one with whatever the allocator places after it.
@@ -196,12 +208,12 @@ func (t *Table) Update(_ uint64, key string, now int64, fn engine.UpdateFunc) (e
 		cur, found = engine.Record{}, false
 	}
 
-	next, action, err := fn(cur, found)
+	next, action, err := fn(cur, found, present)
 	if err != nil {
 		return engine.Result{}, err
 	}
 
-	res := engine.Result{Action: action, Prev: cur, PrevFound: found}
+	res := engine.Result{Action: action, Prev: cur, PrevFound: found, PrevPresent: present}
 	if action == engine.ActionNone {
 		return res, nil
 	}
@@ -217,23 +229,27 @@ func (t *Table) Update(_ uint64, key string, now int64, fn engine.UpdateFunc) (e
 		updated[key] = next
 		res.Next = next
 
-		delta := int64(len(next.Val)) - int64(len(prev.Val))
+		t.valBytes.Add(int64(len(next.Val)) - int64(len(prev.Val)))
 		if !present {
-			delta += int64(len(key))
+			t.keyBytes.Add(int64(len(key)))
 		}
-		t.bytes.Add(delta)
 		t.noteExpiry(next.Exp)
 
 	case engine.ActionDelete:
 		if present {
 			delete(updated, key)
-			t.bytes.Add(-int64(len(key) + len(prev.Val)))
+			t.keyBytes.Add(-int64(len(key)))
+			t.valBytes.Add(-int64(len(prev.Val)))
 		}
 
 	case engine.ActionNone:
 	}
 
 	t.publish(updated)
+	// Published before the writer's lock is released, so that this change and
+	// every other change to this key reach a subscriber in the order they were
+	// applied; see [engine.ChangeHook].
+	t.publishChangeLocked(key, res)
 	return res, nil
 }
 
@@ -259,7 +275,7 @@ type planned struct {
 // nothing extra here, which is not true of any sharded engine and is worth
 // knowing when comparing them: the only difference the flag makes is what
 // happens to the changes already decided when a later key is refused.
-func (t *Table) UpdateMany(_ []uint64, keys []string, now int64, fn func(int, engine.Record, bool) (engine.Record, engine.Action, error), atomicBatch bool) ([]engine.Result, error) {
+func (t *Table) UpdateMany(_ []uint64, keys []string, now int64, fn engine.BatchFunc, atomicBatch bool) ([]engine.Result, error) {
 	results := make([]engine.Result, len(keys))
 	if len(keys) == 0 {
 		return results, nil
@@ -282,7 +298,15 @@ func (t *Table) UpdateMany(_ []uint64, keys []string, now int64, fn func(int, en
 			cur, found = engine.Record{}, false
 		}
 		// A later key in the batch must see what an earlier one did, or a batch
-		// touching the same key twice behaves differently from two writes.
+		// touching the same key twice behaves differently from two writes. Both
+		// views are replayed and not just the visible one. The physical view is
+		// what says whether this occurrence is filling a slot the earlier one
+		// already filled or freeing one it already freed, and taking it from
+		// the pre-batch map instead answered for the state before the batch
+		// began, however many times the key had already been decided: one batch
+		// naming a key twice then reported two fresh slots taken for the one it
+		// really took, and two slots freed for the one delete that really
+		// happened. The bytes were counted the same way and drifted with it.
 		for j := range plan {
 			if plan[j].key != k {
 				continue
@@ -290,13 +314,15 @@ func (t *Table) UpdateMany(_ []uint64, keys []string, now int64, fn func(int, en
 			switch plan[j].action {
 			case engine.ActionSet:
 				cur, found = plan[j].next, true
+				prev, present = plan[j].next, true
 			case engine.ActionDelete:
 				cur, found = engine.Record{}, false
+				prev, present = engine.Record{}, false
 			case engine.ActionNone:
 			}
 		}
 
-		next, action, err := fn(i, cur, found)
+		next, action, err := fn(i, cur, found, present)
 		if err != nil {
 			failure = err
 			break
@@ -317,7 +343,7 @@ func (t *Table) UpdateMany(_ []uint64, keys []string, now int64, fn func(int, en
 	}
 	if !changed {
 		for i := range plan {
-			results[i] = engine.Result{Action: plan[i].action, Prev: plan[i].cur, PrevFound: plan[i].found}
+			results[i] = engine.Result{Action: plan[i].action, Prev: plan[i].cur, PrevFound: plan[i].found, PrevPresent: plan[i].present}
 		}
 		return results, failure
 	}
@@ -326,24 +352,24 @@ func (t *Table) UpdateMany(_ []uint64, keys []string, now int64, fn func(int, en
 	updated := maps.Clone(current)
 	for i := range plan {
 		p := &plan[i]
-		results[i] = engine.Result{Action: p.action, Prev: p.cur, PrevFound: p.found}
+		results[i] = engine.Result{Action: p.action, Prev: p.cur, PrevFound: p.found, PrevPresent: p.present}
 		switch p.action {
 		case engine.ActionSet:
 			p.next.Ver = t.rev.Add(1)
 			updated[p.key] = p.next
 			results[i].Next = p.next
 
-			delta := int64(len(p.next.Val)) - int64(len(p.prev.Val))
+			t.valBytes.Add(int64(len(p.next.Val)) - int64(len(p.prev.Val)))
 			if !p.present {
-				delta += int64(len(p.key))
+				t.keyBytes.Add(int64(len(p.key)))
 			}
-			t.bytes.Add(delta)
 			t.noteExpiry(p.next.Exp)
 
 		case engine.ActionDelete:
 			if p.present {
 				delete(updated, p.key)
-				t.bytes.Add(-int64(len(p.key) + len(p.prev.Val)))
+				t.keyBytes.Add(-int64(len(p.key)))
+				t.valBytes.Add(-int64(len(p.prev.Val)))
 			}
 
 		case engine.ActionNone:
@@ -351,6 +377,13 @@ func (t *Table) UpdateMany(_ []uint64, keys []string, now int64, fn func(int, en
 	}
 
 	t.publish(updated)
+
+	// After the generation is published and before the lock is released. A key
+	// changed by a batch is a key changed, so a subscriber has to see it in the
+	// same order as a single write of that key; see [engine.ChangeHook].
+	for i := range plan {
+		t.publishChangeLocked(plan[i].key, results[i])
+	}
 	return results, failure
 }
 
@@ -374,8 +407,15 @@ func (t *Table) Range(now int64, fn func(string, engine.Record) bool) {
 // Len returns the number of entries.
 func (t *Table) Len() int64 { return int64(len(*t.entries.Load())) }
 
-// Bytes returns the size of the keys and values held.
-func (t *Table) Bytes() int64 { return t.bytes.Load() }
+// Bytes returns the bytes of keys and of values held, counted apart.
+//
+// The two are loaded one after the other rather than under the writer's lock,
+// so a write between the loads is in one number and not the other. Taking the
+// lock would make a question about sizes wait behind every writer of the whole
+// table, which is the one thing this table has none of to spare.
+func (t *Table) Bytes() (keys, values int64) {
+	return t.keyBytes.Load(), t.valBytes.Load()
+}
 
 // Clear removes every entry.
 func (t *Table) Clear() {
@@ -383,7 +423,8 @@ func (t *Table) Clear() {
 	defer t.mu.Unlock()
 
 	empty := map[string]engine.Record{}
-	t.bytes.Store(0)
+	t.keyBytes.Store(0)
+	t.valBytes.Store(0)
 	t.minExp.Store(0)
 	t.publish(empty)
 }
@@ -394,6 +435,15 @@ func (t *Table) Clear() {
 // a sweep of this table cannot be spread out: it rebuilds everything or
 // nothing.
 func (t *Table) Shards() int { return 1 }
+
+// Fence waits for the write already inside this table to finish publishing.
+//
+// One pass over the one lock, which is what this table's section is: a write
+// takes it before it calls the caller's function and has published the new map
+// before it lets it go, so a lock taken once since the caller barred new
+// writes leaves nothing a walk would miss. Nothing is held when this returns;
+// see [engine.Engine.Fence].
+func (t *Table) Fence() { engine.Fence(&t.mu) }
 
 // SweepShard reclaims expired entries.
 //
@@ -412,9 +462,9 @@ func (t *Table) SweepShard(_ int, now int64, budget int, onExpire func(string, e
 
 	current := *t.entries.Load()
 	var (
-		expired []string
-		next    int64
-		bytes   int64
+		expired          []string
+		next             int64
+		keyGone, valGone int64
 	)
 	for k, r := range current {
 		if r.Exp == 0 {
@@ -423,7 +473,8 @@ func (t *Table) SweepShard(_ int, now int64, budget int, onExpire func(string, e
 		if r.Expired(now) {
 			if len(expired) < budget {
 				expired = append(expired, k)
-				bytes += int64(len(k) + len(r.Val))
+				keyGone += int64(len(k))
+				valGone += int64(len(r.Val))
 			} else if next == 0 || r.Exp < next {
 				// Beyond the budget: remember it so the next sweep comes back.
 				next = r.Exp
@@ -447,10 +498,69 @@ func (t *Table) SweepShard(_ int, now int64, budget int, onExpire func(string, e
 		}
 		delete(updated, k)
 	}
-	t.bytes.Add(-bytes)
+	t.keyBytes.Add(-keyGone)
+	t.valBytes.Add(-valGone)
 	t.minExp.Store(next)
 	t.publish(updated)
 	return len(expired), next
+}
+
+// ExpireKeys removes the named entries whose deadline has really passed.
+//
+// There is one partition, so the index names it and nothing else. One
+// republication for the batch rather than one per key, because this table pays
+// a clone of everything it holds every time it publishes.
+//
+// The earliest pending expiry is deliberately left alone; see
+// [engine.Engine.ExpireKeys] for why an early hint is the safe direction.
+func (t *Table) ExpireKeys(_ int, now int64, keys []string, onExpire func(string, engine.Record)) int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	current := *t.entries.Load()
+	var (
+		expired          []string
+		keyGone, valGone int64
+	)
+	for _, k := range keys {
+		r, ok := current[k]
+		if !ok || !r.Expired(now) {
+			continue
+		}
+		expired = append(expired, k)
+		keyGone += int64(len(k))
+		valGone += int64(len(r.Val))
+	}
+	if len(expired) == 0 {
+		return 0
+	}
+
+	updated := maps.Clone(current)
+	for _, k := range expired {
+		if onExpire != nil {
+			onExpire(k, updated[k])
+		}
+		delete(updated, k)
+	}
+	t.keyBytes.Add(-keyGone)
+	t.valBytes.Add(-valGone)
+	t.publish(updated)
+	return len(expired)
+}
+
+// SetChangeHook installs the front end's publication hook.
+func (t *Table) SetChangeHook(fn engine.ChangeHook) { t.onChange = fn }
+
+// publishChangeLocked hands the front end a change this table has just applied,
+// while the section that applied it is still held.
+//
+// An update that decided nothing changed nothing, so it is not a change and is
+// not published: a subscriber told about a compare-and-swap that did not swap
+// would record a write that never happened.
+func (t *Table) publishChangeLocked(key string, res engine.Result) {
+	if t.onChange != nil && res.Action != engine.ActionNone {
+		t.onChange(key, res)
+	}
 }
 
 // Traits describes this table.

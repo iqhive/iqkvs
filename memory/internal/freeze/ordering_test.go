@@ -76,7 +76,7 @@ func (w *seqWriter) write(t *testing.T, n int) {
 		i := seq % len(w.keys)
 		k := w.keys[i]
 		v := strconv.Itoa(seq)
-		_, err := w.e.Update(w.e.Hash(k), k, 0, func(engine.Record, bool) (engine.Record, engine.Action, error) {
+		_, err := w.e.Update(w.e.Hash(k), k, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
 			return engine.Record{Val: v}, engine.ActionSet, nil
 		})
 		if err != nil {

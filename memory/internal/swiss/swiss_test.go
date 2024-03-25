@@ -274,6 +274,68 @@ func TestRangeVisitsEveryEntryExactlyOnce(t *testing.T) {
 	}
 }
 
+// A walk that begins in the middle sees everything once and says where it
+// stopped, which is what lets a caller that is looking for something resume
+// instead of paying for the same prefix again.
+func TestRangeFromWrapsOnceAndReportsWhereItStopped(t *testing.T) {
+	tbl := New[int](0)
+	const n = 200
+	for i := range n {
+		k := "key/" + strconv.Itoa(i)
+		tbl.Put(hashOf(k), k, i)
+	}
+
+	// From every position, including two that are not positions at all.
+	for _, start := range []int{0, 1, n / 2, n - 1, n, -1} {
+		// A position that is not one is the beginning, so that is where such a
+		// walk both starts and ends.
+		want := start
+		if want < 0 || want >= n {
+			want = 0
+		}
+		seen := map[string]int{}
+		if stopped := tbl.RangeFrom(start, func(key string, val int) bool {
+			if _, dup := seen[key]; dup {
+				t.Fatalf("a walk from %d visited %q twice", start, key)
+			}
+			seen[key] = val
+			return true
+		}); stopped != want {
+			t.Errorf("a walk from %d that visited everything stopped at %d, want %d, because a "+
+				"walk that got all the way round is back where it began", start, stopped, want)
+		}
+		if len(seen) != n {
+			t.Errorf("a walk from %d visited %d entries of %d", start, len(seen), n)
+		}
+	}
+
+	// Stopping stops where it says it stopped, and the next walk from there
+	// begins on the entry the last one stopped on.
+	first := ""
+	stopped := tbl.RangeFrom(n/2, func(key string, _ int) bool {
+		first = key
+		return false
+	})
+	again := ""
+	tbl.RangeFrom(stopped, func(key string, _ int) bool {
+		again = key
+		return false
+	})
+	if first != again {
+		t.Errorf("a walk stopped on %q at position %d and a walk resumed from that position "+
+			"began on %q", first, stopped, again)
+	}
+
+	// An empty table has no position to report and nothing to visit.
+	empty := New[int](0)
+	if stopped := empty.RangeFrom(7, func(string, int) bool {
+		t.Fatal("a walk over an empty table visited an entry")
+		return false
+	}); stopped != 0 {
+		t.Errorf("a walk over an empty table stopped at %d, want 0", stopped)
+	}
+}
+
 // Every key in one home group with one of three fingerprints: probe sequences
 // as long as the table, fingerprint matches that are nearly all wrong, and a
 // backward shift on every delete. A table that is only ever tested with a good

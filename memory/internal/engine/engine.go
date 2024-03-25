@@ -16,6 +16,8 @@
 package engine
 
 import (
+	"sync"
+
 	"github.com/iqhive/iqkvs"
 )
 
@@ -62,9 +64,64 @@ const (
 // front end builds one of these per operation, so create, replace,
 // compare-and-swap, increment and swap are all one code path in the table.
 //
+// It is given two views of the same slot, and the difference between them is
+// why this has three parameters rather than two. cur and found are what an
+// operation can see, and are what every condition a caller wrote is evaluated
+// against. present is whether the slot is physically occupied, expired entries
+// included, and is what a decision about space is taken on: whether this write
+// needs a place under a bound, and whether the entry count moves. An entry
+// whose deadline has passed and which no sweep has reached is absent to every
+// operation and is still holding its slot, so it is the one entry where the two
+// answers differ, and it is not rare: it is the state every key in a store with
+// a short expiry passes through.
+//
+// It carries the same pair [Result.PrevPresent] reports afterwards, and it
+// carries it here because afterwards is too late for the one decision that has
+// to be taken inside the section. A front end that can only see found refuses a
+// write that would have reused a slot and needs no room at all, and then has to
+// reclaim and try again to get to the answer it should have had first time.
+//
 // The version of the returned record is assigned by the table, not by this
 // function: revisions are the table's to allocate.
-type UpdateFunc func(cur Record, found bool) (next Record, action Action, err error)
+type UpdateFunc func(cur Record, found, present bool) (next Record, action Action, err error)
+
+// BatchFunc is [UpdateFunc] for one position of a batch.
+//
+// It carries the same two views for the same reason, and it carries them per
+// key rather than per batch because a batch that names one key twice reaches
+// its second occurrence with the slot already filled, or already freed, by its
+// first. A table that plans a batch against the state it started from and
+// replays only the visible half hands the second occurrence a physical view
+// that was true before the batch began, and the front end then counts one
+// slot twice or gives one slot back twice; see [Result.PrevPresent].
+type BatchFunc func(i int, cur Record, found, present bool) (next Record, action Action, err error)
+
+// ChangeHook is told that a table has applied one change, from inside the
+// table's own critical section and before it is released.
+//
+// It exists because the order a subscriber sees changes in cannot be recovered
+// once the lock is gone. A front end that publishes after the table returns is
+// racing every other writer of the same key, so two writes to one key reach a
+// subscriber in whichever order their publishing goroutines happen to be
+// scheduled, and a removal the table published from inside the lock, which is
+// what an eviction is, can arrive before the write that created the entry. A
+// subscriber rebuilding state from such a stream deletes keys it has never
+// seen and keeps values the store has already replaced. Calling this from
+// inside the section that serialises the mutations puts the publications in
+// the same order as the mutations, which is the only place that order still
+// exists.
+//
+// Implementations call it exactly once for every change they apply, with the
+// key and the finished result, and never for an update that decided
+// [ActionNone] or that failed. It is called after the change is committed, so
+// the result carries the revision the table assigned, which is the thing a
+// front end publishing from outside cannot know in time.
+//
+// It must not block and must not call back into the table. The front end's is
+// an append to a bounded ring per subscriber, which is why holding a shard
+// across it is affordable; anything that waits would turn subscribing to a
+// store into a way of stalling its writers.
+type ChangeHook func(key string, res Result)
 
 // Result reports what an update did.
 type Result struct {
@@ -75,6 +132,24 @@ type Result struct {
 	// PrevFound reports whether the entry existed, and had not expired, before
 	// the update.
 	PrevFound bool
+	// PrevPresent reports whether the slot was physically occupied before the
+	// update, expired entries included.
+	//
+	// It is [UpdateFunc]'s present, reported back out for the front end that
+	// has to move a counter by it once the critical section is over. An
+	// entry whose deadline has passed and which no sweep has reached is absent
+	// to every operation and is still holding its slot, so PrevFound is false
+	// for it and this is true. A front end that accounts for occupancy from
+	// PrevFound counts such an entry a second time every time it is overwritten
+	// and never gives its slot back when it is deleted, and a bound kept
+	// against that count refuses writes on room nobody is using.
+	//
+	// Every table here already knows this: it is what decides whether a set
+	// adds the key's bytes and whether a delete removes anything, so reporting
+	// it costs a field and no work. enginetest.Run requires it, because a table
+	// that left it false would leave a front end's count climbing with no error
+	// anywhere to say so.
+	PrevPresent bool
 	// Next is the entry as it now is, when Action is ActionSet.
 	Next Record
 }
@@ -84,7 +159,20 @@ type Result struct {
 type Traits struct {
 	// Name identifies the table, for the descriptor's implementation string.
 	Name string
-	// Ordered means Range visits keys in bytewise order.
+	// Ordered means every walk of this table visits keys in bytewise order:
+	// Range, and a snapshot's walk where the table has snapshots. It holds
+	// after single writes, after deletions, after a plain batch and after an
+	// atomic one, and it holds while other goroutines are writing, so there is
+	// no arrangement of keys, of partitions or of concurrent operations under
+	// which a walk hands back a key smaller than one it has already handed
+	// back.
+	//
+	// It says nothing about time. Whether a walk observes one instant is
+	// RangeIsConsistent, which is a separate promise, so a key written while a
+	// walk runs may or may not appear in that walk; what it may not do is
+	// appear out of order. A table that sets this is held to all of the above
+	// by enginetest.Run, which is where the author of the next ordered table
+	// finds out what the field committed them to.
 	Ordered bool
 	// Snapshot means the table can produce a point-in-time view.
 	Snapshot bool
@@ -154,7 +242,7 @@ type Engine interface {
 	//
 	// Implementations acquire their locks in a deterministic order so that two
 	// concurrent batches cannot deadlock.
-	UpdateMany(hs []uint64, keys []string, now int64, fn func(i int, cur Record, found bool) (Record, Action, error), atomic bool) ([]Result, error)
+	UpdateMany(hs []uint64, keys []string, now int64, fn BatchFunc, atomic bool) ([]Result, error)
 
 	// Range visits every live entry until fn returns false.
 	Range(now int64, fn func(key string, r Record) bool)
@@ -163,11 +251,63 @@ type Engine interface {
 	// not yet been reclaimed.
 	Len() int64
 
-	// Bytes returns the number of bytes of keys and values held.
-	Bytes() int64
+	// Bytes returns the bytes of keys held and the bytes of values held,
+	// counted apart.
+	//
+	// They are two numbers rather than one because the front end reports them
+	// as two fields, [iqkvs.Stats.KeyBytes] and [iqkvs.Stats.ValueBytes], and a
+	// single total can only be put in one of them. It went into the value
+	// field, so a caller sizing a value cache was handed the keys as well and a
+	// caller reading the key field was handed nothing at all. Every table here
+	// already has both numbers in hand at the moment it changes them, since a
+	// write knows the key it is writing and the value it is replacing, so
+	// counting them apart costs a write that adds or removes a key one more
+	// addition and costs an overwrite, which is the common write, nothing.
+	//
+	// They are returned together rather than by two methods so that the pair a
+	// caller reports is one table's answer. A table that keeps its counters per
+	// shard sums them here without holding every shard still, so two calls
+	// would let a write land between them and let the difference between them
+	// come out negative, and the difference is what a caller subtracting one
+	// from the other computes.
+	//
+	// Both take the physical view, which is the view [Engine.Len] takes. An
+	// entry whose deadline has passed and which no sweep has reached is
+	// invisible to every operation and its key and value are still held, so its
+	// bytes are counted here until something reclaims them: the accounting of
+	// space follows what is physically there.
+	Bytes() (keys, values int64)
 
 	// Clear removes every entry.
 	Clear()
+
+	// Fence returns once every change that had already entered this table's
+	// critical section has finished publishing its entry where Range can find
+	// it.
+	//
+	// It exists because a claim and the entry it is for are one event to the
+	// front end and two events to the table. A front end that keeps a bound
+	// claims a place from inside the update callback, which runs in the
+	// table's critical section, and the table publishes the entry after that
+	// callback returns and before it lets the section go. A whole-store
+	// replacement that bars new claims and then walks the table has therefore
+	// closed the door on new writes and not on that gap: the walk does not
+	// take the section, so it misses the entry, the entry is neither
+	// enumerated for removal nor left alone deliberately, and the store
+	// finishes over its bound by one place per write that was in the gap.
+	//
+	// A table that locks per shard implements it as a pass over its shard
+	// locks. A table that locks at some other granularity covers that
+	// granularity instead. Either way what is promised is the whole table and
+	// not the part a shard function happens to name.
+	//
+	// It makes no change and disturbs no key, and it holds nothing when it
+	// returns: what is wanted is each section entered once, not all of them
+	// held together, and holding a whole table still for the length of the
+	// walk that follows would stall every writer. It is called once per
+	// whole-store replacement, which is a lifecycle operation, so a pass over
+	// the locks costs nothing worth measuring against the walk it precedes.
+	Fence()
 
 	// Shards returns the number of independently locked partitions, which the
 	// sweeper uses to reclaim a little at a time rather than stalling
@@ -192,6 +332,62 @@ type Engine interface {
 	// to infer from one implementation's comment.
 	SweepShard(shard int, now int64, budget int, onExpire func(key string, r Record)) (reclaimed int, next int64)
 
+	// ExpireKeys removes the named entries, and only those of them whose
+	// deadline has really passed at now, and reports how many it removed.
+	//
+	// It is the targeted half of reclamation, and the reason it exists is that
+	// SweepShard is the untargeted half. A sweep of a shard finds expired
+	// entries by walking every entry in it, so what it costs is decided by how
+	// many entries the shard holds and not by how many of them have expired.
+	// Something that already knows which keys are due, which is what a
+	// reclamation strategy that is told a deadline when the write happens
+	// knows, can only spend that knowledge if the table will act on a key. That
+	// is what this is for, and without it every strategy reclaims by the same
+	// walk and differs from every other only in when it asks for one.
+	//
+	// A key is removed only when the table itself finds it expired. The caller
+	// names keys it believes are due from a record kept outside the table's
+	// critical section, so between the belief and this call the entry may have
+	// been rewritten with a later deadline, made permanent, deleted or evicted.
+	// Every one of those is ordinary, and every one of them leaves the entry
+	// exactly as it is rather than removing it.
+	//
+	// onExpire is called with the record as it was, from inside the section
+	// that removes it, exactly as SweepShard's is, so an entry reclaimed this
+	// way reaches a subscriber in the same order as one the walk found.
+	//
+	// shard is the partition the front end filed the keys under, which it
+	// computes the way every table here computes its own: hash.Shard of the
+	// key's hash over Shards(). A table partitioned that way may therefore take
+	// that one partition's lock and look no further, which is what keeps a
+	// copy-on-write table to one republication per pass instead of one per key.
+	// A table whose partitions are something else, a stride over buckets that
+	// move when it resizes say, ignores it and looks each key up. Either way
+	// what decides whether a key goes is the table finding it and finding it
+	// expired, so a table that ignores the hint is correct and merely slower.
+	//
+	// It does not update the earliest pending expiry a shard reports. That hint
+	// is a lower bound that every table here is already willing to leave too
+	// early, and correcting it after a targeted removal would mean the walk
+	// this exists to avoid. Leaving it early costs a later sweep one pass that
+	// finds nothing; raising it would strand an entry for ever.
+	ExpireKeys(shard int, now int64, keys []string, onExpire func(key string, r Record)) (reclaimed int)
+
+	// SetChangeHook installs the front end's publication hook, or removes it
+	// when fn is nil.
+	//
+	// It is called once, before the table is shared with anything else, so
+	// implementations store it in a plain field rather than paying for an
+	// atomic on every write. Calling it on a table that is already in use is a
+	// data race.
+	//
+	// Every table has to implement it rather than only the ones a caller
+	// watches, because which table a store runs on is a configuration choice
+	// and the order a subscriber sees changes in must not be one. A table that
+	// accepts the hook and never calls it is the same defect as one that never
+	// took it, and it is the harder one to notice.
+	SetChangeHook(fn ChangeHook)
+
 	// Traits describes the table.
 	Traits() Traits
 
@@ -200,6 +396,25 @@ type Engine interface {
 
 	// Close releases whatever the table holds.
 	Close()
+}
+
+// Fence enters and leaves one critical section, which is what a table whose
+// partitions each have a lock does for each of them to implement
+// [Engine.Fence].
+//
+// The section is empty because entering it is the whole of the work. A writer
+// that held this lock when the caller barred new writes has let it go by the
+// time this returns, and a writer that takes it afterwards is barred, so the
+// partition holds nothing unpublished either way. The lock is released before
+// the next one is taken, because what is wanted is each section entered once
+// and not all of them held together; holding a whole table still for the
+// length of the walk that follows would stall every writer on it.
+//
+// It is a function here rather than a line repeated in every table so that the
+// reason the section is empty is written down once.
+func Fence(mu sync.Locker) {
+	mu.Lock()
+	mu.Unlock() //nolint:staticcheck // SA2001: an empty section is the point, and the paragraph above says why.
 }
 
 // Snapshotter is implemented by tables that can produce a point-in-time view.
