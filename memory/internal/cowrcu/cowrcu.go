@@ -136,6 +136,14 @@ type Table struct {
 	// generations is how many generation payloads every ring in this table
 	// holds between them, which is what the collector marks a copy of the
 	// entries for.
+	//
+	// It duplicates the sum of the shards' own counters, and it is here because
+	// the two are read on different paths. The per-shard counter says which
+	// shard was starved and is read by a diagnostic. This one is read by
+	// Traits, and a front end asks a table for its traits from inside a scan's
+	// callback, so that read has to be one load rather than one per shard.
+	// TestTheCollectorCountIsCountedFromTheRings holds the two to each other
+	// and to what the rings actually hold.
 	generations atomic.Uint64
 }
 
