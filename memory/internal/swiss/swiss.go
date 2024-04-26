@@ -22,6 +22,18 @@
 // whose probe sequence runs through the hole are shifted back into it, so the
 // hole moves along the cluster to a place where clearing it is safe.
 //
+// That matters because of the failure mode it avoids. A table that marks a
+// removed slot deleted and leaves it there never gets that slot back: a deleted
+// slot stops nothing, so every probe that reaches it keeps going. Churn a
+// tombstoned table with inserts and deletes at a steady size and the deleted
+// markers accumulate without limit, until every probe walks the whole table.
+// The keys are few, the lookups are slow, and nothing about the table's size or
+// contents explains why. This table does not have that failure mode: markers
+// are reclaimed as clusters break up, and the slots in use, live and marked
+// together, are held under seven eighths of capacity by an in-place rebuild, so
+// probe lengths depend on how full the table is and not on how long it has been
+// running. TestChurnDoesNotLengthenProbes is what holds that claim to account.
+//
 // # What this is not
 //
 // It is a plain, single-goroutine hash table. It has no locking, no atomics and
@@ -64,6 +76,16 @@ const (
 
 // shiftBudget is how many groups a delete will walk while shifting keys back
 // into the hole it made.
+//
+// The shift is what keeps the table free of tombstones, but an unbounded shift
+// makes one delete cost the length of the cluster it lands in, and the
+// design measures delete latency at the ninety-ninth percentile rather
+// than on average. Past the budget the hole becomes a deleted marker instead:
+// bounded work now, one marker to reclaim later. Eight groups is 64 slots and
+// eight cache lines, which is longer than most clusters at the load this table
+// holds itself to, so the budget bounds the worst delete rather than taxing the
+// ordinary one. TestABoundedShiftLeavesOnlyTransientMarkers measures how often
+// it is actually reached, and what it leaves behind.
 const shiftBudget = 8
 
 // group is one probe unit: eight slots described by one control word.

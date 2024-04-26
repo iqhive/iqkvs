@@ -3,6 +3,8 @@ package swisslock
 import (
 	"slices"
 	"strconv"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/iqhive/iqkvs/memory/internal/engine"
@@ -157,6 +159,162 @@ func TestAWriteIsNotUndoneByTheMigrationThatFollowsIt(t *testing.T) {
 	}
 }
 
+// Readers walking a shard while writers force it through resize after resize is
+// the concurrency case that matters: a key that was present throughout must be
+// seen by every walk, and no walk may see one twice.
+func TestConcurrentRangeWhileTheShardResizes(t *testing.T) {
+	for _, kind := range []ResizeStrategy{StopTheShard, Incremental, Cooperative} {
+		t.Run(strategyName(kind), func(t *testing.T) {
+			e := New(Config{Shards: 2, Resize: kind, ExpectedEntries: 1, MigrationBudget: 1})
+
+			// Present before the readers start and never removed, so every walk
+			// must see all of them.
+			stable := fill(t, e, "stable", 32)
+
+			var (
+				writeWG, readWG sync.WaitGroup
+				failures        atomic.Int64
+			)
+			stop := make(chan struct{})
+
+			for w := range 4 {
+				writeWG.Add(1)
+				go func() {
+					defer writeWG.Done()
+					for i := range 400 {
+						k := "w" + strconv.Itoa(w) + "-" + strconv.Itoa(i)
+						if _, err := e.Update(e.Hash(k), k, 0, set("v")); err != nil {
+							failures.Add(1)
+							return
+						}
+					}
+				}()
+			}
+			for range 4 {
+				readWG.Add(1)
+				go func() {
+					defer readWG.Done()
+					seen := make(map[string]int)
+					for {
+						select {
+						case <-stop:
+							return
+						default:
+						}
+						clear(seen)
+						e.Range(0, func(k string, _ engine.Record) bool {
+							seen[k]++
+							return true
+						})
+						for _, k := range stable {
+							if seen[k] != 1 {
+								failures.Add(1)
+								return
+							}
+						}
+						for _, n := range seen {
+							if n != 1 {
+								failures.Add(1)
+								return
+							}
+						}
+					}
+				}()
+			}
+
+			writeWG.Wait()
+			close(stop)
+			readWG.Wait()
+
+			if n := failures.Load(); n != 0 {
+				t.Errorf("%d walk(s) missed a key that was present throughout, or saw one twice", n)
+			}
+		})
+	}
+}
+
+// Two writers arriving at a resize at once is the other half of the same
+// problem. They are serialised by the shard's write lock, so what this checks
+// is that the serialised outcome is right: one resize per crossing, every key
+// present exactly once afterwards, and nothing lost between the tables.
+func TestConcurrentWritersThroughAResize(t *testing.T) {
+	for _, kind := range []ResizeStrategy{StopTheShard, Incremental, Cooperative} {
+		t.Run(strategyName(kind), func(t *testing.T) {
+			const (
+				writers  = 8
+				perWrite = 250
+			)
+			e := New(Config{Shards: 1, Resize: kind, ExpectedEntries: 1, MigrationBudget: 1})
+
+			var wg sync.WaitGroup
+			var failures atomic.Int64
+			for w := range writers {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					for i := range perWrite {
+						k := "w" + strconv.Itoa(w) + "-" + strconv.Itoa(i)
+						if _, err := e.Update(e.Hash(k), k, 0, set(k)); err != nil {
+							failures.Add(1)
+							return
+						}
+					}
+				}()
+			}
+			// A reader throughout, because under Cooperative a read is itself a
+			// write and must be safe against a resize in flight.
+			done := make(chan struct{})
+			var readWG sync.WaitGroup
+			readWG.Add(1)
+			go func() {
+				defer readWG.Done()
+				for {
+					select {
+					case <-done:
+						return
+					default:
+					}
+					for i := range perWrite {
+						k := "w0-" + strconv.Itoa(i)
+						if r, ok := e.Get(e.Hash(k), k, 0); ok && r.Val != k {
+							failures.Add(1)
+							return
+						}
+					}
+				}
+			}()
+
+			wg.Wait()
+			close(done)
+			readWG.Wait()
+
+			if n := failures.Load(); n != 0 {
+				t.Fatalf("%d operation(s) failed or read a value that was never written", n)
+			}
+			if got, want := e.Len(), int64(writers*perWrite); got != want {
+				t.Errorf("Len is %d, want %d: a key was lost or counted twice across a resize", got, want)
+			}
+
+			seen := make(map[string]int)
+			e.Range(0, func(k string, r engine.Record) bool {
+				seen[k]++
+				if r.Val != k {
+					t.Errorf("%q carries %q", k, r.Val)
+				}
+				return true
+			})
+			for w := range writers {
+				for i := range perWrite {
+					k := "w" + strconv.Itoa(w) + "-" + strconv.Itoa(i)
+					if seen[k] != 1 {
+						t.Fatalf("%q appears %d times after the resizes", k, seen[k])
+					}
+				}
+			}
+		})
+	}
+}
+
 // The budget is the whole claim of the incremental strategies: no single write
 // pays for the shard. A budget that was not respected would put the
 // stop-the-shard tail back while the documentation said it had gone.
@@ -304,6 +462,42 @@ func TestStopTheShardLeavesGrowthToTheTable(t *testing.T) {
 	if migrating(e) {
 		t.Error("StopTheShard left a table to be drained, which it has no protocol for")
 	}
+}
+
+// Half the load bound is what the owning strategies pay for their migration,
+// and the bake-off ranks on memory, so the difference is measured here rather
+// than asserted in the package documentation and left to drift.
+func TestOwnedGrowthCostsAboutTwiceTheIndex(t *testing.T) {
+	const entries = 20000
+
+	index := func(kind ResizeStrategy) int64 {
+		e := New(Config{Shards: 1, Resize: kind, ExpectedEntries: 1})
+		for i := range entries {
+			write(t, e, "k"+strconv.Itoa(i), "v")
+		}
+		var total int64
+		s := &e.shards[0]
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		total = s.cur.IndexBytes()
+		if s.old != nil {
+			total += s.old.IndexBytes()
+		}
+		return total
+	}
+
+	stop, incremental := index(StopTheShard), index(Incremental)
+	if incremental <= stop {
+		t.Errorf("the incremental index is %d bytes and the stop-the-shard one %d: "+
+			"the halved load bound is not being applied, so the doubling it prevents can happen",
+			incremental, stop)
+	}
+	if incremental > 5*stop {
+		t.Errorf("the incremental index is %d bytes against %d, which is more than the halved bound explains",
+			incremental, stop)
+	}
+	t.Logf("index bytes for %d entries: stop-the-shard %d, incremental %d (%.2fx)",
+		entries, stop, incremental, float64(incremental)/float64(stop))
 }
 
 // The two views of an expired entry have to survive the split between the two
@@ -560,6 +754,59 @@ func TestABatchAdvancesTheMigration(t *testing.T) {
 
 	if after := drained(); after >= before {
 		t.Errorf("the drained table went from %d entries to %d: a batch does not advance the migration", before, after)
+	}
+}
+
+// The budget is documented as deciding how long a shard reads from two tables,
+// and how long that is decides what every miss on a growing store costs. The
+// numbers in that documentation come from here, and this is also what refuses a
+// budget of one: at one the migration finishes on the very write that starts
+// the next, so the split is permanent rather than transient.
+//
+// The measurement is deterministic. Whether a migration is in flight depends on
+// the entry counts and the budget alone, never on where a key hashes.
+func TestTheBudgetDecidesHowLongAShardReadsFromTwoTables(t *testing.T) {
+	const writes = 20000
+
+	share := func(budget int) float64 {
+		e := New(Config{Shards: 1, Resize: Incremental, ExpectedEntries: 1})
+		// Set below what Config admits, because showing what the floor is for
+		// is the point of the first row.
+		e.budget = budget
+
+		open := 0
+		for i := range writes {
+			write(t, e, "k"+strconv.Itoa(i), "v")
+			if migrating(e) {
+				open++
+			}
+		}
+		return float64(open) / writes
+	}
+
+	var previous float64
+	for _, budget := range []int{1, MinMigrationBudget, 4, DefaultMigrationBudget, 16} {
+		got := share(budget)
+		t.Logf("budget %2d: a migration was in flight after %.1f%% of writes", budget, 100*got)
+
+		if budget > 1 && got >= previous {
+			t.Errorf("budget %d left a migration in flight after %.1f%% of writes, "+
+				"which is no better than %.1f%% at the budget below it", budget, 100*got, 100*previous)
+		}
+		previous = got
+
+		switch budget {
+		case 1:
+			if got < 0.95 {
+				t.Errorf("a budget of one left a migration in flight after only %.1f%% of writes, "+
+					"so the reason MinMigrationBudget refuses it no longer holds", 100*got)
+			}
+		case DefaultMigrationBudget:
+			if got > 0.30 {
+				t.Errorf("the default budget left a migration in flight after %.1f%% of writes, "+
+					"which is more than the documentation claims", 100*got)
+			}
+		}
 	}
 }
 

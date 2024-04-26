@@ -135,10 +135,39 @@ const (
 
 // DefaultMigrationBudget is how many entries one write moves while a migration
 // is in flight.
+//
+// It is the whole trade of the incremental strategies in one number. A larger
+// budget finishes the migration in fewer writes, so fewer reads pay the second
+// probe, and makes each of those writes longer: at eight, a write during a
+// migration costs about eight extra inserts and a hash each, which is a tail of
+// a few ordinary writes rather than the whole shard. A smaller budget flattens
+// the write latency further and leaves the shard reading from two tables for
+// longer, and how much longer is not a small effect. Filling a shard one key at
+// a time, the share of writes that leave a migration in flight is about two
+// thirds at a budget of two, a third at four, a sixth at eight and a twelfth at
+// sixteen;
+// TestTheBudgetDecidesHowLongAShardReadsFromTwoTables measures it rather than
+// asserting it. Eight is where that share is small while the write is still
+// short. It is a starting point for the bake-off to move rather than a decided
+// answer, which is why it is a named constant and an option.
 const DefaultMigrationBudget = 8
 
 // MinMigrationBudget is the smallest budget an incremental migration is allowed
 // to run at.
+//
+// One is not a smaller setting, it is a different engine. A workload that only
+// inserts adds one entry per write, and a shard whose bound has just doubled
+// has room for about as many more entries as it already holds, so the next
+// resize arrives after about that many writes. A budget of one moves one entry
+// per write, so the migration finishes on the very write that starts the next
+// one: measured over twenty thousand inserts, a budget of one leaves a
+// migration in flight after 99.9 per cent of them, so the shard reads from two
+// tables for the whole life of a growing store and every miss costs two probes
+// for ever. That is not an incremental resize with a small budget, it is a
+// permanently split table, and it is worth refusing rather than documenting.
+// Two brings the share to about two thirds and is the smallest budget at which
+// the migration finishes with room to spare.
+// TestTheBudgetDecidesHowLongAShardReadsFromTwoTables is the measurement.
 const MinMigrationBudget = 2
 
 // DefaultShards is the shard count a zero configuration gets, matching B-A so
