@@ -15,11 +15,13 @@ import (
 // allocation per call, which on a small batch costs more than the misses it
 // overlaps are worth.
 //
-// Thirty-two is a bound on the stack frame rather than a measured optimum: the
-// window has not itself been swept, and the number a different width would have
-// to beat is in the benchmarks in getmany_test.go. A window is wanted at all
-// because a processor tracks a fixed number of outstanding misses, so beyond
-// some width the extra scratch is frame the batch pays for and never uses.
+// Thirty-two is a bound on the stack frame rather than a measured optimum. The
+// benchmarks in getmany_test.go measure the batch at this width only, because
+// the width is the size of the scratch arrays and cannot be varied without
+// changing this constant, so sweeping it means editing this line and running
+// them again rather than adding a case. A window is wanted at all because a
+// processor tracks a fixed number of outstanding misses, so beyond some width
+// the extra scratch is frame the batch pays for and never uses.
 const batchWindow = 32
 
 // batchGetter is the optional batched read on the engine seam.
@@ -47,36 +49,52 @@ type batchGetter interface {
 // getMany is the three-phase batched read: hash every key, probe every key,
 // then build every result. It is criterion 13, memory-level parallelism.
 //
-// What it costs, before what it buys. The three phases walk the same keys three
-// times, so every key header is touched twice more than a single loop touches
-// it. The scratch is 1312 bytes of arrays in a 1608-byte stack frame, and that
-// frame is paid whether the call reads one key or a thousand, so a one-key
-// GetMany carries the whole apparatus and overlaps nothing. Where a table
-// implements [batchGetter] the scratch has to cross an interface call and is
-// heap-allocated per call instead of living on the stack. Every call also pays
-// one interface type assertion to find out whether the table has that method.
+// What the shape is for, structurally, which is the part of this that is not a
+// measurement. Phase two issues every probe in the window before phase three
+// asks for any of their results, and nothing between two probes depends on what
+// the first one returned, so a probe that misses the cache is still outstanding
+// while the next is issued. A single loop cannot have that property whatever
+// the machine: it builds a result out of one record, which allocates, before it
+// asks for the next key, so each miss is waited on before the following one is
+// issued. That is a claim about the order of the instructions rather than about
+// any run of them, and it is the only reason to prefer this shape.
 //
-// What it buys, measured on this package's benchmarks rather than argued. On a
-// store of a million entries a batch of thirty-two keys takes about two
-// microseconds against the loop's 2.2, which is between eight and sixteen per
-// cent depending on the run and was never worse than eight over six runs. On a
-// store of a thousand entries there is no reliable difference: six per cent
-// either way between runs, with no consistent sign. That is the shape decision
-// point 41 predicted, worth a lot when the store is far larger than the cache
-// and worth nothing when it is not, so the feature pays.
+// What the shape is worth is a quantity, and no quantity is written down here.
+// Not a ratio, not a spread, not an ordering between the arms. The differences
+// in question are narrower than the run-to-run spread of the machine this is
+// developed on, so a sentence claiming one is a sentence the next campaign
+// contradicts, and several rounds of review here wrote such sentences and each
+// was refuted by the next reader's own measurement. The repository already has
+// the place where a quantity is settled, on a machine that can hold still and
+// with a protocol that does not depend on who ran it: batched lookup, criterion
+// 13 and the batch result shape. What belongs here is what the arms are and what each one
+// would be evidence of.
 //
-// It does not pay for the reason the criterion gives. Hashing every key
-// before probing any is worth nothing on its own: with the value copy taken out
-// the phased probes are consistently SLOWER than the interleaved ones, and
-// fusing phase one into phase two, which the benchmarks keep as a third arm,
-// matches the three-phase number on the large store and is a couple of
-// nanoseconds per key better on the small one. What earns the ten per cent is
-// the separation between the probes and the results, because building a result
-// allocates, and an allocation between two probes is a long dependent chain
-// sitting in the reorder window where the next miss could have been issued.
-// Phase one is kept because the seam below hands a table its hashes, and
+// The arms are in getmany_test.go, and they differ in one thing each:
+//
+//   - Loop hashes, probes and builds one key at a time. It is the shape this
+//     code had before the criterion. It has everything to gain where a
+//     probe is a cache hit, because then there is no miss to overlap and the
+//     three phases are three passes over the same keys for no return.
+//   - Phased is the shipping shape above. It has everything to gain where a
+//     probe is a trip to main memory, because several such trips are then in
+//     flight at once rather than one at a time.
+//   - Fused hashes and probes in one loop and still builds its results in a
+//     pass of their own, which splits the difference between the other two and
+//     attributes it. If it matches Phased, phase one buys nothing and what pays
+//     is keeping the allocator out from between the probes; if it beats Phased,
+//     phase one is worse than nothing.
+//
+// Phase one is kept whichever way that comes out, because the seam above hands
+// a table its hashes and a table that overlaps its own probes needs them, and
 // because folding it away is a decision for the criterion's record rather
 // than for this file.
+//
+// None of this settles the criterion. The criterion is recorded in
+// the batch result shape under Selection criterion, at a larger store and a wider batch than
+// any benchmark in getmany_test.go runs, so nothing measured here can meet it
+// or fail it whatever it comes to. batched lookup on a reference machine has to
+// answer it, which is why the batch result shape is provisional until it does.
 //
 // The context is checked once, at the start, not per key. This is memory: there
 // is no round trip during which a cancellation could become relevant, and a
@@ -85,9 +103,6 @@ func (s *store) getMany(ctx context.Context, keys []string, dst []iqkvs.GetResul
 	if err := s.check(ctx, iqkvs.OpGetMany); err != nil {
 		return dst, err
 	}
-
-	s.batches.Add(1)
-	s.batchKeys.Add(uint64(len(keys)))
 
 	// Grown once rather than by repeated appends, so that a caller who sized a
 	// reusable buffer correctly gets the no-allocation batch the dst parameter
@@ -109,7 +124,51 @@ func (s *store) getMany(ctx context.Context, keys []string, dst []iqkvs.GetResul
 		dst, hits = s.getManyPhased(keys, now, dst)
 	}
 
+	// Every counter this path touches is behind the gate, the two batch
+	// counters included. They were outside it, which made a read with
+	// statistics off perform two atomic read-modify-writes on lines every
+	// reader of this store shares: the one place in the library where a read
+	// wrote to shared memory whether or not the caller asked for the number,
+	// and precisely what [StatsOff] exists to refuse. The write side counts its
+	// batches unconditionally because a write is already writing to shared
+	// memory and one more counter on it changes nothing, which is why Batches
+	// means every write batch and only the read batches that were asked for.
+	//
+	// Why the gate is right is structural, and no reading is needed for it. An
+	// atomic read-modify-write is a write to a line that every reader of this
+	// store shares, so the line has to be held exclusively by whichever core
+	// writes it next and cannot be resident in the others while that happens.
+	// That is a cost the read path pays only because a counter is there, it is
+	// paid by readers who asked for no counting, and it grows with the number
+	// of cores reading rather than staying where one core's reading of it
+	// leaves it.
+	//
+	// It is charged once per call rather than once per key, which says which
+	// direction it moves in: divided by the batch's length, so its share of a
+	// call is largest at one key and smallest at a full window. It does not
+	// become nothing at any length, because a call still makes the two writes
+	// however many keys it read, and a caller reading a handful of keys at a
+	// time is nearer the one-key end than the window.
+	//
+	// The engine families differ in what this is added to, and neither of them
+	// escapes it. A copy-on-write read writes nothing to shared memory at all,
+	// so a counter outside the gate is the only shared write on that read path
+	// and the whole of it. A striped read already takes a shard lock, which is
+	// itself a read-modify-write on a shared line, so a counter there is one
+	// more of something the read was doing anyway; but the shard lock is one
+	// line per shard and a store's counters are one line for the store, so at
+	// any shard count above one the counter is the more contended of the two.
+	// The gate is unconditional because what the caller asked for is the same
+	// on both: no counting.
+	//
+	// BenchmarkGetManyReadOnlyContention is the arm that can see any of this,
+	// with every core on the machine reading one small store, and what it comes
+	// to belongs in batched lookup's record on a machine that can hold still: it is a
+	// property of how many cores are writing the line and of what else the
+	// machine is doing, not of this code.
 	if s.cfg.Stats == StatsExact {
+		s.batches.Add(1)
+		s.batchKeys.Add(uint64(len(keys)))
 		s.gets.Add(uint64(len(keys)))
 		s.hits.Add(hits)
 		s.misses.Add(uint64(len(keys)) - hits)
@@ -121,8 +180,9 @@ func (s *store) getMany(ctx context.Context, keys []string, dst []iqkvs.GetResul
 //
 // The three phases are separate loops over the same window rather than one loop
 // body, so that phase two is nothing but probes: no result struct is built and
-// no value is copied between two lookups. Keeping the allocation out from
-// between the probes is where the whole measured gain comes from; see getMany.
+// no value is copied between two lookups, and every probe in the window is
+// issued before any of them is needed. What that is worth, and what settles it,
+// is [store.getMany]'s comment.
 //
 // The scratch arrays never reach an interface call, which is what keeps them on
 // the stack. Moving the engine path into its own function is not tidiness: an
@@ -173,10 +233,15 @@ func (s *store) getManyPhased(keys []string, now int64, dst []iqkvs.GetResult) (
 // every key before it dereferences any of them, which the front end cannot do
 // through a Get that returns a record.
 func (s *store) getManyEngine(bg batchGetter, keys []string, now int64, dst []iqkvs.GetResult) ([]iqkvs.GetResult, uint64) {
-	// Sized to the window rather than to the batch, so that a large batch is a
-	// sequence of bounded calls instead of one allocation proportional to its
-	// length. These escape into the interface call, which is the cost this path
-	// pays and the fallback does not.
+	// Sized to the window rather than to the batch, and made once for the call
+	// rather than once for each window, so that a batch of any length costs the
+	// same three allocations. They escape into the interface call, which is the
+	// cost this path pays and the fallback does not. Writing them as stack arrays
+	// and slicing those into the call does not avoid it and has been tried: the
+	// compiler reports all three moved to heap and the allocation count is
+	// unchanged, because escape analysis cannot see through a method it will not
+	// know until run time. Keeping them on the stack means not handing the table
+	// a slice at all, which is the seam.
 	hashes := make([]uint64, batchWindow)
 	records := make([]engine.Record, batchWindow)
 	found := make([]bool, batchWindow)

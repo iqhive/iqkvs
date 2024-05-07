@@ -52,6 +52,23 @@ const (
 	imageRecExp = 24
 )
 
+// MaxImageItemBytes is the largest key, and the largest value, that an image
+// can carry.
+//
+// It begins as the format's limit rather than the store's. An index record
+// names its key and its value by packing an offset and a length into eight
+// bytes each, and the length gets twenty-four bits of that, so nothing from
+// sixteen megabytes upwards has a reference that could describe it.
+//
+// A store that offers the image capability takes it as its own limit too, since
+// accepting an item it could never save is taking what it cannot keep. It is
+// therefore refused at the write, on every entry point, and it is published in
+// Descriptor().Limits, so a caller reading the limit and a caller relying on the
+// refusal are told the same thing. [Config.MaxKeyBytes] and
+// [Config.MaxValueBytes] still tighten it; they no longer have to be set for the
+// store to be honest about it.
+const MaxImageItemBytes = arena.MaxLen
+
 // imageEntry is one entry on its way into or out of an image.
 type imageEntry struct {
 	key string
@@ -80,6 +97,18 @@ type imageEntry struct {
 // already passed is not in the image; Descriptor().Scan.MayMiss says which
 // engine is which. Either way the image is a snapshot and not a journal, and
 // taking one changes nothing about the store's durability, which is none.
+//
+// A key or a value larger than [MaxImageItemBytes] cannot be written at all,
+// and one of exactly that size can: the refusals here and on the write path are
+// both strictly greater than, so the constant is the largest item that works
+// rather than the first that does not. This said "or more" and was off by one,
+// which costs a caller sizing its keys or its values against the sentence a
+// byte it never had to give up. The write path refuses an oversized item, so
+// this refusal is a backstop rather than the first notice, and it stays because
+// it is the last thing between a damaged invariant and a half-written file. It names the key rather than the byte
+// count alone: if an oversized item ever does reach here, in a store of
+// millions of entries, the count alone is something its owner has to go and
+// find.
 func (s *store) SaveImage(ctx context.Context, w io.Writer) error {
 	if err := s.check(ctx, iqkvs.OpSaveImage); err != nil {
 		return err
@@ -119,11 +148,23 @@ func (s *store) SaveImage(ctx context.Context, w io.Writer) error {
 //
 // A corrupt, truncated or foreign image leaves the store exactly as it was and
 // returns [iqkvs.ErrCorrupt]. So does an image whose contents this store cannot
-// hold: an entry count beyond [Config.MaxEntries], or a key or value beyond the
-// configured limits, is refused before the swap rather than evicted or
-// truncated during it, because refusing is the only answer that keeps a load
-// all or nothing when the machine reading the image is configured more tightly
-// than the machine that wrote it.
+// hold: an entry count beyond whichever of [Config.MaxEntries] and the table's
+// own bound is tighter, a key or value beyond the configured limits, or, on a
+// store that evicts, a share of the image landing in one shard that exceeds
+// that shard's share of the bound. All three are refused before the swap rather
+// than evicted or truncated during it, because refusing is the only answer that
+// keeps a load all or nothing when the machine reading the image is configured
+// more tightly than the machine that wrote it.
+//
+// The shard is named because a cache does not keep its bound as one number. It
+// divides the bound across its shards, and a load whose keys hash unevenly is
+// refused by a shard that is over its share while the image is still well
+// inside the published bound; an image that got past a whole-store test alone
+// was made to fit by evicting the contents the caller still had, and then
+// refused anyway. Whether a given image fits is therefore a question about the
+// hashing and not only about the count, and the honest thing a caller can rely
+// on is that a refusal costs them nothing, not that a particular fraction of
+// the bound always loads.
 //
 // Watchers receive one [iqkvs.EventReset] and no per-key events. A subscriber
 // that saw the old contents and then the new ones as ordinary puts and deletes
@@ -146,7 +187,17 @@ func (s *store) SaveImage(ctx context.Context, w io.Writer) error {
 // A load is a lifecycle operation and is not ordered against concurrent writes
 // to keys the image does not carry. The keys it removes are the ones the store
 // held when it enumerated them, so a key created between that enumeration and
-// the swap survives the load.
+// the swap survives the load, and is counted: the entry count moves by what the
+// swap did rather than being set to the size of the image, so the key that
+// survived is not also a slot the store has forgotten it is holding.
+//
+// Two loads at once are ordered against each other, and this is the one thing
+// a load does serialise. The window above is the reason it has to: each load
+// removes only what it enumerated, so two of them interleaving would each leave
+// behind the keys the other wrote in between, and the store would finish
+// holding the union of two images rather than either of them. The second load
+// therefore waits for the first, and the store ends as whichever of them
+// finished last says. Callers need not serialise loads themselves.
 func (s *store) LoadImage(ctx context.Context, r io.Reader) error {
 	if err := s.check(ctx, iqkvs.OpLoadImage); err != nil {
 		return err
@@ -209,9 +260,20 @@ func (s *store) imageEntries(ctx context.Context) ([]imageEntry, error) {
 
 // buildImagePayload packs the entries into an arena: keys and values first,
 // then the fixed-width index that names them.
+//
+// The sizes are checked in the pass that measures them, before a byte is
+// copied. The arena would refuse an oversized append on its own, but it can
+// only report the length and the limit, and by then the failure has cost a copy
+// of everything that came before it.
 func buildImagePayload(entries []imageEntry) (*arena.Arena, error) {
 	size := len(entries) * imageRecordSize
 	for _, e := range entries {
+		if len(e.key) > MaxImageItemBytes {
+			return nil, imageTooLarge(iqkvs.ErrKeyTooLarge, "key", e.key, len(e.key))
+		}
+		if len(e.rec.Val) > MaxImageItemBytes {
+			return nil, imageTooLarge(iqkvs.ErrValueTooLarge, "value of key", e.key, len(e.rec.Val))
+		}
 		size += len(e.key) + len(e.rec.Val)
 	}
 	// Sized once from what is about to be appended, so that a large store is
@@ -244,6 +306,21 @@ func buildImagePayload(entries []imageEntry) (*arena.Arena, error) {
 		}
 	}
 	return builder.Build(), nil
+}
+
+// imageTooLarge reports a key or a value the image format cannot name.
+//
+// The key is in the message because that is the only thing that makes the
+// failure actionable, and it is shortened because a key can itself be megabytes
+// long and an error nobody can read names nothing at all.
+func imageTooLarge(sentinel error, what, key string, n int) error {
+	const most = 64
+	shown := key
+	if len(shown) > most {
+		shown = shown[:most] + "..."
+	}
+	return fmt.Errorf("%w: memory: the %s %q is %d bytes and an image carries at most %d",
+		sentinel, what, shown, n, MaxImageItemBytes)
 }
 
 // decodeImage turns a payload into entries, refusing anything that does not
@@ -294,14 +371,27 @@ func decodeImage(payload *arena.Arena, head arena.Header) ([]imageEntry, map[str
 			return nil, nil, fmt.Errorf("%w: memory: the image names one key twice", iqkvs.ErrCorrupt)
 		}
 
+		//nolint:gosec // the expiry travelled as its bits and is a signed instant again here
+		exp := int64(binary.BigEndian.Uint64(record[imageRecExp:]))
+		if exp == physicalNow {
+			// The one deadline a store may not hold, raised by a nanosecond to
+			// the smallest one it may. An image names whatever sixty-four bits
+			// it likes and a written deadline can never be this one, so this is
+			// the only door it has; see [physicalNow] for why the door is shut.
+			// Nothing a caller can observe changes: the entry has expired at
+			// every clock reading either way, so it is invisible before and
+			// after, and what it gains is that the physical view can see the
+			// slot it is holding, which is what a load enumerates and what the
+			// count kept against [Config.MaxEntries] is taken from.
+			exp++
+		}
 		index[key] = struct{}{}
 		entries = append(entries, imageEntry{
 			key: key,
 			rec: engine.Record{
 				Val: value,
 				Ver: binary.BigEndian.Uint64(record[imageRecVer:imageRecExp]),
-				//nolint:gosec // the expiry travelled as its bits and is a signed instant again here
-				Exp: int64(binary.BigEndian.Uint64(record[imageRecExp:])),
+				Exp: exp,
 			},
 		})
 	}
@@ -330,13 +420,71 @@ func imageContent(payload *arena.Arena, ref arena.Ref, contentEnd uint64) (strin
 	return string(bytes), nil
 }
 
-// admitImage refuses an image this store's configuration cannot hold, before
-// anything has been replaced.
+// admitImage refuses an image this store cannot hold, before anything has been
+// replaced.
+//
+// Both bounds are consulted and not just the configured one.
+// [Config.MaxEntries] is the front end's own admission gate; the table's
+// [engine.Traits] bound is the one a table that keeps its own capacity enforces
+// for itself, and an evicting table has the second whether or not the front end
+// is also holding the first. Reading only the configuration left this refusal
+// dead on the one engine that has a capacity, and the image then reached the
+// swap: the table made room for it by evicting the contents the caller still
+// had, the batch failed for capacity anyway, and the caller was told the load
+// was refused while the store it was refused for had been emptied. That is
+// observable with both admissions removed, and what it costs the cache is not
+// one thing: the entries it destroys are the ones its evictions reached on the
+// way to the refusal, and where those fall is decided by hashing that is seeded
+// per store instance. A five entry cache offered an image of twenty was emptied
+// outright at one shard, and at the default it came out of the refusal holding
+// fewer entries than it went in with in most runs and the same number in the
+// rest. So there is no count to state here, and the two figures that used to be
+// stated were one draw each from that. What is fixed is that a refused load
+// destroyed entries at all, and
+// TestALoadTooLargeForACacheLeavesTheCacheAsItWas is what pins it, at the
+// default and over a range of image sizes.
+//
+// The whole-store bound is necessary and not sufficient, because an evicting
+// table does not keep its bound as one number. It divides it across its shards
+// and refuses per shard, in the reservation that runs before a batch is
+// applied, having evicted on the way to refusing. So an image well inside the
+// published bound is still impossible when the hashing puts more of it into one
+// shard than that shard's share, and the whole-store test waves it through into
+// exactly the swap this refusal exists to prevent. Observed before the
+// per-shard test was here, on a default cache bounded at a thousand and holding
+// nine hundred of its own keys: images well inside the published bound returned
+// ErrCapacity having evicted the caller's entries first, while smaller ones
+// loaded cleanly. Which sizes fall on which side of that is not fixed, because
+// the hashing is seeded per store instance, and
+// TestALoadTooLargeForACacheLeavesTheCacheAsItWas is written to suit: it asserts
+// what a refusal must cost rather than which size is refused.
+//
+// The per-shard reasoning is [store.admitAtomicBatch]'s, unchanged, because the
+// question is the same one. Every key the image carries is written by the swap
+// and everything else in the shard is removed by it, so what the load leaves in
+// a shard is exactly the image's keys that hash to it, and that count against
+// the shard's share is the whole test.
 func (s *store) admitImage(entries []imageEntry) error {
-	if s.cfg.MaxEntries > 0 && int64(len(entries)) > s.cfg.MaxEntries {
+	if limit := s.imageEntryLimit(); limit > 0 && int64(len(entries)) > limit {
 		s.rejected.Add(1)
 		return s.err(iqkvs.OpLoadImage, iqkvs.KindCapacity, iqkvs.ErrCapacity)
 	}
+
+	// Built unconditionally rather than behind a second copy of the test
+	// [store.admitAtomicBatch] opens with. A load already allocates a string
+	// per key and a string per value out of the image buffer, so two slices and
+	// a hash per entry are not what makes it expensive, and a condition written
+	// down in two places is a condition that eventually holds in one of them.
+	keys := make([]string, len(entries))
+	hashes := make([]uint64, len(entries))
+	for i, e := range entries {
+		keys[i] = e.key
+		hashes[i] = s.table.Hash(e.key)
+	}
+	if err := s.admitAtomicBatch(iqkvs.OpLoadImage, keys, hashes); err != nil {
+		return err
+	}
+
 	for _, e := range entries {
 		if err := s.validateString(iqkvs.OpLoadImage, e.key, e.rec.Val); err != nil {
 			return err
@@ -345,25 +493,114 @@ func (s *store) admitImage(entries []imageEntry) error {
 	return nil
 }
 
+// imageEntryLimit is the smallest entry bound in force, or zero when nothing
+// bounds this store.
+//
+// The two bounds are not alternatives. A store can be configured with one while
+// its table keeps another, and a load has to satisfy whichever is tighter,
+// because the bound that is not consulted here is the one that will be met
+// during the swap, where there is nothing left to refuse.
+func (s *store) imageEntryLimit() int64 {
+	limit := s.cfg.MaxEntries
+	if own := s.table.Traits().MaxEntries; own > 0 && (limit <= 0 || own < limit) {
+		limit = own
+	}
+	return limit
+}
+
 // replaceWithImage swaps the store's contents for the image's, in one batch.
+//
+// The lock is held across the whole of it, enumeration and swap together,
+// because the enumeration is what the swap acts on: a second load that wrote
+// between the two would leave keys the first load never enumerated and so never
+// removes. It serialises loads against each other and against nothing else.
 func (s *store) replaceWithImage(entries []imageEntry, index map[string]struct{}) error {
+	s.replacing.Lock()
+	defer s.replacing.Unlock()
+
+	if err := s.applyImage(entries, index); err != nil {
+		return err
+	}
+
+	// Published after the silence has lifted and not from inside it, which is
+	// the whole reason the swap is a separate function.
+	s.hub.publish(iqkvs.Event{Type: iqkvs.EventReset, Time: time.Unix(0, s.clock.NowNanos())})
+	return nil
+}
+
+// applyImage is the swap itself, and it is the region in which per key events
+// are suspended.
+//
+// The table publishes a change event from inside the section it applies the
+// change in, which is what gives a subscriber an order it can rebuild from. A
+// load is the one operation that must not be described that way: it is a
+// replacement, not a few thousand edits, and it says so with the single reset
+// its caller publishes. Suspended by a defer, so that every way out of here,
+// including the capacity failure below, lifts it.
+func (s *store) applyImage(entries []imageEntry, index map[string]struct{}) error {
+	defer s.hub.silenceChanges()()
+
+	// Every place in the store is put beyond reach of a claim before anything
+	// is enumerated, and stays there until the swap has finished. It is what
+	// makes the bound hold across a load, and it is not a lock on the write
+	// path: a creating write that arrives while it is up is not refused, it
+	// waits and asks again; see [store.update].
+	//
+	// The load's admission decided that the image fits under the bound, and it
+	// decided that against the image alone. Every key created between that
+	// decision and the swap survived the load, because the swap removes only
+	// what it enumerated, and each of them was admitted against a count that
+	// still described the contents the load was about to throw away. So an
+	// image of exactly the bound loaded into a store at that bound finished
+	// over it: sixteen writers creating keys beside a load of five hundred and
+	// twelve entries left a store bounded at five hundred and twelve holding as
+	// many as seven hundred and forty, in nineteen rounds out of thirty.
+	//
+	// The bar is lifted by the deferred call below rather than by stating what
+	// the store now holds, and the count is moved by what the swap did. Stating
+	// it would be shorter and it would be wrong for the one write the bar
+	// cannot stop; see [store.fence] for what that write is. What the movement
+	// buys is that the count still equals what the table holds, which is not
+	// the same as the bound holding: an entry the walk missed is in the store
+	// and in the count, and the store is over its bound by exactly that many.
+	// The bound is kept by the fence covering the whole table.
+	//
+	// Only a store that keeps a bound of its own bars anything. A store with no
+	// bound has nothing for a survivor to break, and a store whose table keeps
+	// the bound by evicting has a table that will evict the survivor like any
+	// other entry, so neither pays for the bar or for the wait below.
+	if s.gated {
+		s.entries.bar()
+		defer s.entries.unbar()
+
+		// Waited for before anything is enumerated. A write admitted before the
+		// bar went up may not have published yet, and the walk below takes no
+		// lock at all on the tables whose readers take none; see [store.fence].
+		s.fence()
+	}
+
+	carries := false
 	for _, e := range entries {
 		if e.rec.Exp != 0 {
 			// Before the swap, not after: until this is set the read path
 			// passes a zero time to the table, and an expired entry from the
 			// image would be visible until the first expiring write arrived.
 			s.markExpiryInUse()
+			carries = true
 			break
 		}
 	}
 
-	// The removals are enumerated with a zero time, which makes every expiry
-	// comparison false, so this sees what is physically in the table rather
-	// than what an operation can see. An entry whose expiry has passed and
-	// which no sweep has reached is invisible either way, and it is still
-	// occupying space that a load is supposed to reclaim.
+	// The removals are enumerated at [physicalNow], so this sees what is
+	// physically in the table rather than what an operation can see. An entry
+	// whose expiry has passed and which no sweep has reached is invisible
+	// either way, and it is still occupying space that a load is supposed to
+	// reclaim. It was enumerated at the zero time, which is the visible view
+	// for every entry whose deadline is negative, and such an entry was then
+	// never queued for removal at all: it survived a load that was supposed to
+	// replace the store's contents, and stayed visible afterwards.
 	keys := make([]string, 0, len(entries))
-	s.table.Range(0, func(key string, _ engine.Record) bool {
+	s.table.Range(physicalNow, func(key string, _ engine.Record) bool {
 		if _, carried := index[key]; !carried {
 			keys = append(keys, key)
 		}
@@ -379,12 +616,18 @@ func (s *store) replaceWithImage(entries []imageEntry, index map[string]struct{}
 		keys = append(keys, e.key)
 	}
 
+	var delta int64
 	if len(keys) > 0 {
 		hashes := make([]uint64, len(keys))
 		for i, k := range keys {
 			hashes[i] = s.table.Hash(k)
 		}
-		_, err := s.table.UpdateMany(hashes, keys, s.nowIfNeeded(),
+		// [physicalNow] again, the same instant the enumeration used, so that
+		// the batch also acts on what is physically in the table. A removal
+		// must remove an entry whose expiry has passed, since that entry is the
+		// space a load exists to reclaim; at a real time such an entry is
+		// reported as absent and the slot would leak.
+		results, err := s.table.UpdateMany(hashes, keys, physicalNow,
 			func(i int, _ engine.Record, _, _ bool) (engine.Record, engine.Action, error) {
 				if i < removals {
 					return engine.Record{}, engine.ActionDelete, nil
@@ -392,24 +635,88 @@ func (s *store) replaceWithImage(entries []imageEntry, index map[string]struct{}
 				return entries[i-removals].rec, engine.ActionSet, nil
 			}, true)
 		if err != nil {
-			// An atomic batch that failed applied nothing, so the store is
-			// still exactly what it was and no reset is due.
+			// The batch itself applied nothing, so the store still holds what
+			// it held. On a table that evicts that is not the whole story: it
+			// makes room for a batch before applying it and does not put an
+			// eviction back when the batch then fails, so a load that reaches
+			// this line on such a table has already cost the caller entries.
+			// What keeps this line unreachable there is the per-shard test in
+			// admitImage, which asks the same question the reservation asks and
+			// asks it before a victim has been chosen. Nothing else does: the
+			// whole-store bound is too loose to see a shard that is over its
+			// share, which is how the caller came to be handed ErrCapacity by a
+			// store the refusal had just taken entries out of.
 			return s.imageErr(iqkvs.OpLoadImage, err)
 		}
-	}
 
-	// Stored rather than accumulated from the batch's results: a load defines
-	// the whole content, so the count is the number of entries loaded, and
-	// deriving it from per-key results would have to reason about entries that
-	// were physically present but expired. Clear does the same for the same
-	// reason.
-	s.entries.Store(int64(len(entries)))
+		// Accumulated from what the batch did rather than stored as the number
+		// of entries loaded. Storing it discarded the count of every key
+		// created between the enumeration above and this line, and the count is
+		// the count the bound is kept against, so the gate then let the store
+		// past its bound. Measured before this was here: a store bounded at
+		// five thousand, loaded with an image of four thousand while four
+		// goroutines wrote to it, held five thousand five hundred and eight
+		// entries by the time the gate refused anything at all.
+		//
+		// It is a movement and not a statement, and the bar above is what makes
+		// the movement exact rather than merely close: nothing was created
+		// while it was up, so the only difference between the store before and
+		// the store after is what this batch did. Stating the image's size
+		// instead would be exact only while the enumeration is complete, and
+		// completeness is the fence's promise rather than the walk's.
+		//
+		// Moved by [engine.Result.PrevPresent], which is the physical view
+		// itself, and not by PrevFound, which is what an operation can see. The
+		// counter this feeds is the one [Config.MaxEntries] is kept against and
+		// every other site moves it from the physical view; see
+		// [store.entriesDelta]. Reading the visible one here was argued to be
+		// the same answer because the batch ran at a time nothing could be
+		// expired at, and that argument holds only while no deadline is
+		// negative, which [Config.Clock] set to an instant before the epoch
+		// makes reachable in one line. A load then counted a slot it had reused
+		// as a slot it had taken, and the drift never came back: a store
+		// bounded at eight, given a one key image saved by a store whose clock
+		// read 1900, took four more keys after three loads where it had room
+		// for seven.
+		//
+		// One movement rather than one per key: a load of a million entries
+		// would otherwise be a million read-modify-writes of one word to say
+		// what a single addition says.
+		for _, r := range results {
+			switch r.Action {
+			case engine.ActionSet:
+				if !r.PrevPresent {
+					delta++
+				}
+			case engine.ActionDelete:
+				if r.PrevPresent {
+					delta--
+				}
+			case engine.ActionNone:
+			}
+		}
+	}
+	s.entries.moveBy(delta)
+
+	// A load is the one thing that puts an entry whose deadline has already
+	// passed into the store without any write path computing a deadline for it,
+	// since the deadlines in an image are the ones it was saved with. Every
+	// other conclusion a refusal draws about what has expired assumes
+	// otherwise; see [store.reclaimGate].
+	//
+	// After the entries are in and not before. A look walking the shards while
+	// this ran has seen the store without them, and reopening the gate before
+	// they arrive leaves that look free to close it again over deadlines that
+	// landed afterwards. Reopening here takes the look's mark away instead, so
+	// its answer cannot land; see [store.closeReclaimGate].
+	if carries {
+		s.openReclaimGate()
+	}
 
 	// The load is not counted as sets and deletes. Those counters describe the
 	// workload, and a replacement of the entire contents reported as a million
 	// writes would make the observed read-write ratio meaningless for as long
 	// as the process lives.
-	s.hub.publish(iqkvs.Event{Type: iqkvs.EventReset, Time: time.Unix(0, s.clock.NowNanos())})
 	return nil
 }
 

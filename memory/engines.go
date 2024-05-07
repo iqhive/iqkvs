@@ -32,7 +32,19 @@ import (
 // [Config.engineKind] and [Config.Validate]; a kind that reaches here without a
 // case is a candidate somebody forgot to finish wiring, and it stops the
 // process rather than silently becoming the default.
-func newTable(kind EngineKind, prepared Config) engine.Engine {
+//
+// The two directory kinds are the only ones handed [Config.MaxShardEntries],
+// because they are the only ones with a directory to size, and
+// [Config.Validate] refuses that field for every other kind rather than letting
+// it arrive here and be dropped. [Config.OrderedScan] reaches exactly one kind,
+// [EngineRMK], for the same reason and under the same refusal.
+//
+// onEvict is the front end's eviction callback and belongs to the one kind that
+// evicts, which is why it is a parameter rather than a field of the prepared
+// configuration: a table that never discards an entry has nothing to call it
+// with, and passing nil for the one that does is a store that would evict in
+// silence. That is what the guard in the evicting case refuses.
+func newTable(kind EngineKind, prepared Config, onEvict func(key string, r engine.Record)) engine.Engine {
 	switch kind {
 	case EngineCOW:
 		return cow.New(cow.Config{
@@ -57,12 +69,18 @@ func newTable(kind EngineKind, prepared Config) engine.Engine {
 			Shards:          prepared.Shards,
 			Hasher:          prepared.Hasher,
 			ExpectedEntries: prepared.ExpectedEntries,
+			// [Config.MaxShardEntries] under the name the directory gives it.
+			// Zero is passed through rather than defaulted here, so that what a
+			// zero means stays the directory's own answer and is not repeated
+			// in a second place that could drift from it.
+			SegmentSize: prepared.MaxShardEntries,
 		})
 	case EngineDirMap:
 		return dir.New(dir.Config{
 			Shards:          prepared.Shards,
 			Hasher:          prepared.Hasher,
 			ExpectedEntries: prepared.ExpectedEntries,
+			SegmentSize:     prepared.MaxShardEntries,
 		})
 	case EngineHAMT:
 		return hamt.New(hamt.Config{
@@ -93,6 +111,12 @@ func newTable(kind EngineKind, prepared Config) engine.Engine {
 			Shards:          prepared.Shards,
 			Hasher:          prepared.Hasher,
 			ExpectedEntries: prepared.ExpectedEntries,
+			// [Config.OrderedScan] under the name the table gives it. This is
+			// the only kind handed it, because it is the only one that keeps
+			// its keys in bytewise order, and [Config.Validate] refuses the
+			// field for every other kind rather than letting it arrive here
+			// and be dropped.
+			Ordered: prepared.OrderedScan,
 		})
 	case EngineSyncMap:
 		return syncmaptable.New(syncmaptable.Config{
@@ -125,12 +149,24 @@ func newTable(kind EngineKind, prepared Config) engine.Engine {
 			ExpectedEntries: prepared.ExpectedEntries,
 		})
 	case EngineBounded:
+		if onEvict == nil {
+			// Reached only by a constructor that resolved to this table without
+			// going through [newCache]. Such a store evicts with nothing
+			// listening: no eviction events, an entry count that only rises,
+			// and an expired entry the policy discarded counted as a loss. All
+			// three are silent, so this is not, and it names the way in that
+			// wires them.
+			panic("memory: the bounded table was built without an eviction callback; " +
+				"an evicting configuration must be built through newCache")
+		}
 		return bounded.New(bounded.Config{
 			Shards:          prepared.Shards,
 			Hasher:          prepared.Hasher,
 			ExpectedEntries: prepared.ExpectedEntries,
 			MaxEntries:      prepared.MaxEntries,
 			Policy:          prepared.Eviction,
+			Admission:       prepared.Admission,
+			OnEvict:         onEvict,
 		})
 	case EngineDefault:
 		// Unreachable: [Config.engineKind] resolves the default to the role's
@@ -164,9 +200,13 @@ func NewReadMostly(cfg Config) *ReadMostly {
 	if err := cfg.Validate(EngineCOW); err != nil {
 		panic(err.Error())
 	}
+	// No cache here, and the nil callback below says so: an evicting table has
+	// no snapshot, and [Config.Validate] refuses it for this role rather than
+	// letting this constructor hand back a store whose Snapshot returns nothing.
 	prepared := cfg.defaults()
-	table := newTable(cfg.engineKind(EngineCOW), prepared)
-	return &ReadMostly{store: newStore(table, cfg)}
+	table := newTable(cfg.engineKind(EngineCOW), prepared, nil)
+	s := newStore(table, cfg)
+	return &ReadMostly{store: s}
 }
 
 // Snapshot returns a point-in-time view of the store.
@@ -196,9 +236,43 @@ func (r *ReadMostly) Descriptor() iqkvs.Descriptor {
 // is the engine for the other end.
 type Balanced struct {
 	*store
+
+	// evicting is the bounded machinery this store was built on, when the
+	// configuration asked for eviction, and nil otherwise. It is what makes a
+	// store built that way keep, discard, count and describe entries exactly as
+	// one built by [NewBalancedCache] does; see [NewBalanced].
+	//
+	// The queue is the one thing it cannot make identical, and the reason it
+	// does not have to: [Config.Validate] refuses a queue depth alongside an
+	// eviction policy, because the cache constructors build no writer and
+	// cannot tell a caller so. The writer above is therefore a pass-through
+	// whenever this field is set, and the two stores differ in the method one
+	// of them offers rather than in what either of them does with a write.
+	evicting *cache
 }
 
 // NewBalanced returns a store for balanced workloads.
+//
+// Naming a policy in [Config.Eviction] alongside [Config.MaxEntries] selects the
+// evicting table here as it does anywhere else, which is what both fields'
+// documentation describes, and the store it returns is then a cache in every
+// respect: it publishes its evictions, keeps the accounting bounded mode keeps,
+// and reports the bound and [iqkvs.MayEvict] in its descriptor. It reaches that
+// through [newCache], the same way [NewBalancedCache] does, because a
+// documented configuration that quietly did something else would be worse than
+// either behaviour. What that store gives up against an unbounded one is in
+// [cache], and a caller who cannot accept losing a key checks the descriptor
+// rather than the constructor's name.
+//
+// It gives up the queue as well, and that is the one place the two roads part.
+// A configuration that names an eviction policy and a queue depth is refused by
+// [Config.Validate] and so panics here, because the two cache constructors
+// build the same table from the same field and have no writer to put a queue
+// in: a depth honoured on this road and dropped in silence on theirs is exactly
+// what the refusal exists to prevent. [Balanced.Writer] on such a store
+// is therefore the pass-through a configuration with no queue depth always
+// gets, and a caller who wants a queue in front of a cache builds one with
+// [NewWriter] and closes it before the store.
 //
 // It panics if the configuration cannot work. Use [Config.Validate] if you
 // would rather have the error.
@@ -206,14 +280,35 @@ func NewBalanced(cfg Config) *Balanced {
 	if err := cfg.Validate(EngineStriped); err != nil {
 		panic(err.Error())
 	}
+	if cfg.engineKind(EngineStriped).evicts() {
+		c := newCache(cfg)
+		return &Balanced{store: c.store, evicting: c}
+	}
 	prepared := cfg.defaults()
-	table := newTable(cfg.engineKind(EngineStriped), prepared)
-	return &Balanced{store: newStore(table, cfg)}
+	table := newTable(cfg.engineKind(EngineStriped), prepared, nil)
+	s := newStore(table, cfg)
+	return &Balanced{store: s}
 }
 
-// Descriptor describes this store.
+// Descriptor describes this store, including that it may evict when the
+// configuration asked for eviction.
 func (b *Balanced) Descriptor() iqkvs.Descriptor {
+	if b.evicting != nil {
+		return b.evicting.cacheDescriptor("balanced")
+	}
 	return b.descriptor("balanced")
+}
+
+// Stats returns the store's counters.
+//
+// A store the configuration made evicting reports them through [cache.Stats],
+// which is where the difference between an eviction and an entry that had
+// already expired is put right.
+func (b *Balanced) Stats() iqkvs.Stats {
+	if b.evicting != nil {
+		return b.evicting.Stats()
+	}
+	return b.store.Stats()
 }
 
 // Snapshot is a point-in-time view of a [ReadMostly] store.

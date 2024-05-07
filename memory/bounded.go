@@ -1,12 +1,33 @@
 package memory
 
 import (
+	"sync/atomic"
 	"time"
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/memory/internal/bounded"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
+	"github.com/iqhive/iqkvs/memory/internal/testhook"
 )
+
+// ErrNotAdmitted reports that [Config.Admission]'s filter turned a write away:
+// the shard was full, the filter judged the new entry not worth the resident it
+// would have displaced, and so nothing was stored and nothing was evicted.
+//
+// It is here so that a caller can name it. The refusal is produced deep inside
+// this package's evicting table, which nothing outside can import, so without
+// this a caller could see the message and never match it with [errors.Is]. It
+// is the same value the table produces rather than a copy, so a store's error
+// matches this whichever front end it came through.
+//
+// It wraps [iqkvs.ErrCapacity], because to a caller it is the same class of
+// refusal as a store whose policy will not make room, and code that already
+// tests for that goes on working. What it adds is which of the two happened,
+// and they are answered differently: a capacity refusal wants a larger bound or
+// a policy that evicts, and this one wants a key the workload asks for more
+// than once. [iqkvs.Stats] separates the two the same way, under Rejected and
+// NotAdmitted.
+var ErrNotAdmitted = bounded.ErrNotAdmitted
 
 // cache is the machinery the two bounded front ends share.
 //
@@ -46,6 +67,13 @@ type cache struct {
 	// maxEntries is the bound the table is actually keeping, held here because
 	// the store's own copy of it is deliberately zero; see [newCache].
 	maxEntries int64
+
+	// expiredOnEvict counts the entries the policy discarded that had already
+	// expired. The table counts every entry it discards as an eviction, because
+	// from the table's side they are the same removal, and [cache.Stats] takes
+	// these back off that count; see [cache.evicted] for why they are not the
+	// same thing to a caller.
+	expiredOnEvict atomic.Uint64
 }
 
 // newCache builds the store both bounded front ends wrap.
@@ -89,15 +117,13 @@ func newCache(cfg Config) *cache {
 
 	prepared := cfg.defaults()
 
+	// Built through [newTable] and not by calling the table's own constructor
+	// here, so that there is one place an evicting table is ever built and it is
+	// the place that takes the callback. Two ways in is how the constructor
+	// named for eviction wired the callback and a configuration that asked for
+	// eviction on any other constructor did not.
 	c := &cache{maxEntries: cfg.MaxEntries}
-	table := bounded.New(bounded.Config{
-		Shards:          prepared.Shards,
-		Hasher:          prepared.Hasher,
-		ExpectedEntries: prepared.ExpectedEntries,
-		MaxEntries:      prepared.MaxEntries,
-		Policy:          prepared.Eviction,
-		OnEvict:         c.evicted,
-	})
+	table := newTable(kind, prepared, c.evicted)
 
 	// newStore stands the admission gate down for any table that enforces its
 	// own bound, which this one does, so the bound reaches the caller through
@@ -117,32 +143,109 @@ func newCache(cfg Config) *cache {
 // it, so it is physical removals that the count follows. Then the eviction is
 // published, if anything is listening.
 //
-// Publishing from under the lock is safe because publishing never blocks: each
-// subscriber owns a bounded ring, and one that has fallen behind loses its
-// oldest events and is told how many rather than holding the writer up. That is
-// the same path the sweeper's expiry callback takes, and it is why the front end
-// rather than the table is where an eviction becomes an event.
+// Publishing from under the lock does not hold the shard, because publishing
+// never blocks: each subscriber owns a bounded ring, and one that has fallen
+// behind loses its oldest events and is told how many rather than holding the
+// writer up. That is the same path the sweeper's expiry callback takes, and it
+// is why the front end rather than the table is where an eviction becomes an
+// event.
+//
+// The order a subscriber sees is now the order the shard applied, and this
+// callback is half of why. It publishes from inside the section the entry was
+// removed in, and since a write of that same key is applied and published in
+// the same section, an eviction can no longer overtake the write that put the
+// entry there. It used to: the write was published after the lock was released
+// and the eviction from inside it, so a subscriber was told to remove a key it
+// had never been told about. That is fixed on the other side, in
+// [store.publishChange], and this end was already right; what was missing was
+// anything for it to be right against.
 //
 // [iqkvs.EventEvict] and not [iqkvs.EventDelete]: a subscriber that saw a
 // deletion would conclude somebody asked for the key to go, and the difference
 // between the two is the whole reason a caller subscribes to a cache. The
 // previous value travels as Prev, as it does on an expiry, because there is no
 // new value for an entry that has gone.
+//
+// An entry whose expiry had already passed is the exception, and it is the
+// second place the same rule applies. The removal and the entry count follow
+// what was physically there, so they happen either way; the event and the
+// counters follow what an operation could see, and an expired entry is absent
+// to every operation. So the policy discarding one is the expiry it always was
+// rather than an eviction: nothing a caller could still have read was lost.
+// Reported as an eviction it did two things, and both mislead. It handed a
+// subscriber a value that had already expired under an event type meaning the
+// bound displaced it, and it raised the number that says the bound is too small
+// for the key set on behalf of an entry the key set had already finished with.
 func (c *cache) evicted(key string, r engine.Record) {
-	c.entries.Add(-1)
+	c.entries.freed(1)
 
-	// The check comes first so that a store with no subscribers, which is the
-	// usual case, pays one relaxed load rather than copying a value nobody
-	// wants.
-	if !c.hub.hasSubscribers() {
+	// The expiry is tested before the clock is read, so that a store whose
+	// entries never expire pays a register comparison here rather than a clock
+	// read on every eviction, which is every write once it is full.
+	if r.Exp != 0 && r.Expired(c.clock.NowNanos()) {
+		c.expiredOnEvict.Add(1)
+		c.expired.Add(1)
+		c.publishRemoval(iqkvs.EventExpire, key, r)
 		return
 	}
-	c.hub.publish(iqkvs.Event{
-		Type: iqkvs.EventEvict,
+	c.publishRemoval(iqkvs.EventEvict, key, r)
+}
+
+// publishRemoval tells subscribers that an entry has gone and what it held.
+//
+// An eviction is not the only removal, and for one round this was the only
+// removal it was true of. The sweeper published its expiries from a decision
+// taken once for a whole pass and outside the silence, until
+// [store.publishExpiry] was brought onto this same snapshot; all three per key
+// sites read the set the same way now, which is what the reasoning in
+// [watchHub.changeSnapshot] rests on.
+//
+// The nil test still comes first so that a store with no subscribers, which is
+// the usual case, pays one relaxed load rather than copying a value nobody
+// wants, and the copy is still made only for a set that asked for it, because
+// this runs inside the shard lock on every write to a full cache and a
+// subscription that did not ask for the previous value has that copy nilled out
+// again in [subscriber.offer].
+func (c *cache) publishRemoval(kind iqkvs.EventType, key string, r engine.Record) {
+	snap := c.hub.changeSnapshot()
+	if snap == nil {
+		return
+	}
+	e := iqkvs.Event{
+		Type: kind,
 		Key:  key,
-		Prev: []byte(r.Val),
 		Time: time.Unix(0, c.clock.NowNanos()),
-	})
+	}
+	if snap.prev {
+		e.Prev = []byte(r.Val)
+	}
+	// The event is built and not yet delivered, which is where a subscriber
+	// used to be able to join and be handed it on terms decided before it
+	// existed. A test parks the eviction here and subscribes while it waits;
+	// the site is the removal's counterpart of "watch.built" in
+	// [store.publishChange]. It compiles to nothing without the build tag; see
+	// [testhook].
+	testhook.At("watch.removalBuilt")
+	c.hub.publishTo(snap, e)
+}
+
+// Stats returns the store's counters with bounded mode's correction applied.
+//
+// The table counts every entry its policy discarded as an eviction, and one
+// that had already expired is not one to a caller: [cache.evicted] says why,
+// and counts it under Expired instead. Leaving it in both would report a store
+// evicting steadily, which is the signal that a bound is too small for its key
+// set, about a key set that fits perfectly well and merely expires.
+//
+// The correction is read before the snapshot rather than after it. The table
+// counts the removal first and this counts it second, so a figure read
+// afterwards could name an eviction the snapshot had not yet counted, and
+// taking that off an unsigned counter is not a small error.
+func (c *cache) Stats() iqkvs.Stats {
+	corrected := c.expiredOnEvict.Load()
+	st := c.store.Stats()
+	st.Evicted -= corrected
+	return st
 }
 
 // cacheDescriptor is the store's description with the three things bounded mode

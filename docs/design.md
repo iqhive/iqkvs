@@ -44,6 +44,7 @@ results; passing correctness tests is not performance evidence.
 | 12 | Capacity estimation and migration costs. Criterion 12a compares shard resize strategies in the open-addressed table. |
 | 13 | Overlapping independent lookups in batched memory reads |
 | 14 | Expiry reclamation strategy and maintenance budgets |
+| 15 | Ordered-scan indexing and maintenance costs |
 ## 1 Credential handling
 
 Redact credentials from diagnostics and logs.

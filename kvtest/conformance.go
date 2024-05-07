@@ -65,6 +65,12 @@ type Options struct {
 	// written, which only the null store legitimately does.
 	AllowImmediateEviction bool
 
+	// Bounded builds a store with a maximum entry count, which switches on the
+	// cases that hold a driver to it. Leave it nil for a driver that has no
+	// such configuration; see [WithBoundedStore] for why it cannot be derived
+	// from the plain factory.
+	Bounded BoundedFactory
+
 	// Seed makes randomised cases reproducible.
 	Seed uint64
 }
@@ -110,6 +116,69 @@ func Conformance(t *testing.T, factory Factory, opts ...Option) {
 		fn(&o)
 	}
 
+	// The era the clock starts in is a dimension of the contract, and it used
+	// to be pinned; see [erasFor].
+	for _, e := range erasFor(o) {
+		t.Run(e.name, func(t *testing.T) { e.begin(o.Clock); conform(t, factory, o) })
+	}
+}
+
+// era is one instant the suite starts a run's clock at.
+type era struct {
+	name string
+	// at is where the clock is put before the run, or the zero time for a run
+	// whose clock cannot be moved and is left where it is.
+	at time.Time
+}
+
+// begin puts the clock at this era, for a clock that can be put anywhere.
+func (e era) begin(c ClockControl) {
+	if e.at.IsZero() {
+		return
+	}
+	// Type-asserted rather than added to ClockControl, because a driver's own
+	// clock may only be able to go forwards and the interface is what such a
+	// driver implements to make the expiry cases immediate. Being unable to
+	// choose an era costs that driver the sweep and nothing else.
+	if setter, ok := c.(interface{ Set(time.Time) }); ok {
+		setter.Set(e.at)
+	}
+}
+
+// erasFor returns the instants this run's clock is started at.
+//
+// An instant after the epoch is the easy case: its deadline is a
+// positive number of nanoseconds since the Unix epoch, and so is every instant
+// a case compares it against. A store whose clock is set before that epoch
+// computes negative deadlines, and the two are not the same test. A driver that
+// keeps a deadline in an unsigned field, that reads zero as "no expiry" and
+// arrives at zero by arithmetic, or that decides an entry has expired by
+// comparing against a zero time rather than against its own clock, answers
+// every case here correctly in the later era and wrongly in the earlier one.
+//
+// A driver whose clock this suite can put where it likes is therefore asked
+// everything twice. One whose clock can only be advanced, or cannot be
+// controlled at all, is asked once from wherever its clock already is, and the
+// single era is still named so that a reader of the output can tell which of
+// the two they are looking at. A driver that cannot represent an instant before
+// the Unix epoch at all, rather than merely getting it wrong, passes a clock
+// that advances and does not set, and is asked from its own era only.
+func erasFor(o Options) []era {
+	if _, ok := o.Clock.(interface{ Set(time.Time) }); !ok {
+		return []era{{name: "AsConfigured"}}
+	}
+	return []era{
+		// Before the Unix epoch, where a deadline is a negative number.
+		{name: "BeforeTheEpoch", at: time.Date(1900, time.January, 1, 0, 0, 0, 0, time.UTC)},
+		// A positive deadline complements the negative-deadline cases.
+		{name: "AfterTheEpoch", at: time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC)},
+	}
+}
+
+// conform runs every case of one era.
+func conform(t *testing.T, factory Factory, o Options) {
+	t.Helper()
+
 	// One store, used only to read the store's own description of itself.
 	probe := factory(t)
 	desc := iqkvs.Inspect(probe)
@@ -142,6 +211,14 @@ func Conformance(t *testing.T, factory Factory, opts ...Option) {
 	s.run(t, "View", iqkvs.CapView, s.testView)
 	s.run(t, "Txn", iqkvs.CapTxn, s.testTxn)
 	s.run(t, "Image", iqkvs.CapImage, s.testImage)
+
+	// Not gated on a capability, because a maximum entry count is a
+	// configuration rather than something a store either implements or does
+	// not: the same driver builds a bounded store and an unbounded one, and
+	// only a caller who knows how to ask for the bounded one can supply it.
+	if o.Bounded != nil {
+		t.Run("MaxEntries", s.testMaxEntries)
+	}
 
 	t.Run("Ownership", s.testOwnership)
 	t.Run("Close", s.testClose)

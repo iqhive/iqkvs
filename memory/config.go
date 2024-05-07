@@ -311,7 +311,10 @@ func (e EngineKind) String() string {
 	case EngineBounded:
 		return "bounded"
 	default:
-		return "engine(unknown)"
+		// The number rather than the word "unknown", because this stringer is
+		// formatted into configuration refusals and a caller who set a kind
+		// this package does not have needs to see which one they set.
+		return "engine(" + strconv.Itoa(int(e)) + ")"
 	}
 }
 
@@ -341,6 +344,30 @@ func (e EngineKind) snapshots() bool {
 // does, and is checked against them by the same test.
 func (e EngineKind) evicts() bool { return e == EngineBounded }
 
+// orders reports whether the table this kind selects can visit keys in
+// bytewise order when it is asked to, which is what [Config.OrderedScan] asks
+// for.
+//
+// It restates the tables' Traits.Ordered, for the same reason
+// [EngineKind.snapshots] restates Traits.Snapshot: the request has to be
+// refused before the table it names is built. It is asked of the kind rather
+// than of a built table because a table only reports Ordered once it has been
+// asked to order, so the traits of a table built from an unordered
+// configuration cannot answer it.
+//
+// One kind orders. RM-K keeps a second, sorted view of each shard's
+// identifiers and maintains it on the writes that change the set of keys,
+// which is nearly free there because those writes already rebuild the shard's
+// index; every other table here visits keys in whatever order it holds them.
+func (e EngineKind) orders() bool { return e == EngineRMK }
+
+// segments reports whether the table this kind selects indexes each shard with
+// an extendible-hashing directory of segments, which is the arrangement
+// [Config.MaxShardEntries] sizes.
+func (e EngineKind) segments() bool {
+	return e == EngineDirSwiss || e == EngineDirMap
+}
+
 // StatsMode says how much read-side accounting a store does.
 //
 // Counting a read means writing to shared memory on the path that exists not
@@ -357,12 +384,24 @@ const (
 	StatsExact
 )
 
-// String returns the mode's name.
+// String returns the mode's name, and reports a value that is neither constant
+// as the number it holds.
+//
+// It has the default arm [QueueFullPolicy.String] has, for the reason given
+// there. Nothing formats this one into a refusal today, and the shape is the
+// trap rather than the site: a stringer that answers a valid name for every
+// value it does not know is a stringer that will lie the first time somebody
+// puts it in a message, and it is the same two-valued shape that had already
+// done exactly that next door.
 func (s StatsMode) String() string {
-	if s == StatsExact {
+	switch s {
+	case StatsOff:
+		return "off"
+	case StatsExact:
 		return "exact"
+	default:
+		return "stats-mode(" + strconv.Itoa(int(s)) + ")"
 	}
-	return "off"
 }
 
 // ExpirationConfig configures expiry.
@@ -392,7 +431,67 @@ type ExpirationConfig struct {
 	// that reclaiming a large number of simultaneous expiries does not stall
 	// writers.  Zero selects a reasonable default.
 	SweepBudget int
+
+	// Sweeper names the strategy that reclaims an expired entry, from
+	// [SweeperStrategies]. The empty name is the default and selects the sweep
+	// every table here already does: one pass over one shard at a time, under
+	// that shard's own lock, taking at most SweepBudget entries from each.
+	//
+	// It changes what reclamation costs and never what an operation sees. An
+	// entry whose deadline has passed is invisible from the instant it passes,
+	// whatever has or has not reclaimed it, so what a strategy decides is how
+	// long the memory behind it is held and who pays to find it. A strategy
+	// that keeps the deadlines ordered knows exactly when to wake and pays to
+	// keep the order; one that keeps them unordered walks to find out and wakes
+	// early; one that keeps none costs nothing and frees nothing. Which of
+	// those suits a workload is criterion 14, and expiry reclamation is the suite
+	// that settles it.
+	//
+	// In a store of this package a strategy is told a key and a deadline as the
+	// write happens, and it names the entries a pass reclaims and the moment
+	// the store next wakes. So it decides both halves: what the write costs to
+	// file, and what the pass costs to reclaim. A store that names none keeps
+	// the reclamation every table here always had, a walk of one shard at a
+	// time removing whatever it finds expired, which costs a write nothing and
+	// a pass the size of the shard.
+	//
+	//
+	// Two of them have consequences worth stating here. Naming "lazy" starts no
+	// background goroutine at all and files nothing on the write path, so
+	// nothing is ever reclaimed until the entries are overwritten, Sweep is
+	// called by hand, or a bound would otherwise have refused a write; a store
+	// configured that way reports iqkvs.LogicallyEnforced in its descriptor,
+	// because filtering on read is all it does. Naming any of them alongside
+	// Expiration.Disabled is refused, because a store where nothing expires has
+	// nothing for a strategy to reclaim.
+	//
+	// A strategy costs memory of its own, per shard, whether or not anything
+	// expires: the deadlines it holds, plus whatever fixed structure it has.
+	// "wheel" is the one where the fixed part dominates, since its buckets
+	// exist whether they hold one key or a million.
+	Sweeper string
 }
+
+// SweeperStrategies returns the strategy names [ExpirationConfig.Sweeper]
+// accepts, in a fixed order. The empty name is accepted too and is not in this
+// list, because it selects the sweep the tables already do rather than one of
+// these.
+func SweeperStrategies() []string {
+	return []string{"incremental", "wheel", "heap", "lazy"}
+}
+
+// AdmissionFilters returns the filter names [Config.Admission] accepts, in a
+// fixed order. The empty name is accepted too and is not in this list, because
+// it selects no filter at all rather than one of these.
+//
+// It is a function rather than a package-level slice for the reason
+// [SweeperStrategies] is. There is one filter today and it is named here rather
+// than read out of memory/internal/evict, because that package keeps no
+// register of its filters to walk; a second one is added to this list in the
+// commit that adds it there, and
+// TestAdmissionFiltersReachEveryFilterTheEvictPackageHas checks the ones that
+// exist.
+func AdmissionFilters() []string { return []string{"tinylfu"} }
 
 // EvictionPolicies returns the policy names [Config.Eviction] accepts, in a
 // fixed order. The empty name is accepted too and is not in this list, because
@@ -404,6 +503,16 @@ type ExpirationConfig struct {
 // saw. Which policies are here, and why they are measured rather than chosen,
 // is criterion 10.
 func EvictionPolicies() []string { return bounded.PolicyNames() }
+
+// maxShardEntries is the largest mean segment occupancy [Config.MaxShardEntries]
+// may name.
+//
+// A segment holding this many entries is already what a write copies, so a
+// directory of them buys nothing that [EngineCOW]'s whole-shard copy does not,
+// and what such a configuration describes is that engine with a second
+// indirection on the read path rather than the design this field exists to
+// tune. The sweep the bake-off runs stops well short of it.
+const maxShardEntries = 1 << 16
 
 // Config configures a store.
 //
@@ -423,9 +532,60 @@ type Config struct {
 	// each scan over more places.
 	Shards int
 
-	// MaxKeyBytes and MaxValueBytes reject oversized items before storing them.
-	// Zero means no limit, which is reported honestly rather than as a very
-	// large number.
+	// MaxShardEntries is the mean number of entries a segment holds before the
+	// extendible-hashing directory that indexes it doubles. It is what
+	// [EngineDirSwiss] and [EngineDirMap] are built around, and what those
+	// tables call their segment size. Zero selects the directory's own default,
+	// which is what they used before this field existed.
+	//
+	// It spends a write to buy a read. A write clones the segment it touches
+	// and the directory that indexes it, so a larger occupancy copies more
+	// entries per write and leaves a smaller directory for a read to walk and
+	// keep in cache, while a smaller one makes the copy cheap until cloning the
+	// directory costs more than the shrinking saved. Where the sum is smallest
+	// depends on how many entries a shard holds, which is why this is swept
+	// against Shards rather than chosen on its own: criterion 5, settled
+	// by the B-RM suites.
+	//
+	// The entries it counts are the ones one shard physically holds, and not the
+	// ones a walk of that shard would visit. An entry whose deadline has passed
+	// and which no sweep has reached is invisible to every operation and is
+	// still occupying its slot, so it brings the next doubling on exactly as a
+	// live entry does, and a store sized against what a scan returns has been
+	// sized against the smaller of the two numbers.
+	//
+	// The count is per shard, and the store reports no per-shard number.
+	// [iqkvs.Stats.Entries] is the physical count for the whole store, so what
+	// this field is compared against is that divided by Shards, and a caller
+	// who reads Entries and compares it with this field directly is out by the
+	// shard count: at the sixty-four shards a caller who configures nothing
+	// gets, a store whose shards are each at the occupancy this names reports
+	// sixty-four times it. Len is the other number again, the visible one, and
+	// it is store-wide too.
+	//
+	// Setting it alongside an engine that has no directory is refused by
+	// [Config.Validate] rather than ignored, because a bake-off row whose
+	// column moved and whose store did not is worse than no row at all.
+	MaxShardEntries int
+
+	// MaxKeyBytes and MaxValueBytes reject oversized items before storing
+	// them. Zero, the default, asks for no limit of your own and leaves the
+	// one the store cannot do without: a store whose contents can be written
+	// out as an image cannot keep an item of more than [MaxImageItemBytes]
+	// bytes, and every store this package builds can be written out as an
+	// image. A zero here is therefore reported in the descriptor as that
+	// bound, which is the number the write path actually refuses on, rather
+	// than as no limit at all.
+	//
+	// A limit above that bound is refused by [Config.Validate], and so panics
+	// in every constructor, rather than being accepted and quietly narrowed to
+	// it. A caller who asks for a larger one has decided something about their
+	// workload, and a store that took the field, published a far smaller
+	// number and then refused writes far below what was asked would leave that
+	// decision looking honoured when nothing honoured it. driver/file refuses
+	// the same field for the same reason: a bound the format imposes is a
+	// configuration error at the door, not a surprise at the first large
+	// write.
 	MaxKeyBytes   int
 	MaxValueBytes int
 
@@ -436,11 +596,23 @@ type Config struct {
 	// memory leak whenever the key space is unbounded. The production checklist
 	// in the documentation says so; this field is how you act on it.
 	//
+	// The entries it bounds are the ones the store is holding, and not the ones
+	// a caller can see. An entry whose deadline has passed and which no sweep
+	// has reached is invisible to every operation and is still occupying its
+	// place, so it counts against this bound. [iqkvs.Stats.Entries] is that
+	// count where a caller can read it, and Len is the other one.
+	//
 	// What happens at the bound depends on [Config.Eviction]. With no policy
 	// named, a write that would create a new entry is rejected with
 	// [iqkvs.ErrCapacity] and nothing already stored is disturbed, which is why
 	// a bounded store still reports that it does not evict. With a policy
 	// named, the store discards entries the policy chooses instead.
+	//
+	// A write that is about to be refused for want of room first gives back
+	// whatever has expired, so a store whose entries have all expired serves the
+	// next caller rather than turning them away until a sweep gets round to it.
+	// [store.reclaimForWrite] is that escape, and it is reached only on a
+	// refusal the write was going to be given anyway.
 	MaxEntries int64
 
 	// Eviction names the policy that chooses what to discard once MaxEntries is
@@ -456,8 +628,57 @@ type Config struct {
 	//
 	// Which policy wins is a property of the trace rather than of the policy,
 	// which is why there are seven of them and no recommendation: see decision
-	// point 29.
+	// point 29. Naming one alongside an Engine that never discards an entry is
+	// refused by [Config.Validate] rather than ignored, because the store's
+	// descriptor is built from this field and would otherwise tell a caller
+	// that their keys might be discarded by a store that keeps every one.
 	Eviction string
+
+	// Admission names the filter that decides whether a new entry is worth the
+	// entry it would displace, from [AdmissionFilters]. The empty name is the
+	// default and is what bounded mode does today: every write the policy can
+	// make room for is admitted.
+	//
+	// A filter is what a cache defends its resident set with, and eviction on
+	// its own cannot. To a policy every new key looks as good as the entries it
+	// pushes out, so one pass over cold data empties a cache that took hours to
+	// fill; a filter answers the other half of the question, whether the
+	// candidate has been asked for often enough to be worth the victim. Which
+	// filter earns its keep depends on the trace rather than on the filter,
+	// which is criterion 10 and what eviction policy measures.
+	//
+	// Asked for often enough counts reads as well as writes, which is the
+	// question a read-through cache is actually asking: such a store writes its
+	// working set once and reads it for the rest of its life, so a filter that
+	// weighed writes alone would rank a resident nobody has stopped asking for
+	// level with a scan key written once.
+	//
+	// So this option has a price on the read path, and it is the only option
+	// here that has one. A read of a filtered store that finds an entry adds
+	// one to a counter its shard's readers share, and one such read in a fixed
+	// power of two goes on to be counted in the filter itself, which is several
+	// atomic read-modify-writes on lines chosen by the key. Neither is
+	// avoidable while the sampling is even: something has to vary per read for a
+	// sampler to be a sampler, and a thing that varies per read is a word
+	// written per read. Nothing is refused or delayed by it, and a store that
+	// leaves this field empty pays none of it at all.
+	// BenchmarkGetWithAndWithoutAnAdmissionFilter is the pair of numbers that
+	// says how much, and the descriptor says that this store's reads pay it, so
+	// that a caller choosing a filter knows they are choosing that too.
+	//
+	// What it costs a write is the sketch to keep, and the gate on the writes
+	// that displace a resident entry. A store below its bound displaces nothing
+	// and never reaches the gate at all. The gate weighs a candidate against a
+	// resident, so it is only ever asked about a write that would really
+	// displace one: a store whose entries have all expired holds nothing an
+	// operation can see, and takes writes rather than refusing them on behalf of
+	// entries that are not there.
+	//
+	// It means something only where something is displaced, so naming one
+	// alongside an engine that never discards an entry, or alongside the
+	// eviction policy that refuses the write instead of discarding anything, is
+	// refused by [Config.Validate] rather than ignored.
+	Admission string
 
 	// Clock supplies time. A nil clock means the system clock.
 	Clock Clock
@@ -476,11 +697,11 @@ type Config struct {
 	// before doing any work. A nil pointer, the zero value, means on.
 	//
 	// On is the default, and the reasoning is the memory engines' context semantics, which records criterion 4 as
-	// provisional and its criterion as a measurement: if reading ctx.Err() on a
-	// cancellable context costs under a nanosecond, the check is on by default,
-	// and otherwise it is off and documented. That measurement has not run on
-	// an authoritative reference machine, so the default is the leading
-	// candidate rather than a conclusion, and it is this one because an
+	// provisional and its criterion as a measurement of what reading ctx.Err()
+	// on a cancellable context costs, against a threshold that the decision is the place
+	// for rather than this comment. That measurement has not run on an
+	// authoritative reference machine, so the default is the leading candidate
+	// rather than a conclusion, and it is this one because an
 	// in-process store is exactly where honouring cancellation is cheapest and
 	// a store that ignored it would make a cancelled request's remaining work
 	// invisible. Set it to false if the measurement on your machine disagrees.
@@ -492,6 +713,53 @@ type Config struct {
 	// Engine selects the table structure. Leave it as the default unless you
 	// are running a bake-off.
 	Engine EngineKind
+
+	// OrderedScan asks for a table that visits keys in bytewise order.
+	//
+	// It is a promise about every enumeration the store offers, and not about
+	// the plain ascending one alone: a scan, a key enumeration, an iterator, a
+	// prefix scan, a bounded range, a limited scan, a reverse scan and the
+	// snapshot walk a consistent scan is served from all hand keys back in
+	// bytewise order. It holds after single writes, after deletions, after a
+	// plain batch and after an atomic one, and it holds while other goroutines
+	// are writing, so there is no arrangement of keys, of shards or of
+	// concurrent operations under which a walk hands back a key smaller than one
+	// it has already handed back. That is the same promise the engine seam's
+	// Traits.Ordered makes to the table behind this store, in the same words,
+	// because a caller reads this field and the author of the next ordered table
+	// reads that one and the two have to be the same thing.
+	//
+	// It says nothing about time. Whether an enumeration observes one instant is
+	// [iqkvs.ScanOptions.Consistent] and the capability behind it, which is a
+	// separate promise this field neither makes nor strengthens, so a key
+	// written while a scan runs may or may not appear in that scan. What it may
+	// not do is appear out of order.
+	//
+	// Off is the default and off is what every table here does. What ordering
+	// costs is the write: a structure that keeps its keys in order does work on
+	// every write that a hash table does not, and it does that work whether or
+	// not anything ever scans, which is why this is asked for rather than
+	// always on. Which structure pays least for it is criterion 15.
+	//
+	// What the store actually does is in the descriptor rather than in this
+	// field. When this is on and the table really does order, the descriptor
+	// reports bytewise ordering, the ordered-scan capability and what the order
+	// costs a write; when it is off it reports what an unordered store reports.
+	// A caller reads it there, because a request is not a promise.
+	//
+	// [EngineRMK] is the table that honours it, and [Config.Validate] refuses
+	// it for every other kind rather than accepting a request the table will
+	// not meet. What it costs there is a second copy of four bytes per live
+	// entry on the writes that insert or remove a key, which are the writes
+	// that already rebuild the shard's index; a write that only changes a value
+	// pays nothing, and neither does a read.
+	//
+	// The generic front end refuses it outright, because a key there is a K it
+	// hashes and compares for equality and never renders as bytes, so there is
+	// no bytewise sequence for a walk to visit. That refusal is a property of
+	// the key type rather than of the structures, and generic.Config.Validate
+	// says so where a caller meets it.
+	OrderedScan bool
 
 	// WatchBuffer is how many events a subscriber may fall behind by before its
 	// oldest are dropped. Zero selects [iqkvs.DefaultWatchBuffer].
@@ -510,7 +778,39 @@ func (c Config) checkContext() bool {
 	return *c.CheckContext
 }
 
-// Validate reports whether the configuration is usable.
+// ValidateShared keeps common resource bounds independent of byte-store features.
+//
+// Reusing configuration must not force a caller to support images, managed
+// writers, watches or eviction. Constructors validate common bounds first and
+// then enforce the features their own representation can actually provide.
+func (c Config) ValidateShared() error {
+	switch {
+	case c.ExpectedEntries < 0:
+		return configErr("ExpectedEntries must not be negative")
+	case c.Shards < 0:
+		return configErr("Shards must not be negative")
+	case c.MaxEntries < 0:
+		return configErr("MaxEntries must not be negative")
+	case c.Expiration.SweepInterval < 0:
+		return configErr("Expiration.SweepInterval must not be negative")
+	case c.Expiration.SweepBudget < 0:
+		return configErr("Expiration.SweepBudget must not be negative")
+	case c.Stats > StatsExact:
+		// The one enumerated field both stores honour, and the check belongs
+		// here for the same reason the numbers above do: a mode neither
+		// constant names means the same nothing to either store. Refused rather
+		// than treated as [StatsOff], because every read path in both packages
+		// asks whether the mode equals [StatsExact], so an out-of-range value
+		// silently becomes off, the descriptor reports no read accounting, and
+		// a caller who asked for counting is given a store that counts nothing
+		// and says so nowhere they will look.
+		return configErr("Stats must be StatsOff or StatsExact, not " +
+			strconv.Itoa(int(c.Stats)))
+	}
+	return nil
+}
+
+// Validate reports whether the configuration is usable for a store of bytes.
 //
 // The constructors panic on a configuration that cannot work, because that is a
 // programming error and finding it at the first failing operation would be far
@@ -521,23 +821,37 @@ func (c Config) checkContext() bool {
 // and [EngineStriped] for a [Balanced] one. Some of the checks depend on it,
 // because a table that cannot serve one role serves the other perfectly well.
 func (c Config) Validate(forEngine EngineKind) error {
+	if err := c.ValidateShared(); err != nil {
+		return err
+	}
+
 	switch {
-	case c.ExpectedEntries < 0:
-		return configErr("ExpectedEntries must not be negative")
-	case c.Shards < 0:
-		return configErr("Shards must not be negative")
 	case c.MaxKeyBytes < 0:
 		return configErr("MaxKeyBytes must not be negative")
 	case c.MaxValueBytes < 0:
 		return configErr("MaxValueBytes must not be negative")
-	case c.MaxEntries < 0:
-		return configErr("MaxEntries must not be negative")
-	case c.Expiration.SweepInterval < 0:
-		return configErr("Expiration.SweepInterval must not be negative")
-	case c.Expiration.SweepBudget < 0:
-		return configErr("Expiration.SweepBudget must not be negative")
 	case c.WatchBuffer < 0:
 		return configErr("WatchBuffer must not be negative")
+	}
+
+	// A limit the store cannot keep is refused here rather than narrowed in
+	// silence, and it is asked through the same predicate the descriptor and
+	// the write path publish their bound from, so that the largest item a
+	// configuration may name and the largest item the store will take are one
+	// expression. The rule used to be written out twice, once here against
+	// [storeCapabilities] and once in [checkItemBytes] against the
+	// capabilities it was handed, and the two had drifted to different words
+	// with the caller reaching the one that asked the wrong question.
+	//
+	// The capabilities are this package's byte store's, because this function
+	// is that store's door and nothing else reaches it.
+	//
+	// Narrowing was the alternative and it is the worse of the two. The
+	// caller's number survives in the field they set, the descriptor publishes
+	// a much smaller one, and the first notice they get is a write refused far
+	// under the limit they asked for, which is a field set and never honoured.
+	if err := checkItemBytes(c, storeCapabilities()); err != nil {
+		return err
 	}
 
 	if c.Eviction != "" {
@@ -574,6 +888,167 @@ func (c Config) Validate(forEngine EngineKind) error {
 			return configErr("Engine is " + kind.String() +
 				", which discards entries, so MaxEntries must set the bound it keeps")
 		}
+
+	} else if c.Eviction != "" {
+		// The mirror of the block above, and the pair of fields it refuses is
+		// reachable only through an explicit Engine: naming a policy selects
+		// the evicting table, and an explicit kind overrides that selection, so
+		// what the caller has described is a store that keeps its bound by
+		// refusing while the policy they named chooses nothing.
+		//
+		// Refused rather than ignored, because everything downstream reads the
+		// pair as one answer. [newStore] stands the store's own admission gate
+		// down for a table that evicts, and [store.descriptor] publishes
+		// [iqkvs.MayEvict] and a cache profile, so a store built from this
+		// promised a caller that it might discard their keys and then kept
+		// every one of them. The two cache constructors already refuse the same
+		// pair, in [newCache]; this is the other two doors onto it.
+		return configErr("Eviction is " + strconv.Quote(c.Eviction) +
+			" but Engine is " + kind.String() +
+			", which never discards an entry, so the policy would choose nothing " +
+			"and the bound would be kept by refusing instead")
+	}
+
+	// The options the bake-off has to sweep. Each is refused where this
+	// configuration cannot honour it, and only there: a refusal left standing
+	// over an option that works is a column the bake-off cannot sweep at all,
+	// which is a worse failure than the one these checks exist to prevent,
+	// because a store that took the field and did nothing at least still runs.
+	// Both have now happened here once each. They are asked after the engine is
+	// resolved because most of them name it, and the two that do not say why.
+	for _, check := range []func(EngineKind) error{
+		c.checkShardEntries,
+		c.checkOrderedScan,
+		c.checkSweeper,
+
+		c.checkAdmission,
+	} {
+		if err := check(kind); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// engineIs names the engine a refusal is about, and says whether the caller
+// chose it or the configuration resolved to it.
+//
+// A refusal that reports "Engine is striped" to a caller who never set Engine
+// sends them to a field they left alone. The distinction is the one
+// [Config.Validate] already draws when it refuses a table that cannot serve a
+// role, kept in one place here because five refusals need it.
+func (c Config) engineIs(kind EngineKind) string {
+	if c.Engine == EngineDefault {
+		return "this configuration selects " + kind.String()
+	}
+	return "Engine is " + kind.String()
+}
+
+// checkShardEntries reports whether the configured segment occupancy can be
+// honoured by the table this configuration selects.
+//
+// It is the one of the five that is honoured rather than refused where the
+// engine has somewhere to put it: [newTable] hands it to the directory as its
+// segment size, so a directory table is built with the occupancy the caller
+// asked for. Every other table here has no directory and would ignore it.
+func (c Config) checkShardEntries(kind EngineKind) error {
+	switch {
+	case c.MaxShardEntries < 0:
+		return configErr("MaxShardEntries must not be negative")
+	case c.MaxShardEntries == 0:
+		return nil
+	case c.MaxShardEntries > maxShardEntries:
+		return configErr("MaxShardEntries is " + strconv.Itoa(c.MaxShardEntries) +
+			", and a segment holding more than " + strconv.Itoa(maxShardEntries) +
+			" entries is already the whole cost of a write, so this store keeps at most that " +
+			"many entries in a segment")
+	case !kind.segments():
+		return configErr("MaxShardEntries is " + strconv.Itoa(c.MaxShardEntries) +
+			", which is the mean occupancy of an extendible-hashing directory's segments, but " +
+			c.engineIs(kind) + ", which has no directory to size")
+	}
+	return nil
+}
+
+// checkOrderedScan reports whether ordered iteration can be honoured by the
+// table this configuration selects.
+//
+// One table keeps its keys in bytewise order, and the rest visit keys in
+// whatever order they hold them. The refusal names the engine and the one that
+// orders rather than letting the request land nowhere: a store that accepted
+// this and then scanned in hash order would answer a caller who asked for order
+// with results that look right and are not, which is exactly what [store.Scan]
+// refuses to do for a reverse scan.
+func (c Config) checkOrderedScan(kind EngineKind) error {
+	if !c.OrderedScan || kind.orders() {
+		return nil
+	}
+	return configErr("OrderedScan is set, but " + c.engineIs(kind) +
+		", whose Range visits keys in the order it holds them; " + EngineRMK.String() +
+		" is the table that keeps its keys in bytewise order, and Engine selects it")
+}
+
+// checkSweeper reports whether the named reclamation strategy can be honoured.
+//
+// Every strategy is honoured now, on every table, because the reclamation a
+// strategy asks for is [engine.Engine.ExpireKeys] and every engine here
+// implements it; see [sweepDriver]. The two arms that remain are the ones that
+// stay true whatever is wired: a name this package does not have is wrong
+// however the store is built, and a strategy asked for in a store with expiry
+// switched off has nothing to reclaim however well it is implemented.
+//
+// The engine is deliberately not named in either message. Neither refusal is
+// about the table, and a message that named one would send a caller to a field
+// they were right to leave alone.
+func (c Config) checkSweeper(EngineKind) error {
+	name := c.Expiration.Sweeper
+	switch {
+	case name == "":
+		return nil
+	case !slices.Contains(SweeperStrategies(), name):
+		return configErr("Expiration.Sweeper " + strconv.Quote(name) +
+			" is not one of SweeperStrategies()")
+	case c.Expiration.Disabled:
+		return configErr("Expiration.Sweeper is " + strconv.Quote(name) +
+			" but Expiration.Disabled is set, so nothing in this store expires and there is " +
+			"nothing for a strategy to reclaim")
+	}
+	return nil
+}
+
+// checkAdmission reports whether the named admission filter can be honoured.
+//
+// The arms are ordered from the value being wrong anywhere to the value being
+// wrong here. A filter this package does not have is wrong for any store; a
+// filter asked for outside bounded mode has nothing to weigh a candidate
+// against, because nothing is ever displaced; and a filter alongside
+// [bounded.RejectPolicy] is the same objection inside bounded mode, because
+// that policy is the one that never gives a slot up. The name is taken from
+// there rather than written again here, so that the refusal cannot come to
+// mean a different policy from the one the table refuses to run a filter for.
+//
+// There is no arm that refuses a filter the bounded table could run. There was
+// one, and it survived the change that made the table run filters, which left
+// the option implemented, tested and documented while every constructor
+// refused it. TestEveryPublicConstructorReachesAnAdmissionFilter is what would
+// have caught that and is what keeps it caught.
+func (c Config) checkAdmission(kind EngineKind) error {
+	switch {
+	case c.Admission == "":
+		return nil
+	case !slices.Contains(AdmissionFilters(), c.Admission):
+		return configErr("Admission " + strconv.Quote(c.Admission) +
+			" is not one of AdmissionFilters()")
+	case !kind.evicts():
+		return configErr("Admission is " + strconv.Quote(c.Admission) + ", but " +
+			c.engineIs(kind) + ", which never discards an entry, so there is no victim for a " +
+			"filter to weigh a new entry against; a filter belongs to bounded mode, which " +
+			"Eviction and MaxEntries select")
+	case c.Eviction == bounded.RejectPolicy:
+		return configErr("Admission is " + strconv.Quote(c.Admission) + ", but Eviction is " +
+			strconv.Quote(bounded.RejectPolicy) + ", which discards nothing and refuses the write " +
+			"instead, so there is no victim for a filter to weigh a new entry against; a " +
+			"filter needs a policy that evicts")
 	}
 	return nil
 }
@@ -594,6 +1069,18 @@ func (c Config) engineKind(forEngine EngineKind) EngineKind {
 		return forEngine
 	}
 }
+
+// evicts reports whether the store this configuration builds discards entries
+// the caller stored.
+//
+// It is [EngineKind.evicts] asked of the resolved kind, and it is asked without
+// being told which front end is asking, because neither role's default table
+// evicts: an explicit Engine answers for itself, a named policy resolves to
+// [EngineBounded], and what is left is the role's own default, which is
+// [EngineCOW] or [EngineStriped] and discards nothing either way. So the answer
+// does not depend on the role, which is what lets [newStore] and
+// [store.descriptor] ask it in the places the role is no longer known.
+func (c Config) evicts() bool { return c.engineKind(EngineStriped).evicts() }
 
 // canServe reports whether a table structure can serve the front end whose
 // default engine is forEngine.
