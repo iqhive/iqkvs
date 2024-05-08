@@ -38,6 +38,66 @@ func (t *batchTable) GetMany(hs []uint64, keys []string, now int64, dst []engine
 	}
 }
 
+// batchPath names one of the two ways a batch is served, and how to build a
+// store that serves it that way.
+//
+// The batched read has two implementations, one for a table that answers a
+// whole window at once and one for a table that does not, and a defect living
+// in one batch path and not the other is the defect this package keeps finding.
+// Properties of the batch are therefore checked against both rather than
+// against whichever one the default engine happens to take.
+type batchPath struct {
+	name string
+	// build returns the store and, on the engine path, the table whose call
+	// counter proves the path was actually taken. The fallback returns nil for
+	// the table, because there is nothing to prove: it is what runs by default.
+	build func(tb testing.TB, cfg Config) (*store, *batchTable)
+	// fixedAllocs is what one call on this path may allocate beyond the one
+	// copy each hit is entitled to, whatever the batch holds. It is none for
+	// the fallback, whose scratch is a stack frame, and the three scratch
+	// slices for the engine path, which cannot stay on the stack because they
+	// cross an interface call. It is a property of the path rather than of any
+	// one batch, which is what lets a test compare batches of different lengths
+	// and different hit rates against it.
+	fixedAllocs int
+}
+
+// batchPaths returns both ways a batch is served.
+//
+// It is a function rather than a variable because this package keeps no
+// package-level tables.
+func batchPaths() []batchPath {
+	return []batchPath{
+		{"fallback", func(tb testing.TB, cfg Config) (*store, *batchTable) { return newCOWStore(tb, cfg), nil }, 0},
+		{"engine", newBatchStore, 3},
+	}
+}
+
+// requireTaken fails when the engine batch path was configured and not reached,
+// so that a test on that path cannot pass by never running it.
+func requireTaken(tb testing.TB, table *batchTable) {
+	tb.Helper()
+	if table != nil && table.calls.Load() == 0 {
+		tb.Fatal("the engine batch path was never taken, so this proved nothing")
+	}
+}
+
+// newBatchStore builds a store over a table that answers a whole window at
+// once, which is the only way the engine batch path runs: nothing shipping
+// implements it.
+func newBatchStore(tb testing.TB, cfg Config) (*store, *batchTable) {
+	tb.Helper()
+	prepared := cfg.defaults()
+	table := &batchTable{Engine: cow.New(cow.Config{
+		Shards:          prepared.Shards,
+		Hasher:          prepared.Hasher,
+		ExpectedEntries: prepared.ExpectedEntries,
+	})}
+	s := newStore(table, cfg)
+	tb.Cleanup(func() { _ = s.Close() })
+	return s, table
+}
+
 func newCOWStore(tb testing.TB, cfg Config) *store {
 	tb.Helper()
 	prepared := cfg.defaults()
@@ -205,79 +265,37 @@ func TestGetManyReportsAnExpiredEntryAbsentBeforeAnySweep(t *testing.T) {
 // a batch of thirty-two reads that recorded one get would understate a
 // read-dominated workload by a factor of thirty-two and point the caller at the
 // wrong engine. Hits and misses are checked as well because they were the half
-// the batch path used to omit entirely.
+// the batch path used to omit entirely, and the batch counters because they are
+// now behind the same gate as the rest and a gate that counted nothing would
+// otherwise satisfy the test that says a read with statistics off counts
+// nothing.
 func TestGetManyAccountsForEveryKeyItRead(t *testing.T) {
-	s := newCOWStore(t, Config{Stats: StatsExact})
-	present := fill(t, s, batchWindow)
-	ctx := context.Background()
+	for _, path := range batchPaths() {
+		t.Run(path.name, func(t *testing.T) {
+			s, table := path.build(t, Config{Stats: StatsExact})
+			present := fill(t, s, batchWindow)
+			ctx := context.Background()
 
-	keys := append(append([]string{}, present...), "absent-a", "absent-b")
-	if _, err := s.GetMany(ctx, keys, nil); err != nil {
-		t.Fatal(err)
-	}
+			keys := append(append([]string{}, present...), "absent-a", "absent-b")
+			if _, err := s.GetMany(ctx, keys, nil); err != nil {
+				t.Fatal(err)
+			}
+			requireTaken(t, table)
 
-	st := s.Stats()
-	if st.Gets != uint64(len(keys)) {
-		t.Errorf("Gets = %d, want %d", st.Gets, len(keys))
-	}
-	if st.Hits != uint64(len(present)) {
-		t.Errorf("Hits = %d, want %d", st.Hits, len(present))
-	}
-	if st.Misses != 2 {
-		t.Errorf("Misses = %d, want 2", st.Misses)
-	}
-	if st.Batches != 1 || st.BatchKeys != uint64(len(keys)) {
-		t.Errorf("Batches = %d, BatchKeys = %d", st.Batches, st.BatchKeys)
-	}
-}
-
-// TestGetManyCountsNothingWhenStatisticsAreOff protects the promise that a
-// store with statistics off does not write to shared memory on the read path.
-//
-// The read counters are the only thing on this path that several cores would
-// write to the same line, and a batch that updated them unconditionally would
-// undo for thirty-two keys at a time what the single-key path is careful to
-// avoid for one.
-func TestGetManyCountsNothingWhenStatisticsAreOff(t *testing.T) {
-	s := newCOWStore(t, Config{Stats: StatsOff})
-	keys := fill(t, s, 4)
-	if _, err := s.GetMany(context.Background(), keys, nil); err != nil {
-		t.Fatal(err)
-	}
-	if st := s.Stats(); st.Gets != 0 || st.Hits != 0 || st.Misses != 0 {
-		t.Errorf("read counters moved with statistics off: %d/%d/%d", st.Gets, st.Hits, st.Misses)
-	}
-}
-
-// TestGetManyAllocatesNothingBeyondTheValuesItCopies protects the reason the
-// three phases work a fixed window at a time.
-//
-// The window exists so the scratch arrays are a stack frame rather than a heap
-// allocation per call. That is invisible in the results and easy to lose: a
-// later change that sizes the scratch to the batch, or that lets it reach an
-// interface call, makes every batch allocate and nothing else would notice.
-// Absent keys are used so that the only allocation left to observe would be the
-// one this test is about.
-func TestGetManyAllocatesNothingBeyondTheValuesItCopies(t *testing.T) {
-	s := newCOWStore(t, Config{})
-	fill(t, s, 8)
-	ctx := context.Background()
-
-	keys := make([]string, 4*batchWindow)
-	for i := range keys {
-		keys[i] = "absent-" + strconv.Itoa(i)
-	}
-	dst := make([]iqkvs.GetResult, 0, len(keys))
-
-	got := testing.AllocsPerRun(100, func() {
-		var err error
-		dst, err = s.GetMany(ctx, keys, dst[:0])
-		if err != nil {
-			t.Fatal(err)
-		}
-	})
-	if got != 0 {
-		t.Errorf("%v allocations per batch, want 0", got)
+			st := s.Stats()
+			if st.Gets != uint64(len(keys)) {
+				t.Errorf("Gets = %d, want %d", st.Gets, len(keys))
+			}
+			if st.Hits != uint64(len(present)) {
+				t.Errorf("Hits = %d, want %d", st.Hits, len(present))
+			}
+			if st.Misses != 2 {
+				t.Errorf("Misses = %d, want 2", st.Misses)
+			}
+			if st.Batches != 1 || st.BatchKeys != uint64(len(keys)) {
+				t.Errorf("Batches = %d, BatchKeys = %d, want 1 and %d", st.Batches, st.BatchKeys, len(keys))
+			}
+		})
 	}
 }
 
@@ -391,9 +409,12 @@ const largeShards = 8192
 // loop, results still built in a pass of their own.
 //
 // It exists to attribute the three-phase read's effect to one of its two
-// splits. If it matches the three-phase number, phase one is dead weight and
+// splits. If taking phase one away costs nothing, phase one is dead weight and
 // what the batch is really buying is keeping the allocator out from between the
-// probes.
+// probes; if taking it away pays, phase one is worse than dead weight. Which of
+// those it is is for the suites this machine cannot stand in for, and the doc
+// comment on [store.getMany] says why nothing is claimed about it here and
+// where it is settled instead.
 func (s *store) getManyFused(keys []string, now int64, dst []iqkvs.GetResult) []iqkvs.GetResult {
 	var (
 		records [batchWindow]engine.Record
@@ -415,6 +436,17 @@ func (s *store) getManyFused(keys []string, now int64, dst []iqkvs.GetResult) []
 	return dst
 }
 
+// benchmarkGetMany runs the three arms as separate sub-benchmarks so that each
+// can be given a process of its own.
+//
+// They are sub-benchmarks and not one body with a switch because the only
+// reading of them that means anything is one arm to a process with the arms
+// rotated between rounds: three arms in one process in a fixed order flatter
+// whichever runs first by more than the effect being measured. Build the binary
+// once with "go test -c -o /tmp/memory.test ./memory", then run each arm on its
+// own with "-test.bench '^BenchmarkGetManySmallStore$/^Fused$' -test.run '^$'",
+// changing which arm goes first every round. Anything read out of a single "go
+// test -bench ." is the arm order and not the arms.
 func benchmarkGetMany(b *testing.B, entries, shards, batch int) {
 	s := newCOWStore(b, Config{Shards: shards, ExpectedEntries: entries})
 	keys := fill(b, s, entries)
@@ -467,13 +499,22 @@ func BenchmarkGetManyLargeStore(b *testing.B) {
 // probePhased and probeLoop stop at the lookup, so that the phases can be
 // measured with the value copy taken out.
 //
-// This is the pair that shows where criterion 13's gain does not come
-// from. With nothing built between the probes, the phased form is consistently
-// slower than the loop at both sizes, by roughly a hundred nanoseconds per
-// window of thirty-two: the split of hashing from probing buys no overlap and
-// costs a round trip through the scratch arrays. The gain the full benchmark
-// reports therefore belongs entirely to the third phase, which keeps the
-// allocator out from between the probes.
+// This is the pair that asks what the split of hashing from probing is worth on
+// its own, with nothing built between the probes to confuse the answer. A hash
+// depends on nothing but the key bytes, so phase one overlaps no misses by
+// itself and costs a round trip through the scratch arrays; if the three-phase
+// read's gain came from that split rather than from what the third phase keeps
+// out from between the probes, this pair is where it would show.
+//
+// Which way it comes out is not written down here, and it is not written down
+// in [store.getMany]'s comment either. It used to be, in both places, as the
+// phased form coming out slower at both sizes and slower by more on the small
+// store, and a later campaign put the ordering the other way round on the large
+// store and had the two arms swapping places from round to round. That is what
+// a difference narrower than a shared machine's own noise looks like, and there
+// is no wording of it that survives the next reader taking it again. What the
+// pair is for is that batched lookup on a machine that can hold still can take it and
+// settle it.
 func (s *store) probePhased(keys []string, now int64) int {
 	var (
 		hashes  [batchWindow]uint64
@@ -547,4 +588,70 @@ func BenchmarkGetManyProbesSmallStore(b *testing.B) {
 // can be true.
 func BenchmarkGetManyProbesLargeStore(b *testing.B) {
 	benchmarkGetManyProbes(b, 1_000_000, largeShards, batchWindow)
+}
+
+// TestASingleKeyReadWithStatisticsOffMovesNoCounterAtAll holds the same
+// property for the read path a caller reaches one key at a time.
+//
+// The gate exists at three places where a read publishes a counter, and until
+// now a test held it at one of them: the batch. The other two were correct by
+// inspection, which is the state the batch was in before somebody looked. A
+// read that writes to shared memory unasked is the one thing this library's
+// read path is not allowed to do, so every entry point that can reach the
+// accounting is asked here rather than the one that was found wanting.
+//
+// Both a hit and a miss, because they take different arms of the same gate,
+// and every read-shaped entry point rather than Get alone, because a counter
+// moved by ViewValue is as much a shared write as one moved by Get and nothing
+// else would notice.
+//
+// The counters are read directly rather than through [store.Stats], and that is
+// the whole reason this test works. Stats reports Gets, Hits and Misses only
+// when read accounting is on, so a store that counts every read with statistics
+// off shows a caller nothing at all: the first version of this test watched
+// Stats, and an ungated counter passed it. What is being protected is the
+// shared write, not the reported figure, so the shared word is what is
+// examined.
+func TestASingleKeyReadWithStatisticsOffMovesNoCounterAtAll(t *testing.T) {
+	s := newCOWStore(t, Config{Stats: StatsOff})
+	ctx := context.Background()
+	if err := s.SetString(ctx, "present", "v"); err != nil {
+		t.Fatal(err)
+	}
+
+	reads := []struct {
+		name string
+		read func(key string)
+	}{
+		{"Get", func(key string) { _, _, _ = s.Get(ctx, key) }},
+		{"GetString", func(key string) { _, _, _ = s.GetString(ctx, key) }},
+		{"LoadString", func(key string) { _, _ = s.LoadString(key) }},
+		{"Append", func(key string) { _, _, _ = s.Append(ctx, key, nil) }},
+		{"AppendValue", func(key string) { _, _ = s.AppendValue(key, nil) }},
+		{"View", func(key string) { _, _ = s.View(ctx, key, func([]byte) error { return nil }) }},
+		{"ViewValue", func(key string) { _, _ = s.ViewValue(key, func([]byte) error { return nil }) }},
+		{"Exists", func(key string) { _, _ = s.Exists(ctx, key) }},
+	}
+
+	counters := func() [3]uint64 {
+		return [3]uint64{s.gets.Load(), s.hits.Load(), s.misses.Load()}
+	}
+
+	for _, r := range reads {
+		for _, key := range []string{"present", "absent"} {
+			t.Run(r.name+"/"+key, func(t *testing.T) {
+				before := counters()
+				r.read(key)
+				if after := counters(); after != before {
+					t.Errorf("a read with statistics off moved the read counters, which is a write to "+
+						"memory every reader shares:\ngets/hits/misses before %v\ngets/hits/misses after  %v",
+						before, after)
+				}
+				if got := counters(); got != [3]uint64{} {
+					t.Errorf("the read counters are %v with statistics off, so something has been "+
+						"counting reads since this store was built", got)
+				}
+			})
+		}
+	}
 }

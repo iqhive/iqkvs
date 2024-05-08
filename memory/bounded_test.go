@@ -3,6 +3,7 @@ package memory_test
 import (
 	"context"
 	"errors"
+	"io"
 	"strconv"
 	"strings"
 	"sync"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/sequtil"
+	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
 	"github.com/iqhive/iqkvs/memory/internal/bounded"
 )
@@ -25,10 +27,13 @@ type cacheStore interface {
 	iqkvs.Store
 
 	SetString(ctx context.Context, key, value string) error
+	SetTTL(ctx context.Context, key string, value []byte, ttl time.Duration) error
 	GetString(ctx context.Context, key string) (string, bool, error)
+	Increment(ctx context.Context, key string, delta int64, ttl time.Duration) (int64, error)
 	SetMany(ctx context.Context, items []iqkvs.SetItem) error
 	AtomicSetMany(ctx context.Context, items []iqkvs.SetItem) error
 	Watch(ctx context.Context, o iqkvs.WatchOptions) iqkvs.PairVisitor[iqkvs.Event, error]
+	LoadImage(ctx context.Context, r io.Reader) error
 	Len(ctx context.Context) (int64, error)
 	Descriptor() iqkvs.Descriptor
 	Stats() iqkvs.Stats
@@ -530,4 +535,477 @@ func drain(ctx context.Context, t *testing.T, seq iqkvs.PairVisitor[iqkvs.Event,
 	}
 	t.Fatalf("the subscription ended after %d of %d events", len(events), want)
 	return nil
+}
+
+// twoShardHasher sends a key to a shard its first byte chooses, so that a test
+// can put an exact number of keys in an exact shard.
+//
+// The shard a key lands in is decided by the top bits of its hash, so the top
+// bit is what this sets and the rest of the hash is left to spread the keys
+// inside the shard. Without it a test of one shard's capacity would depend on
+// how a randomly seeded hash happened to divide its keys, which is not a test.
+type twoShardHasher struct{}
+
+// String returns the hash of s, in the upper half of the range when s begins
+// with 'b' and the lower half otherwise.
+func (twoShardHasher) String(s string) uint64 {
+	h := uint64(14695981039346656037)
+	for i := range len(s) {
+		h = (h ^ uint64(s[i])) * 1099511628211
+	}
+	if s != "" && s[0] == 'b' {
+		return h | 1<<63
+	}
+	return h &^ (1 << 63)
+}
+
+// Bytes returns the hash of b, which must equal String(string(b)).
+func (h twoShardHasher) Bytes(b []byte) uint64 { return h.String(string(b)) }
+
+// shardKey returns the ith key belonging to the shard prefix names.
+func shardKey(prefix string, i int) string { return prefix + strconv.Itoa(i) }
+
+// The bound is divided across the shards with the remainder spread over the
+// first of them, so with nine entries and two shards one shard holds five and
+// the other four. The front end has to know that division to recognise a batch
+// no eviction could fit, and it is told the bound and the shard count rather
+// than the division, so it restates it.
+//
+// This holds the restatement to the table from both sides, which is the only
+// way a restated number stays right: a batch that exactly fills the larger
+// share must be accepted and evict what it displaces, and one key more into the
+// smaller share must be refused with everything still there. A front end that
+// thought both shards held four would fail the first; one that thought both
+// held five would fail the second, and would fail it by emptying a shard.
+func TestAnAtomicBatchIsMeasuredAgainstTheShardItLandsIn(t *testing.T) {
+	t.Parallel()
+
+	// Nine over two shards: five in the first, four in the second.
+	const bound, larger, smaller = 9, 5, 4
+
+	cfg := memory.Config{Shards: 2, MaxEntries: bound, Hasher: twoShardHasher{}}
+
+	fill := func(t *testing.T, s cacheStore) {
+		t.Helper()
+		ctx := context.Background()
+		for i := range larger {
+			if err := s.SetString(ctx, shardKey("a", i), "v"); err != nil {
+				t.Fatalf("filling the larger shard: %v", err)
+			}
+		}
+		for i := range smaller {
+			if err := s.SetString(ctx, shardKey("b", i), "v"); err != nil {
+				t.Fatalf("filling the smaller shard: %v", err)
+			}
+		}
+		if got := s.Stats().Evicted; got != 0 {
+			t.Fatalf("filling the store to its bound evicted %d entries, want none: "+
+				"the keys were placed one per shard's share", got)
+		}
+	}
+
+	batch := func(prefix string, n int) []iqkvs.SetItem {
+		items := make([]iqkvs.SetItem, n)
+		for i := range items {
+			items[i] = iqkvs.SetItem{Key: shardKey(prefix, 100+i), Value: []byte("b")}
+		}
+		return items
+	}
+
+	for _, c := range caches(cfg) {
+		t.Run(c.name+"/fills the larger share", func(t *testing.T) {
+			ctx := context.Background()
+			fill(t, c.store)
+
+			if err := c.store.AtomicSetMany(ctx, batch("a", larger)); err != nil {
+				t.Fatalf("a batch that exactly fills a shard was refused: %v", err)
+			}
+			for i := range larger {
+				if _, ok, err := c.store.GetString(ctx, shardKey("a", 100+i)); err != nil || !ok {
+					t.Errorf("%s is missing after the batch that wrote it", shardKey("a", 100+i))
+				}
+			}
+			if got := c.store.Stats().Evicted; got != larger {
+				t.Errorf("the batch evicted %d entries, want the %d it displaced", got, larger)
+			}
+			n, err := c.store.Len(ctx)
+			if err != nil {
+				t.Fatalf("Len: %v", err)
+			}
+			if n != bound {
+				t.Errorf("the store holds %d entries, want %d: the other shard was not the batch's",
+					n, bound)
+			}
+		})
+	}
+
+	for _, c := range caches(cfg) {
+		t.Run(c.name+"/overfills the smaller share", func(t *testing.T) {
+			ctx := context.Background()
+			fill(t, c.store)
+
+			err := c.store.AtomicSetMany(ctx, batch("b", smaller+1))
+			if err == nil {
+				t.Fatal("a batch of more keys than its shard can hold was accepted")
+			}
+			if !errors.Is(err, iqkvs.ErrCapacity) {
+				t.Errorf("the refusal is %v, which does not unwrap to ErrCapacity", err)
+			}
+			if got := c.store.Stats().Evicted; got != 0 {
+				t.Errorf("the refused batch evicted %d entries; a batch that wrote nothing "+
+					"must have discarded nothing", got)
+			}
+			for i := range smaller {
+				if _, ok, err := c.store.GetString(ctx, shardKey("b", i)); err != nil || !ok {
+					t.Errorf("%s went missing during a batch that reported it wrote nothing",
+						shardKey("b", i))
+				}
+			}
+			n, err := c.store.Len(ctx)
+			if err != nil {
+				t.Fatalf("Len: %v", err)
+			}
+			if n != bound {
+				t.Errorf("the store holds %d entries after a refused batch, want the %d it held before",
+					n, bound)
+			}
+		})
+	}
+}
+
+// --- what a refusal tells the caller ----------------------------------------
+
+// Every error out of this package is an iqkvs.OpError naming the operation and
+// classifying the failure, which is what lets a caller decide whether to retry
+// without knowing which engine it is talking to. A table raises the bare
+// sentinel, because a table knows nothing about operations, and that sentinel
+// was reaching callers unwrapped: a caller matching on the kind saw nothing and
+// a caller reading the operation had no operation to read.
+//
+// The reject policy is what makes a table refuse rather than evict, which is the
+// only way to reach the table's own capacity error at all. The batch paths are
+// checked separately from the single-key ones on purpose: in this package a
+// defect that lives only in a batch path has been found five times, and here it
+// was exactly the batch path that was returning the sentinel bare.
+func TestACapacityRefusalFromTheTableNamesTheOperation(t *testing.T) {
+	t.Parallel()
+
+	const bound = 2
+
+	for _, c := range caches(memory.Config{Shards: 1, MaxEntries: bound, Eviction: "reject"}) {
+		ctx := context.Background()
+		for i := range bound {
+			if err := c.store.SetString(ctx, key(i), "v"); err != nil {
+				t.Fatalf("filling the store: %v", err)
+			}
+		}
+
+		for _, refused := range []struct {
+			name string
+			op   iqkvs.Operation
+			call func() error
+		}{
+			{"Set", iqkvs.OpSet, func() error {
+				return c.store.SetString(ctx, "new", "v")
+			}},
+			{"SetMany", iqkvs.OpSetMany, func() error {
+				return c.store.SetMany(ctx, []iqkvs.SetItem{{Key: "new", Value: []byte("v")}})
+			}},
+			{"AtomicSetMany", iqkvs.OpSetMany, func() error {
+				return c.store.AtomicSetMany(ctx, []iqkvs.SetItem{{Key: "new", Value: []byte("v")}})
+			}},
+			{"Increment", iqkvs.OpIncrement, func() error {
+				_, err := c.store.Increment(ctx, "counter", 1, 0)
+				return err
+			}},
+		} {
+			t.Run(c.name+"/"+refused.name, func(t *testing.T) {
+				err := refused.call()
+				if err == nil {
+					t.Fatal("a store whose policy refuses to make room accepted a new key")
+				}
+				if !errors.Is(err, iqkvs.ErrCapacity) {
+					t.Fatalf("the refusal is %v, which does not unwrap to ErrCapacity", err)
+				}
+
+				var opErr *iqkvs.OpError
+				if !errors.As(err, &opErr) {
+					t.Fatalf("the refusal is %v, which is not an OpError: a caller cannot ask "+
+						"what failed or whether to retry", err)
+				}
+				if opErr.Operation != refused.op {
+					t.Errorf("the refusal names operation %v, want %v", opErr.Operation, refused.op)
+				}
+				if opErr.Kind != iqkvs.KindCapacity {
+					t.Errorf("the refusal is classified %v, want %v: a full store is not a "+
+						"caller mistake", opErr.Kind, iqkvs.KindCapacity)
+				}
+				if opErr.Retry != iqkvs.RetryBackoff {
+					t.Errorf("the refusal advises %v, want %v: room may be made by whoever "+
+						"holds the entries", opErr.Retry, iqkvs.RetryBackoff)
+				}
+			})
+		}
+	}
+}
+
+// A key a batch writes twice occupies one entry and not two, so a batch that
+// fits only once its repeats are discounted has to be accepted. The guard above
+// counts keys before it counts distinct keys, because almost no batch has
+// repeats and the discount costs a second pass; a guard that stopped at the
+// first count would refuse a batch the store can hold, which is the same defect
+// as the one it exists to prevent, only in the other direction.
+func TestAnAtomicBatchIsChargedForKeysAndNotForWrites(t *testing.T) {
+	t.Parallel()
+
+	const bound = 4
+
+	for _, c := range caches(oneShard(bound)) {
+		t.Run(c.name, func(t *testing.T) {
+			ctx := context.Background()
+
+			// More writes than the store can hold, over exactly as many keys as
+			// it can hold.
+			items := make([]iqkvs.SetItem, 0, 2*bound)
+			for pass := range 2 {
+				for i := range bound {
+					items = append(items, iqkvs.SetItem{
+						Key: key(i), Value: []byte("pass" + strconv.Itoa(pass)),
+					})
+				}
+			}
+			if err := c.store.AtomicSetMany(ctx, items); err != nil {
+				t.Fatalf("a batch of %d writes over %d keys was refused by a store holding %d: %v",
+					len(items), bound, bound, err)
+			}
+
+			n, err := c.store.Len(ctx)
+			if err != nil {
+				t.Fatalf("Len: %v", err)
+			}
+			if n != bound {
+				t.Errorf("the store holds %d entries, want %d", n, bound)
+			}
+			for i := range bound {
+				v, ok, err := c.store.GetString(ctx, key(i))
+				if err != nil || !ok {
+					t.Fatalf("%s is missing after the batch that wrote it twice", key(i))
+				}
+				if v != "pass1" {
+					t.Errorf("%s holds %q, want the second write's value", key(i), v)
+				}
+			}
+		})
+	}
+}
+
+// --- the bound and the count it is kept against -----------------------------
+
+// expiringStore is the shape these tests need, which boundedStore has not got:
+// Delete, because a delete is one of the two directions the count moves in, and
+// Stats, because the count the bound is kept against is the one Stats reports.
+type expiringStore interface {
+	Set(ctx context.Context, key string, value []byte) error
+	SetTTL(ctx context.Context, key string, value []byte, ttl time.Duration) error
+	Delete(ctx context.Context, key string) error
+	Get(ctx context.Context, key string) ([]byte, bool, error)
+	Len(ctx context.Context) (int64, error)
+	Sweep()
+	Stats() iqkvs.Stats
+	Close() error
+}
+
+// frozen builds one store per non-evicting constructor over a clock the test
+// drives, and hands back the clock with it.
+//
+// The two settings it forces are the state under examination and not a
+// convenience. An injected clock puts the entries past their deadline at an
+// instant the test chooses, so the assertion is exact rather than generous, and
+// it will still be exact on a machine a year from now. A sweep interval of an
+// hour means no pass can have run: an entry whose deadline has passed and which
+// no sweep has reached is what every test below is about, and on a default
+// store that state lasts only until the sweeper arrives.
+func frozen(bound int64) []struct {
+	name  string
+	store expiringStore
+	clock *kvtest.Clock
+} {
+	build := func(name string, open func(memory.Config) expiringStore) struct {
+		name  string
+		store expiringStore
+		clock *kvtest.Clock
+	} {
+		c := kvtest.NewClock()
+		return struct {
+			name  string
+			store expiringStore
+			clock *kvtest.Clock
+		}{name, open(memory.Config{
+			MaxEntries: bound,
+			Clock:      clockAdapter{c},
+			Expiration: memory.ExpirationConfig{ClockResolution: -1, SweepInterval: time.Hour},
+		}), c}
+	}
+	return []struct {
+		name  string
+		store expiringStore
+		clock *kvtest.Clock
+	}{
+		build("read-mostly", func(c memory.Config) expiringStore { return memory.NewReadMostly(c) }),
+		build("balanced", func(c memory.Config) expiringStore { return memory.NewBalanced(c) }),
+	}
+}
+
+// A bounded store takes a write over its own expired entry.
+//
+// Every slot is held by an entry whose deadline has passed, so a write to one
+// of those keys needs no room at all. The outcome is that it gets in, and this
+// holds it to that.
+//
+// How it gets in is now the same on both front ends and this still does not
+// assert which, because the outcome is what a caller depends on. Both decide
+// admission on what is physically in the slot and write straight through; this
+// one used to decide it on what the operation could see, be refused, reclaim
+// and try again. TestAWriteOverAnExpiredEntryNeitherRefusesNorReclaims is where
+// the route is asserted, over every engine kind rather than the two defaults.
+//
+// See [frozen] for why this is not the default configuration.
+func TestABoundedStoreTakesAWriteOverItsOwnExpiredEntry(t *testing.T) {
+	const bound = 4
+	ctx := context.Background()
+
+	for _, tc := range frozen(bound) {
+		t.Run(tc.name, func(t *testing.T) {
+			defer closeStore(t, tc.store)
+
+			for i := range bound {
+				if err := tc.store.SetTTL(ctx, key(i), []byte("v"), time.Minute); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tc.clock.Advance(2 * time.Minute)
+			if n := tc.store.Stats().Entries; n != bound {
+				t.Fatalf("the store is physically holding %d entries, want the %d it is meant to be "+
+					"full of", n, bound)
+			}
+
+			for i := range bound {
+				if err := tc.store.Set(ctx, key(i), []byte("w")); err != nil {
+					t.Fatalf("rewriting key %d, which is already holding one of the %d slots: %v",
+						i, bound, err)
+				}
+			}
+			if n, err := tc.store.Len(ctx); err != nil || n != bound {
+				t.Errorf("Len is %d (err %v) after the store's own keys were rewritten permanent, "+
+					"want %d", n, err, bound)
+			}
+		})
+	}
+}
+
+// The store's own count and the table's agree after every shape of write.
+//
+// The bound is kept against the store's count and Stats().Entries is the
+// table's, and a caller who is refused for capacity and reads the second to
+// find out why is holding the wrong number the moment the two disagree. They
+// are not reachable separately from out here, so the bound reads the first out:
+// a store bounded at N and holding M slots has exactly N-M places left, and how
+// many keys it will take says what its count holds.
+//
+// The workload is every shape that moves either count, including the two that
+// used to move only one of them, and a sweep is taken by hand afterwards so
+// that nothing is left expired for a reclamation to cover the difference with.
+// A sweep cannot repair the drift this is looking for: the entries it came from
+// are already out of the table, so a pass finds nothing to give back.
+//
+// See [frozen] for why this is not the default configuration.
+func TestTheStoresOwnCountAndTheTablesAgreeAfterEveryShapeOfWrite(t *testing.T) {
+	const bound = 64
+	ctx := context.Background()
+
+	for _, tc := range frozen(bound) {
+		t.Run(tc.name, func(t *testing.T) {
+			defer closeStore(t, tc.store)
+
+			// Four groups of four, each taken to a different state, and one
+			// group left permanent throughout so the store is never empty.
+			for i := range 16 {
+				if err := tc.store.SetTTL(ctx, key(i), []byte("v"), time.Minute); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for i := 16; i < 20; i++ {
+				if err := tc.store.Set(ctx, key(i), []byte("v")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tc.clock.Advance(2 * time.Minute)
+
+			// Deleted while invisible: four slots freed.
+			for i := range 4 {
+				if err := tc.store.Delete(ctx, key(i)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// Rewritten permanent while invisible: four slots reused.
+			for i := 4; i < 8; i++ {
+				if err := tc.store.Set(ctx, key(i), []byte("w")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// Deleted while visible, having been rewritten permanent first.
+			for i := 8; i < 12; i++ {
+				if err := tc.store.Set(ctx, key(i), []byte("w")); err != nil {
+					t.Fatal(err)
+				}
+				if err := tc.store.Delete(ctx, key(i)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// Left expired and untouched: four slots still held, and the sweep
+			// below is what takes them.
+			tc.store.Sweep()
+
+			held := tc.store.Stats().Entries
+			if held == 0 || held >= bound {
+				t.Fatalf("the store is physically holding %d entries of a bound of %d, which is not a "+
+					"state this test can read a count out of", held, bound)
+			}
+
+			took := int64(0)
+			for i := range bound {
+				err := tc.store.Set(ctx, "fill"+strconv.Itoa(i), []byte("v"))
+				if errors.Is(err, iqkvs.ErrCapacity) {
+					break
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				took++
+			}
+			if want := bound - held; took != want {
+				t.Errorf("a store physically holding %d entries under a bound of %d took %d more keys, "+
+					"want %d: the count the bound is kept against and the count Stats reports are %d "+
+					"apart, so one of them is describing a store that does not exist",
+					held, bound, took, want, want-took)
+			}
+		})
+	}
+}
+
+// The conformance suite against a store that keeps its bound by evicting.
+//
+// The bound the factory is given is the suite's, not the default, which is the
+// whole point of the option: the cases fill the store to it several times over
+// and a default of many thousands would make them slow for no gain.
+func TestBalancedCacheConformance(t *testing.T) {
+	clock := kvtest.NewClock()
+	kvtest.Conformance(t, func(tb testing.TB) iqkvs.Store {
+		return memory.NewBalancedCache(memory.Config{
+			Clock:      clockAdapter{clock},
+			Expiration: memory.ExpirationConfig{ClockResolution: -1},
+		})
+	}, kvtest.WithClock(clock), kvtest.WithBoundedStore(func(tb testing.TB, maxEntries int64) iqkvs.Store {
+		return memory.NewBalancedCache(memory.Config{MaxEntries: maxEntries})
+	}))
 }

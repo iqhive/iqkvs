@@ -2,11 +2,14 @@ package memory_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"hash/crc32"
+	"io"
 	"maps"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -50,9 +53,22 @@ func newImageStore(tb testing.TB, cfg memory.Config) *memory.ReadMostly {
 	return s
 }
 
+// imageStore is the part of a store these tests use, so that a test can ask the
+// same question of an unbounded engine and of a cache without a second copy of
+// itself. The bounded front ends are the only place the capacity refusal has
+// anything to refuse, and they are a different concrete type.
+type imageStore interface {
+	Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[iqkvs.ScanEntry, error]
+	SetString(ctx context.Context, key, value string) error
+	Len(ctx context.Context) (int64, error)
+	SaveImage(ctx context.Context, w io.Writer) error
+	LoadImage(ctx context.Context, r io.Reader) error
+	Stats() iqkvs.Stats
+}
+
 // contentsOf reads everything the store can show a caller, so that a test can
 // state "unchanged" as one comparison rather than key by key.
-func contentsOf(tb testing.TB, st *memory.ReadMostly) map[string]string {
+func contentsOf(tb testing.TB, st imageStore) map[string]string {
 	tb.Helper()
 	out := map[string]string{}
 
@@ -75,7 +91,7 @@ func contentsOf(tb testing.TB, st *memory.ReadMostly) map[string]string {
 	return out
 }
 
-func saveImage(tb testing.TB, st *memory.ReadMostly) []byte {
+func saveImage(tb testing.TB, st imageStore) []byte {
 	tb.Helper()
 	var buf bytes.Buffer
 	if err := st.SaveImage(testutil.CleanupContext(tb), &buf); err != nil {
@@ -764,4 +780,217 @@ func FuzzLoadImagePayload(f *testing.F) {
 			t.Fatalf("an image of %d entries loaded as %d", claimed, entries)
 		}
 	})
+}
+
+// The property: a load a cache refuses costs the cache nothing. What it held is
+// what it still holds, and not one entry was evicted on the way to the refusal.
+// A load either fits without evicting or is refused without evicting; there is
+// no third answer.
+//
+// The first defect this was written for: the refusal consulted only
+// Config.MaxEntries, which the bounded front end deliberately leaves at zero
+// because the table keeps the bound itself. The check was therefore dead on the
+// only engine that has a capacity. The image reached the swap, the table evicted
+// the caller's entries to make room for an image that could never fit, the batch
+// then failed for capacity anyway, and the caller was handed ErrCapacity by a
+// store that had just been emptied on its way to producing it.
+//
+// The second defect, which is why this test no longer looks the way it did: the
+// refusal was then made to consult the table's bound, but as a single number. An
+// evicting table does not keep its bound as a single number. It divides the
+// bound across its shards and refuses per shard, in the reservation that runs
+// before a batch is applied and after that reservation has evicted. An image
+// well inside the published bound therefore still reached the swap whenever the
+// hashing put more of it into one shard than that shard's share, and the swap
+// evicted and then failed exactly as before. Observed with that defect in place
+// on this configuration: images well inside the published bound returned
+// ErrCapacity having taken entries out of the cache and evicted on the way.
+//
+// The first version of this test set Shards to 1. One shard is the only shard
+// count at which the whole store's bound and every shard's bound are the same
+// number, which is to say the only configuration in which the second defect
+// cannot happen. It pinned the one place the property held. The default shard
+// count is used here for that reason, and nothing else about the configuration
+// is pinned either.
+//
+// Hashing is seeded per store instance, so which sizes a given run refuses is
+// not fixed, and this test does not pretend it is. It asserts the implication
+// for every size, and then insists that at least one size was refused, so that a
+// run which happened to refuse nothing fails rather than passing on having
+// exercised nothing.
+func TestALoadTooLargeForACacheLeavesTheCacheAsItWas(t *testing.T) {
+	const (
+		bound = 1000
+		own   = 904
+	)
+	clock := kvtest.NewClock()
+	ctx := testutil.CleanupContext(t)
+
+	// From a tenth of the bound up to the whole of it. The small sizes are here
+	// so that a run in which the refusal has become too eager fails too: a cache
+	// bounded at a thousand that cannot load a hundred entries is as wrong as one
+	// that evicts on its way to a refusal.
+	sizes := []int{100, 200, 400, 600, 800, 900, 950, 1000}
+
+	images := make(map[int][]byte, len(sizes))
+	for _, n := range sizes {
+		source := newImageStore(t, imageConfig(clock))
+		for i := range n {
+			if err := source.SetString(ctx, "img"+strconv.Itoa(i), "v"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		images[n] = saveImage(t, source)
+	}
+
+	refused := 0
+	for _, n := range sizes {
+		cfg := imageConfig(clock)
+		cfg.MaxEntries = bound
+		target := memory.NewReadMostlyCache(cfg)
+
+		// The bound is the table's here and not the front end's, which is the
+		// whole point: it is read from the descriptor rather than from the
+		// configuration, because the configuration is not where a cache's bound
+		// lives.
+		if got := target.Descriptor().Limits.MaxEntries; got != bound {
+			t.Fatalf("the cache publishes a bound of %d, so this test is not asking what it means to", got)
+		}
+		for i := range own {
+			if err := target.SetString(ctx, "own"+strconv.Itoa(i), "kept"); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		// The cache has already discarded some of these, because 904 keys over
+		// the default sixty-four shards do not divide evenly into those shards'
+		// shares of a thousand and a shard over its share evicts. That is the
+		// cache doing its job, and it is why what follows is compared against
+		// what the cache held at the instant of the load rather than against 904.
+		before := contentsOf(t, target)
+		evictedBefore := target.Stats().Evicted
+
+		err := target.LoadImage(ctx, bytes.NewReader(images[n]))
+		after := contentsOf(t, target)
+		evicted := target.Stats().Evicted - evictedBefore
+
+		// Asserted whichever way the load went, because it is the whole property:
+		// a load is not a thing that discards entries. If it fits it is applied,
+		// and if it does not it is refused, and neither of those evicts.
+		if evicted != 0 {
+			t.Errorf("a %d entry image into a cache holding %d evicted %d entries, and a load must never evict",
+				n, len(before), evicted)
+		}
+
+		if err == nil {
+			if len(after) != n {
+				t.Errorf("a %d entry image loaded cleanly but left the cache holding %d entries", n, len(after))
+			}
+		} else {
+			refused++
+			if !errors.Is(err, iqkvs.ErrCapacity) {
+				t.Errorf("a %d entry image was refused with %v, which is not ErrCapacity", n, err)
+			}
+			if !maps.Equal(after, before) {
+				t.Errorf("a refused %d entry image left the cache holding %d entries rather than the %d it held",
+					n, len(after), len(before))
+			}
+			if entries := target.Stats().Entries; entries != int64(len(before)) {
+				t.Errorf("a refused %d entry image left %d entries in the table, not the %d that were there",
+					n, entries, len(before))
+			}
+		}
+		_ = target.Close()
+	}
+
+	if refused == 0 {
+		t.Fatalf("no image from %v was refused by a cache bounded at %d, so this run never reached the refusal it exists to test",
+			sizes, bound)
+	}
+}
+
+// The property: the image format's own limit on a key and on a value is stated,
+// is enforced where the format is built, and is enforced at exactly the byte
+// the reference can no longer name.
+//
+// The defect this was written for: a store accepted a value of any size, because
+// nothing on the write path knew about images, and an index record names a
+// value with a twenty-four bit length. Sixteen megabytes was therefore a value
+// a store took and could never save, and the only report of it was the arena's,
+// which names a length and a limit and not the key they belong to.
+func TestAnImageRefusesTheKeysAndValuesItsReferencesCannotName(t *testing.T) {
+	clock := kvtest.NewClock()
+	ctx := testutil.CleanupContext(t)
+
+	// Counted from the reference's shape rather than restated: an offset and a
+	// length share sixty-four bits, and the length has twenty-four of them.
+	if want := 1<<24 - 1; memory.MaxImageItemBytes != want {
+		t.Fatalf("MaxImageItemBytes is %d, and a twenty-four bit length holds %d",
+			memory.MaxImageItemBytes, want)
+	}
+
+	t.Run("the largest item there is round trips", func(t *testing.T) {
+		source := newImageStore(t, imageConfig(clock))
+		value := strings.Repeat("v", memory.MaxImageItemBytes)
+		if err := source.SetString(ctx, "big", value); err != nil {
+			t.Fatal(err)
+		}
+		image := saveImage(t, source)
+
+		target := newImageStore(t, imageConfig(clock))
+		if err := target.LoadImage(ctx, bytes.NewReader(image)); err != nil {
+			t.Fatalf("an image holding the largest value it can name was refused: %v", err)
+		}
+		got, found, err := target.GetString(ctx, "big")
+		if err != nil || !found {
+			t.Fatalf("the largest value there is did not survive the round trip: found=%v err=%v", found, err)
+		}
+		if len(got) != len(value) {
+			t.Errorf("the value came back as %d bytes rather than %d", len(got), len(value))
+		}
+	})
+
+	cases := map[string]struct {
+		key, value string
+		sentinel   error
+	}{
+		"one byte of value too many": {
+			key:      "the-key",
+			value:    strings.Repeat("v", memory.MaxImageItemBytes+1),
+			sentinel: iqkvs.ErrValueTooLarge,
+		},
+		"one byte of key too many": {
+			key:      strings.Repeat("k", memory.MaxImageItemBytes+1),
+			value:    "v",
+			sentinel: iqkvs.ErrKeyTooLarge,
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			source := newImageStore(t, imageConfig(clock))
+
+			err := source.SetString(ctx, tc.key, tc.value)
+			if err == nil {
+				t.Fatal("the store took an item no image reference can name, so it is holding" +
+					" something it cannot save")
+			}
+			if !errors.Is(err, tc.sentinel) {
+				t.Errorf("the refusal was %v, which is not %v", err, tc.sentinel)
+			}
+			opErr, ok := errutil.AsType[*iqkvs.OpError](err)
+			if !ok {
+				t.Fatalf("the refusal was %T rather than an *iqkvs.OpError", err)
+			}
+			if opErr.Operation != iqkvs.OpSet || opErr.Kind != iqkvs.KindInvalid {
+				t.Errorf("the refusal reported operation %v kind %v", opErr.Operation, opErr.Kind)
+			}
+
+			// The store is empty, so it can still save an image of itself. A
+			// refusal that had stored the item first would leave the same store
+			// unimageable as before, with the error looking like a success.
+			if err := source.SaveImage(ctx, io.Discard); err != nil {
+				t.Errorf("SaveImage: %v; the refused write left something behind", err)
+			}
+		})
+	}
 }
