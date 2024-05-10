@@ -98,6 +98,8 @@ tests. Check the descriptor before relying on an optional interface.
 The root also contains standard-library codecs, typed and namespace wrappers,
 a null store, DSN registration and the durable file driver. The separate
 `middleware/validate` module adds portable-key and tighter-limit validation.
-Generic-key stores and the asynchronous writer arrive in later snapshots.
+Managed writers add bounded queues with explicit flush, close and optional
+coalescing behavior. `Flush` waits for accepted work, including writes already
+inside the target. Generic-key stores arrive in a later snapshot.
 
 With the Go version in `.go-version`, run `go vet ./...` and `go test ./...` from each module you change.

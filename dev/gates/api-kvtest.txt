@@ -38,6 +38,7 @@ field FaultConfig.Seed uint64
 field FaultConfig.SlowClose time.Duration
 field Options.AllowDeclaredUnsupported bool
 field Options.AllowImmediateEviction bool
+field Options.Bounded BoundedFactory
 field Options.Clock ClockControl
 field Options.Contract *Contract
 field Options.Seed uint64
@@ -201,11 +202,13 @@ func NewFake(o FakeOptions) (*Fake)
 func NewFaulty(inner iqkvs.Store, cfg FaultConfig) (*Faulty)
 func NewModel(clock ClockControl) (*Model)
 func UniquePrefix(tb testing.TB) (string)
+func WithBoundedStore(f BoundedFactory) (Option)
 func WithClock(c ClockControl) (Option)
 func WithContract(c Contract) (Option)
 func WithSeed(seed uint64) (Option)
 method ClockControl.Advance(d time.Duration)
 method ClockControl.Now() time.Time
+type BoundedFactory func(tb testing.TB, maxEntries int64) iqkvs.Store
 type Clock struct
 type ClockControl interface
 type Contract struct

@@ -38,7 +38,7 @@ for module in "$@"; do
           [[ $package == */memory/internal/seqlock ]] || packages+=("$package")
         done <<< "$package_text"
       fi
-      GOMAXPROCS=$width "$runner" test -p 1 -race -shuffle=on -count=1 -tags "$tags" "${packages[@]}"
+      GOMAXPROCS=$width "$runner" test -p 1 -parallel "$width" -timeout 20m -race -shuffle=on -count=1 -tags "$tags" "${packages[@]}"
     ) &
     pids+=("$!")
     if ((${#pids[@]} >= workers)); then finish_batch; fi
@@ -47,7 +47,7 @@ for module in "$@"; do
   if [[ $module == . && -d memory/internal/seqlock ]]; then
     for tags in '' iqkvs_safe iqkvs_unsafe iqkvs_testhooks iqkvs_safe,iqkvs_testhooks iqkvs_unsafe,iqkvs_testhooks; do
       printf 'race: module=%s tags=%s width=%s package=seqlock\n' "$module" "$tags" "$budget"
-      if GOMAXPROCS=$budget "$runner" test -p 1 -race -shuffle=on -count=1 -tags "$tags" ./memory/internal/seqlock; then :; else failed=1; fi
+      if GOMAXPROCS=$budget "$runner" test -p 1 -parallel "$budget" -timeout 20m -race -shuffle=on -count=1 -tags "$tags" ./memory/internal/seqlock; then :; else failed=1; fi
     done
   fi
 done

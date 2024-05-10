@@ -22,10 +22,12 @@ const EngineSeqLock
 const EngineStriped
 const EngineSwissLock
 const EngineSyncMap
+const MaxImageItemBytes = arena.MaxLen
 const StatsExact
 const StatsOff StatsMode
 field Balanced.*store (embedded)
 field BalancedCache.*cache (embedded)
+field Config.Admission string
 field Config.CheckContext *bool
 field Config.Clock Clock
 field Config.Engine EngineKind
@@ -35,8 +37,10 @@ field Config.Expiration ExpirationConfig
 field Config.Hasher Hasher
 field Config.MaxEntries int64
 field Config.MaxKeyBytes int
+field Config.MaxShardEntries int
 field Config.MaxValueBytes int
 field Config.Name string
+field Config.OrderedScan bool
 field Config.Shards int
 field Config.Stats StatsMode
 field Config.WatchBuffer int
@@ -44,9 +48,11 @@ field ExpirationConfig.ClockResolution time.Duration
 field ExpirationConfig.Disabled bool
 field ExpirationConfig.SweepBudget int
 field ExpirationConfig.SweepInterval time.Duration
+field ExpirationConfig.Sweeper string
 field ReadMostly.*store (embedded)
 field ReadMostlyCache.*cache (embedded)
 func (*Balanced) Descriptor() (iqkvs.Descriptor)
+func (*Balanced) Stats() (iqkvs.Stats)
 func (*BalancedCache) Descriptor() (iqkvs.Descriptor)
 func (*ReadMostly) Descriptor() (iqkvs.Descriptor)
 func (*ReadMostly) Snapshot() (*Snapshot)
@@ -57,14 +63,17 @@ func (*Snapshot) LoadString(key string) (string, bool)
 func (*Snapshot) Range(fn func(key, value string) bool)
 func (*Snapshot) Release()
 func (Config) Validate(forEngine EngineKind) (error)
+func (Config) ValidateShared() (error)
 func (EngineKind) String() (string)
 func (StatsMode) String() (string)
+func AdmissionFilters() ([]string)
 func EngineKinds() ([]EngineKind)
 func EvictionPolicies() ([]string)
 func NewBalanced(cfg Config) (*Balanced)
 func NewBalancedCache(cfg Config) (*BalancedCache)
 func NewReadMostly(cfg Config) (*ReadMostly)
 func NewReadMostlyCache(cfg Config) (*ReadMostlyCache)
+func SweeperStrategies() ([]string)
 type Balanced struct
 type BalancedCache struct
 type Clock = clock.Clock
@@ -76,3 +85,4 @@ type ReadMostly struct
 type ReadMostlyCache struct
 type Snapshot struct
 type StatsMode uint8
+var ErrNotAdmitted
