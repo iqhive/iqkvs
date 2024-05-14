@@ -9,6 +9,12 @@ const DefaultPolicy = "s3fifo"
 
 // RejectPolicy is the one name in [PolicyNames] whose policy discards nothing,
 // refusing the write instead.
+//
+// It is a constant because two things depend on which policy that is: the
+// switch below, and the refusal of an admission filter alongside it, since a
+// policy that never gives a slot up poses no question for a filter to answer.
+// A second never-evicting policy has to be refused there too, and the front
+// end's TestOnlyTheNamedPolicyNeverDiscardsAnything is what says so.
 const RejectPolicy = "reject"
 
 // PolicyNames returns the names [Config.Policy] accepts, in a fixed order.

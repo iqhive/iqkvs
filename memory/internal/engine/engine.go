@@ -296,6 +296,19 @@ type Engine interface {
 	// enumerated for removal nor left alone deliberately, and the store
 	// finishes over its bound by one place per write that was in the gap.
 	//
+	// It is a method here rather than a loop in the front end because only a
+	// table knows what its sections are. The front end used to probe one key
+	// per value of the hash's shard function, which reaches every table that
+	// locks per shard and does not reach one that locks per bucket: the
+	// bucket-locked table's partitions are a stride over a bucket array that
+	// the hash's shard function says nothing about, so a probe per shard left
+	// writes to the other buckets of that shard in flight and unseen. A store
+	// loaded with an image of exactly its bound while writers created keys
+	// settled above that bound on the bucket-locked table and held it on every
+	// other kind, which is the difference this method exists to remove.
+	// TestALoadWaitsForTheWritesInsideTheTableBeforeItWalks is where that is
+	// held for every registered kind.
+	//
 	// A table that locks per shard implements it as a pass over its shard
 	// locks. A table that locks at some other granularity covers that
 	// granularity instead. Either way what is promised is the whole table and

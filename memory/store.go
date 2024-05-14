@@ -206,6 +206,13 @@ type store struct {
 	// reclaimWaits counts, per shard, the times a look had to wait for that
 	// shard because another reclaimer was already inside it.
 	//
+	// It is here because the wait is a branch and a branch nothing can see is a
+	// branch nobody can show was taken. A test that means to hold the gate to
+	// what a contended look concludes has to prove its look really was
+	// contended, and without this it can only wait a while and hope; see
+	// TestALookThatCannotGetIntoAShardStillSeesTheDeadlineInIt, which spins on
+	// these words to hand the lock over at a known moment.
+	//
 	// One per shard rather than one for the store, and that is not tidiness. A
 	// single word would be the one thing every refusing writer in the store
 	// writes to, on the path they all take together, so it would have added a
@@ -232,6 +239,16 @@ type store struct {
 	// replacing serialises the operations that replace the whole store against
 	// each other and against the counting the rest of the store does out of
 	// line.
+	//
+	// A swap enumerates the keys it is going to remove and then removes them,
+	// and it removes only what it enumerated, so a key another swap wrote in
+	// between is a key neither of them removes. Two loads running together
+	// therefore left the store holding the union of both images rather than
+	// either of them. It is a real interleaving and not a theoretical one: with
+	// this removed, TestTwoLoadsAtOnceLeaveTheStoreHoldingOneWholeImage catches
+	// the union within a few rounds. How many rounds it takes depends on the
+	// machine and what else is running on it, so that test is written to run
+	// enough of them rather than to expect a rate.
 	//
 	// [store.Clear] takes it too, because a clear is the same thing a load is:
 	// a replacement of everything the store holds, which settles the occupancy

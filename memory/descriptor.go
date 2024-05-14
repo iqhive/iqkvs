@@ -335,6 +335,15 @@ func profileOf(cfg Config) iqkvs.Profile {
 // this file. The trait on its own is the other half, and it is not enough
 // either, because ordering is paid for on every write and a store should not be
 // described as having bought something its caller did not ask for.
+//
+// [store.refuseScan] asks this same function when it decides whether a reverse
+// enumeration can be served, so what a store serves and what its descriptor
+// claims are one answer rather than two that can drift apart. That stopped
+// being hypothetical the day [EngineRMK] landed: a table that orders because
+// some other configuration asked it to, under a store whose caller did not ask,
+// is a store whose capability set offers no ordered scan while the trait alone
+// would accept a reverse one. TestAStoreDoesNotServeAnOrderItsDescriptorDoesNotClaim
+// builds that store and holds the two together.
 func orderedScan(cfg Config, traits engine.Traits) bool {
 	return cfg.OrderedScan && traits.Ordered
 }

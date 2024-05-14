@@ -1,6 +1,8 @@
 package memory
 
 import (
+	"context"
+
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/memory/internal/bounded"
 	"github.com/iqhive/iqkvs/memory/internal/clht"
@@ -189,6 +191,11 @@ func newTable(kind EngineKind, prepared Config, onEvict func(key string, r engin
 // loops that have no context to pass.
 type ReadMostly struct {
 	*store
+
+	// writer is the managed queue [Config.Writer] asked for, reached through
+	// [ReadMostly.Writer]. It is never nil, because a configuration that asked
+	// for no queue produces a pass-through rather than an absence.
+	writer *Writer
 }
 
 // NewReadMostly returns a store for read-dominated workloads.
@@ -206,7 +213,7 @@ func NewReadMostly(cfg Config) *ReadMostly {
 	prepared := cfg.defaults()
 	table := newTable(cfg.engineKind(EngineCOW), prepared, nil)
 	s := newStore(table, cfg)
-	return &ReadMostly{store: s}
+	return &ReadMostly{store: s, writer: NewWriter(s, cfg)}
 }
 
 // Snapshot returns a point-in-time view of the store.
@@ -222,6 +229,71 @@ func (r *ReadMostly) Snapshot() *Snapshot {
 	return &Snapshot{view: sn.Snapshot(), store: r.store}
 }
 
+// Writer returns the managed asynchronous writer [Config.Writer] configured.
+//
+// This is what that field is for. The store builds the writer, owns its
+// goroutine and drains it on [ReadMostly.Close], which is the part a caller
+// assembling their own queue in front of a store is most likely to get wrong,
+// and a caller who wants one therefore asks for it in the configuration rather
+// than by calling [NewWriter] themselves.
+//
+// The writer is a separate way in rather than a mode of the store: the store's
+// own Set is still synchronous and is never delayed by the queue, so a caller
+// can put the writes that may lag behind through here and keep the ones whose
+// answer matters going straight to the store. What that costs, and it is not
+// small, is in [Writer]: a write through the queue has not happened when it
+// returns and is invisible to every read until the drain goroutine reaches it.
+// [ReadMostly.Flush] is where the store answers for that, so a caller who was
+// handed the store rather than the writer has a way to wait for it.
+//
+// It is never nil. A configuration with a queue depth of zero, which is the
+// default, gets a pass-through that applies every write on the calling
+// goroutine and starts nothing in the background, so that code holding a store
+// need not ask which sort of writer it was given.
+//
+// The queue merges writes to one key that are waiting together when
+// [WriterConfig.Coalescing] asked it to, on this engine and on every other,
+// because the merge happens in the queue rather than in the table behind it.
+// What that changes for a reader and for a subscriber is in [Writer], and it is
+// a change of meaning rather than of timing, which is why it is off by default.
+func (r *ReadMostly) Writer() *Writer { return r.writer }
+
+// Flush applies everything this store's own queue has accepted, and then
+// returns.
+//
+// It is [store.Flush] for a store that owns a writer, and the difference is the
+// whole point of the method here. A write the queue acknowledged is neither
+// applied nor visible until the drain goroutine reaches it, so the store's own
+// flush, which is a no-op because an in-memory write is already as durable as
+// it will get, would report that a write had landed at the moment it had not.
+// [iqkvs.Flusher] says a flush blocks until writes issued before the call have
+// become visible where durability does not apply, and a caller holding the
+// portable [iqkvs.Store] cannot reach [ReadMostly.Writer] to drain it
+// themselves: they read [iqkvs.CapFlush] in the descriptor and call this. So
+// this is where that capability is made true rather than in a note telling them
+// to flush something else as well.
+//
+// It reports the first error the queue produced and has not already handed
+// back, for the reason [Writer.Flush] does: a write that failed after it was
+// acknowledged has no other way to the caller who made it. A store whose
+// configuration asked for no queue has nothing to wait for and returns as the
+// store's own flush does, and so does a store whose queue the caller closed
+// themselves, which [Writer.Close] invites by leaving the store open: a drained
+// queue has nothing outstanding, and this method answers for the store rather
+// than for the queue's own state. A closed store is the case that is still
+// refused, which is why the store is asked first; see [flushStoreThenWriter].
+func (r *ReadMostly) Flush(ctx context.Context) error {
+	return flushStoreThenWriter(ctx, r.writer, r.store)
+}
+
+// Close drains the store's writer and then releases the store.
+//
+// In that order, because the queue is drained into the store it writes to and
+// a store closed first would refuse every write the writer had already
+// acknowledged. It is idempotent, and it returns the first error the queue
+// produced and has not already reported.
+func (r *ReadMostly) Close() error { return closeWriterThenStore(r.writer, r.store) }
+
 // Descriptor describes this store.
 func (r *ReadMostly) Descriptor() iqkvs.Descriptor {
 	return r.descriptor("read-mostly")
@@ -236,6 +308,11 @@ func (r *ReadMostly) Descriptor() iqkvs.Descriptor {
 // is the engine for the other end.
 type Balanced struct {
 	*store
+
+	// writer is the managed queue [Config.Writer] asked for, reached through
+	// [Balanced.Writer]. It is never nil, for the reason [ReadMostly.Writer]
+	// gives.
+	writer *Writer
 
 	// evicting is the bounded machinery this store was built on, when the
 	// configuration asked for eviction, and nil otherwise. It is what makes a
@@ -282,12 +359,68 @@ func NewBalanced(cfg Config) *Balanced {
 	}
 	if cfg.engineKind(EngineStriped).evicts() {
 		c := newCache(cfg)
-		return &Balanced{store: c.store, evicting: c}
+		return &Balanced{store: c.store, writer: NewWriter(c.store, cfg), evicting: c}
 	}
 	prepared := cfg.defaults()
 	table := newTable(cfg.engineKind(EngineStriped), prepared, nil)
 	s := newStore(table, cfg)
-	return &Balanced{store: s}
+	return &Balanced{store: s, writer: NewWriter(s, cfg)}
+}
+
+// Writer returns the managed asynchronous writer [Config.Writer] configured.
+//
+// It is the same arrangement [ReadMostly.Writer] describes, including that it
+// is never nil and that the store's own writes stay synchronous.
+func (b *Balanced) Writer() *Writer { return b.writer }
+
+// Flush applies everything this store's own queue has accepted, and then
+// returns.
+//
+// It is [ReadMostly.Flush] for the other engine, and for the same reason.
+func (b *Balanced) Flush(ctx context.Context) error {
+	return flushStoreThenWriter(ctx, b.writer, b.store)
+}
+
+// Close drains the store's writer and then releases the store.
+//
+// It is [ReadMostly.Close] for the other engine, and for the same reason.
+func (b *Balanced) Close() error { return closeWriterThenStore(b.writer, b.store) }
+
+// flushStoreThenWriter answers a flush for a front end that owns a queue.
+//
+// The store is asked first, so that a nil or cancelled context and a closed
+// store are refused before anything waits, and so that the caller gets the
+// store's own error for those rather than the writer's. Nothing about the store
+// itself needs flushing, which is what makes the queue the whole of the work
+// here.
+//
+// This order is also what keeps the two closures apart. The caller may close
+// the writer without closing the store, so the writer's state cannot be allowed
+// to decide the answer: a store that is open and still accepting writes reports
+// what its queue has outstanding, which for a drained queue is nothing, and only
+// a closed store reports closed. Both halves are needed, and both were once
+// wrong at the same time.
+func flushStoreThenWriter(ctx context.Context, w *Writer, s *store) error {
+	if err := s.Flush(ctx); err != nil {
+		return err
+	}
+	return w.Flush(ctx)
+}
+
+// closeWriterThenStore shuts a front end down in the one order that keeps the
+// writer's promise.
+//
+// The queue is drained into a store that is still open, and only then is the
+// store released. Closing the store first would turn every write the queue had
+// already acknowledged into an ErrClosed nobody asked for. The store's own
+// close runs whatever the drain reported, because a failed write is not a
+// reason to leak a sweeper goroutine.
+func closeWriterThenStore(w *Writer, s *store) error {
+	err := w.Close()
+	if closeErr := s.Close(); err == nil {
+		err = closeErr
+	}
+	return err
 }
 
 // Descriptor describes this store, including that it may evict when the

@@ -1,11 +1,10 @@
 package evict
 
 import (
+	"github.com/iqhive/iqkvs/internal/atomutil"
 	"math/bits"
 	"sync"
 	"sync/atomic"
-
-	"github.com/iqhive/iqkvs/internal/atomutil"
 )
 
 // The sketch's shape.

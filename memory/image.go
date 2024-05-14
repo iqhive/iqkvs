@@ -524,6 +524,22 @@ func (s *store) replaceWithImage(entries []imageEntry, index map[string]struct{}
 
 	// Published after the silence has lifted and not from inside it, which is
 	// the whole reason the swap is a separate function.
+	//
+	// The silence is store wide, and the argument for that is that an ordinary
+	// write racing a load is a write the following reset tells the subscriber
+	// to go and re-read. The argument only holds while the reset does follow. A
+	// write silenced after the reset had been published would be a write no
+	// reset covers, so a subscriber that resynchronised on that reset would
+	// hold a stale value for that key until something wrote it again, which is
+	// the opposite of what the silence is for. Ordinary writes land in the
+	// silenced region in quantity: a twenty thousand entry load against one
+	// goroutine writing a single key swallowed between seven and thirteen
+	// thousand of its writes over three runs on a loaded machine, so the tail
+	// after the reset is not a region nothing reaches. It was arranged rather
+	// than reproduced, because the tail was a few instructions long; widening
+	// it to fifty milliseconds in a scratch tree showed writes landing in it
+	// and being dropped, and TestALoadPublishesItsResetAfterTheSilenceHasLifted
+	// pins the order without widening anything.
 	s.hub.publish(iqkvs.Event{Type: iqkvs.EventReset, Time: time.Unix(0, s.clock.NowNanos())})
 	return nil
 }

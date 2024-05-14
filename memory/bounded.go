@@ -193,6 +193,34 @@ func (c *cache) evicted(key string, r engine.Record) {
 
 // publishRemoval tells subscribers that an entry has gone and what it held.
 //
+// The subscriber set is read once, into a snapshot, and both the copy and the
+// delivery are decided from that one read. This used to ask the hub two
+// separate questions from two separate loads, whether anybody was listening and
+// then whether anybody wanted the previous value, and to deliver to whoever was
+// listening by the time it published. A subscriber that asked for the previous
+// value and joined between the second question and the delivery was therefore
+// delivered to on terms settled before it existed, and was handed an eviction
+// or an expiry carrying nothing where the entry had held a value. That is worse
+// for a subscriber rebuilding state than not being told: an empty previous
+// value is a statement about what was lost, and it was false. It is not a
+// theoretical interleaving: a bounded store with several writers on their own
+// key spaces, one subscriber on the default options already attached and
+// further subscribers joining with PrevValue, produced removals carrying no
+// previous value in every run through the public API, with the race detector
+// and without it. See
+// TestAJoiningSubscriberIsNeverHandedARemovalWithNoPreviousValue.
+//
+// [watchHub.changeSnapshot] rather than a bare question about whether anybody
+// is listening, which is the second thing that changes here: a removal is
+// suspended by [watchHub.silenceChanges] like every other per key event. It was
+// not, so a store being replaced wholesale announced the evictions a concurrent
+// writer caused, inside the silence that exists to stop exactly that, and those
+// events describe a store that the [iqkvs.EventReset] following them has
+// already told the subscriber to forget. A writer running against a store at
+// its bound while images were loaded into it announced removals from inside
+// every load's silence, far past the one delivery a load's own reset can
+// account for. See TestARemovalIsSilencedWhileTheStoreIsBeingReplaced.
+//
 // An eviction is not the only removal, and for one round this was the only
 // removal it was true of. The sweeper published its expiries from a decision
 // taken once for a whole pass and outside the silence, until

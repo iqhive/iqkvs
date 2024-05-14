@@ -117,6 +117,21 @@ func saturatingInterval(from, to int64) time.Duration {
 // deciding it is no longer needed would mean proving no entry anywhere still
 // has one.
 //
+// The strategy is built before the flag is raised, and that order is the whole
+// of what this function has to get right. Raising the flag first published
+// "expiry is running here" to every other writer, and a writer that read it
+// went straight on to the table while the driver was still being built, so
+// [store.noteDeadline] found nowhere to file its deadline and dropped it. A
+// scheduled pass reclaims the keys its strategy names and no longer walks the
+// shard, so a dropped deadline is not a late reclamation any more, it is an
+// entry nothing in the background will ever take back. Reproduced at the
+// default configuration by releasing a few dozen goroutines together, each
+// writing keys with a time to live, as a server's first burst does: under every
+// strategy that reclaims, deadlines were filed nowhere and the entries behind
+// them outlived every background pass, with only a Sweep by hand recovering
+// them. TestAFirstBurstOfExpiringWritesFilesEveryDeadlineItWrote is what holds
+// the order now.
+//
 // A writer that arrives during the construction waits for it on the [sync.Once]
 // rather than racing past it. That is a wait of one driver construction, once in
 // a store's life, paid by the writers of its first burst, and the alternative is
@@ -144,6 +159,17 @@ func (s *store) startSweeper() {
 			s.coarse.Start()
 		}
 
+		// The strategy is built before anything can be filed with it, which is
+		// the whole reason this runs before the write that carries the first
+		// expiry rather than after it: a deadline written while there was
+		// nowhere to file it would be a key nothing in the background ever
+		// reclaims. Every caller of [store.markExpiryInUse] calls it before it
+		// touches the table, and every writer waits here rather than racing
+		// past on a flag somebody else raised; see [store.markExpiryInUse].
+		// TestTheStrategyIsToldEveryKeyThatGainsADeadline holds the callers to
+		// the first of those and
+		// TestAFirstBurstOfExpiringWritesFilesEveryDeadlineItWrote to the
+		// second.
 		if d := newSweepDriver(s.cfg.Expiration.Sweeper, s.table.Shards()); d != nil {
 			s.sweeping.Store(d)
 			if !d.wakes {
@@ -428,6 +454,18 @@ func (s *store) expireKeys(shard int, now int64, keys []string) int {
 }
 
 // finishSweep records that a pass happened and what it recovered.
+//
+// A pass is a look at every shard, which is what the background loop takes and
+// what [store.Sweep] takes. Neither escape from [Config.MaxEntries] is one: not
+// the refusal that reclaims from the shard it was aimed at, and not the batch
+// that makes room before it starts. Counting either made [iqkvs.Stats.SweepRuns]
+// useless to the caller, because a bounded store under pressure refuses
+// continuously, so the counter came to count refused writes and a reader could
+// no longer tell how often the store had actually looked. The batch was still
+// counting them one round after the single key stopped. What both reclaim is
+// still reported, by [store.countReclaimed], because the entries really did
+// expire and really were recovered. See TestARefusedWriteIsNotASweepPass and
+// TestARefusedBatchIsNotASweepPass.
 func (s *store) finishSweep(reclaimed int) {
 	s.sweepRuns.Add(1)
 	s.countReclaimed(reclaimed)
@@ -635,6 +673,18 @@ func (s *store) reclaimForWrite(aimed int) bool {
 // deadline. Nothing the look saw can come due before the earliest deadline
 // among the entries it saw, so that is where the gate goes.
 //
+// Both answers are about the entries that were there to be seen, and neither
+// says anything about a deadline written into a shard the look had already
+// left. That is why this is a compare and swap against the look's own mark
+// rather than a store: a write that made an entry present while this look was
+// walking has taken the mark away, this swap fails, and the gate stays where
+// that write left it. It used to be a store, and the walk it clobbered had
+// already been walked: a store bounded at sixty-four on an exact clock,
+// refusing while another goroutine shortened a key's deadline, went on
+// refusing writes it had the room for because the look wrote an hour-long
+// answer over the twenty milliseconds it had not seen.
+// TestALookDoesNotOutliveADeadlineWrittenWhileItWalked is that write.
+//
 // Two looks at once fail one another's swap in the same way, and all that costs
 // is the walk of whichever of them lands second. That is a look repeated, not
 // an entry stranded, and it is the direction a hint is allowed to be wrong in.
@@ -825,6 +875,21 @@ func (s *store) openReclaimGate() { s.reclaimGate.Store(gateOpen) }
 // reclaimShard gives back whatever has expired in one shard, and reports how
 // much that was.
 //
+// It waits for a shard another reclaimer is already inside, and the wait is
+// what the look is for. Trying the lock and walking on is what this did first,
+// and it strands a write: a look that could not get into a shard never saw the
+// deadlines in it and then wrote down a conclusion about the whole store
+// anyway, so the gate closed past a deadline that had already passed and the
+// write behind it was refused a place that was free. Leaving the gate open on a
+// skip instead, on the reasoning that a look which saw part of the store may
+// conclude nothing about it, is correct and is a feedback loop: every refusing
+// writer walks every shard, so they collide, so no gate ever closes, so they
+// all keep walking, which is the cost of a look on every refusal rather than on
+// the first one of each tick. Waiting breaks the loop by finishing the look,
+// and what is waited for is one shard's reclamation and not the store's. See
+// [store.closeReclaimGate] for what a completed walk buys, and
+// TestALookThatCannotGetIntoAShardStillSeesTheDeadlineInIt for the defect.
+//
 // The budget is the one a scheduled pass takes from a shard, so a refusal
 // costs at most what the background would have spent there anyway, and a store
 // that has just expired a great many entries recovers them a shard at a time
@@ -864,7 +929,12 @@ func (s *store) reclaimShard(shard int, now int64) (reclaimed int, next int64) {
 	if d := s.sweeping.Load(); d != nil && d.wakes {
 		reclaimed, next = s.reclaimNamed(d, shard, now, budget)
 	} else {
-
+		// Either no strategy was named, or the one that was reclaims nothing
+		// and was therefore told nothing, so it can name nothing. The entries
+		// such a store is holding are exactly the ones this exists to give
+		// back, so it walks: a bound that could be made permanent by choosing a
+		// strategy would be the strategy deciding what an operation may do. See
+		// TestABoundedStoreTakesAWriteAfterItsEntriesExpire.
 		reclaimed, next = s.sweepShard(shard, now, budget)
 	}
 	s.countReclaimed(reclaimed)
@@ -1058,6 +1128,11 @@ type sweepPart struct {
 	// by a pass, and [store.sweepMu] is what makes that one pass at a time.
 	due []string
 
+	// Padding to a whole number of cache lines, so that a writer filing into
+	// one shard's strategy does not invalidate the line another shard's writer
+	// is using. Without it the sharding buys nothing on the write path, which
+	// is the path the option is being measured on.
+	// TestSweepPartFitsWholeCacheLines keeps the arithmetic honest.
 	_ [sweepPartPad]byte
 }
 

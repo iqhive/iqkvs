@@ -364,6 +364,15 @@ func (e EngineKind) orders() bool { return e == EngineRMK }
 // segments reports whether the table this kind selects indexes each shard with
 // an extendible-hashing directory of segments, which is the arrangement
 // [Config.MaxShardEntries] sizes.
+//
+// It restates which tables have a directory, for the reason
+// [EngineKind.snapshots] restates a trait: the field has to be refused before
+// the table that would honour it is built. There is no trait to restate here,
+// because a segment size is a tuning parameter rather than something a caller
+// can be promised, so what keeps this honest is
+// TestMaxShardEntriesReachesTheDirectoryAndNoOtherTable, which builds every
+// kind at two occupancies and requires exactly the kinds named here to describe
+// themselves differently.
 func (e EngineKind) segments() bool {
 	return e == EngineDirSwiss || e == EngineDirMap
 }
@@ -476,6 +485,16 @@ type ExpirationConfig struct {
 // accepts, in a fixed order. The empty name is accepted too and is not in this
 // list, because it selects the sweep the tables already do rather than one of
 // these.
+//
+// It is a function rather than a package-level slice for the reason
+// [EngineKinds] is: a slice is mutable global state whatever the intention, and
+// a caller that sorted or truncated it would change what every later caller
+// saw. The names are written out rather than asked of the strategies
+// themselves, because building one of each to read their names would allocate a
+// timing wheel every time a configuration is validated, which is once per store
+// built. TestSweeperStrategiesAreTheOnesTheExpirePackageHas builds them and
+// compares, so a strategy added there and not here fails a test rather than
+// being unreachable from the configuration.
 func SweeperStrategies() []string {
 	return []string{"incremental", "wheel", "heap", "lazy"}
 }
@@ -504,6 +523,95 @@ func AdmissionFilters() []string { return []string{"tinylfu"} }
 // is criterion 10.
 func EvictionPolicies() []string { return bounded.PolicyNames() }
 
+// QueueFullPolicy says what a write does when the managed writer's queue is
+// full.
+type QueueFullPolicy uint8
+
+// The behaviours when the queue is full.
+const (
+	// QueueBlock makes the caller wait for room. The default, because it is the
+	// only one of the two that keeps the promise a synchronous write already
+	// makes: a write that returned without an error was accepted. It converts a
+	// writer that cannot keep up into back pressure the caller can see, rather
+	// than into data that quietly went nowhere.
+	QueueBlock QueueFullPolicy = iota
+
+	// QueueReject returns [iqkvs.ErrCapacity] instead of waiting. Choose it
+	// when a late write is worth less than a fast failure, which is true of
+	// telemetry and untrue of almost everything else.
+	QueueReject
+)
+
+// String returns the policy's name, and reports a value that is neither
+// constant as the number it holds.
+//
+// The default arm is not tidiness. This stringer is what a configuration
+// refusal formats a caller's field through, and the version that answered
+// "block" for everything that was not [QueueReject] told a caller who had set
+// forty-two that their field held the one value that would have been fine. A
+// stringer used in a diagnostic has to be able to say "this is not one of
+// mine", because the caller reading the message is looking at a field they set
+// wrongly and needs to see it.
+func (p QueueFullPolicy) String() string {
+	switch p {
+	case QueueBlock:
+		return "block"
+	case QueueReject:
+		return "reject"
+	default:
+		return "queue-full-policy(" + strconv.Itoa(int(p)) + ")"
+	}
+}
+
+// WriterConfig configures the managed asynchronous writer.
+//
+// The writer exists so that a caller whose writes arrive faster than one engine
+// can absorb them can hand them to a goroutine the store owns, instead of
+// building their own queue and getting the shutdown wrong. It is off by
+// default: an asynchronous write changes when a value becomes visible, which is
+// a semantic change and not a tuning knob, so nothing gets it without asking.
+type WriterConfig struct {
+	// QueueDepth is how many writes may be waiting to be applied. Zero, the
+	// default, means there is no writer at all and every write is applied on
+	// the calling goroutine.
+	//
+	// Depth is latency: a queue of n writes is n writes of delay before the
+	// last of them is visible to a reader, and every one of them is lost if the
+	// process dies, because this store is not durable in any sense. Prefer the
+	// smallest depth that absorbs the bursts you actually see.
+	QueueDepth int
+
+	// WhenFull says what a write does once QueueDepth writes are already
+	// waiting. The default is [QueueBlock], which is the behaviour a caller who
+	// did not think about it will expect from something that looks like a write.
+	WhenFull QueueFullPolicy
+
+	// Coalescing lets writes that are waiting together be merged before they
+	// are applied, so that a burst of writes to one key costs one application
+	// and one publication rather than one of each per write.
+	//
+	// It also changes the order in which writes to two different keys reach the
+	// store, and it does not put another order in that one's place. A merged
+	// write takes the place its key already holds when the earlier write to it
+	// is still waiting, and a fresh place at the back when the drain goroutine
+	// has already taken that earlier write out of the queue, so which of two
+	// keys the store is asked for first is decided by where that goroutine had
+	// got to. [Writer] says so in full, and says what is left to rely on: the
+	// order within one key, and what the store holds once the queue has drained.
+	//
+	// It applies to the managed writer, which is the one thing here that ever
+	// holds two writes to one key at once, and never to a synchronous Set,
+	// whose whole contract is that the value is in the store when it returns;
+	// see the capacity and coalescing rules, which describes an explicit batch as the second place it
+	// would apply, and that half is not implemented: a batch is applied as it is
+	// called, entry by entry, whatever this field says.
+	//
+	// It therefore needs a queue to act on, and [Config.Validate] refuses it
+	// alongside a QueueDepth of zero rather than accepting a field with nothing
+	// to do.
+	Coalescing bool
+}
+
 // maxShardEntries is the largest mean segment occupancy [Config.MaxShardEntries]
 // may name.
 //
@@ -512,6 +620,18 @@ func EvictionPolicies() []string { return bounded.PolicyNames() }
 // and what such a configuration describes is that engine with a second
 // indirection on the read path rather than the design this field exists to
 // tune. The sweep the bake-off runs stops well short of it.
+//
+// The point of having a bound here is that such a number is refused at the
+// field the caller set, in a message that says what a segment that large costs
+// them. The directory refuses one past its own bound too, but it does so by
+// panicking about a field it calls something else, which tells a caller of this
+// package nothing about which of their settings was wrong. This bound is the
+// lower of the two, so every value this package accepts is one the directory
+// accepts and keeps as it was written, and nothing between here and the table
+// alters it. That ordering is the property, not the arithmetic: were this bound
+// ever raised past the directory's, validation here would accept a number that
+// the constructor then panicked on, which is
+// TestEveryOccupancyThisPackageAcceptsIsOneTheDirectoryKeeps.
 const maxShardEntries = 1 << 16
 
 // Config configures a store.
@@ -710,6 +830,22 @@ type Config struct {
 	// because that check is a nil comparison rather than a load.
 	CheckContext *bool
 
+	// Writer configures the managed asynchronous writer, which is off unless
+	// [WriterConfig.QueueDepth] is set.
+	//
+	// Two constructors read it. [NewReadMostly] and [NewBalanced] build the
+	// queue, own its goroutine, drain it on the store's own Flush and drain it
+	// again when the store is closed, and the queue itself is reached through
+	// [ReadMostly.Writer] or [Balanced.Writer].
+	// [NewReadMostlyCache] and [NewBalancedCache] build no writer at all, so a
+	// queue depth alongside an eviction policy is refused by [Config.Validate]
+	// rather than accepted and dropped: naming the constructors here and
+	// refusing there are the same statement, because a field a caller set and
+	// the store never read is a belief about the store that nothing corrects.
+	// A caller who wants a queue in front of a cache builds one with
+	// [NewWriter] and owns its lifetime.
+	Writer WriterConfig
+
 	// Engine selects the table structure. Leave it as the default unless you
 	// are running a bake-off.
 	Engine EngineKind
@@ -728,6 +864,15 @@ type Config struct {
 	// Traits.Ordered makes to the table behind this store, in the same words,
 	// because a caller reads this field and the author of the next ordered table
 	// reads that one and the two have to be the same thing.
+	//
+	// TestAnOrderedStoreEnumeratesInBytewiseOrder holds the enumerations in both
+	// roles, TestAnOrderedSnapshotWalksInBytewiseOrder holds the snapshot walk
+	// and the consistent scan served from it, and
+	// TestAnOrderedScanIsBytewiseWhileWritesAreInFlight holds the case that
+	// cannot be got right by sorting the result. The write paths the order has to
+	// survive are held at the engine seam, by the contract every table claiming
+	// the trait is run through, so a table added later is held to these words
+	// without anybody remembering to copy a test.
 	//
 	// It says nothing about time. Whether an enumeration observes one instant is
 	// [iqkvs.ScanOptions.Consistent] and the capability behind it, which is a
@@ -854,6 +999,20 @@ func (c Config) Validate(forEngine EngineKind) error {
 		return err
 	}
 
+	if c.Writer.QueueDepth < 0 {
+		return configErr("Writer.QueueDepth must not be negative")
+	}
+	if c.Writer.WhenFull > QueueReject {
+		return configErr("Writer.WhenFull must be QueueBlock or QueueReject, not " +
+			strconv.Itoa(int(c.Writer.WhenFull)))
+	}
+	if c.Writer.QueueDepth == 0 && c.Writer.WhenFull != QueueBlock {
+		// Choosing what happens when a queue that does not exist fills up is a
+		// caller who believes they switched the writer on and did not.
+		return configErr("Writer.WhenFull is " + c.Writer.WhenFull.String() +
+			" but Writer.QueueDepth is zero, so there is no writer and no queue to fill")
+	}
+
 	if c.Eviction != "" {
 		if !isEvictionPolicy(c.Eviction) {
 			return configErr("Eviction " + strconv.Quote(c.Eviction) +
@@ -888,7 +1047,12 @@ func (c Config) Validate(forEngine EngineKind) error {
 			return configErr("Engine is " + kind.String() +
 				", which discards entries, so MaxEntries must set the bound it keeps")
 		}
-
+		if c.Writer.QueueDepth != 0 {
+			return configErr("Writer.QueueDepth is " + strconv.Itoa(c.Writer.QueueDepth) +
+				" and this configuration selects " + kind.String() +
+				", which the cache constructors build and which carries no queue; " +
+				"put a NewWriter in front of the store instead, and close it before the store")
+		}
 	} else if c.Eviction != "" {
 		// The mirror of the block above, and the pair of fields it refuses is
 		// reachable only through an explicit Engine: naming a policy selects
@@ -920,7 +1084,7 @@ func (c Config) Validate(forEngine EngineKind) error {
 		c.checkShardEntries,
 		c.checkOrderedScan,
 		c.checkSweeper,
-
+		c.checkCoalescing,
 		c.checkAdmission,
 	} {
 		if err := check(kind); err != nil {
@@ -1014,6 +1178,33 @@ func (c Config) checkSweeper(EngineKind) error {
 			"nothing for a strategy to reclaim")
 	}
 	return nil
+}
+
+// checkCoalescing reports whether write coalescing can be honoured.
+//
+// The managed writer merges, on every table, so the only thing left to ask is
+// whether this configuration has a managed writer at all. Coalescing happens in
+// the queue in front of the store rather than in the store, so no table can
+// fail to support it and none is asked.
+//
+// A queue depth of zero is refused rather than accepted as a no-op. There is
+// then nothing that ever holds two writes to one key at once, so the field
+// would be set and never read, which is the shape [Config.checkSweeper] refuses
+// for a strategy in a store with nothing to reclaim. The refusal names
+// QueueDepth because that is the field that fixes it, and a caller who wanted
+// the merge and forgot the queue would otherwise be handed a store that saved
+// them nothing and never said so.
+//
+// The engine is deliberately not named in the message. The refusal is not about
+// the table, and naming one would send a caller to a field they were right to
+// leave alone.
+func (c Config) checkCoalescing(EngineKind) error {
+	if !c.Writer.Coalescing || c.Writer.QueueDepth > 0 {
+		return nil
+	}
+	return configErr("Writer.Coalescing is set but Writer.QueueDepth is zero, so there is no " +
+		"queue, no two writes to one key are ever waiting together and there is nothing to " +
+		"merge; set a queue depth or clear Writer.Coalescing")
 }
 
 // checkAdmission reports whether the named admission filter can be honoured.

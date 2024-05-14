@@ -135,6 +135,23 @@ type watchHub struct {
 
 // watchSnapshot is one version of the subscriber set, and what that set asked
 // for, in one object a publisher reads with one load.
+//
+// The two flags were two atomics beside the list, and a publication site read
+// them to decide whether to copy the new and the previous value before it read
+// the list to deliver to. That is two reads of one thing: a subscriber that
+// asked for values and joined between them was delivered to by a publisher
+// which had already decided, on an older membership, that nobody wanted a
+// value, and the put it received carried none. A subscriber rebuilding state
+// from the stream then recorded the key as holding nothing. Storing the flags
+// before the list did not help and could not, because the publisher's flag read
+// can precede both stores. Reading one pointer answers both questions about the
+// same membership, so what a publisher copies is what the subscribers it is
+// about to deliver to asked for. All three publication sites read it this way
+// now: see TestASubscriberJoiningIsNeverHandedAPutWithNoValue for the new value
+// on a put, TestAJoiningSubscriberIsNeverHandedARemovalWithNoPreviousValue for
+// the previous value on an eviction, and
+// TestASubscriberJoiningDuringASweepIsToldAboutTheExpiriesAfterIt for the
+// sweeper, which was the last site still deciding for itself.
 type watchSnapshot struct {
 	// subs is every subscriber live at the moment this snapshot was built. It
 	// is replaced rather than edited, so that publishing takes no lock and
@@ -477,6 +494,17 @@ func (s *subscriber) reset(e iqkvs.Event) bool {
 // is exact under this queue's own lock, so a queue that is already holding the
 // whole depth displaces whatever the shared count says, and [ringStripe.grow]
 // is then only ever asked to grow an array it can still grow.
+//
+// It had the first test alone, and the increment below was outside the lock.
+// Two publishers on one queue could therefore both admit into a full one: the
+// first stored its event, released the queue and was preempted before counting
+// it, and the second read a count one short of the limit and admitted as well.
+// The array does not grow past the limit, so the second event landed on top of
+// the oldest and left the queue claiming one more event than it holds, which is
+// a drained event nobody wrote, a real event lost with no lag reported, and an
+// index past the end of the array on the push after that, raised from inside
+// the shard lock the writer still held. See
+// TestTwoPublishersOnOneQueueCannotOverfillIt.
 func (r *ringStripe) push(e iqkvs.Event, held *atomic.Int64, limit int) bool {
 	// The three sites are what lets a test put two publishers on one queue in a
 	// chosen order rather than run a million writes and hope: reached is a

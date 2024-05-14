@@ -127,6 +127,30 @@ func (s *store) maxItemBytes(configured int) int {
 //
 // # What the claim being in the section buys
 //
+// The admission this replaces read the settled entry count from inside the
+// table's critical section while the entry it admitted was credited after that
+// section had been left, so two writers in different shards read the same
+// number and each of them added an entry to it. The bound therefore held only
+// when the writers took turns: with writers creating keys of their own at once,
+// nothing expiring and no eviction anywhere, a store settled permanently above
+// the bound it was given, on every registered engine that does not evict and in
+// both roles. TestTheEntryBoundHoldsWhenWritersRace is that race.
+//
+// Claiming just before the section rather than inside it closed that and left a
+// second window, which is why the claim moved the rest of the way in. A place
+// claimed outside leaves a gap between the promise and the entry, and a
+// whole-store replacement can land in the gap: a clear empties the table,
+// states that the store holds nothing, and the write then puts its entry in
+// with nobody counting it. The damage is one place per write in flight, it
+// never comes back, and it is not the clear's to repair, because from out there
+// a clear cannot tell a write that landed before it from one that landed after.
+// In the section there is no gap: a writer holding a shard either claimed
+// before that shard was emptied, in which case its entry went with the rest, or
+// it is claiming after and the bar refuses it. The same argument is what lets a
+// delete give its slot back in there.
+// TestABoundedStoreKeepsItsBoundAcrossEveryWholeStoreOperation is that
+// arrangement.
+//
 // # What it costs
 //
 // Measured rather than argued, because the write path is what this library
@@ -451,6 +475,17 @@ func (s *store) publishChange(key string, res engine.Result) {
 }
 
 // entriesDelta moves the occupancy count of a store that keeps no bound.
+//
+// It reads the physical view and not the visible one, and that is the whole of
+// this function. An entry whose deadline has passed and which no sweep has
+// reached is holding its slot and is invisible to every operation, so a write
+// over one reuses a slot rather than taking a new one, and a delete of one
+// frees a slot rather than nothing. Deciding either from [engine.Result.PrevFound]
+// gets both backwards, and neither is repairable afterwards: the entry is out
+// of the table by then, so the escape from [Config.MaxEntries] that reclaims
+// when a bound would otherwise refuse has nothing left to give back. What that
+// cost is TestABoundedStoreKeepsTakingWritesWhileItsKeysExpireAndAreRewritten
+// and the two beside it.
 //
 // sign is the direction the action takes rather than a second decision. It is
 // passed in because [store.notify] has already read the action, and reading it

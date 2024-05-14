@@ -49,6 +49,21 @@ type batchGetter interface {
 // getMany is the three-phase batched read: hash every key, probe every key,
 // then build every result. It is criterion 13, memory-level parallelism.
 //
+// What it costs, before what it buys. The three phases walk the same keys three
+// times, so every key header is touched twice more than a single loop touches
+// it. The scratch is 1312 bytes of arrays, which is thirty-two hashes,
+// thirty-two records of thirty-two bytes and thirty-two flags, and all of it
+// lives in getManyPhased's stack frame, which is therefore at least that large.
+// Those are the compiler's numbers rather than a machine's, and
+// TestTheBatchScratchIsTheSizeTheCommentSays keeps them from drifting away from
+// this sentence. The frame is paid whether the call reads one key or a
+// thousand, so a one-key GetMany carries the whole apparatus and overlaps
+// nothing. Where a table implements [batchGetter] the
+// scratch has to cross an interface call and is heap allocated per call instead
+// of living on the stack, which is three allocations a call rather than none.
+// Every call also pays one interface type assertion to find out whether the
+// table has that method.
+//
 // What the shape is for, structurally, which is the part of this that is not a
 // measurement. Phase two issues every probe in the window before phase three
 // asks for any of their results, and nothing between two probes depends on what
