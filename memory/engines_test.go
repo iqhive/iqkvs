@@ -161,9 +161,11 @@ func TestEveryEngineKindHasADistinctName(t *testing.T) {
 // wondering later why nothing was evicted or why writes were never queued.
 func TestTheNewConfigFieldsRefuseWhatCannotWork(t *testing.T) {
 	cases := map[string]memory.Config{
-		"a policy that does not exist":   {MaxEntries: 10, Eviction: "no-such-policy"},
-		"a policy with nothing to bound": {Eviction: "lru"},
-
+		"a policy that does not exist":                    {MaxEntries: 10, Eviction: "no-such-policy"},
+		"a policy with nothing to bound":                  {Eviction: "lru"},
+		"a bound with no writer to fill":                  {Writer: memory.WriterConfig{WhenFull: memory.QueueReject}},
+		"a negative queue depth":                          {Writer: memory.WriterConfig{QueueDepth: -1}},
+		"a full-queue behaviour that is neither":          {Writer: memory.WriterConfig{QueueDepth: 1, WhenFull: 9}},
 		"an engine that discards with nothing to discard": {Engine: memory.EngineBounded},
 	}
 	for name, cfg := range cases {

@@ -109,3 +109,78 @@ func TestTheSweepBudgetBoundsWhatAReclamationRemovesAndNotWhatItLooksAt(t *testi
 		}
 	})
 }
+
+// BenchmarkAReclamationOfOneShard times the section a refused write holds a
+// shard's reclamation lock for, at two shard sizes.
+//
+// It is the cost of the walk, which is what a store under pressure pays on
+// every refusal that finds something, and what a second reclaimer waits for
+// when it arrives at a shard somebody is already inside. The two sizes are the
+// whole point: the budget is the same in both arms and one arm holds the shard
+// for many times what the other does, because what decides the length of the
+// section is how many entries the shard holds and not how many of them the
+// budget lets go.
+//
+// Both arms assert from the inside that they entered the walk and reclaimed
+// exactly one entry per operation, so an arm that stopped reclaiming, or that
+// reclaimed a backlog it had built up, fails rather than reporting a smaller
+// number for a path it was not on.
+//
+// Not the default configuration, and each departure is the state under
+// examination. One shard, so that the whole store is the shard being held. A
+// fake clock, because an entry has to fall due between two operations and no
+// real clock can be asked for that. A sweep interval of an hour, so that no
+// background pass is what reclaims. A budget of one, so that the arms differ in
+// nothing but the size of the shard.
+//
+// No figure is quoted here. What the section costs belongs to the machine it
+// was taken on, and expiry reclamation is where it becomes authoritative.
+func BenchmarkAReclamationOfOneShard(b *testing.B) {
+	ctx := context.Background()
+
+	for _, permanent := range []int{1 << 10, 1 << 16} {
+		b.Run(strconv.Itoa(permanent)+"-permanent", func(b *testing.B) {
+			fake := clock.NewFake(time.Now())
+			s := NewBalanced(Config{
+				Shards: 1,
+				Clock:  fake,
+				Expiration: ExpirationConfig{
+					ClockResolution: -1,
+					SweepInterval:   time.Hour,
+					SweepBudget:     1,
+				},
+			})
+			defer func() {
+				if err := s.Close(); err != nil {
+					b.Error(err)
+				}
+			}()
+			for i := range permanent {
+				if err := s.Set(ctx, "k"+strconv.Itoa(i), []byte("v")); err != nil {
+					b.Fatal(err)
+				}
+			}
+
+			var reclaimed int
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := range b.N {
+				b.StopTimer()
+				if err := s.SetTTL(ctx, "due"+strconv.Itoa(i), []byte("v"), time.Millisecond); err != nil {
+					b.Fatal(err)
+				}
+				fake.Advance(time.Second)
+				b.StartTimer()
+
+				n, _ := s.reclaimShard(0, s.clock.NowNanos())
+				reclaimed += n
+			}
+			b.StopTimer()
+
+			if reclaimed != b.N {
+				b.Fatalf("%d operations reclaimed %d entries, want one each: this arm is not timing "+
+					"a walk that removes an entry", b.N, reclaimed)
+			}
+		})
+	}
+}

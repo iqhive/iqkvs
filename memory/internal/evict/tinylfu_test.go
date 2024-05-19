@@ -48,11 +48,8 @@ func TestTinyLFURefusesAOneHitWonderAndAdmitsAPopularKey(t *testing.T) {
 		resident  = 1
 		candidate = 2
 	)
-
-	for remaining := 50; remaining > 0; remaining-- {
-
+	for range 50 {
 		f.Record(resident)
-
 	}
 
 	if f.Admit(candidate, 1, resident, 1) {
@@ -89,17 +86,11 @@ func TestTinyLFUWeighsCostAgainstPopularity(t *testing.T) {
 		resident  = 21
 		candidate = 22
 	)
-
-	for remaining2 := 4; remaining2 > 0; remaining2-- {
-
+	for range 4 {
 		f.Record(resident)
-
 	}
-
-	for remaining3 := 20; remaining3 > 0; remaining3-- {
-
+	for range 20 {
 		f.Record(candidate)
-
 	}
 
 	if !f.Admit(candidate, 1, resident, 1) {
@@ -119,13 +110,9 @@ func TestTinyLFUHalvesItsCountersSoThePastFades(t *testing.T) {
 	f := evict.NewTinyLFU(evict.Config{Capacity: 1024, Seed: 3})
 
 	const key = 999999
-
-	for remaining4 := 20; remaining4 > 0; remaining4-- {
-
+	for range 20 {
 		f.Record(key)
-
 	}
-
 	before := f.Estimate(key)
 	if before < 8 {
 		t.Fatalf("a key seen twenty times estimates %d", before)
@@ -161,14 +148,12 @@ func FuzzTinyLFUEstimate(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, id uint64, sightings uint8) {
 		filter := evict.NewTinyLFU(evict.Config{Capacity: 1024, Seed: 1})
-
-		for remaining5 := sightings; remaining5 > 0; remaining5-- { // The doorkeeper holds the first sighting and the sketch holds the
-			// rest, saturating at fifteen.
-
+		for range sightings {
 			filter.Record(id)
-
 		}
 
+		// The doorkeeper holds the first sighting and the sketch holds the
+		// rest, saturating at fifteen.
 		want := uint32(0)
 		if sightings > 0 {
 			want = 1 + min(uint32(sightings)-1, 15)

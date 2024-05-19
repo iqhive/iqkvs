@@ -1,9 +1,12 @@
 package memory_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -13,6 +16,7 @@ import (
 	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
+	"github.com/iqhive/iqkvs/memory/internal/testhook"
 )
 
 // The defect these tests were written for, and what it did.
@@ -520,6 +524,360 @@ func TestBatchedAndSingleWritesOfOneKeyAreOrderedTogether(t *testing.T) {
 	}
 }
 
+// The property: a subscriber that arrives after a store has been written to is
+// ordered per key like any other, and the only removals it is handed for keys
+// it was never told about are removals of keys the store already held when it
+// subscribed.
+//
+// The subscription boundary is the one gap the ordering promise does not close,
+// and this pins what it is: keys the store already held are not announced, so a
+// removal of one of those can be the first thing a subscriber hears about it.
+// That is what subscribing to changes means rather than a defect. A removal of
+// a key the store took after the subscription began is the defect, and the two
+// are one line apart in the collector, which is why they are tested together.
+//
+// What this test was before, and why it was worth rewriting rather than
+// deleting. It was described as pinning exactly this, and it performed no
+// delete, set no TTL and configured no bound, so no removal event of any kind
+// was produced and the removal half asserted nothing at all. Every key it wrote
+// also had exactly one writer, so the backwards counter could not move either.
+// It passed five times out of five on a tree with the publication moved back
+// outside the critical section, while the four other ordering tests failed.
+//
+// What makes this one fail on that tree is the contended writers: thirty-odd of
+// six thousand put events arrive with a lower revision than the one before
+// them, five runs out of five. The two removal loads are here for the doors
+// they open rather than because they reproduce anything. The deletion of the
+// preloaded keys crosses the subscription boundary, which nothing else here
+// does, and the handover pair puts the ordinary Delete path under the same
+// assertion the eviction and expiry paths are under, which matters because
+// those are three different callers of the publication.
+//
+// A delete cannot be made to overtake the write that created the entry, and it
+// is worth writing down why rather than leaving a weak assertion looking
+// strong. The window a removal has to win is between the table releasing the
+// key and the front end publishing, and on the reverted tree the front end
+// closes that window itself in the same call, so the whole of the deleting
+// goroutine's update and publication has to fit inside it. Probed on the
+// reverted tree with two hundred thousand racing write and delete pairs on
+// fresh keys: the probe produced removals of entries that really existed in
+// quantity, and not one of them arrived before its put. The removal half of the ordering promise is
+// caught by TestACacheNeverAnnouncesAnEvictionBeforeTheWrite, where the
+// eviction is published from inside the table's section while the write is
+// published outside it, so the removal wins reliably rather than rarely, and
+// by TestAnExpiryIsNeverAnnouncedBeforeTheWrite on the sweeper's path.
+func TestALateSubscriptionIsOrderedAndOnlyRemovesKeysItWasGiven(t *testing.T) {
+	t.Parallel()
+	const (
+		preloaded = 256
+		writers   = 8
+		hot       = 16
+		each      = 250
+		churn     = 4000
+	)
+
+	s := memory.NewBalanced(memory.Config{})
+	defer func() {
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+
+	// Written before anything subscribes, so that these are the keys the
+	// subscription can never have been told about.
+	held := make(map[string]bool, preloaded)
+	for i := range preloaded {
+		key := "held" + strconv.Itoa(i)
+		held[key] = true
+		if err := s.StoreString(key, "v"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	w := subscribe(t, s)
+	w.c.mu.Lock()
+	w.c.held = held
+	w.c.mu.Unlock()
+
+	ctx := testutil.CleanupContext(t)
+	var wg sync.WaitGroup
+
+	// Contended writers of a few keys. This is what can move the backwards
+	// counter: one key written by eight goroutines has an order only the
+	// table knows, and a publication outside the table's section loses it.
+	for g := range writers {
+		wg.Add(1)
+		go func(g int) {
+			defer wg.Done()
+			for i := range each {
+				key := "hot" + strconv.Itoa(i%hot)
+				if err := s.StoreString(key, strconv.Itoa(g*each+i)); err != nil {
+					t.Error(err)
+				}
+			}
+		}(g)
+	}
+
+	// A fresh key written and then removed, by two goroutines, with the write
+	// handed over rather than raced. The handover is what makes the assertion
+	// sharp: the write of that key has returned before the delete of it is
+	// asked for, so the table applied them in that order and there is no
+	// reading of the run in which the removal came first. A removal that
+	// reaches the subscriber before the put is therefore a publication that
+	// lost the order, and nothing else.
+	//
+	// A fresh key each round rather than a fixed set, because a key that has
+	// been announced once stays announced and the race is only observable on
+	// a key's first event. Deleted by the other goroutine rather than the one
+	// that wrote it, so that the two publications are made by different
+	// goroutines, which is the case that reorders.
+	handover := make(chan int, 64)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		defer close(handover)
+		for i := range churn {
+			if err := s.StoreString("churn"+strconv.Itoa(i), "v"); err != nil {
+				t.Error(err)
+				return
+			}
+			handover <- i
+		}
+	}()
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for i := range handover {
+			if err := s.Delete(ctx, "churn"+strconv.Itoa(i)); err != nil {
+				t.Error(err)
+				return
+			}
+		}
+	}()
+	wg.Add(1)
+	go
+
+	// The boundary itself: removals of keys the subscriber was never told
+	// about, which it must tolerate.
+	func() {
+		defer wg.Done()
+		for i := range preloaded {
+			if err := s.Delete(ctx, "held"+strconv.Itoa(i)); err != nil {
+				t.Error(err)
+			}
+		}
+	}()
+
+	wg.Wait()
+	w.stop(t)
+
+	w.c.mu.Lock()
+	defer w.c.mu.Unlock()
+
+	if w.c.lagged {
+		t.Fatalf("the subscription lagged, so this run proves nothing: raise watchBuffer above %d", watchBuffer)
+	}
+	if w.c.backwards > 0 {
+		t.Errorf("%d of %d put events carried a lower revision than the event before them for the same key: "+
+			"a late subscription orders each key it sees like any other",
+			w.c.backwards, w.c.puts)
+	}
+	if w.c.earlyRemovals > 0 {
+		t.Errorf("%d removal events named a key the store took after this subscription began and no put "+
+			"event had announced: a subscriber is only ever unsurprised by a removal of a key that was "+
+			"already there when it arrived",
+			w.c.earlyRemovals)
+	}
+
+	// The loads have to have happened. Without these, a run whose handover
+	// deadlocked into doing nothing, or whose writers never collided, reports
+	// success for a property it never reached.
+	if w.c.removals < churn {
+		t.Errorf("%d of %d handed-over keys were removed while the subscriber watched, so the ordinary "+
+			"delete path was not put under the removal assertion",
+			w.c.removals, churn)
+	}
+	if w.c.boundaryRemovals == 0 {
+		t.Errorf("none of the %d preloaded keys was removed while the subscriber watched, so the "+
+			"subscription boundary was never crossed", preloaded)
+	}
+	if !w.c.announced["hot0"] {
+		t.Error("the contended keys written entirely after the subscription were never announced")
+	}
+}
+
+// firingClock runs a function every time it is asked for the time.
+//
+// It is a scheduling point rather than a clock, and it is the only way to
+// observe a window a few instructions long from outside the package. The store
+// reads the time once per published event and once for the reset a load
+// announces, so a function run from inside Now lands exactly where the caller
+// was when it asked, which is the moment being tested.
+//
+// It never runs the function re-entrantly. Whatever the function does will
+// itself ask for the time on the same goroutine, and firing again there would
+// recurse without end.
+type firingClock struct {
+	mu    sync.Mutex
+	armed bool
+	busy  bool
+	fired []bool
+	fire  func() bool
+}
+
+// Now returns the time and, while armed, runs the function first.
+func (c *firingClock) Now() time.Time {
+	c.mu.Lock()
+	run := c.armed && !c.busy
+	if run {
+		c.busy = true
+	}
+	fire := c.fire
+	c.mu.Unlock()
+
+	if run {
+		ok := fire()
+		c.mu.Lock()
+		c.busy = false
+		c.fired = append(c.fired, ok)
+		c.mu.Unlock()
+	}
+	return time.Now()
+}
+
+// The property: a load publishes its reset after it has stopped silencing per
+// key events, and not from inside the silence.
+//
+// The silence is store wide, and the justification for that is that an ordinary
+// write racing a load is a write the reset tells the subscriber to go and
+// re-read. That justification is only sound while the reset is the last thing
+// to happen: a write silenced after the reset had been published would be a
+// write no reset covers, so a subscriber that resynchronised on that reset
+// would hold a stale value for that key until something wrote it again.
+//
+// The defect was in the defer order. The silence was taken with a defer and the
+// reset was published before the function returned, so every write that landed
+// between the two was dropped and nothing announced it. Writes do land in the
+// silenced region in quantity: a twenty thousand entry load against one
+// goroutine writing a single key swallowed between seven and thirteen thousand
+// of its writes over three runs. The tail after the reset was too short to hit
+// by racing, so it was shown by widening it: with fifty milliseconds inserted
+// between the publication and the release, two hundred thousand writes landed
+// in it and one reached the subscriber.
+//
+// Nothing is widened here. The store reads its clock to stamp the reset, so a
+// write performed from inside that read is a write at exactly that instant, and
+// whether it was published or silenced is the property. Stats rather than the
+// stream because the answer has to be read at that instant: an event is counted
+// as delivered when it is offered, while the stream is drained later and, since
+// a reset discards what is queued behind it, would not carry this write at all.
+func TestALoadPublishesItsResetAfterTheSilenceHasLifted(t *testing.T) {
+	t.Parallel()
+
+	source := memory.NewBalanced(memory.Config{})
+	defer func() {
+		if err := source.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	for i := range 64 {
+		if err := source.StoreString("img"+strconv.Itoa(i), "v"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var image bytes.Buffer
+	if err := source.SaveImage(testutil.CleanupContext(t), &image); err != nil {
+		t.Fatal(err)
+	}
+
+	clock := &firingClock{}
+	// A negative resolution selects the precise clock, so the store asks this
+	// one for the time rather than a cached copy of it. With the coarse clock a
+	// background goroutine does the asking and nothing would be fired from the
+	// place being tested.
+	s := memory.NewBalanced(memory.Config{
+		Clock:      clock,
+		Expiration: memory.ExpirationConfig{ClockResolution: -1},
+	})
+	defer func() {
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+
+	ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
+	defer cancel()
+	drained := make(chan struct{})
+	go func() {
+		defer close(drained)
+
+		advance, finish := sequtil.Pull2(s.Watch(ctx, iqkvs.WatchOptions{Buffer: watchBuffer}))
+		defer finish()
+		for {
+			_, nextValue, available := advance()
+			if !available {
+				break
+			}
+			err := nextValue
+			{
+				if err != nil {
+					return
+				}
+			}
+		}
+		finish()
+
+	}()
+	for s.Stats().Watchers == 0 {
+		if err := s.StoreString("probe", "p"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// One ordinary write, and whether the store published it. Written on this
+	// goroutine because a write takes no lock the load is holding, and because
+	// the answer is only meaningful at this instant.
+	var round int
+	clock.fire = func() bool {
+		round++
+		before := s.Stats().EventsDelivered
+		if err := s.StoreString("during"+strconv.Itoa(round), "v"); err != nil {
+			t.Error(err)
+			return false
+		}
+		return s.Stats().EventsDelivered > before
+	}
+
+	clock.mu.Lock()
+	clock.armed = true
+	clock.mu.Unlock()
+	err := s.LoadImage(testutil.CleanupContext(t), bytes.NewReader(image.Bytes()))
+	clock.mu.Lock()
+	clock.armed = false
+	fired := slices.Clone(clock.fired)
+	clock.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(fired) == 0 {
+		// The store asks for the time once to stamp the reset. A run that
+		// never fired is a run in which this test observed nothing, whatever
+		// the rest of it says.
+		t.Fatal("the store never read the clock during the load, so nothing was written at the " +
+			"moment the reset was stamped and this run tested nothing")
+	}
+	// The last read of the clock during a load is the one that stamps the
+	// reset, because the swap itself passes a zero time and the silenced
+	// publications return before they reach the clock. A write at that instant
+	// is published if and only if the silence has already lifted.
+	if !fired[len(fired)-1] {
+		t.Error("a write made at the instant the reset was stamped was silenced, so it is a write " +
+			"the reset does not cover: a subscriber resynchronising on that reset holds a stale " +
+			"value for that key until something writes it again")
+	}
+}
+
 // The property: a reset reaches a subscriber that has fallen behind ahead of
 // everything that was waiting for it, and those events are not delivered after
 // it.
@@ -566,11 +924,11 @@ func TestAResetOvertakesWhatASlowSubscriberHasNotRead(t *testing.T) {
 
 	var puts, resets, putsAfterReset int
 
-	advance, finish := sequtil.Pull2(seq)
-	defer finish()
+	advance2, finish2 := sequtil.Pull2(seq)
+	defer finish2()
 	for {
-		e, err, available := advance()
-		if !available {
+		e, err, available2 := advance2()
+		if !available2 {
 			break
 		}
 
@@ -590,7 +948,7 @@ func TestAResetOvertakesWhatASlowSubscriberHasNotRead(t *testing.T) {
 		}
 
 	}
-	finish()
+	finish2()
 
 	if resets != 1 {
 		t.Fatalf("the subscriber was given %d resets for one Clear, so this run tested nothing", resets)
@@ -645,11 +1003,11 @@ func TestASubscriberGetsTheBufferItAskedFor(t *testing.T) {
 
 	var received, dropped int
 
-	advance2, finish2 := sequtil.Pull2(seq)
-	defer finish2()
+	advance3, finish3 := sequtil.Pull2(seq)
+	defer finish3()
 	for {
-		e, err, available2 := advance2()
-		if !available2 {
+		e, err, available3 := advance3()
+		if !available3 {
 			break
 		}
 
@@ -662,7 +1020,7 @@ func TestASubscriberGetsTheBufferItAskedFor(t *testing.T) {
 		received++
 
 	}
-	finish2()
+	finish3()
 
 	if dropped > 0 {
 		t.Errorf("a subscription that asked to hold %d events dropped %d of the %d published, "+
@@ -716,11 +1074,11 @@ func TestASubscribersDepthIsSharedAcrossItsQueues(t *testing.T) {
 
 	var received, dropped int
 
-	advance3, finish3 := sequtil.Pull2(seq)
-	defer finish3()
+	advance4, finish4 := sequtil.Pull2(seq)
+	defer finish4()
 	for {
-		e, err, available3 := advance3()
-		if !available3 {
+		e, err, available4 := advance4()
+		if !available4 {
 			break
 		}
 
@@ -734,7 +1092,7 @@ func TestASubscribersDepthIsSharedAcrossItsQueues(t *testing.T) {
 		received++
 
 	}
-	finish3(
+	finish4(
 
 	// Twice the depth rather than the depth exactly. A queue with nothing in
 	// it has no oldest event to displace and takes the event instead, so the
@@ -752,5 +1110,788 @@ func TestASubscribersDepthIsSharedAcrossItsQueues(t *testing.T) {
 		t.Errorf("%d events received and %d reported dropped, of %d published: every event a "+
 			"subscriber does not get has to be counted in the loss it is told about",
 			received, dropped, sent)
+	}
+}
+
+// The write path is what a subscriber must not cost, so the price of the
+// publication moving inside the critical section is measured where it is paid:
+// on a store nobody is watching.
+//
+// What it should show against the same benchmark on the tree before the change
+// is no difference. The publication test on an unwatched store is one relaxed
+// atomic load, and it replaces the one the front end used to do outside the
+// lock rather than adding to it, so nothing is allocated and nothing is built
+// that was not built before. No number is written down here: this is run on a
+// shared machine whose noise is wider than any difference it could show, and
+// what would rank it is a suite on a machine nobody else is using, which does
+// not exist yet.
+func BenchmarkSetWithNobodyWatching(b *testing.B) {
+	s := memory.NewBalanced(memory.Config{})
+	defer func() {
+		if err := s.Close(); err != nil {
+			b.Error(err)
+		}
+	}()
+
+	b.ReportAllocs()
+	b.RunParallel(func(pb *testing.PB) {
+		i := 0
+		for pb.Next() {
+			if err := s.StoreString("k"+strconv.Itoa(i%1024), "v"); err != nil {
+				b.Error(err)
+			}
+			i++
+		}
+	})
+}
+
+// The counterpart, so that what a subscriber does cost is on the record next to
+// what it does not.
+//
+// A write on a watched store builds its event and appends it to one of each
+// subscriber's queues while it still holds the shard, so the ordering costs a
+// hash of the key, an uncontended mutex and the copy of an event into a ring,
+// all inside the section. It used to cost one mutex shared by every writer in
+// the store, taken from inside a shard lock other operations were waiting on,
+// and the comment here claimed that was every writer in a shard queueing behind
+// one subscriber rather than every writer in the store. The measurement said
+// otherwise, and [subscriber] now records what it said.
+//
+// What is left is not the ordering but the publication: building an event per
+// write and putting it in a queue is work an unwatched store does not do, and
+// it is work any publication site pays wherever it sits. The shape of that is
+// in [watchHub] and no figure for it is anywhere in this package: a comparison
+// of this publication site against one outside the table's section cannot be
+// taken at all, because this tree cannot be built the other way, and a
+// comparison of this benchmark against the one above is a number this shared
+// machine's noise is wider than. This pair is the two arms such a measurement
+// needs, and the suite that would run them on a machine nobody else is using
+// has still to be written; it belongs with the iteration and watch rules, the decision for
+// watching.
+func BenchmarkSetWithOneSubscriber(b *testing.B) {
+	s := memory.NewBalanced(memory.Config{})
+	defer func() {
+		if err := s.Close(); err != nil {
+			b.Error(err)
+		}
+	}()
+
+	ctx, cancel := context.WithCancel(testutil.CleanupContext(b))
+	defer cancel()
+	drained := make(chan struct{})
+	go func() {
+		defer close(drained)
+
+		advance5, finish5 := sequtil.Pull2(s.Watch(ctx, iqkvs.WatchOptions{Buffer: 1024}))
+		defer finish5()
+		for {
+			_, nextValue2, available5 := advance5()
+			if !available5 {
+				break
+			}
+			err := nextValue2
+			{
+				if err != nil {
+					return
+				}
+			}
+		}
+		finish5()
+
+	}()
+	for {
+		if err := s.StoreString("probe", "p"); err != nil {
+			b.Fatal(err)
+		}
+		if s.Stats().Watchers > 0 {
+			break
+		}
+	}
+
+	b.ReportAllocs()
+	b.RunParallel(func(pb *testing.PB) {
+		i := 0
+		for pb.Next() {
+			if err := s.StoreString("k"+strconv.Itoa(i%1024), "v"); err != nil {
+				b.Error(err)
+			}
+			i++
+		}
+	})
+	b.StopTimer()
+	cancel()
+	<-drained
+}
+
+// The lost update these next tests pin, and what it did.
+//
+// A publisher used to store its event in a subscriber's queue, release the
+// queue, and only then count the event against the depth the subscriber shares
+// between its queues. Two publishers of two keys that hash to one queue could
+// therefore both admit into a queue that was already full: the first stored its
+// event and was preempted before counting it, and the second read a count one
+// short of the limit and admitted as well. The array is never grown past the
+// subscriber's depth, so the second event landed on top of the oldest and left
+// the queue claiming one more event than it holds.
+//
+// Reproduced on the tree as it stood, at the default configuration, with one
+// subscriber two events deep and eight goroutines each writing its own key.
+// Trials of a quarter of a second delivered, more often than not, at least one
+// put event for a key nothing had written, which is the queue reading a slot it
+// had already emptied, and the real event that slot held was gone with no lag
+// reported. Runs of ten seconds of the same load died of an index out of range
+// in ringStripe.store, raised from inside the shard lock the writer was still
+// holding, because the tail had run past the end of the array and the single
+// subtraction that wraps it could not bring it back.
+//
+// The race detector is clean on all of it. Nothing here is a data race: every
+// write to the queue is under the queue's own mutex, and the count is an
+// atomic. What was wrong is the order, so the tests below either force the
+// order with [testhook] or run the load long enough to say what they saw.
+
+// probeWait is how long a probe waits for a goroutine that should be able to
+// reach a site.
+//
+// Generous, because a goroutine that has been released from a barrier and has
+// only an uncontended mutex to take does not need a fraction of it unless the
+// machine is desperate, and short enough that the probe is seconds rather than
+// minutes: it is spent in full only on a candidate that cannot move at all,
+// which is one in a shard the anchor is holding. A wait that expires early
+// costs the probe a usable pair and not its correctness, because every pair it
+// returns is confirmed by the candidate taking the queue the moment the anchor
+// lets go of it.
+const probeWait = 750 * time.Millisecond
+
+// writeInBackground starts a write and returns a channel closed when it
+// returns, so that a test can park the publisher inside it and still know when
+// it has finished.
+func writeInBackground(t *testing.T, s *memory.Balanced, key, value string) <-chan struct{} {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if err := s.StoreString(key, value); err != nil {
+			t.Errorf("writing %q: %v", key, err)
+		}
+	}()
+	return done
+}
+
+// arrivedWithin reports whether n goroutines reached a barrier's site inside d.
+//
+// [testhook.Barrier.Wait] is not used, because the interesting answer here is
+// sometimes that a goroutine cannot arrive: a publisher waiting for a queue
+// another publisher holds is exactly what these tests are checking for, and
+// Wait would hang the test rather than report it.
+func arrivedWithin(b *testhook.Barrier, n int, d time.Duration) bool {
+	deadline := time.Now().Add(d)
+	for b.Arrived() < n {
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(time.Millisecond)
+	}
+	return true
+}
+
+// keysInOneQueue returns two keys whose events this store's hub puts in one
+// subscriber queue, in two different shards.
+//
+// It has to find them rather than compute them. The hub seeds its striping per
+// store instance, deliberately, so that a caller cannot drive every key into
+// one queue, and a test is a caller. Two different shards matter as much as one
+// queue: two keys in one shard are serialised by the shard lock long before
+// they reach a subscriber, so a pair like that could never put two publishers
+// in one queue at once and a test built on it would prove nothing.
+//
+// The probe is a live subscriber and two writes. The anchor's publisher is
+// parked holding its queue; a candidate that cannot even reach a queue is in
+// the anchor's shard and is discarded, one that reaches a queue and takes it is
+// in a different queue and is discarded, and one that reaches a queue, cannot
+// take it, and takes it the moment the anchor lets go was waiting for the
+// anchor's queue and for nothing else.
+func keysInOneQueue(t *testing.T, s *memory.Balanced) (string, string) {
+	t.Helper()
+
+	// Subscribed here and drained in the goroutine, not subscribed in it. A
+	// subscription exists from the moment [iqkvs.Store.Watch] returns rather
+	// than from the moment somebody reads it, and a probe that started writing
+	// before the goroutine had been scheduled would publish to nobody and wait
+	// for a publisher that never came.
+	ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
+	seq := s.Watch(ctx, iqkvs.WatchOptions{Buffer: watchBuffer})
+	drained := make(chan struct{})
+	go func() {
+		defer close(drained)
+
+		advance6, finish6 := sequtil.Pull2(seq)
+		defer finish6()
+		for {
+			_, nextValue3, available6 := advance6()
+			if !available6 {
+				break
+			}
+			err := nextValue3
+			{
+				if err != nil {
+					return
+				}
+			}
+		}
+		finish6()
+
+	}()
+	defer func() {
+		cancel()
+		<-drained
+	}()
+
+	const anchor = "anchor"
+	for i := range 512 {
+		candidate := "candidate" + strconv.Itoa(i)
+		if sharesAQueue(t, s, anchor, candidate) {
+			return anchor, candidate
+		}
+	}
+	t.Fatal("no key among 512 landed in the anchor's queue in another shard, which 64 queues over 64 shards makes " +
+		"vanishingly unlikely: the probe is measuring something other than the striping")
+	return "", ""
+}
+
+// sharesAQueue reports whether candidate's events go to the queue anchor's do.
+func sharesAQueue(t *testing.T, s *memory.Balanced, anchor, candidate string) bool {
+	t.Helper()
+
+	taken := testhook.NewBarrier("watch.taken")
+	defer taken.Close()
+	anchorDone := writeInBackground(t, s, anchor, "probe")
+	// The anchor's publisher now holds one queue and the shard the anchor is
+	// in, and holds both until this returns.
+	taken.Wait(1)
+
+	reached := testhook.NewBarrier("watch.reached")
+	defer reached.Close()
+	candidateDone := writeInBackground(t, s, candidate, "probe")
+
+	shares := false
+	if arrivedWithin(reached, 1, probeWait) {
+		// It is past the shard lock, so it is in another shard, and it is not
+		// holding any queue yet. If it takes one now, the one it takes is not
+		// the anchor's, because the anchor is still holding that.
+		reached.Release()
+		shares = !arrivedWithin(taken, 2, probeWait)
+	}
+
+	taken.Release()
+	if shares {
+		// Confirmed rather than inferred from the wait expiring: a publisher
+		// blocked on the anchor's queue arrives the moment the anchor releases
+		// it, and one that was blocked on something this probe has not
+		// accounted for does not.
+		shares = arrivedWithin(taken, 2, probeWait)
+	}
+	reached.Release()
+	<-anchorDone
+	<-candidateDone
+	return shares
+}
+
+// A publisher that has stored an event in a queue and not yet counted it still
+// holds that queue, so no other publisher can admit an event on the strength of
+// the count it has not yet made.
+//
+// This is the property the lost update broke, and the reason it has to be
+// forced rather than hoped for is that the race detector cannot see it: the two
+// publishers take the queue's mutex properly and the count is an atomic, so
+// there is no data race to find, only an order that produces a queue holding
+// more events than its array.
+//
+// The subscriber holds two events rather than the default thousand because the
+// defect is an admission into a queue that is already at the subscriber's
+// depth, and a depth of two puts the second write at that boundary exactly.
+// Nothing is drained until the end for the same reason: a queue that is being
+// emptied is never at the depth this is about.
+//
+// Reverted, with the count moved back below the queue's release, this fails
+// every time, and only if the site is reverted with it. "watch.stored" means a
+// publisher that has written its event and not yet counted it, which in the
+// reverted code is a publisher that has already released the queue and here is
+// one that still holds it. Parked at a site inside the lock, the second
+// publisher cannot enter the queue at all and this passes without having tested
+// anything, so what it protects is protected only for a reader who moves the
+// site along with the code.
+//
+// Which of the two is holding the line, then:
+// TestNoSubscriberIsHandedAnEventNoWriterPublished is, because it catches the
+// same revert in the default build with no hooks and no help from whoever is
+// doing the reverting. This one stays for what that one cannot do, which is to
+// put two publishers in one queue in a chosen order rather than run a load and
+// hope: it is what shows the mechanism, and it is the only thing here that
+// fails on the first interleaving rather than on the millionth write.
+func TestTwoPublishersOnOneQueueCannotOverfillIt(t *testing.T) {
+	if !testhook.Enabled {
+		t.Skip("needs -tags iqkvs_testhooks to park a publisher between storing its event and counting it")
+	}
+
+	s := memory.NewBalanced(memory.Config{})
+	defer func() {
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+
+	first, second := keysInOneQueue(t, s)
+
+	ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
+	seq := s.Watch(ctx, iqkvs.WatchOptions{Buffer: 2, WithValues: true})
+
+	// One event in the queue, so that the next admission is the last one the
+	// subscriber has room for and the one after it must displace.
+	if err := s.StoreString(first, "one"); err != nil {
+		t.Fatal(err)
+	}
+
+	stored := testhook.NewBarrier("watch.stored")
+	defer stored.Close()
+	firstDone := writeInBackground(t, s, first, "two")
+	stored.Wait(1)
+
+	taken := testhook.NewBarrier("watch.taken")
+	defer taken.Close()
+	secondDone := writeInBackground(t, s, second, "three")
+
+	// Whether the second publisher can get into the queue at all is the defect
+	// itself, so it is reported rather than asserted on: what must hold is what
+	// the subscriber is handed, and a future accounting that is safe for some
+	// other reason should not fail here for being different.
+	entered := arrivedWithin(taken, 1, probeWait)
+	taken.Release()
+
+	// A second publisher that got into the queue is let store its event before
+	// the first one is allowed to count its own. Releasing both and leaving the
+	// order to the scheduler is not the same test and does not test this: the
+	// first publisher's count lands before the second one reads it about as
+	// often as not, and the second one then displaces correctly and the run
+	// says nothing at all. It can only reach the store while the counting is
+	// outside the queue's lock, so on a tree that counts inside it this waits
+	// out its wait once and finds nobody, which is the answer.
+	admitted := entered && arrivedWithin(stored, 2, probeWait)
+	stored.Release()
+	<-firstDone
+	<-secondDone
+	cancel()
+
+	published := map[string]bool{"one": true, "two": true, "three": true}
+	var received int
+	var dropped uint64
+
+	advance7, finish7 := sequtil.Pull2(seq)
+	defer finish7()
+	for {
+		e, err, available7 := advance7()
+		if !available7 {
+			break
+		}
+
+		if err != nil {
+			break
+		}
+		if e.Type == iqkvs.EventLagged {
+			dropped += e.Dropped
+			continue
+		}
+		received++
+		if e.Key == "" {
+			t.Errorf("a subscriber was handed a %v event for no key at all, so its queue read a slot it had "+
+				"already emptied; the second publisher reached the queue while the first was in it: %t, "+
+				"and stored an event in it: %t", e.Type, entered, admitted)
+			continue
+		}
+		if e.Key != first && e.Key != second {
+			t.Errorf("a subscriber was handed a %v event for %q, which no writer wrote", e.Type, e.Key)
+		}
+		if !published[string(e.Value)] {
+			t.Errorf("a put of %q carried %q, which no writer wrote", e.Key, e.Value)
+		}
+
+	}
+	finish7()
+
+	if uint64(received)+dropped != uint64(len(published)) {
+		t.Errorf("%d events received and %d reported dropped, of %d published: an event a subscriber does not "+
+			"get has to be counted in the loss it is told about",
+			received, dropped, len(published))
+	}
+}
+
+// The same property under load rather than under a schedule, so that the
+// default build protects it too.
+//
+// The forced version above needs the hook tag, and the tag is deliberately
+// absent from the default build and from the release matrix, so without this
+// the ordering would be unguarded in every run anybody actually makes. This
+// cannot force the interleaving, so it runs the load that produced it instead
+// and says what it saw.
+//
+// One event deep rather than the default thousand, because every admission into
+// a queue holding one event is then an admission at the subscriber's depth,
+// which is the boundary the defect lives on; the configuration is the default.
+// On the tree before the fix a single trial of this length reproduced it far
+// more often than not, so eight trials leave a miss vanishingly unlikely
+// without making the test long.
+func TestNoSubscriberIsHandedAnEventNoWriterPublished(t *testing.T) {
+	const (
+		trials  = 8
+		writers = 8
+		trial   = 250 * time.Millisecond
+	)
+
+	for range trials {
+		s := memory.NewBalanced(memory.Config{})
+		ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
+
+		var (
+			mu         sync.Mutex
+			delivered  int
+			fabricated int
+			wrongKey   string
+		)
+		seq := s.Watch(ctx, iqkvs.WatchOptions{Buffer: 1})
+		drained := make(chan struct{})
+		go func() {
+			defer close(drained)
+
+			advance8, finish8 := sequtil.Pull2(seq)
+			defer finish8()
+			for {
+				e, err, available8 := advance8()
+				if !available8 {
+					break
+				}
+
+				if err != nil {
+					return
+				}
+				if e.Type == iqkvs.EventLagged {
+					continue
+				}
+				mu.Lock()
+				delivered++
+				// Every key written below is one of these, so an event for
+				// anything else is an event the store never published. The
+				// empty key is what a slot a queue has already emptied reads
+				// as, since a zeroed event is a put of no key at all.
+				if _, err := strconv.Atoi(strings.TrimPrefix(e.Key, "key")); err != nil || e.Key == "" {
+					fabricated++
+					wrongKey = e.Key
+				}
+				mu.Unlock()
+
+			}
+			finish8()
+
+		}()
+
+		var wg sync.WaitGroup
+		deadline := time.Now().Add(trial)
+		for w := range writers {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				key := "key" + strconv.Itoa(w)
+				// The clock is read once every so many writes rather than on
+				// every one, because a write is faster than the read and the
+				// trial would otherwise be measuring the clock.
+				for time.Now().Before(deadline) {
+					for range 256 {
+						if err := s.StoreString(key, "v"); err != nil {
+							t.Error(err)
+							return
+						}
+					}
+				}
+			}()
+		}
+		wg.Wait()
+		cancel()
+		<-drained
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+
+		mu.Lock()
+		bad, seen, key := fabricated, delivered, wrongKey
+		mu.Unlock()
+		if bad > 0 {
+			t.Fatalf("%d of %d events delivered in %v were for keys nothing wrote, one of them %q: a queue that "+
+				"admits an event it has no room for reads a slot it has already emptied",
+				bad, seen, trial, key)
+		}
+		if seen == 0 {
+			t.Fatalf("nothing was delivered in %v, so this trial tested nothing", trial)
+		}
+	}
+}
+
+// A subscriber that asked for values is never handed a put without one.
+//
+// The hub used to answer the two halves of that separately. A publication site
+// asked whether anybody wanted values, built the event accordingly, and then
+// asked who to deliver it to; a subscriber that joined between the two was
+// delivered to on terms decided before it existed, and the puts it received
+// carried no value. A subscriber rebuilding state from the stream records the
+// key as holding nothing, which is worse than not being told: it is being told
+// something false about a key it will not hear about again until the key next
+// changes.
+//
+// The window is the width of building one event, so this forces it rather than
+// waiting for it. A publisher is parked with its event built and not yet
+// delivered, the subscriber joins while it waits, and the publisher is let go.
+// Either outcome is correct as far as the subscription boundary goes: the
+// joiner may be handed that event or may be too late for it, because a
+// subscription describes the store from the moment it exists. What it may never
+// be handed is that event stripped of the value it asked for.
+//
+// Reverted, with the flags read from the hub instead of from the snapshot the
+// delivery uses, this fails every time, on the very first event.
+func TestASubscriberJoiningIsNeverHandedAPutWithNoValue(t *testing.T) {
+	if !testhook.Enabled {
+		t.Skip("needs -tags iqkvs_testhooks to park a publisher between building an event and delivering it")
+	}
+
+	s := memory.NewBalanced(memory.Config{})
+	defer func() {
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+
+	// One subscriber that asked for neither value, which is what makes a
+	// publisher decide there is no value worth copying. It is the default
+	// [iqkvs.WatchOptions], so this is the ordinary subscription rather than an
+	// unusual one.
+	quietCtx, quietCancel := context.WithCancel(testutil.CleanupContext(t))
+	quietSeq := s.Watch(quietCtx, iqkvs.WatchOptions{Buffer: watchBuffer})
+	quiet := make(chan struct{})
+	go func() {
+		defer close(quiet)
+
+		advance9, finish9 := sequtil.Pull2(quietSeq)
+		defer finish9()
+		for {
+			_, nextValue4, available9 := advance9()
+			if !available9 {
+				break
+			}
+			err := nextValue4
+			{
+				if err != nil {
+					return
+				}
+			}
+		}
+		finish9()
+
+	}()
+	defer func() {
+		quietCancel()
+		<-quiet
+	}()
+
+	built := testhook.NewBarrier("watch.built")
+	defer built.Close()
+	parked := writeInBackground(t, s, "k", "first")
+	built.Wait(1)
+
+	joinCtx, joinCancel := context.WithCancel(testutil.CleanupContext(t))
+	defer joinCancel()
+	seq := s.Watch(joinCtx, iqkvs.WatchOptions{Buffer: watchBuffer, WithValues: true})
+
+	built.Release()
+	<-parked
+
+	// A second write, published after the join is visible to everyone, so that
+	// a run in which the joiner was too late for the first event still shows it
+	// receiving one. Without it a failure to deliver anything would read as
+	// success.
+	if err := s.StoreString("k", "second"); err != nil {
+		t.Fatal(err)
+	}
+
+	var puts, valueless int
+
+	advance10, finish10 := sequtil.Pull2(seq)
+	defer finish10()
+	for {
+		e, err, available10 := advance10()
+		if !available10 {
+			break
+		}
+
+		if err != nil {
+			break
+		}
+		if e.Type != iqkvs.EventPut {
+			continue
+		}
+		puts++
+		if len(e.Value) == 0 {
+			valueless++
+		}
+		// The second write is the last thing published, so there is nothing
+		// after it to wait for.
+		if string(e.Value) == "second" {
+			break
+		}
+
+	}
+	finish10()
+
+	if valueless > 0 {
+		t.Errorf("%d of %d puts reached a subscriber that asked for values carrying none: what a publisher "+
+			"copies has to be decided for the subscribers it is about to deliver to", valueless, puts)
+	}
+	if puts == 0 {
+		t.Error("the joining subscriber received no put at all, so nothing here was tested")
+	}
+}
+
+// The same property under load rather than under a schedule, for the default
+// build, which has no hooks in it.
+//
+// Subscribers join and leave a store that is being written to hard and that
+// already has a subscriber asking for neither value, and every put any of them
+// receives has to carry the value it asked for. With the ordering reverted
+// under it this fails in a fraction of a second, in every run, with the race
+// detector and without it; the detector sees nothing wrong here of its own
+// accord, because nothing here is a data race.
+func TestSubscribersJoiningUnderWritesAlwaysGetTheValuesTheyAskedFor(t *testing.T) {
+	const (
+		joins   = 50
+		writers = 8
+		// Enough events per join to be sure the subscription was live and
+		// receiving, and few enough that fifty joins are seconds rather than
+		// minutes under the race detector.
+		perJoin = 50
+	)
+
+	s := memory.NewBalanced(memory.Config{})
+	defer func() {
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+
+	// The default depth throughout, not the enormous one the ordering tests
+	// use. Lag is not a problem here: what is being checked is what a put
+	// carries when it is delivered, and a subscriber that is told it lagged has
+	// still been told the truth. A subscription a thousand deep also stops each
+	// join from ending with a backlog of a million events to count.
+	ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
+	quietSeq := s.Watch(ctx, iqkvs.WatchOptions{})
+	quiet := make(chan struct{})
+	go func() {
+		defer close(quiet)
+
+		advance11, finish11 := sequtil.Pull2(quietSeq)
+		defer finish11()
+		for {
+			_, nextValue5, available11 := advance11()
+			if !available11 {
+				break
+			}
+			err := nextValue5
+			{
+				if err != nil {
+					return
+				}
+			}
+		}
+		finish11()
+
+	}()
+
+	stop := make(chan struct{})
+	var writing sync.WaitGroup
+	for w := range writers {
+		writing.Add(1)
+		go func() {
+			defer writing.Done()
+			key := "key" + strconv.Itoa(w)
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				for range 64 {
+					if err := s.StoreString(key, "value"); err != nil {
+						t.Error(err)
+						return
+					}
+				}
+			}
+		}()
+	}
+
+	var puts, valueless int
+	for range joins {
+		joinCtx, joinCancel := context.WithCancel(ctx)
+		seq := s.Watch(joinCtx, iqkvs.WatchOptions{WithValues: true})
+
+		var counted sync.WaitGroup
+		counted.Add(1)
+		go func() {
+			defer counted.Done()
+			seen := 0
+
+			advance12, finish12 := sequtil.Pull2(seq)
+			defer finish12()
+			for {
+				e, err, available12 := advance12()
+				if !available12 {
+					break
+				}
+
+				if err != nil {
+					return
+				}
+				if e.Type != iqkvs.EventPut {
+					continue
+				}
+				puts++
+				if len(e.Value) == 0 {
+					valueless++
+				}
+				// A fixed number of events and then out, rather than reading
+				// until the subscription is cancelled. The first events a
+				// subscriber is handed are the ones a publisher decided about
+				// before it joined, which is what this is looking for, and a
+				// subscriber whose queues never empty does not reach the point
+				// where the loop looks at its context, so reading to the end
+				// would mean reading until the writers stopped.
+				if seen++; seen == perJoin {
+					return
+				}
+
+			}
+			finish12()
+
+		}()
+		counted.Wait()
+		joinCancel()
+	}
+
+	close(stop)
+	writing.Wait()
+	cancel()
+	<-quiet
+
+	if valueless > 0 {
+		t.Errorf("%d of %d puts delivered to subscribers that asked for values carried none: a subscriber that "+
+			"joins is told what it asked for or is not told at all", valueless, puts)
+	}
+	if puts == 0 {
+		t.Error("no put reached any of the joining subscribers, so nothing here was tested")
 	}
 }

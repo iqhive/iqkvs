@@ -1,7 +1,7 @@
 package evict_test
 
 import (
-	"math/rand"
+	"math/rand/v2"
 	"slices"
 	"testing"
 
@@ -244,26 +244,24 @@ func TestPolicyReturnsOnlyKnownIDs(t *testing.T) {
 	)
 
 	for _, f := range factories() {
-		f := f
 		t.Run(f.name, func(t *testing.T) {
 			p := f.make(evict.Config{Capacity: capacity, Seed: 7})
-			rng := rand.New(rand.NewSource(int64(7)))
+			rng := rand.New(rand.NewPCG(7, 99))
 			known := make(map[uint64]bool)
 			b := newBounded(t, p, capacity)
 
-			for remaining := steps; remaining > 0; remaining-- {
-
-				id := uint64(rng.Intn(ids))
-				switch rng.Intn(10) {
+			for range steps {
+				id := uint64(rng.IntN(ids))
+				switch rng.IntN(10) {
 				case 0, 1, 2, 3:
 					known[id] = true
-					b.insert(id, int64(rng.Intn(9))+1)
+					b.insert(id, int64(rng.IntN(9))+1)
 				case 4, 5, 6, 7:
 					b.access(id)
 				case 8:
 					b.remove(id)
 				default:
-					for _, v := range p.Evict(int64(rng.Intn(16)) + 1) {
+					for _, v := range p.Evict(int64(rng.IntN(16)) + 1) {
 						if !known[v] {
 							t.Fatalf("%s named %d, which was never inserted", p.Name(), v)
 						}
@@ -275,9 +273,7 @@ func TestPolicyReturnsOnlyKnownIDs(t *testing.T) {
 					}
 					b.check("evict")
 				}
-
 			}
-
 		})
 	}
 }
@@ -287,17 +283,11 @@ func TestPolicyReturnsOnlyKnownIDs(t *testing.T) {
 // would shrink a cache on every write that happened to fit.
 func TestEvictOfNothingDiscardsNothing(t *testing.T) {
 	for _, f := range factories() {
-		f := f
 		t.Run(f.name, func(t *testing.T) {
 			p := f.make(evict.Config{Capacity: 100, Seed: 3})
-
-			count := uint64(10)
-			for id := uint64(0); id < count; id++ {
-
+			for id := range uint64(10) {
 				p.Insert(id, 5)
-
 			}
-
 			for _, need := range []int64{0, -1, -1000} {
 				if victims := p.Evict(need); len(victims) != 0 {
 					t.Fatalf("Evict(%d) discarded %v", need, victims)
@@ -316,15 +306,10 @@ func TestEvictOfNothingDiscardsNothing(t *testing.T) {
 // hang the store under its own lock.
 func TestEvictReportsWhatItCannotFree(t *testing.T) {
 	for _, f := range factories() {
-		f := f
 		t.Run(f.name, func(t *testing.T) {
 			p := f.make(evict.Config{Capacity: 100, Seed: 3})
-
-			count2 := uint64(4)
-			for id := uint64(0); id < count2; id++ {
-
+			for id := range uint64(4) {
 				p.Insert(id, 3)
-
 			}
 
 			victims := p.Evict(1 << 20)
@@ -349,25 +334,16 @@ func TestEvictReportsWhatItCannotFree(t *testing.T) {
 // identifier next.
 func TestRemovedEntriesAreNeverVictims(t *testing.T) {
 	for _, f := range factories() {
-		f := f
 		t.Run(f.name, func(t *testing.T) {
 			p := f.make(evict.Config{Capacity: 100, Seed: 11})
-
-			count3 := uint64(20)
-			for id := uint64(0); id < count3; id++ {
-
+			for id := range uint64(20) {
 				p.Insert(id, 5)
 				p.Access(id)
-
 			}
-
-			count4 := uint64(20)
-			for id := uint64(0); id < count4; id++ {
-
+			for id := range uint64(20) {
 				if id%2 == 0 {
 					p.Remove(id)
 				}
-
 			}
 
 			for _, id := range p.Evict(1 << 20) {

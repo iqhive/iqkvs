@@ -21,13 +21,9 @@ func TestFIFOQueueDoesNotGrowWhenEntriesAreRemoved(t *testing.T) {
 	const inserts = 1 << 14
 
 	f := NewFIFO(Config{Capacity: 1 << 30})
-
-	count := uint64(inserts)
-	for id := uint64(0); id < count; id++ {
-
+	for id := range uint64(inserts) {
 		f.Insert(id, 1)
 		f.Remove(id)
-
 	}
 
 	if f.Len() != 0 || f.Cost() != 0 {
@@ -51,13 +47,9 @@ func TestS3FIFOQueuesDoNotGrowWhenEntriesAreRemoved(t *testing.T) {
 	const inserts = 1 << 14
 
 	s := NewS3FIFO(Config{Capacity: 1 << 30})
-
-	count2 := uint64(inserts)
-	for id := uint64(0); id < count2; id++ {
-
+	for id := range uint64(inserts) {
 		s.Insert(id, 1)
 		s.Remove(id)
-
 	}
 
 	if s.Len() != 0 || s.Cost() != 0 {
@@ -132,16 +124,12 @@ func TestQueuesDoNotGrowWhenTheSameKeysAreRewritten(t *testing.T) {
 
 	f := NewFIFO(Config{Capacity: 1 << 30})
 	s := NewS3FIFO(Config{Capacity: 1 << 30})
-
-	count3 := uint64(rewrites)
-	for i := uint64(0); i < count3; i++ {
-
+	for i := range uint64(rewrites) {
 		id := i%keys + 1
 		f.Remove(id)
 		f.Insert(id, 1)
 		s.Remove(id)
 		s.Insert(id, 1)
-
 	}
 
 	if f.Len() != keys || s.Len() != keys {
@@ -207,18 +195,13 @@ func TestRebuildKeepsEveryLiveEntry(t *testing.T) {
 
 	f := NewFIFO(Config{Capacity: 1 << 30})
 	s := NewS3FIFO(Config{Capacity: 1 << 30})
-
-	count4 := uint64(rewrites)
-	for i := uint64(0); i < count4; i++ {
-
+	for i := range uint64(rewrites) {
 		id := i%keys + 1
 		f.Remove(id)
 		f.Insert(id, 1)
 		s.Remove(id)
 		s.Insert(id, 1)
-
 	}
-
 	// Churning keys that are not the ones under test forces further rebuilds
 	// while the sixty-four sit still. Without this the test could not tell a
 	// rebuild that drops a live entry from one that keeps it, because the next

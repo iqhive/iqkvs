@@ -323,3 +323,120 @@ func TestAWriteOverAnExpiredEntryNeitherRefusesNorReclaims(t *testing.T) {
 		})
 	}
 }
+
+// What a bounded store pays to write over its own entry.
+//
+// The expired arm is the path the widened seam removes rather than adds. The
+// slot is already occupied, so the write needs no room; while the admission
+// callback could only see that the entry was invisible, it refused, the store
+// reclaimed the shard the write was aimed at and tried the write again, and
+// every write of this shape paid for all three. Now the callback is told the
+// slot is occupied and the write goes straight through.
+//
+// Each arm asserts the state it is named for, before the timed loop and after
+// it. The expired arm requires a slot per key and none of them visible on the
+// way in, and requires nothing visible and no growth on the way out; the live
+// arm requires every one of them visible at both ends. An arm that drifted into
+// the other state would be measuring the other branch and stops rather than
+// reporting a number for the path it is named after.
+//
+// Each arm also reports how many entries the store reclaimed per write. That is
+// the discriminator between the two routes as well as a rate: a write that
+// reuses the slot it is aimed at reclaims nothing, and a write that is refused
+// and then withdraws the refusal reclaims whatever the pass gave back. It is
+// reported rather than asserted because it is the number under examination, and
+// a benchmark that required it to be zero could not be run against the route
+// this replaced.
+//
+// The clock is exact rather than coarse so that an expiry of one nanosecond has
+// really passed by the next iteration; a coarse clock rounds it up to the tick
+// and the expired arm quietly becomes the live one.
+//
+// Compare reclamation policies using retained measurements from the same workload.
+func BenchmarkAWriteUnderABoundOverItsOwnEntry(b *testing.B) {
+	const bound = 4096
+	ctx := context.Background()
+
+	for _, fe := range []struct {
+		name string
+		open func(memory.Config) expiringStore
+	}{
+		{"read-mostly", func(c memory.Config) expiringStore { return memory.NewReadMostly(c) }},
+		{"balanced", func(c memory.Config) expiringStore { return memory.NewBalanced(c) }},
+	} {
+		b.Run(fe.name, func(b *testing.B) {
+			for _, arm := range []struct {
+				name string
+				ttl  time.Duration
+				// visible is how many of the store's own entries an operation
+				// can see once the seeding is done, which is what tells the two
+				// arms apart.
+				visible int64
+			}{
+				{"expired", time.Nanosecond, 0},
+				{"live", time.Hour, bound},
+			} {
+				b.Run(arm.name, func(b *testing.B) {
+					s := fe.open(memory.Config{
+						MaxEntries: bound,
+						Expiration: memory.ExpirationConfig{
+							ClockResolution: -1,
+							// An interval no run reaches, so a background pass
+							// is never what these writes are queueing behind.
+							SweepInterval: time.Hour,
+						},
+					})
+					defer func() { _ = s.Close() }()
+
+					for i := range bound {
+						if err := s.SetTTL(ctx, key(i), []byte("v"), arm.ttl); err != nil {
+							b.Fatal(err)
+						}
+					}
+					requireArmState(b, ctx, s, bound, arm.visible, "before the timed loop")
+					before := s.Stats().Expired
+
+					iterations := 0
+					b.ReportAllocs()
+					b.ResetTimer()
+					for i := 0; i < b.N; i++ {
+						if err := s.SetTTL(ctx, key(i%bound), []byte("v"), arm.ttl); err != nil {
+							b.Fatal(err)
+						}
+						iterations++
+					}
+					b.StopTimer()
+
+					requireArmState(b, ctx, s, bound, arm.visible, "after the timed loop")
+					if iterations > 0 {
+						b.ReportMetric(float64(s.Stats().Expired-before)/float64(iterations),
+							"reclaims/op")
+					}
+				})
+			}
+		})
+	}
+}
+
+// requireArmState holds one arm of [BenchmarkAWriteUnderABoundOverItsOwnEntry]
+// to the state its name claims, so that an arm which drifted into the other
+// branch stops rather than reporting a number for a path it did not take.
+//
+// The store may hold fewer slots than the bound while a route that refuses and
+// then reclaims is in use, because such a pass gives back entries the write was
+// not aimed at. It may never hold more, and what an operation can see may never
+// be anything but the arm's own figure: that is what separates writing over an
+// entry nobody can see from writing over a live one.
+func requireArmState(b *testing.B, ctx context.Context, s expiringStore, bound, visible int64, when string) {
+	b.Helper()
+	if n := s.Stats().Entries; n > bound {
+		b.Fatalf("%s the store is holding %d slots against a bound of %d", when, n, bound)
+	}
+	n, err := s.Len(ctx)
+	if err != nil {
+		b.Fatal(err)
+	}
+	if n != visible {
+		b.Fatalf("%s Len is %d, want %d: this arm is in the other branch's state", when, n, visible)
+	}
+}

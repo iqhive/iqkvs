@@ -24,41 +24,26 @@ func TestHeapCompactsAwayTombstones(t *testing.T) {
 	t.Parallel()
 
 	h := expire.NewHeap()
-
-	count := 200
-	for i := 0; i < count; i++ {
-
+	for i := range 200 {
 		h.Record("k"+strconv.Itoa(i), baseNanos+int64(i+1)*msNanos)
-
 	}
-
 	if got := h.Tombstones(); got != 0 {
 		t.Errorf("a heap of live entries reports %d tombstones", got)
 	}
 
-	count2 := 200
-	for i := 0; i < count2; i++ {
-
+	for i := range 200 {
 		h.Forget("k" + strconv.Itoa(i))
-
 	}
-
 	if got := h.Tombstones(); got > heapCompactFloorForTest {
 		t.Errorf("forgetting every key left %d tombstones; the compaction rule did not fire", got)
 	}
 
-	count3 :=
-
-		// Rewriting one key is the other way to make tombstones, and the way a real
-		// workload makes them by the million: every Set with a TTL supersedes the
-		// entry the last one pushed.
-		500
-	for i := 0; i < count3; i++ {
-
+	// Rewriting one key is the other way to make tombstones, and the way a real
+	// workload makes them by the million: every Set with a TTL supersedes the
+	// entry the last one pushed.
+	for i := range 500 {
 		h.Record("hot", baseNanos+int64(i+1)*msNanos)
-
 	}
-
 	if got := h.Tombstones(); got > heapCompactFloorForTest {
 		t.Errorf("five hundred rewrites of one key left %d tombstones", got)
 	}

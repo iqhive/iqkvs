@@ -1,7 +1,7 @@
 package evict_test
 
 import (
-	"math/rand"
+	"math/rand/v2"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -15,18 +15,11 @@ import (
 // worth less than it is.
 func TestFIFOIgnoresReads(t *testing.T) {
 	p := evict.NewFIFO(evict.Config{Capacity: 10})
-
-	count := uint64(5)
-	for id := uint64(0); id < count; id++ {
-
+	for id := range uint64(5) {
 		p.Insert(id, 1)
-
 	}
-
-	for remaining := 100; remaining > 0; remaining-- {
-
+	for range 100 {
 		p.Access(0)
-
 	}
 
 	victims := p.Evict(1)
@@ -41,14 +34,9 @@ func TestFIFOIgnoresReads(t *testing.T) {
 // unexpectedly good.
 func TestLRUEvictsTheLeastRecentlyRead(t *testing.T) {
 	p := evict.NewLRU(evict.Config{Capacity: 10})
-
-	count2 := uint64(5)
-	for id := uint64(0); id < count2; id++ {
-
+	for id := range uint64(5) {
 		p.Insert(id, 1)
-
 	}
-
 	p.Access(0)
 
 	victims := p.Evict(1)
@@ -68,14 +56,9 @@ func TestLRUEvictsTheLeastRecentlyRead(t *testing.T) {
 // extra metadata.
 func TestCLOCKSparesAReferencedEntry(t *testing.T) {
 	p := evict.NewCLOCK(evict.Config{Capacity: 10})
-
-	count3 := uint64(4)
-	for id := uint64(0); id < count3; id++ {
-
+	for id := range uint64(4) {
 		p.Insert(id, 1)
-
 	}
-
 	p.Access(0)
 
 	victims := p.Evict(1)
@@ -101,24 +84,15 @@ func TestApproxLRUPrefersEntriesNobodyReads(t *testing.T) {
 	)
 
 	p := evict.NewApproxLRU(evict.Config{Capacity: entries, Seed: 42})
-
-	count4 := uint64(entries)
-	for id := uint64(0);
-
+	for id := range uint64(entries) {
+		p.Insert(id, 1)
+	}
 	// The most recently inserted entries are also the most recently read, which
 	// is the case sampling should find easiest.
-	id < count4; id++ {
-
-		p.Insert(id, 1)
-
-	}
-
-	for remaining2 := 3; remaining2 > 0; remaining2-- {
-
+	for range 3 {
 		for id := uint64(entries - hot); id < entries; id++ {
 			p.Access(id)
 		}
-
 	}
 
 	victims := p.Evict(20)
@@ -148,23 +122,13 @@ func TestSampledLFUKeepsWhatIsReadOften(t *testing.T) {
 	)
 
 	p := evict.NewSampledLFU(evict.Config{Capacity: entries, Seed: 42})
-
-	count5 := uint64(entries)
-	for id := uint64(0); id < count5; id++ {
-
+	for id := range uint64(entries) {
 		p.Insert(id, 1)
-
 	}
-
-	for remaining3 := 8; remaining3 > 0; remaining3-- {
-
-		count6 := uint64(hot)
-		for id := uint64(0); id < count6; id++ {
-
+	for range 8 {
+		for id := range uint64(hot) {
 			p.Access(id)
-
 		}
-
 	}
 
 	for _, id := range p.Evict(20) {
@@ -178,13 +142,9 @@ func TestSampledLFUKeepsWhatIsReadOften(t *testing.T) {
 // held has been judged, and reports what was discarded.
 func drainSmallQueue(p *evict.S3FIFO) []uint64 {
 	victims := make([]uint64, 0, 10)
-
-	for remaining4 := 10; remaining4 > 0; remaining4-- {
-
+	for range 10 {
 		victims = append(victims, p.Evict(5)...)
-
 	}
-
 	return victims
 }
 
@@ -194,14 +154,9 @@ func drainSmallQueue(p *evict.S3FIFO) []uint64 {
 // reach the counters, every entry looks unread and the policy degenerates.
 func TestS3FIFOPromotesEntriesReadTwice(t *testing.T) {
 	p := evict.NewS3FIFO(evict.Config{Capacity: 100})
-
-	count7 := uint64(20)
-	for id := uint64(0); id < count7; id++ {
-
+	for id := range uint64(20) {
 		p.Insert(id, 5)
-
 	}
-
 	p.Access(3)
 	p.Access(3)
 
@@ -222,14 +177,9 @@ func TestS3FIFOPromotesEntriesReadTwice(t *testing.T) {
 // entry survived can see it.
 func TestS3FIFOKeepsEntriesReadOnceOutOfTheMainQueue(t *testing.T) {
 	p := evict.NewS3FIFO(evict.Config{Capacity: 100})
-
-	count8 := uint64(20)
-	for id := uint64(0); id < count8; id++ {
-
+	for id := range uint64(20) {
 		p.Insert(id, 5)
-
 	}
-
 	p.Access(3)
 
 	if victims := drainSmallQueue(p); !slices.Contains(victims, 3) {
@@ -242,12 +192,8 @@ func TestS3FIFOKeepsEntriesReadOnceOutOfTheMainQueue(t *testing.T) {
 // request at a distance the small queue is too short to observe.
 func TestS3FIFOAdmitsAReturningKeyToTheMainQueue(t *testing.T) {
 	p := evict.NewS3FIFO(evict.Config{Capacity: 100})
-
-	count9 := uint64(20)
-	for id := uint64(0); id < count9; id++ {
-
+	for id := range uint64(20) {
 		p.Insert(id, 5)
-
 	}
 
 	first := p.Evict(5)
@@ -262,13 +208,9 @@ func TestS3FIFOAdmitsAReturningKeyToTheMainQueue(t *testing.T) {
 	p.Insert(returning, 5)
 
 	victims := make([]uint64, 0, 10)
-
-	for remaining5 := 10; remaining5 > 0; remaining5-- {
-
+	for range 10 {
 		victims = append(victims, p.Evict(5)...)
-
 	}
-
 	if slices.Contains(victims, returning) {
 		t.Fatalf("evicted %v: %d returned from the ghost queue and belongs in the main queue",
 			victims, returning)
@@ -280,14 +222,9 @@ func TestS3FIFOAdmitsAReturningKeyToTheMainQueue(t *testing.T) {
 // store would then evict live entries to make room for memories.
 func TestS3FIFOGhostsAreNotEntries(t *testing.T) {
 	p := evict.NewS3FIFO(evict.Config{Capacity: 100})
-
-	count10 := uint64(20)
-	for id := uint64(0); id < count10; id++ {
-
+	for id := range uint64(20) {
 		p.Insert(id, 5)
-
 	}
-
 	if got := len(p.Evict(50)); got == 0 {
 		t.Fatal("evicted nothing from a full policy")
 	}
@@ -300,15 +237,10 @@ func TestS3FIFOGhostsAreNotEntries(t *testing.T) {
 // entry, so it must never lose one, whatever it is asked.
 func TestRejectNeverEvicts(t *testing.T) {
 	p := evict.NewReject(evict.Config{Capacity: 10})
-
-	count11 := uint64(10)
-	for id := uint64(0); id < count11; id++ {
-
+	for id := range uint64(10) {
 		p.Insert(id, 1)
 		p.Access(id)
-
 	}
-
 	if victims := p.Evict(1 << 20); victims != nil {
 		t.Fatalf("evicted %v", victims)
 	}
@@ -331,21 +263,15 @@ func TestRejectNeverEvicts(t *testing.T) {
 // asked who was evicted.
 func TestOverwriteUpdatesCostAndKeepsPosition(t *testing.T) {
 	for _, f := range factories() {
-		f := f
 		if f.name == "reject" {
 			// The policy that never evicts has no ordering to disturb.
 			continue
 		}
 		t.Run(f.name, func(t *testing.T) {
 			p := f.make(evict.Config{Capacity: 100, Seed: 3})
-
-			count12 := uint64(3)
-			for id := uint64(0); id < count12; id++ {
-
+			for id := range uint64(3) {
 				p.Insert(id, 1)
-
 			}
-
 			p.Insert(0, 2)
 
 			if p.Len() != 3 || p.Cost() != 4 {
@@ -372,29 +298,18 @@ func TestFIFOKeepsInsertionOrderAcrossARebuild(t *testing.T) {
 	const entries = 300
 
 	p := evict.NewFIFO(evict.Config{Capacity: 1 << 20})
-
-	count13 := uint64(entries)
-	for id := uint64(0);
-
+	for id := range uint64(entries) {
+		p.Insert(id, 1)
+	}
 	// Removing two entries in three leaves the queue holding far more
 	// identifiers than the policy tracks, which is what makes it rebuild.
-	id < count13; id++ {
-
-		p.Insert(id, 1)
-
-	}
-
 	want := make([]uint64, 0, entries/3)
-
-	count14 := uint64(entries)
-	for id := uint64(0); id < count14; id++ {
-
+	for id := range uint64(entries) {
 		if id%3 == 0 {
 			want = append(want, id)
 			continue
 		}
 		p.Remove(id)
-
 	}
 
 	if got := p.Evict(1 << 20); !slices.Equal(got, want) {
@@ -409,7 +324,6 @@ func TestFIFOKeepsInsertionOrderAcrossARebuild(t *testing.T) {
 // nothing in the type system says it is.
 func TestAccessIsSafeAlongsideWrites(t *testing.T) {
 	for _, f := range factories() {
-		f := f
 		t.Run(f.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -423,36 +337,28 @@ func TestAccessIsSafeAlongsideWrites(t *testing.T) {
 				wg   sync.WaitGroup
 				stop atomic.Bool
 			)
-
-			count15 := uint64(readers)
-			for r := uint64(0); r < count15; r++ {
-				r := r
+			for r := range uint64(readers) {
 				wg.Add(1)
 				go func() {
 					defer wg.Done()
-					rng := rand.New(rand.NewSource(int64(r + 1)))
+					rng := rand.New(rand.NewPCG(r+1, 7))
 					for !stop.Load() {
-						p.Access(uint64(rng.Intn(64)))
+						p.Access(uint64(rng.IntN(64)))
 					}
 				}()
-
 			}
 
-			rng := rand.New(rand.NewSource(int64(99)))
-
-			for remaining6 := steps; remaining6 > 0; remaining6-- {
-
-				id := uint64(rng.Intn(64))
-				p.Insert(id, int64(rng.Intn(4))+1)
+			rng := rand.New(rand.NewPCG(99, 100))
+			for range steps {
+				id := uint64(rng.IntN(64))
+				p.Insert(id, int64(rng.IntN(4))+1)
 				if p.Cost() > 200 {
 					p.Evict(p.Cost() - 200)
 				}
-				if rng.Intn(8) == 0 {
-					p.Remove(uint64(rng.Intn(64)))
+				if rng.IntN(8) == 0 {
+					p.Remove(uint64(rng.IntN(64)))
 				}
-
 			}
-
 			stop.Store(true)
 			wg.Wait()
 

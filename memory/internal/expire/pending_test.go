@@ -1,7 +1,7 @@
 package expire
 
 import (
-	"math/rand"
+	"math/rand/v2"
 	"strconv"
 	"testing"
 	"time"
@@ -55,48 +55,38 @@ func TestWheelPendingListIsOrdered(t *testing.T) {
 	// key that is already waiting, forgetting one twice and draining one that
 	// was rewritten a moment ago all happen by accident rather than by
 	// contrivance.
-	rng := rand.New(rand.NewSource(int64(0x5eed)))
+	rng := rand.New(rand.NewPCG(0x5eed, 0x1dea))
 	w := NewWheel(WheelConfig{Resolution: time.Millisecond})
 	now := baseNanosInternal
 
-	count := 20000
-	for i := 0; i <
-
-		// Sub-tick deadlines keep entries pending while keys are replaced and forgotten.
-		count; i++ {
-
-		switch rng.Intn(10) {
+	for i := range 20000 {
+		switch rng.IntN(10) {
 		case 0, 1, 2, 3, 4:
-
-			key := "k" + strconv.Itoa(rng.Intn(64))
-			w.Record(key, now+int64(rng.Intn(2_000_000))+1)
+			// Sub-tick deadlines keep entries pending while keys are replaced and forgotten.
+			key := "k" + strconv.Itoa(rng.IntN(64))
+			w.Record(key, now+int64(rng.IntN(2_000_000))+1)
 		case 5:
-			w.Record("k"+strconv.Itoa(rng.Intn(64)), now+int64(rng.Intn(90))*int64(time.Millisecond)+1)
+			w.Record("k"+strconv.Itoa(rng.IntN(64)), now+int64(rng.IntN(90))*int64(time.Millisecond)+1)
 		case 6:
-			w.Forget("k" + strconv.Itoa(rng.Intn(64)))
+			w.Forget("k" + strconv.Itoa(rng.IntN(64)))
 		case 7:
-			now += int64(rng.Intn(300_000))
+			now += int64(rng.IntN(300_000))
 		case 8:
-			now += int64(rng.Intn(40)) * int64(time.Millisecond)
+			now += int64(rng.IntN(40)) * int64(time.Millisecond)
 		case 9:
-			w.Step(now, rng.Intn(4), func(string) bool { return true })
+			w.Step(now, rng.IntN(4), func(string) bool { return true })
 		}
 		checkWheel(t, w, "operation "+strconv.Itoa(i))
-
 	}
 
 	// Drain the rest, so the emptying path is covered too.
 	now += int64(time.Hour)
-
-	for remaining := 200; remaining > 0; remaining-- {
-
+	for range 200 {
 		if _, next := w.Step(now, 8, func(string) bool { return true }); next == 0 {
 			break
 		}
 		checkWheel(t, w, "draining")
-
 	}
-
 	checkWheel(t, w, "drained")
 	if len(w.index) != 0 {
 		t.Fatalf("the wheel still holds %d keys an hour after the last deadline", len(w.index))
@@ -111,31 +101,20 @@ const baseNanosInternal = int64(1_700_000_000) * int64(time.Second)
 // whether Step has work to do. Vary the backlog to expose a linear scan.
 func BenchmarkWheelStepAgainstASubTickBacklog(b *testing.B) {
 	for _, backlog := range []int{16, 1024, 65536} {
-		backlog := backlog
 		b.Run(strconv.Itoa(backlog), func(b *testing.B) {
 			w := NewWheel(WheelConfig{Resolution: time.Millisecond})
 			now := baseNanosInternal
 			w.Step(now, 0, func(string) bool { return false })
-
-			count2 := backlog
-			for i := 0;
-			// Inside the current tick and so in the pending list, but not
-			// yet due at the clock reading every step below is given.
-			i < count2; i++ {
-
+			for i := range backlog {
+				// Inside the current tick and so in the pending list, but not
+				// yet due at the clock reading every step below is given.
 				w.Record("k"+strconv.Itoa(i), now+int64(i)+1000)
-
 			}
-
 			b.ReportAllocs()
 			b.ResetTimer()
-
-			for remaining2 := b.N; remaining2 > 0; remaining2-- {
-
+			for range b.N {
 				w.Step(now, 8, func(string) bool { return false })
-
 			}
-
 		})
 	}
 }
@@ -148,36 +127,23 @@ func stepCost(tb testing.TB, backlog int) time.Duration {
 	w := NewWheel(WheelConfig{Resolution: time.Millisecond})
 	now := baseNanosInternal
 	w.Step(now, 0, func(string) bool { return false })
-
-	count3 := backlog
-	for i := 0;
-	// Inside the current tick, so filed in the pending list, but not yet
-	// due at the clock reading every step below is given.
-	i < count3; i++ {
-
+	for i := range backlog {
+		// Inside the current tick, so filed in the pending list, but not yet
+		// due at the clock reading every step below is given.
 		w.Record("k"+strconv.Itoa(i), now+int64(i)+1_000)
-
 	}
 
 	best := time.Duration(1) << 62
-
-	for remaining3 := 200; remaining3 > 0; remaining3-- {
-
+	for range 200 {
 		start := time.Now()
-
-		for remaining4 := 50; remaining4 > 0; remaining4-- {
-
+		for range 50 {
 			w.Step(now, 8, func(key string) bool {
 				tb.Fatalf("the wheel offered %q, which is not due", key)
 				return false
 			})
-
 		}
-
 		best = min(best, time.Since(start)/50)
-
 	}
-
 	return best
 }
 

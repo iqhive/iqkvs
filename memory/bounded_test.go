@@ -1,12 +1,15 @@
 package memory_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,6 +18,7 @@ import (
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
 	"github.com/iqhive/iqkvs/memory/internal/bounded"
+	"github.com/iqhive/iqkvs/memory/internal/testhook"
 )
 
 // A cache store is whichever of the two bounded front ends a test is exercising.
@@ -447,14 +451,14 @@ func TestACacheKeepsItsBoundUnderConcurrentWriters(t *testing.T) {
 			go func() {
 				defer close(watching)
 
-				advance, finish := sequtil.
+				advance2, finish := sequtil.
 
 					// Draining is the point: a subscriber that never reads
 					// would only exercise the ring overflowing.
 					Pull2(seq)
 				defer finish()
 				for {
-					_, _, available := advance()
+					_, _, available := advance2()
 					if !available {
 						break
 					}
@@ -508,10 +512,10 @@ func drain(ctx context.Context, t *testing.T, seq iqkvs.PairVisitor[iqkvs.Event,
 
 	events := make([]iqkvs.Event, 0, want)
 
-	advance2, finish2 := sequtil.Pull2(seq)
+	advance3, finish2 := sequtil.Pull2(seq)
 	defer finish2()
 	for {
-		e, err, available2 := advance2()
+		e, err, available2 := advance3()
 		if !available2 {
 			break
 		}
@@ -535,6 +539,102 @@ func drain(ctx context.Context, t *testing.T, seq iqkvs.PairVisitor[iqkvs.Event,
 	}
 	t.Fatalf("the subscription ended after %d of %d events", len(events), want)
 	return nil
+}
+
+// --- the batch that could never fit -----------------------------------------
+
+// A bounded table makes room for an atomic batch by evicting until the batch's
+// new entries fit, and finds out that they never will by running out of entries
+// to evict. What that leaves behind is the failure this protects against: an
+// operation that reports it wrote nothing, having emptied the shard it was
+// aimed at. An atomic batch promises that a failure leaves no trace, and an
+// eviction is the one thing it cannot put back, because the policy has already
+// forgotten the entry.
+//
+// One shard, so the arithmetic is exact: the shard's capacity is the whole
+// bound, and a batch of one key more than that can never fit however much is
+// discarded for it.
+func TestAnAtomicBatchTooLargeForTheStoreIsRefusedBeforeItEvicts(t *testing.T) {
+	t.Parallel()
+
+	const bound = 8
+
+	for _, c := range caches(oneShard(bound)) {
+		t.Run(c.name, func(t *testing.T) {
+			ctx := context.Background()
+			for i := range bound {
+				if err := c.store.SetString(ctx, key(i), "v"); err != nil {
+					t.Fatalf("filling the store: %v", err)
+				}
+			}
+
+			items := make([]iqkvs.SetItem, bound+1)
+			for i := range items {
+				items[i] = iqkvs.SetItem{Key: key(100 + i), Value: []byte("b")}
+			}
+			err := c.store.AtomicSetMany(ctx, items)
+			if err == nil {
+				t.Fatal("a batch of more keys than the store can hold was accepted")
+			}
+			if !errors.Is(err, iqkvs.ErrCapacity) {
+				t.Errorf("the refusal is %v, which does not unwrap to ErrCapacity", err)
+			}
+
+			// The whole of the point: what the store still holds.
+			if got := c.store.Stats().Evicted; got != 0 {
+				t.Errorf("the refused batch evicted %d entries; a batch that wrote nothing "+
+					"must have discarded nothing", got)
+			}
+			n, err := c.store.Len(ctx)
+			if err != nil {
+				t.Fatalf("Len: %v", err)
+			}
+			if n != bound {
+				t.Errorf("the store holds %d entries after a refused batch, want the %d it held before",
+					n, bound)
+			}
+			for i := range bound {
+				if _, ok, err := c.store.GetString(ctx, key(i)); err != nil || !ok {
+					t.Errorf("%s went missing during a batch that reported it wrote nothing", key(i))
+				}
+			}
+		})
+	}
+}
+
+// The same batch is not refused when it is not atomic, because a batch that
+// promises nothing about all-or-nothing has not broken a promise by evicting
+// its way through. Without this the guard above would be free to refuse every
+// large batch and still look correct.
+func TestABatchLargerThanTheStoreStillEvictsItsWayThroughWhenItIsNotAtomic(t *testing.T) {
+	t.Parallel()
+
+	const bound = 8
+
+	for _, c := range caches(oneShard(bound)) {
+		t.Run(c.name, func(t *testing.T) {
+			ctx := context.Background()
+
+			items := make([]iqkvs.SetItem, bound+1)
+			for i := range items {
+				items[i] = iqkvs.SetItem{Key: key(i), Value: []byte("v")}
+			}
+			if err := c.store.SetMany(ctx, items); err != nil {
+				t.Fatalf("a batch that is allowed to evict was refused: %v", err)
+			}
+
+			n, err := c.store.Len(ctx)
+			if err != nil {
+				t.Fatalf("Len: %v", err)
+			}
+			if n != bound {
+				t.Errorf("the store holds %d entries, want the bound of %d", n, bound)
+			}
+			if got := c.store.Stats().Evicted; got != 1 {
+				t.Errorf("writing one key past the bound evicted %d entries, want 1", got)
+			}
+		})
+	}
 }
 
 // twoShardHasher sends a key to a shard its first byte chooses, so that a test
@@ -673,6 +773,180 @@ func TestAnAtomicBatchIsMeasuredAgainstTheShardItLandsIn(t *testing.T) {
 	}
 }
 
+// --- the other way to ask for eviction --------------------------------------
+
+// Naming a policy in Config.Eviction alongside MaxEntries selects the evicting
+// table on any constructor, which is what both fields' documentation describes.
+// It used to reach that table by a second route that wired none of what bounded
+// mode adds: no eviction callback, so no events, no entry accounting, and a
+// descriptor reporting no bound at all, while the store underneath quietly
+// discarded keys. A documented configuration doing something different from the
+// constructor named for it is worse than either behaviour, so this asserts the
+// two are the same store.
+//
+// The comparison is against the cache constructor rather than against constants,
+// because what is being protected is that there is one wiring and not two.
+func TestEvictionAskedForByConfigurationIsWiredLikeTheCacheConstructor(t *testing.T) {
+	t.Parallel()
+
+	const bound, writes = 8, 20
+
+	cfg := memory.Config{Shards: 1, MaxEntries: bound, Eviction: "lru"}
+
+	for _, s := range []struct {
+		name  string
+		store cacheStore
+	}{
+		{"NewBalanced with a policy", memory.NewBalanced(cfg)},
+		{"NewBalancedCache", memory.NewBalancedCache(cfg)},
+	} {
+		t.Run(s.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+
+			d := s.store.Descriptor()
+			if d.Limits.MaxEntries != bound {
+				t.Errorf("the published entry limit is %d, want %d: a bound that is kept but not "+
+					"published is one a caller cannot plan against", d.Limits.MaxEntries, bound)
+			}
+			if d.Retention != iqkvs.MayEvict {
+				t.Errorf("retention is %v, want %v: this store discards entries on its own",
+					d.Retention, iqkvs.MayEvict)
+			}
+			if d.Profile != iqkvs.ProfileCache {
+				t.Errorf("profile is %v, want %v", d.Profile, iqkvs.ProfileCache)
+			}
+
+			seq := s.store.Watch(ctx, iqkvs.WatchOptions{PrevValue: true, Buffer: 4 * writes})
+			for i := range writes {
+				if err := s.store.SetString(ctx, key(i), "v"); err != nil {
+					t.Fatalf("write %d: %v", i+1, err)
+				}
+			}
+
+			// One put per write and one eviction per write past the bound. A
+			// store with no callback publishes the puts and nothing else, so
+			// this waits for events that never arrive rather than counting the
+			// wrong ones.
+			events := drain(ctx, t, seq, writes+(writes-bound))
+			evicted := 0
+			for _, e := range events {
+				if e.Type == iqkvs.EventEvict {
+					evicted++
+				}
+			}
+			if want := writes - bound; evicted != want {
+				t.Errorf("%d evictions reached the subscriber, want %d", evicted, want)
+			}
+			if got, want := s.store.Stats().Evicted, uint64(writes-bound); got != want {
+				t.Errorf("the store counted %d evictions, want %d", got, want)
+			}
+
+			n, err := s.store.Len(ctx)
+			if err != nil {
+				t.Fatalf("Len: %v", err)
+			}
+			if n != bound {
+				t.Errorf("the store holds %d entries, want its bound of %d", n, bound)
+			}
+		})
+	}
+}
+
+// --- the entry that had already expired -------------------------------------
+
+// steppedClock is a clock a test moves by hand, so that an entry can be made to
+// expire at an exact moment without waiting for one.
+type steppedClock struct{ nanos atomic.Int64 }
+
+// Now returns the current fake time.
+func (c *steppedClock) Now() time.Time { return time.Unix(0, c.nanos.Load()) }
+
+// advance moves the clock forward.
+func (c *steppedClock) advance(d time.Duration) { c.nanos.Add(int64(d)) }
+
+// An entry whose expiry has passed and which no sweep has reached is absent to
+// every operation and is still occupying a slot and a place in the policy. When
+// the policy picks that entry as its victim, the removal is real but the loss is
+// not: nothing a caller could still have read has gone.
+//
+// Reported as an eviction it misled twice. It handed the subscriber a value that
+// had already expired under an event type that means the bound displaced it,
+// and it raised the counter that says a bound is too small for its key set on
+// behalf of an entry the key set had already finished with. This asserts the
+// counters and the event together, because either alone would pass while the
+// other was still wrong.
+func TestAnExpiredEntryThePolicyDiscardsIsAnExpiryRatherThanAnEviction(t *testing.T) {
+	t.Parallel()
+
+	clk := &steppedClock{}
+	clk.nanos.Store(time.Now().UnixNano())
+
+	cfg := memory.Config{
+		Shards: 1, MaxEntries: 1, Clock: clk,
+		// Precise, so the expiry falls at the instant this test names, and a
+		// sweep interval no test run reaches, so the entry is still physically
+		// there when the policy comes to choose.
+		Expiration: memory.ExpirationConfig{ClockResolution: -1, SweepInterval: time.Hour},
+	}
+
+	for _, c := range caches(cfg) {
+		t.Run(c.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+
+			seq := c.store.Watch(ctx, iqkvs.WatchOptions{PrevValue: true, Buffer: 16})
+
+			if err := c.store.SetTTL(ctx, "doomed", []byte("v"), time.Minute); err != nil {
+				t.Fatalf("writing the entry that will expire: %v", err)
+			}
+			clk.advance(2 * time.Minute)
+
+			// The store is at its bound, so this write is what asks the policy
+			// for a victim, and the only candidate is the entry that has
+			// expired without being swept.
+			if err := c.store.SetString(ctx, "live", "v"); err != nil {
+				t.Fatalf("the write that makes room: %v", err)
+			}
+
+			events := drain(ctx, t, seq, 3)
+			var expired, evicted int
+			for _, e := range events {
+				switch e.Type {
+				case iqkvs.EventExpire:
+					expired++
+					if e.Key != "doomed" {
+						t.Errorf("%s was announced as expired; the expired entry was doomed", e.Key)
+					}
+				case iqkvs.EventEvict:
+					evicted++
+				case iqkvs.EventPut, iqkvs.EventDelete, iqkvs.EventLagged,
+					iqkvs.EventReset, iqkvs.EventResyncRequired:
+				}
+			}
+			if expired != 1 || evicted != 0 {
+				t.Errorf("the subscriber was told of %d expiries and %d evictions, want 1 and 0: "+
+					"an entry that had already expired was not displaced by the bound",
+					expired, evicted)
+			}
+
+			st := c.store.Stats()
+			if st.Evicted != 0 {
+				t.Errorf("the store counted %d evictions, want none: nothing a caller could still "+
+					"read was discarded", st.Evicted)
+			}
+			if st.Expired != 1 {
+				t.Errorf("the store counted %d expiries, want 1: the entry the policy discarded "+
+					"had expired, and something has to count it", st.Expired)
+			}
+
+			if _, ok, err := c.store.GetString(ctx, "doomed"); err != nil || ok {
+				t.Error("the expired entry is still readable after the policy discarded it")
+			}
+		})
+	}
+}
+
 // --- what a refusal tells the caller ----------------------------------------
 
 // Every error out of this package is an iqkvs.OpError naming the operation and
@@ -799,6 +1073,495 @@ func TestAnAtomicBatchIsChargedForKeysAndNotForWrites(t *testing.T) {
 	}
 }
 
+// The property: a subscriber that asked for the previous value is never handed
+// a removal without one.
+//
+// A cache's removals are the only thing some keys are ever announced by, so
+// what one carries is the whole of what a subscriber learns about the entry it
+// lost. [cache.publishRemoval] used to ask the hub two separate questions from
+// two separate loads, whether anybody was listening and then whether anybody
+// wanted the previous value, and to deliver to whoever was listening by the
+// time it published. A subscriber that asked for the previous value and joined
+// between the last question and the delivery was therefore delivered to on
+// terms settled before it existed, and was handed an eviction carrying nothing.
+// Every entry in this store holds a value when it is evicted, so an empty
+// previous value here is fabricated rather than genuinely empty, and a
+// subscriber rebuilding state records the key as having held nothing.
+//
+// The window is the width of building one event, so the load carries the weight
+// rather than the schedule: subscribers join a store that is evicting on every
+// write and read their first events, which are the ones a publisher decided
+// about before they joined. Reverted, with the two questions asked separately
+// again, this failed in every run tried, in the default build, with the hook
+// tag and under the race detector alike; how many fabricated empty values one
+// run turns up depends on the machine, so no count of them is written down. The
+// race detector sees nothing wrong here of its own accord, because there is no
+// data race in it: what is wrong is the order two correct reads happen in.
+// The forced counterpart of this test is
+// TestASubscriberJoiningWhileAnEvictionIsPublishedIsNeverHandedItEmpty, which
+// needs the hook tag; this one guards the property in the default build.
+//
+// The bound is sixty-four at the default shard count, so every shard holds one
+// entry and every write of a new key evicts, which is what makes the removals
+// dense enough to sample in a fraction of a second.
+func TestAJoiningSubscriberIsNeverHandedARemovalWithNoPreviousValue(t *testing.T) {
+	const (
+		writers = 8
+		joins   = 60
+		// Enough events per join to be sure the subscription was live and few
+		// enough that the join ends rather than reading a store being written
+		// to as fast as it can be. The events a publisher decided about before
+		// the join are the first ones it is handed, so a bounded read is where
+		// the defect lives and not a place it could hide from.
+		perJoin = 256
+	)
+
+	for _, c := range caches(memory.Config{MaxEntries: 64}) {
+		t.Run(c.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+
+			// One subscriber on the default options, which ask for neither
+			// value. It is what makes a publisher decide there is no previous
+			// value worth copying, and it is the ordinary subscription rather
+			// than an unusual one.
+			quietSeq := c.store.Watch(ctx, iqkvs.WatchOptions{})
+			quiet := make(chan struct{})
+			go func() {
+				defer close(quiet)
+
+				advance4, finish3 := sequtil.Pull2(quietSeq)
+				defer finish3()
+				for {
+					_, nextValue, available3 := advance4()
+					if !available3 {
+						break
+					}
+					err := nextValue
+					{
+						if err != nil {
+							return
+						}
+					}
+				}
+				finish3()
+
+			}()
+
+			stop := make(chan struct{})
+			var writing sync.WaitGroup
+			for w := range writers {
+				writing.Add(1)
+				go func() {
+					defer writing.
+						// A key space of its own, so that the writers evict each
+						// other's entries rather than overwriting one key, and a
+						// value on every write, so that an empty previous value in
+						// an event cannot have come from the entry.
+						Done()
+
+					for i := 0; ; i++ {
+						select {
+						case <-stop:
+							return
+						default:
+						}
+						for range 64 {
+							i++
+							key := "w" + strconv.Itoa(w) + "-" + strconv.Itoa(i)
+							if err := c.store.SetString(ctx, key, "value"); err != nil {
+								t.Error(err)
+								return
+							}
+						}
+					}
+				}()
+			}
+
+			var removals, empty int
+			for range joins {
+				joinCtx, joinCancel := context.WithCancel(ctx)
+				seq := c.store.Watch(joinCtx, iqkvs.WatchOptions{PrevValue: true})
+				var counted sync.WaitGroup
+				counted.Add(1)
+				go func() {
+					defer counted.Done()
+					seen := 0
+
+					advance5, finish4 := sequtil.Pull2(seq)
+					defer finish4()
+					for {
+						e, err, available4 := advance5()
+						if !available4 {
+							break
+						}
+
+						if err != nil {
+							return
+						}
+						switch e.Type {
+						case iqkvs.EventEvict, iqkvs.EventExpire:
+							removals++
+							if len(e.Prev) == 0 {
+								empty++
+							}
+						case iqkvs.EventPut, iqkvs.EventDelete, iqkvs.EventLagged,
+							iqkvs.EventReset, iqkvs.EventResyncRequired:
+						}
+						if seen++; seen == perJoin {
+							return
+						}
+
+					}
+					finish4()
+
+				}()
+				counted.Wait()
+				joinCancel()
+			}
+
+			close(stop)
+			writing.Wait()
+			cancel()
+			<-quiet
+
+			if empty > 0 {
+				t.Errorf("%d of %d removals delivered to subscribers that asked for the previous value carried "+
+					"none, and every entry held one when it went: a subscriber that joins is told what it "+
+					"asked for or is not told at all", empty, removals)
+			}
+			if removals == 0 {
+				t.Error("no removal reached any of the joining subscribers, so nothing here was tested")
+			}
+		})
+	}
+}
+
+// The same property under a forced schedule rather than under load, so that the
+// window is entered on purpose rather than waited for.
+//
+// The load above cannot place the join inside the window, only make it likely,
+// and the window is the width of building one event. This puts it there: the
+// publisher of an eviction is parked with its event built and not yet
+// delivered, a subscriber asking for the previous value joins while it waits,
+// and the publisher is let go. Either outcome is correct as far as the
+// subscription boundary goes, because a subscription describes the store from
+// the moment it exists, so the joiner may be handed that eviction or may be too
+// late for it. What it may never be handed is that eviction stripped of the
+// previous value it asked for.
+//
+// Reverted, with the subscriber set read once for the terms and again for the
+// delivery, this fails every run on the first eviction the joiner is handed.
+// The hook site does not move with the fix: it sits between deciding what the
+// event carries and delivering it, which is a point both versions have.
+//
+// One shard rather than the default, for the reason the counting tests here use
+// one: it makes the eviction exact. With the default shard count the bound is
+// divided across the shards and which write evicts depends on how the hash
+// spread the keys, so the write that must be parked in the eviction path might
+// not evict at all.
+func TestASubscriberJoiningWhileAnEvictionIsPublishedIsNeverHandedItEmpty(t *testing.T) {
+	if !testhook.Enabled {
+		t.Skip("needs -tags iqkvs_testhooks to park a publisher between building a removal and delivering it")
+	}
+
+	const bound = 2
+
+	for _, c := range caches(oneShard(bound)) {
+		t.Run(c.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+
+			for i := range bound {
+				if err := c.store.SetString(ctx, key(i), "v"+strconv.Itoa(i)); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			// The subscriber that makes the publisher decide there is no
+			// previous value worth copying: the default options ask for
+			// neither value.
+			quietSeq := c.store.Watch(ctx, iqkvs.WatchOptions{})
+			quiet := make(chan struct{})
+			go func() {
+				defer close(quiet)
+
+				advance6, finish5 := sequtil.Pull2(quietSeq)
+				defer finish5()
+				for {
+					_, nextValue2, available5 := advance6()
+					if !available5 {
+						break
+					}
+					err := nextValue2
+					{
+						if err != nil {
+							return
+						}
+					}
+				}
+				finish5()
+
+			}()
+
+			built := testhook.NewBarrier("watch.removalBuilt")
+			defer built.Close()
+			parked := setInBackground(t, c.store, key(bound), "v"+strconv.Itoa(bound))
+			built.Wait(1)
+
+			joinCtx, joinCancel := context.WithCancel(ctx)
+			seq := c.store.Watch(joinCtx, iqkvs.WatchOptions{PrevValue: true})
+
+			built.Release()
+			<-parked
+
+			// A second eviction, caused after the join is visible to everyone,
+			// so that a run in which the joiner was too late for the first one
+			// still shows it receiving a removal. Without it a subscription
+			// that received nothing at all would read as success.
+			if err := c.store.SetString(ctx, key(bound+1), "v"+strconv.Itoa(bound+1)); err != nil {
+				t.Fatal(err)
+			}
+
+			// Cancelled before the stream is read. Nothing is writing any
+			// more, so the subscriber yields what it holds and then returns on
+			// the cancelled context, which is what ends the loop.
+			joinCancel()
+
+			var removals, empty int
+
+			advance7, finish6 := sequtil.Pull2(seq)
+			defer finish6()
+			for {
+				e, err, available6 := advance7()
+				if !available6 {
+					break
+				}
+
+				if err != nil {
+					break
+				}
+				switch e.Type {
+				case iqkvs.EventEvict, iqkvs.EventExpire:
+					removals++
+					if len(e.Prev) == 0 {
+						empty++
+					}
+				case iqkvs.EventPut, iqkvs.EventDelete, iqkvs.EventLagged,
+					iqkvs.EventReset, iqkvs.EventResyncRequired:
+				}
+
+			}
+			finish6()
+
+			cancel()
+			<-quiet
+
+			if empty > 0 {
+				t.Errorf("%d of %d removals reached a subscriber that asked for the previous value carrying "+
+					"none: what a publisher copies has to be decided for the subscribers it is about to "+
+					"deliver to", empty, removals)
+			}
+			if removals == 0 {
+				t.Error("the joining subscriber received no removal at all, so nothing here was tested")
+			}
+		})
+	}
+}
+
+// setInBackground starts a write and returns a channel closed when it returns,
+// so that a test can park the publisher inside it and still know when it has
+// finished.
+func setInBackground(t *testing.T, s cacheStore, key, value string) <-chan struct{} {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if err := s.SetString(context.Background(), key, value); err != nil {
+			t.Errorf("writing %q: %v", key, err)
+		}
+	}()
+	return done
+}
+
+// The property: a removal is suspended while the store is being replaced
+// wholesale, exactly as every other per key event is.
+//
+// A load replaces the contents and announces that with one [iqkvs.EventReset],
+// and the per key events of the replacement itself are silenced while it
+// happens, because a subscriber following them would rebuild a state the store
+// never had. [cache.publishRemoval] was not silenced: it asked only whether
+// anybody was listening, so the evictions a concurrent writer caused during a
+// load were announced from inside the silence that exists to stop exactly that,
+// and they describe a store the reset immediately following them tells the
+// subscriber to forget. Moving the site onto the same snapshot the rest of the
+// publication path reads is what closes it, and this is the half of that change
+// which is a change in behaviour rather than a repair.
+//
+// The accounting is what makes this observable without a schedule. Every write
+// here evicts or does not, and both facts are counted by the store, so the
+// writer reads the eviction count and the delivered-event count either side of
+// each of its own writes and classifies what it did: an evicting write that
+// delivered nothing was silenced in both halves, one that delivered two events
+// published both halves, and one that delivered exactly one published half of
+// itself, which is the defect. A load publishes exactly one reset, and a reset
+// is one delivery that can land inside one measured write, so a run of n loads
+// can show at most n writes whose count is neither zero nor two for that reason
+// alone. That is the bound asserted below, and it is why the number of loads is
+// small while the number of writes is not.
+//
+// Reverted, with the removal published on a bare question about whether anybody
+// is listening again, this fails on both front ends in every run, under the race
+// detector as well as without it: removals are announced from inside every
+// load's silence, far past the bound of one per load that the counting allows,
+// and not one evicting write is silenced in either half, where the fixed tree
+// silences evicting writes in both halves and stays inside the bound.
+//
+// The bound of 1024 entries is what keeps the store at its bound between loads:
+// a load leaves it holding the image's sixty-four entries, and the writer
+// refills it during the gap so that the next load's silence has evicting writes
+// running in it.
+func TestARemovalIsSilencedWhileTheStoreIsBeingReplaced(t *testing.T) {
+	const (
+		bound = 1024
+		loads = 20
+		// Long enough for the writer to refill the store past its bound after
+		// the load before it, so that the writes inside the next silence are
+		// evicting writes.
+		gap = 20 * time.Millisecond
+	)
+
+	ctx := context.Background()
+
+	source := memory.NewReadMostly(memory.Config{})
+	for i := range 64 {
+		if err := source.SetString(ctx, "img"+strconv.Itoa(i), "v"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var image bytes.Buffer
+	if err := source.SaveImage(ctx, &image); err != nil {
+		t.Fatal(err)
+	}
+	if err := source.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, c := range caches(memory.Config{MaxEntries: bound}) {
+		t.Run(c.name, func(t *testing.T) {
+			for i := range bound {
+				if err := c.store.SetString(ctx, "fill"+strconv.Itoa(i), "value"); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			watchCtx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			// A ring nothing can overflow, because the accounting below reads
+			// the delivered count and an event dropped from a full ring is one
+			// this test would read as half a write published. The run checks
+			// afterwards that nothing was dropped rather than assuming it.
+			seq := c.store.Watch(watchCtx, iqkvs.WatchOptions{PrevValue: true, Buffer: 1 << 20})
+			var resets atomic.Int64
+			drained := make(chan struct{})
+			go func() {
+				defer close(drained)
+
+				advance8, finish7 := sequtil.Pull2(seq)
+				defer finish7()
+				for {
+					e, err, available7 := advance8()
+					if !available7 {
+						break
+					}
+
+					if err != nil {
+						return
+					}
+					if e.Type == iqkvs.EventReset {
+						resets.Add(1)
+					}
+
+				}
+				finish7()
+
+			}()
+
+			var silenced, published, split, noEviction int
+			stop := make(chan struct{})
+			var writing sync.WaitGroup
+			writing.Add(1)
+			go func() {
+				defer writing.
+					// One writer, because the counters it reads are the store's
+					// and a second writer would be putting its own events between
+					// this one's two readings.
+					Done()
+
+				for i := 0; ; i++ {
+					select {
+					case <-stop:
+						return
+					default:
+					}
+					before := c.store.Stats()
+					if err := c.store.SetString(ctx, "hot"+strconv.Itoa(i), "value"); err != nil {
+						t.Error(err)
+						return
+					}
+					after := c.store.Stats()
+					switch events := after.EventsDelivered - before.EventsDelivered; {
+					case after.Evicted == before.Evicted:
+						noEviction++
+					case events == 0:
+						silenced++
+					case events == 2:
+						published++
+					default:
+						split++
+					}
+				}
+			}()
+
+			for range loads {
+				time.Sleep(gap)
+				if err := c.store.LoadImage(ctx, bytes.NewReader(image.Bytes())); err != nil {
+					t.Fatalf("load: %v", err)
+				}
+			}
+
+			close(stop)
+			writing.Wait()
+			cancel()
+			<-drained
+
+			if split > loads {
+				t.Errorf("%d evicting writes published one half of themselves and silenced the other, which "+
+					"%d loads can account for at most %d of: a removal has to be suspended by the "+
+					"replacement like every other per key event (%d silenced, %d published, %d evicted "+
+					"nothing)", split, loads, loads, silenced, published, noEviction)
+			}
+			if silenced == 0 {
+				t.Errorf("no evicting write landed inside a load's silence in %d loads, so this run tested "+
+					"nothing (%d published, %d evicted nothing)", loads, published, noEviction)
+			}
+			if published == 0 {
+				t.Errorf("no evicting write outside a load was announced at all, so the counting this test "+
+					"rests on is not measuring what it thinks (%d silenced, %d evicted nothing)",
+					silenced, noEviction)
+			}
+			if got := resets.Load(); got == 0 {
+				t.Errorf("the subscriber was given no reset for %d loads, so the loads it is counting "+
+					"around did not reach it", loads)
+			}
+			if dropped := c.store.Stats().EventsDropped; dropped > 0 {
+				t.Errorf("%d events were dropped from a ring of a million, so a write counted here as half "+
+					"published may only have been half delivered and the accounting is not sound", dropped)
+			}
+		})
+	}
+}
+
 // --- the bound and the count it is kept against -----------------------------
 
 // expiringStore is the shape these tests need, which boundedStore has not got:
@@ -813,6 +1576,83 @@ type expiringStore interface {
 	Sweep()
 	Stats() iqkvs.Stats
 	Close() error
+}
+
+// refusing returns one store from each non-evicting constructor, built alike.
+//
+// Both, because four rounds of this checkpoint have turned up something that
+// was true of one front end and not the other, and these two share every line
+// of the accounting and differ only in the table underneath.
+func refusing(cfg memory.Config) []struct {
+	name  string
+	store expiringStore
+} {
+	return []struct {
+		name  string
+		store expiringStore
+	}{
+		{"read-mostly", memory.NewReadMostly(cfg)},
+		{"balanced", memory.NewBalanced(cfg)},
+	}
+}
+
+// The reproduction that says this is not a corner case.
+//
+// A bounded store whose keys are rewritten with a short expiry is an ordinary
+// cache-shaped workload, and on the default configuration it used to run out of
+// room and stay out of it. Two hundred distinct keys, rewritten every round,
+// against a bound of a thousand: the store never holds more than two hundred
+// entries and never will, and it was refused with the capacity error part way
+// through. What moved was the store's own count and not the store: writing over
+// an entry whose deadline had passed and which no sweep had reached took a
+// second place for a slot the write had reused, so the count climbed by the
+// whole key set every round while the table held the key set once. Which round
+// it crosses the bound on depends on how quickly the sweeper gets there, so no
+// round is named here; the rounds are sized so that it certainly does.
+//
+// Everything here is the default configuration but for the bound, which has to
+// be set for there to be a bound to cross: a real clock, the default sweep
+// interval, the default shard count, no strategy named. The rounds are the
+// point. One round of writes cannot show it, because the count only overtakes
+// the bound after enough rounds have each added the whole key set to it.
+func TestABoundedStoreKeepsTakingWritesWhileItsKeysExpireAndAreRewritten(t *testing.T) {
+	const (
+		bound  = 1000
+		keys   = 200
+		rounds = 20
+		ttl    = time.Millisecond
+	)
+	ctx := context.Background()
+
+	for _, tc := range refusing(memory.Config{MaxEntries: bound}) {
+		t.Run(tc.name, func(t *testing.T) {
+			defer closeStore(t, tc.store)
+
+			for round := 1; round <= rounds; round++ {
+				for i := range keys {
+					if err := tc.store.SetTTL(ctx, key(i), []byte("v"), ttl); err != nil {
+						n, _ := tc.store.Len(ctx)
+						t.Fatalf("round %d, key %d: %v; the store holds %d visible and %d physical "+
+							"entries against a bound of %d, so it refused on room nobody is using",
+							round, i, err, n, tc.store.Stats().Entries, bound)
+					}
+				}
+				// Long enough that the round's entries are certainly expired
+				// before the next round rewrites them, which is the state the
+				// defect needed and the state a caller with a short expiry is
+				// in continuously.
+				time.Sleep(2 * ttl)
+			}
+
+			if r := tc.store.Stats().Rejected; r != 0 {
+				t.Errorf("the store rejected %d writes; it never held more than %d entries against a "+
+					"bound of %d", r, keys, bound)
+			}
+			if n := tc.store.Stats().Entries; n > keys {
+				t.Errorf("the store is physically holding %d entries for a key set of %d", n, keys)
+			}
+		})
+	}
 }
 
 // frozen builds one store per non-evicting constructor over a clock the test
@@ -853,6 +1693,127 @@ func frozen(bound int64) []struct {
 	}{
 		build("read-mostly", func(c memory.Config) expiringStore { return memory.NewReadMostly(c) }),
 		build("balanced", func(c memory.Config) expiringStore { return memory.NewBalanced(c) }),
+	}
+}
+
+// Deleting an entry nobody can see gives its place back.
+//
+// The entry is physically there and invisible, so the removal follows what is
+// physically there and the count of slots has to follow the removal. It used to
+// follow what the caller could see, which is absent, so the delete freed the
+// slot and kept the place: a store bounded at four, holding nothing at all,
+// refused the next four writes with the capacity error, and nothing repaired
+// it, because the entries were already out of the table and the escape from
+// Config.MaxEntries had nothing left to give back.
+//
+// See [frozen] for why this is not the default configuration.
+func TestDeletingAnEntryNobodyCanSeeGivesItsPlaceBack(t *testing.T) {
+	const bound = 4
+	ctx := context.Background()
+
+	for _, tc := range frozen(bound) {
+		t.Run(tc.name, func(t *testing.T) {
+			defer closeStore(t, tc.store)
+
+			for i := range bound {
+				if err := tc.store.SetTTL(ctx, key(i), []byte("v"), time.Minute); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tc.clock.Advance(2 * time.Minute)
+
+			// Invisible, and still holding four slots. Both halves are asserted
+			// because the test means nothing if the entries have gone.
+			if n, err := tc.store.Len(ctx); err != nil || n != 0 {
+				t.Fatalf("Len is %d (err %v) past the deadline, want 0: the entries are meant to be "+
+					"invisible here", n, err)
+			}
+			if n := tc.store.Stats().Entries; n != bound {
+				t.Fatalf("the store is physically holding %d entries, want %d: nothing has swept them "+
+					"yet, so this test is not in the state it is about", n, bound)
+			}
+
+			for i := range bound {
+				if err := tc.store.Delete(ctx, key(i)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if n := tc.store.Stats().Entries; n != 0 {
+				t.Fatalf("the store is physically holding %d entries after deleting all of them", n)
+			}
+
+			for i := range bound {
+				if err := tc.store.Set(ctx, "fresh"+strconv.Itoa(i), []byte("v")); err != nil {
+					t.Fatalf("a store holding nothing refused write %d of %d with %v", i+1, bound, err)
+				}
+			}
+			if r := tc.store.Stats().Rejected; r != 0 {
+				t.Errorf("the store rejected %d writes into an empty store", r)
+			}
+		})
+	}
+}
+
+// Writing over an entry nobody can see takes no new place.
+//
+// The write reuses the slot, so the count of slots must not move. It used to
+// move: the previous value was not found, because it had expired, so the write
+// was accounted as a creation. Eight keys overwritten once while invisible took
+// the count from eight to sixteen while the table held eight, and a store
+// bounded at sixteen then had nothing left to give.
+//
+// The rewrite here is permanent, so the store ends holding eight live entries
+// and eight free places under the bound. That matters: it leaves nothing
+// expired for the escape from Config.MaxEntries to reclaim, so what the store
+// takes afterwards is decided by the count alone and not by a reclamation
+// covering for it.
+//
+// See [frozen] for why this is not the default configuration.
+func TestWritingOverAnEntryNobodyCanSeeTakesNoNewPlace(t *testing.T) {
+	const (
+		bound = 16
+		keys  = bound / 2
+	)
+	ctx := context.Background()
+
+	for _, tc := range frozen(bound) {
+		t.Run(tc.name, func(t *testing.T) {
+			defer closeStore(t, tc.store)
+
+			for i := range keys {
+				if err := tc.store.SetTTL(ctx, key(i), []byte("v"), time.Minute); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tc.clock.Advance(2 * time.Minute)
+			if n, err := tc.store.Len(ctx); err != nil || n != 0 {
+				t.Fatalf("Len is %d (err %v) past the deadline, want 0", n, err)
+			}
+
+			for i := range keys {
+				if err := tc.store.Set(ctx, key(i), []byte("v")); err != nil {
+					t.Fatalf("rewriting key %d over its own expired entry: %v", i, err)
+				}
+			}
+			if n := tc.store.Stats().Entries; n != keys {
+				t.Fatalf("the store is physically holding %d entries after %d keys were rewritten "+
+					"over their own slots, want %d", n, keys, keys)
+			}
+
+			for i := range bound - keys {
+				if err := tc.store.Set(ctx, "fresh"+strconv.Itoa(i), []byte("v")); err != nil {
+					t.Fatalf("the store took %d of the %d places it had left under a bound of %d "+
+						"before refusing with %v", i, bound-keys, bound, err)
+				}
+			}
+			if n := tc.store.Stats().Entries; n != bound {
+				t.Errorf("the store is physically holding %d entries, want the bound of %d", n, bound)
+			}
+			if err := tc.store.Set(ctx, "past the bound", []byte("v")); !errors.Is(err, iqkvs.ErrCapacity) {
+				t.Errorf("a full store took another key: %v; the count is now short rather than long, "+
+					"which is the direction a bound may not be wrong in", err)
+			}
+		})
 	}
 }
 
@@ -993,7 +1954,517 @@ func TestTheStoresOwnCountAndTheTablesAgreeAfterEveryShapeOfWrite(t *testing.T) 
 	}
 }
 
+// The write path, on the branch this change is about and on the one beside it.
+//
+// What changed on the write path is which of two views the occupancy count is
+// moved by, and a field on the result every table returns by value. Both arms
+// write one key each iteration on an unbounded store, so the admission gate is
+// not in the way and what is left is the table, the result and the accounting.
+//
+// The arm that names the branch has to prove it took it, or it is measuring the
+// other one: BenchmarkWriteOverAnExpiredEntry asserts afterwards that the store
+// is holding a slot per key and that none of them is visible, which is the
+// state where the two views disagree and the only state that exercises this at
+// all. BenchmarkWriteCreatingAnEntry is the other side of the same branch and
+// asserts that the store grew by the keys it wrote.
+//
+// The clock is exact rather than coarse so that an expiry of one nanosecond has
+// really passed by the next iteration; a coarse clock would round it up to the
+// tick and the arm would silently become an overwrite of a live entry, which is
+// the branch it is not for.
+func BenchmarkWriteOverAnExpiredEntry(b *testing.B) {
+	const keys = 64
+	ctx := context.Background()
+
+	for _, tc := range benchStores() {
+		b.Run(tc.name, func(b *testing.B) {
+			s := tc.open(memory.Config{
+				Expiration: memory.ExpirationConfig{ClockResolution: -1, SweepInterval: time.Hour},
+			})
+			defer func() { _ = s.Close() }()
+
+			for i := range keys {
+				if err := s.SetTTL(ctx, key(i), []byte("v"), time.Nanosecond); err != nil {
+					b.Fatal(err)
+				}
+			}
+
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				if err := s.SetTTL(ctx, key(i%keys), []byte("v"), time.Nanosecond); err != nil {
+					b.Fatal(err)
+				}
+			}
+			b.StopTimer()
+
+			if n := s.Stats().Entries; n != keys {
+				b.Fatalf("the store is holding %d slots for %d keys, so the writes were not landing "+
+					"on slots that were already occupied", n, keys)
+			}
+			if n, err := s.Len(ctx); err != nil || n != 0 {
+				b.Fatalf("Len is %d (err %v), want 0: the entries this arm overwrites are meant to be "+
+					"invisible, and if they are visible this measured the wrong branch", n, err)
+			}
+		})
+	}
+}
+
+// BenchmarkWriteCreatingAnEntry is the branch beside it: every write takes a
+// slot that was not occupied, which is the arm the accounting increments on.
+func BenchmarkWriteCreatingAnEntry(b *testing.B) {
+	ctx := context.Background()
+
+	for _, tc := range benchStores() {
+		b.Run(tc.name, func(b *testing.B) {
+			s := tc.open(memory.Config{})
+			defer func() { _ = s.Close() }()
+
+			b.ReportAllocs()
+			b.ResetTimer()
+			n := 0
+			for i := 0; i < b.N; i++ {
+				if err := s.Set(ctx, key(i), []byte("v")); err != nil {
+					b.Fatal(err)
+				}
+				n++
+			}
+			b.StopTimer()
+
+			if held := s.Stats().Entries; held != int64(n) {
+				b.Fatalf("the store is holding %d slots after %d writes of distinct keys, so they "+
+					"were not all creations", held, n)
+			}
+		})
+	}
+}
+
+// benchStores names the two non-evicting front ends for a benchmark, which
+// takes its configuration per arm rather than at construction.
+func benchStores() []struct {
+	name string
+	open func(memory.Config) expiringStore
+} {
+	return []struct {
+		name string
+		open func(memory.Config) expiringStore
+	}{
+		{"read-mostly", func(c memory.Config) expiringStore { return memory.NewReadMostly(c) }},
+		{"balanced", func(c memory.Config) expiringStore { return memory.NewBalanced(c) }},
+	}
+}
+
+// The escape from the bound must not hand one place to two writers.
+//
+// A write refused for want of room gives back what has expired and tries again,
+// and the second attempt has to claim a place of its own. The pass that made
+// the room made it for whoever reaches it first and not for the writer that ran
+// it, so a retry that carried the first attempt's answer forward would let
+// every refused writer through on one reclaimed slot. This is the racing form
+// of that path, and it is a different path from the one
+// TestTheEntryBoundHoldsWhenWritersRace covers: there the bound refuses and
+// stays refused, here it refuses, reclaims and serves.
+//
+// The escape is asserted to have run, from [iqkvs.Stats.Expired], because an
+// arm where nothing expired would be the ordinary refusal wearing this test's
+// name. The clock is injected and the sweep interval is an hour so that the
+// write path's own escape is the only thing that can reclaim; [frozen] is the
+// same arrangement and says so.
+func TestTheEscapeFromTheBoundHoldsWhenWritersRace(t *testing.T) {
+	const (
+		bound   = 256
+		writers = 32
+		each    = 16
+		rounds  = 8
+	)
+	ctx := context.Background()
+
+	for round := range rounds {
+		for _, tc := range frozen(bound) {
+			t.Run(strconv.Itoa(round)+"/"+tc.name, func(t *testing.T) {
+				defer closeStore(t, tc.store)
+
+				for i := range bound {
+					if err := tc.store.SetTTL(ctx, key(i), []byte("v"), time.Minute); err != nil {
+						t.Fatal(err)
+					}
+				}
+				// Every entry is now invisible and every slot is still taken,
+				// so the store is full of memory nobody is using and the next
+				// creating write has to reclaim before it can be served.
+				tc.clock.Advance(2 * time.Minute)
+
+				var ready, go_ atomic.Int64
+				var wg sync.WaitGroup
+				for w := range writers {
+					wg.Add(1)
+					go func() {
+						defer wg.Done()
+						ready.Add(1)
+						for go_.Load() == 0 {
+							runtime.Gosched()
+						}
+						for j := range each {
+							// Not asserted on: more keys are offered than the
+							// store can hold and which of them found a place is
+							// the scheduler's business.
+							_ = tc.store.Set(ctx, "fresh"+strconv.Itoa(w)+"-"+strconv.Itoa(j), []byte("v"))
+						}
+					}()
+				}
+				for ready.Load() < writers {
+					runtime.Gosched()
+				}
+				go_.Store(1)
+				wg.Wait()
+
+				st := tc.store.Stats()
+				if st.Entries > bound {
+					t.Fatalf("%d writers escaping the bound left the store holding %d entries against a bound of %d",
+						writers, st.Entries, bound)
+				}
+				if st.Expired == 0 {
+					t.Fatal("nothing was reclaimed, so this measured an ordinary refusal rather than the escape")
+				}
+				if st.Sets == 0 {
+					t.Fatal("no write was taken, so the escape never served anybody")
+				}
+			})
+		}
+	}
+}
+
+// A bounded write that takes no place must give the place back.
+//
+// The place a bounded write claims is claimed against the entry count itself,
+// so a path that claims one and does not hand it back does not merely lose a
+// number: it shrinks the store by one slot, for good, every time it is taken.
+// Such a store would keep its bound, pass every test that counts what it holds,
+// and quietly refuse everything in the end.
+//
+// The shapes that claim a place and do not fill it are all here: an overwrite
+// of a key the store already holds, a condition that does not hold, a
+// compare-and-swap whose version does not match, a write whose own arithmetic
+// fails, and a write refused for want of room. Each is done many times over,
+// and the store is then asked for the room it should still have, at the bound
+// and after a deletion at the bound, because a drift of one slot per write
+// would be invisible in any single one of them.
+//
+// The bound is the only thing moved from the defaults, and it is small so that
+// a single leaked place would be the difference between filling the store and
+// not.
+func TestABoundedWriteThatTakesNoPlaceGivesItBack(t *testing.T) {
+	const (
+		bound    = 64
+		resident = 16
+		repeats  = 200
+	)
+	ctx := context.Background()
+
+	// Both non-evicting front ends, built alike, because they share every line
+	// of this accounting and differ only in the table underneath.
+	stores := map[string]boundedStore{
+		"read-mostly": memory.NewReadMostly(memory.Config{MaxEntries: bound}),
+		"balanced":    memory.NewBalanced(memory.Config{MaxEntries: bound}),
+	}
+
+	for name, s := range stores {
+		t.Run(name, func(t *testing.T) {
+			t.Cleanup(func() { _ = s.Close() })
+
+			for i := range resident {
+				if err := s.Set(ctx, key(i), []byte("v")); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			// Every one of these leaves the store holding exactly what it held
+			// before, so every place any of them claimed has to come back.
+			for range repeats {
+				if err := s.Set(ctx, key(0), []byte("again")); err != nil {
+					t.Fatalf("overwriting a resident key: %v", err)
+				}
+				if created, err := s.Create(ctx, key(0), []byte("v"), iqkvs.WriteOptions{}); err != nil || created {
+					t.Fatalf("Create over a resident key returned (%v, %v), want (false, nil)", created, err)
+				}
+				if replaced, err := s.Replace(ctx, "absent", []byte("v"), iqkvs.WriteOptions{}); err != nil || replaced {
+					t.Fatalf("Replace of an absent key returned (%v, %v), want (false, nil)", replaced, err)
+				}
+				// The zero version means "only if absent", and this key is
+				// present, so the swap does not happen.
+				if swapped, _, err := s.CompareAndSwap(ctx, key(0), iqkvs.Version{}, []byte("v"), iqkvs.WriteOptions{}); err != nil || swapped {
+					t.Fatalf("CompareAndSwap expecting absence of a resident key returned (%v, %v), want (false, nil)", swapped, err)
+				}
+				if _, err := s.Increment(ctx, key(0), 1, 0); err == nil {
+					t.Fatal("Increment of a key holding something that is not a counter returned no error")
+				}
+				if _, _, err := s.Swap(ctx, key(0), []byte("v"), iqkvs.WriteOptions{}); err != nil {
+					t.Fatalf("Swap over a resident key: %v", err)
+				}
+			}
+
+			if n, _ := s.Len(ctx); n != resident {
+				t.Fatalf("the store holds %d entries after writes that created nothing, want the %d it started with",
+					n, resident)
+			}
+
+			// The room the store should still have, taken one key at a time
+			// until it is refused. A leaked place shows up as a store that
+			// fills short of its bound.
+			taken := 0
+			for i := resident; i < bound*2; i++ {
+				err := s.Set(ctx, key(i), []byte("v"))
+				if errors.Is(err, iqkvs.ErrCapacity) {
+					break
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				taken++
+			}
+			if want := bound - resident; taken != want {
+				t.Fatalf("the store took %d more keys before refusing, want %d: the places its earlier writes claimed were not all given back",
+					taken, want)
+			}
+
+			// And at the bound, where every write is refused and the refusal
+			// itself claims and gives back.
+			for i := range repeats {
+				if err := s.Set(ctx, "refused"+strconv.Itoa(i), []byte("v")); !errors.Is(err, iqkvs.ErrCapacity) {
+					t.Fatalf("a full store took a write: %v", err)
+				}
+			}
+			if err := s.Delete(ctx, key(0)); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Set(ctx, "after-the-delete", []byte("v")); err != nil {
+				t.Fatalf("a store with one slot freed refused the write that fills it: %v", err)
+			}
+			if n, _ := s.Len(ctx); n != bound {
+				t.Fatalf("the store holds %d entries, want its bound of %d", n, bound)
+			}
+		})
+	}
+}
+
+// What a bound costs the write path when it is not biting.
+//
+// This is the arm the bound is paid for on. A store with a bound of its own
+// claims the place a write is about to fill from inside the table's own
+// critical section, at the moment the write is decided to be a creation, so a
+// write that creates pays a compare-and-swap on one word that every shard's
+// writers share, made with the shard held, and a write that reuses a slot pays
+// nothing at all. A store with no bound claims nothing and is the control
+// beside it, because what matters is not the absolute figure but what asking
+// for a bound costs a store that is nowhere near it.
+//
+// The bound is far above what these arms reach, so no write here is refused and
+// none of them reaches the escape from Config.MaxEntries: what is being priced
+// is the claim and the wrapper the accounting needs, and nothing else. Both are
+// compared against the same arm on an unbounded store, and both are run alone
+// and again under contention, because the shared word is the whole of what a
+// bound costs and contention is where it costs it. The parallel arm is the one
+// that moved most when the claim moved into the section, and it moved in the
+// direction that says why: the word is now contended by one writer per shard
+// rather than by every writer in the store.
+//
+// Each arm asserts the branch it is named for from the inside. The creating
+// arms count the entries the store gained against the writes they made, the
+// overwriting arms hold the store's occupancy still, and every arm holds its
+// rejections at nothing, so an arm that quietly became a refusal, an overwrite
+// or a creation says so rather than reporting a number for the wrong path.
+func BenchmarkBoundedWrite(b *testing.B) {
+	// High enough that no arm below comes near it, so the claim always finds a
+	// place and the refusal is never the thing being measured.
+	const (
+		bound    = 1 << 26
+		resident = 4096
+	)
+	ctx := context.Background()
+
+	bounds := map[string]int64{"bounded": bound, "unbounded": 0}
+
+	for _, tc := range benchStores() {
+		for limitName, limit := range bounds {
+			b.Run(tc.name+"/"+limitName, func(b *testing.B) {
+				b.Run("creating", func(b *testing.B) {
+					s := tc.open(memory.Config{MaxEntries: limit})
+					defer func() { _ = s.Close() }()
+
+					b.ReportAllocs()
+					b.ResetTimer()
+					n := 0
+					for i := 0; i < b.N; i++ {
+						if err := s.Set(ctx, key(i), []byte("v")); err != nil {
+							b.Fatal(err)
+						}
+						n++
+					}
+					b.StopTimer()
+
+					if held := s.Stats().Entries; held != int64(n) {
+						b.Fatalf("the store holds %d slots after %d writes of distinct keys, so they were not all creations",
+							held, n)
+					}
+					if r := s.Stats().Rejected; r != 0 {
+						b.Fatalf("%d writes were refused, so this arm priced a refusal", r)
+					}
+				})
+
+				b.Run("overwriting", func(b *testing.B) {
+					s := tc.open(memory.Config{MaxEntries: limit})
+					defer func() { _ = s.Close() }()
+					for i := range resident {
+						if err := s.Set(ctx, key(i), []byte("v")); err != nil {
+							b.Fatal(err)
+						}
+					}
+
+					b.ReportAllocs()
+					b.ResetTimer()
+					for i := 0; i < b.N; i++ {
+						if err := s.Set(ctx, key(i%resident), []byte("v")); err != nil {
+							b.Fatal(err)
+						}
+					}
+					b.StopTimer()
+
+					if held := s.Stats().Entries; held != resident {
+						b.Fatalf("the store holds %d slots for %d keys, so the writes were not all overwrites",
+							held, resident)
+					}
+					if r := s.Stats().Rejected; r != 0 {
+						b.Fatalf("%d writes were refused, so this arm priced a refusal", r)
+					}
+				})
+
+				b.Run("overwriting in parallel", func(b *testing.B) {
+					s := tc.open(memory.Config{MaxEntries: limit})
+					defer func() { _ = s.Close() }()
+					for i := range resident {
+						if err := s.Set(ctx, key(i), []byte("v")); err != nil {
+							b.Fatal(err)
+						}
+					}
+
+					var writes atomic.Int64
+					b.ReportAllocs()
+					b.ResetTimer()
+					b.RunParallel(func(pb *testing.PB) {
+						i := 0
+						for pb.Next() {
+							if err := s.Set(ctx, key(i%resident), []byte("v")); err != nil {
+								b.Error(err)
+								return
+							}
+							i++
+						}
+						writes.Add(int64(i))
+					})
+					b.StopTimer()
+
+					if writes.Load() == 0 {
+						b.Fatal("no goroutine wrote anything, so this arm measured nothing")
+					}
+					if held := s.Stats().Entries; held != resident {
+						b.Fatalf("the store holds %d slots for %d keys after %d writes, so they were not all overwrites",
+							held, resident, writes.Load())
+					}
+					if r := s.Stats().Rejected; r != 0 {
+						b.Fatalf("%d of %d writes were refused, so this arm priced a refusal",
+							r, writes.Load())
+					}
+				})
+			})
+		}
+	}
+}
+
+// The path a bounded store under pressure takes.
+//
+// The bound is kept against the count this change moved, and a place under it
+// is claimed by every write that may create an entry. Both arms are
+// bounded and neither uses an expiry, so nothing can reclaim and the escape
+// from Config.MaxEntries leaves at its first comparison: what is left is the
+// gate, the counter it reads and the table.
+//
+// Each arm asserts the branch it is named for. The refused arm counts one
+// rejection per iteration, and the admitted arm counts none and holds its bound
+// throughout, so neither can quietly become the other.
+func BenchmarkWriteUnderABound(b *testing.B) {
+	const bound = 4096
+	ctx := context.Background()
+
+	for _, tc := range benchStores() {
+		b.Run(tc.name, func(b *testing.B) {
+			b.Run("admitted", func(b *testing.B) {
+				s := tc.open(memory.Config{MaxEntries: bound})
+				defer func() { _ = s.Close() }()
+				for i := range bound {
+					if err := s.Set(ctx, key(i), []byte("v")); err != nil {
+						b.Fatal(err)
+					}
+				}
+
+				before := s.Stats().Rejected
+				b.ReportAllocs()
+				b.ResetTimer()
+				for i := 0; i < b.N; i++ {
+					if err := s.Set(ctx, key(i%bound), []byte("v")); err != nil {
+						b.Fatal(err)
+					}
+				}
+				b.StopTimer()
+
+				if r := s.Stats().Rejected - before; r != 0 {
+					b.Fatalf("%d writes were refused in the arm that is meant to be admitted", r)
+				}
+				if n := s.Stats().Entries; n != bound {
+					b.Fatalf("the store is holding %d entries rather than its bound of %d, so the "+
+						"writes were not all overwrites", n, bound)
+				}
+			})
+
+			b.Run("refused", func(b *testing.B) {
+				s := tc.open(memory.Config{MaxEntries: bound})
+				defer func() { _ = s.Close() }()
+				for i := range bound {
+					if err := s.Set(ctx, key(i), []byte("v")); err != nil {
+						b.Fatal(err)
+					}
+				}
+
+				before := s.Stats().Rejected
+				n := 0
+				b.ReportAllocs()
+				b.ResetTimer()
+				for i := 0; i < b.N; i++ {
+					if err := s.Set(ctx, "new"+strconv.Itoa(i), []byte("v")); !errors.Is(err, iqkvs.ErrCapacity) {
+						b.Fatalf("a full store took a write: %v", err)
+					}
+					n++
+				}
+				b.StopTimer()
+
+				if r := s.Stats().Rejected - before; r != uint64(n) {
+					b.Fatalf("%d of %d refusals were counted, so this arm is not measuring the gate",
+						r, n)
+				}
+			})
+		})
+	}
+}
+
 // The conformance suite against a store that keeps its bound by evicting.
+//
+// It is here rather than beside the unbounded runs because what it adds is the
+// bounded factory: [kvtest.Conformance] only checks a maximum entry count when
+// it is given a way to ask for one, and a cache is the store whose answer to
+// that promise is the opposite of every other store's. It may discard and it
+// must refuse nothing, and the suite's own cases are what say so, so a change
+// that put the front end's admission gate back in front of the policy is caught
+// here by the portable suite as well as by
+// TestTheEntryBoundHoldsWhenWritersRace.
 //
 // The bound the factory is given is the suite's, not the default, which is the
 // whole point of the option: the cases fill the store to it several times over

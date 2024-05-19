@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/memory/internal/cow"
@@ -299,6 +300,163 @@ func TestGetManyAccountsForEveryKeyItRead(t *testing.T) {
 	}
 }
 
+// TestGetManyWithStatisticsOffMovesNoCounterAtAll protects the promise that a
+// store with statistics off does not write to shared memory on the read path.
+//
+// The counters are the only thing on this path that several cores would write
+// to one line, so a batch that updates any of them unconditionally undoes for
+// thirty-two keys at a time what the single-key path is careful to avoid for
+// one. The batch was incrementing Batches and BatchKeys on every read, and the
+// version of this test that let that through named the three counters the
+// implementation happened to gate: it asserted what the code did rather than
+// what the store promises. Comparing the whole [iqkvs.Stats] value instead
+// covers a counter added to this path later on the day it is added, rather than
+// on the day somebody remembers to name it here.
+func TestGetManyWithStatisticsOffMovesNoCounterAtAll(t *testing.T) {
+	for _, path := range batchPaths() {
+		t.Run(path.name, func(t *testing.T) {
+			s, table := path.build(t, Config{Stats: StatsOff})
+			keys := append(fill(t, s, batchWindow), "absent")
+
+			// Two readings with nothing in between. If any figure in Stats moved
+			// on its own the comparison below could not attribute a change to
+			// the read, and this says so rather than blaming the batch.
+			if first, second := s.Stats(), s.Stats(); first != second {
+				t.Fatalf("Stats does not hold still at rest, so a change cannot be attributed to the read:\nfirst  %+v\nsecond %+v", first, second)
+			}
+
+			before := s.Stats()
+			if _, err := s.GetMany(context.Background(), keys, nil); err != nil {
+				t.Fatal(err)
+			}
+			requireTaken(t, table)
+
+			if after := s.Stats(); after != before {
+				t.Errorf("a read with statistics off moved a counter:\nbefore %+v\nafter  %+v", before, after)
+			}
+		})
+	}
+}
+
+// TestWriteBatchesAreCountedWithStatisticsOff protects the other half of what
+// the batch counters mean, so that gating the read side does not quietly turn
+// them off for writes as well.
+//
+// A write is already writing to shared memory, so counting it costs nothing
+// worth measuring, and a caller who reads Batches on a store with statistics
+// off is entitled to the write batches. Without this the read-side gate could
+// be widened to cover everything and nothing would notice.
+func TestWriteBatchesAreCountedWithStatisticsOff(t *testing.T) {
+	s := newCOWStore(t, Config{Stats: StatsOff})
+	ctx := context.Background()
+
+	items := []iqkvs.SetItem{{Key: "a", Value: []byte("1")}, {Key: "b", Value: []byte("2")}}
+	if err := s.SetMany(ctx, items); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteMany(ctx, []string{"a"}); err != nil {
+		t.Fatal(err)
+	}
+
+	st := s.Stats()
+	if st.Batches != 2 || st.BatchKeys != 3 {
+		t.Errorf("Batches = %d, BatchKeys = %d after two write batches over three keys, want 2 and 3", st.Batches, st.BatchKeys)
+	}
+	if _, err := s.GetMany(ctx, []string{"b"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if st := s.Stats(); st.Batches != 2 || st.BatchKeys != 3 {
+		t.Errorf("a read with statistics off was counted as a batch: Batches = %d, BatchKeys = %d", st.Batches, st.BatchKeys)
+	}
+}
+
+// TestGetManyAllocatesOneCopyPerHitNothingForAMissAndNothingPerWindow protects
+// the reason the three phases work a fixed window at a time, and the older
+// promise that a key which is not there is answered without allocating.
+//
+// The window exists so the fallback's scratch is a stack frame rather than a
+// heap allocation, and so the engine path's scratch, which has to escape into
+// the interface call, is made once for the call rather than once for each
+// window. Both are invisible in the results: a later change that sizes the
+// scratch to the batch, that lets the fallback's arrays reach an interface
+// call, or that moves the engine path's three makes inside the loop would leave
+// every answer correct and nothing else would notice.
+//
+// Batches of misses are measured alongside batches of hits because this test
+// has already lost that half once. The test it replaced read absent keys only
+// and required no allocation at all; the replacement read present keys only and
+// required one allocation per hit, which left nothing saying what a miss may
+// cost. A one-byte make in the miss branch of phase three passes the second and
+// fails the first, and it passes on either batch path, because phase three is
+// written out twice. Anyone checking that again should note that a zero-length
+// make will not do as the injection: a zero-sized allocation is not counted, so
+// it changes neither test's answer. Both hit rates and both paths are measured
+// here so that neither half can be lost again.
+//
+// What is asserted is the count beyond one copy per hit, because a copy per hit
+// is exactly what the batch is entitled to allocate: [iqkvs.GetResult.Value]
+// belongs to the caller and may be modified. That figure is the path's
+// fixedAllocs, and it has to hold for a batch of one window and a batch of
+// four, and whether the keys are all present, all absent or half of each. A
+// per-miss allocation breaks it on the absent shapes, a per-window scratch
+// breaks it on the long ones, and a scratch that reached the heap on the
+// fallback breaks it on all of them.
+func TestGetManyAllocatesOneCopyPerHitNothingForAMissAndNothingPerWindow(t *testing.T) {
+	ctx := context.Background()
+	const (
+		oneWindow   = batchWindow
+		manyWindows = 4 * batchWindow
+	)
+
+	for _, path := range batchPaths() {
+		t.Run(path.name, func(t *testing.T) {
+			s, table := path.build(t, Config{})
+			present := fill(t, s, manyWindows)
+
+			absent := make([]string, manyWindows)
+			for i := range absent {
+				absent[i] = "absent-" + strconv.Itoa(i)
+			}
+			// Alternated rather than split into halves, so that a window with
+			// only misses in it is not what the mixed shape happens to measure.
+			mixed := make([]string, manyWindows)
+			for i := range mixed {
+				if i%2 == 0 {
+					mixed[i] = present[i]
+					continue
+				}
+				mixed[i] = absent[i]
+			}
+
+			for _, shape := range []struct {
+				name string
+				keys []string
+				hits int
+			}{
+				{"one window of hits", present[:oneWindow], oneWindow},
+				{"four windows of hits", present, manyWindows},
+				{"one window of misses", absent[:oneWindow], 0},
+				{"four windows of misses", absent, 0},
+				{"four windows of every other key missing", mixed, manyWindows / 2},
+			} {
+				dst := make([]iqkvs.GetResult, 0, len(shape.keys))
+				var err error
+				allocs := testing.AllocsPerRun(50, func() {
+					dst, err = s.GetMany(ctx, shape.keys, dst[:0])
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if beyond := allocs - float64(shape.hits); beyond != float64(path.fixedAllocs) {
+					t.Errorf("%s: %v allocations for %d keys of which %d hit, which is %v beyond the one copy each hit is entitled to, want %d whatever the batch holds",
+						shape.name, allocs, len(shape.keys), shape.hits, beyond, path.fixedAllocs)
+				}
+			}
+			requireTaken(t, table)
+		})
+	}
+}
+
 // TestGetManyEngineBatchPathAgreesWithTheFallback protects the two paths
 // against drifting apart.
 //
@@ -436,6 +594,83 @@ func (s *store) getManyFused(keys []string, now int64, dst []iqkvs.GetResult) []
 	return dst
 }
 
+// The three benchmark arms have to do the same work as one another, or a
+// campaign comparing them measures which of them cut a corner rather than what
+// [store.getMany]'s doc comment says they are being compared for.
+//
+// It is worth saying which property this is not. A sentence about a measurement
+// is not something a unit test can fail on, and a test written to look as
+// though it could would be a test written for a property that asserts nothing
+// about it. What can be held is that [store.getManyPhased],
+// [store.getManyFused] and [store.getManyLoop] return the same results for the
+// same keys and allocate the same amount doing it, which is what makes a
+// rotated campaign a measurement of the order of the work and of nothing else.
+//
+// Both halves matter and for different reasons. An arm that dropped a window
+// would be quicker and wrong, and the arms walk their windows differently
+// enough that one of them can lose a short tail while the others do not. An arm
+// that allocated differently would be measuring the allocator rather than the
+// phases, and the allocator is exactly what getMany's comment offers as the
+// explanation of the gain, so a comparison between arms that allocate
+// differently would confirm that explanation by construction.
+//
+// The keys include hits, misses, a repeat and a total length that is not a
+// multiple of the window, because an agreement that held only on whole windows
+// of present keys would be an agreement about nothing a caller does.
+func TestTheBenchmarkArmsDoTheSameWorkAsOneAnother(t *testing.T) {
+	s := newCOWStore(t, Config{})
+	present := fill(t, s, 3*batchWindow+7)
+
+	probe := make([]string, 0, len(present)+3)
+	probe = append(probe, present...)
+	probe = append(probe, "absent-1", present[0], "absent-2")
+
+	want, hits := s.getManyPhased(probe, 0, make([]iqkvs.GetResult, 0, len(probe)))
+	for _, arm := range []struct {
+		name string
+		got  []iqkvs.GetResult
+	}{
+		{"fused", s.getManyFused(probe, 0, make([]iqkvs.GetResult, 0, len(probe)))},
+		{"loop", s.getManyLoop(probe, 0, make([]iqkvs.GetResult, 0, len(probe)))},
+	} {
+		if len(arm.got) != len(want) {
+			t.Errorf("the %s arm returned %d results for %d keys and the phased arm returned %d; "+
+				"two arms that read different numbers of keys cannot be compared",
+				arm.name, len(arm.got), len(probe), len(want))
+			continue
+		}
+		for i := range want {
+			if arm.got[i].Key != want[i].Key || arm.got[i].Found != want[i].Found ||
+				string(arm.got[i].Value) != string(want[i].Value) {
+				t.Errorf("the %s arm's result %d is %+v and the phased arm's is %+v",
+					arm.name, i, arm.got[i], want[i])
+				break
+			}
+		}
+	}
+
+	// One copy per hit and nothing else, on every arm. The count is the same
+	// number for all three rather than a per-arm figure, because the moment they
+	// differ the benchmark is comparing allocation counts and calling the
+	// difference memory-level parallelism.
+	dst := make([]iqkvs.GetResult, 0, len(probe))
+	for _, arm := range []struct {
+		name string
+		run  func()
+	}{
+		{"phased", func() { dst, _ = s.getManyPhased(probe, 0, dst[:0]) }},
+		{"fused", func() { dst = s.getManyFused(probe, 0, dst[:0]) }},
+		{"loop", func() { dst = s.getManyLoop(probe, 0, dst[:0]) }},
+	} {
+		if allocs := testing.AllocsPerRun(50, arm.run); allocs != float64(hits) {
+			t.Errorf("the %s arm allocated %v times for %d keys of which %d hit, "+
+				"want one copy per hit and nothing more; an arm that allocates unlike "+
+				"the others is not measuring the phases",
+				arm.name, allocs, len(probe), hits)
+		}
+	}
+}
+
 // benchmarkGetMany runs the three arms as separate sub-benchmarks so that each
 // can be given a process of its own.
 //
@@ -494,6 +729,53 @@ func BenchmarkGetManySmallStore(b *testing.B) { benchmarkGetMany(b, 1_000, 0, ba
 // the last-level cache, where a probe is a trip to main memory.
 func BenchmarkGetManyLargeStore(b *testing.B) {
 	benchmarkGetMany(b, 1_000_000, largeShards, batchWindow)
+}
+
+// BenchmarkGetManyReadOnlyContention measures the batch where a counter on the
+// read path is the only thing that can show up: every core reading the same
+// small store at once.
+//
+// A counter costs one core a private read-modify-write and costs every core a
+// serialising one, because the line has to be held exclusively by whichever of
+// them writes it next, so a single-threaded benchmark cannot tell whether the
+// read path writes to shared memory unasked and this one can. That is what
+// makes the claim that statistics are off by default checkable rather than
+// asserted. Both modes are run so that whatever the arm reports has something
+// to be compared against.
+//
+// The batch length is swept because the two batch counters are charged once per
+// call rather than once per key, so their share of a call is divided by the
+// batch's length: largest at one key, smallest at a full window, and never
+// nothing, because a call makes the two writes however many keys it read. Which
+// end of that a caller is at is what decides whether counting on this path is
+// affordable, and a benchmark fixed at a full window can only see one end of
+// it. What the sweep comes to is batched lookup's to record, for the reason
+// [store.getMany]'s comment gives: this machine is shared, and the arm measures
+// how many cores are writing one line as much as it measures the code.
+func BenchmarkGetManyReadOnlyContention(b *testing.B) {
+	for _, batch := range []int{1, 4, batchWindow} {
+		b.Run("keys="+strconv.Itoa(batch), func(b *testing.B) {
+			for _, mode := range []StatsMode{StatsOff, StatsExact} {
+				b.Run(mode.String(), func(b *testing.B) {
+					s := newCOWStore(b, Config{Stats: mode})
+					keys := fill(b, s, 1_000)[:batch]
+					ctx := context.Background()
+
+					b.ResetTimer()
+					b.RunParallel(func(pb *testing.PB) {
+						dst := make([]iqkvs.GetResult, 0, len(keys))
+						for pb.Next() {
+							var err error
+							if dst, err = s.GetMany(ctx, keys, dst[:0]); err != nil {
+								b.Error(err)
+								return
+							}
+						}
+					})
+				})
+			}
+		})
+	}
 }
 
 // probePhased and probeLoop stop at the lookup, so that the phases can be
@@ -588,6 +870,44 @@ func BenchmarkGetManyProbesSmallStore(b *testing.B) {
 // can be true.
 func BenchmarkGetManyProbesLargeStore(b *testing.B) {
 	benchmarkGetManyProbes(b, 1_000_000, largeShards, batchWindow)
+}
+
+// The batch's scratch is the size [store.getMany]'s comment says it is.
+//
+// That comment states the only numbers left in this file's documentation, and
+// it is allowed to state them because they are the compiler's rather than a
+// reading of a machine: the window, the size of a record and the bytes of
+// scratch that follow from the two. This test is what makes that true. Without
+// it, a field added to [engine.Record] or a change to the window would leave
+// the comment quietly wrong, which is the shape every other figure in this file
+// was taken out for.
+//
+// A layout test may use unsafe.Sizeof and nothing else here may, which is why
+// the arithmetic is done from it rather than from a constant somebody could
+// edit to agree with whatever the comment said.
+func TestTheBatchScratchIsTheSizeTheCommentSays(t *testing.T) {
+	const (
+		wantRecord  = 32
+		wantScratch = 1312
+	)
+	if got := unsafe.Sizeof(engine.Record{}); got != wantRecord {
+		t.Errorf("an engine.Record is %d bytes and getMany's comment says %d; a record that changed "+
+			"size changes what a window of them costs", got, wantRecord)
+	}
+
+	var (
+		hashes  [batchWindow]uint64
+		records [batchWindow]engine.Record
+		found   [batchWindow]bool
+	)
+	scratch := unsafe.Sizeof(hashes) + unsafe.Sizeof(records) + unsafe.Sizeof(found)
+	if scratch != wantScratch {
+		t.Errorf("the three scratch arrays are %d bytes and getMany's comment says %d, from %d hashes, "+
+			"%d records and %d flags", scratch, wantScratch, batchWindow, batchWindow, batchWindow)
+	}
+	if batchWindow != 32 {
+		t.Errorf("the window is %d and getMany's comment counts thirty-two of everything", batchWindow)
+	}
 }
 
 // TestASingleKeyReadWithStatisticsOffMovesNoCounterAtAll holds the same

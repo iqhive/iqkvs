@@ -1,30 +1,33 @@
-# Storage contracts and in-process tables
+# Store guarantees and queued writes
 
-The in-process tables exercise the portable API without a network service.
-They must establish ownership and lifecycle behavior before serving as controls
-for comparisons with remote stores.
+The portable contract concerns what a caller may rely on. An implementation
+must distinguish accepted work from work already applied to the underlying store.
+That distinction is particularly important for the bounded writer queue.
 
-## Ownership
+## Acknowledgement and ordering
 
-A write must not retain a mutable caller buffer. A normal read returns data the
-caller may keep. Any borrowed view needs a separate, explicit lifetime contract.
+Enqueueing successfully is not a durability acknowledgement. Flush must wait
+for accepted work, including the write currently in flight. Coalescing changes
+which intermediate values reach the store and therefore requires an explicit
+choice by the application.
 
-## Publication and scope
+## Lifetimes
 
-Concurrent readers need a coherent view of published changes. Guarantees apply
-to the scope an implementation actually controls; partitioning cannot provide a
-global transaction merely because every partition is individually protected.
+Returned values belong to the caller unless a separate view operation limits
+that lifetime. Closing a wrapper releases only resources it owns. Iteration and
+watch cancellation must also release workers when a consumer stops early.
 
-## Lifecycle
+## Guarantees across boundaries
 
-Closing a store must release its workers and resources. Cancellation should
-interrupt bounded work without turning a failed operation into partial success.
+Report atomicity at the scope the engine controls. Remote adapters must expose
+limitations rather than infer a stronger contract from one successful request.
+Constructors need enough configuration to admit or reject requested guarantees.
 
-## Verification
+## Evidence
 
-Exercise invalid input, cancellation, mutation after return and early iterator
-termination. Performance comparisons require saved inputs and attributable
-results; passing correctness tests is not performance evidence.
+Conformance, races, allocation costs and backend behavior require different
+checks. Keep their results separate. A proposed performance budget does not
+establish that an implementation meets it.
 
 ## Conformance criteria
 

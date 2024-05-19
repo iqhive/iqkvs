@@ -41,9 +41,7 @@ func TestWheelReclaimsAtTheDeadlineAndNotAtTheNextTick(t *testing.T) {
 
 	// Four steps is far more than the two this needs. A wheel that is stuck
 	// fails on the moment it reports rather than on running out of steps.
-
-	for remaining := 4; remaining > 0; remaining-- {
-
+	for range 4 {
 		if _, next := w.Step(now, 8, onExpire); offered == 0 {
 			if next == 0 {
 				t.Fatalf("at %d the wheel reports no next deadline while holding %d", now, deadline)
@@ -56,7 +54,6 @@ func TestWheelReclaimsAtTheDeadlineAndNotAtTheNextTick(t *testing.T) {
 			continue
 		}
 		break
-
 	}
 
 	if offered != 1 {

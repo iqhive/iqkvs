@@ -145,16 +145,11 @@ func TestWheelActsAtEveryMomentItNames(t *testing.T) {
 				held := map[string]int64{}
 				offsets := []int64{1, 2, 3, 40, 900, 4000, 90000, 3000000}
 				for i, off := range offsets {
-
-					count := 3
-					for j := 0; j < count; j++ {
-
+					for j := range 3 {
 						key := "k" + strconv.Itoa(i) + "-" + strconv.Itoa(j)
 						held[key] = baseNanos + off*msNanos + int64(j)*97_000
 						w.Record(key, held[key])
-
 					}
-
 				}
 				w.Record("far", baseNanos+20*24*int64(time.Hour))
 				w.Forget("far")
@@ -168,7 +163,6 @@ func TestWheelActsAtEveryMomentItNames(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -229,22 +223,16 @@ func TestWheelDrainsASubTickBacklogInOneStepAKey(t *testing.T) {
 	const keys = 2000
 	w := expire.NewWheel(expire.WheelConfig{Resolution: time.Millisecond})
 	held := make(map[string]int64, keys)
-
-	count2 := keys
-	for i := 0;
-	// All inside one tick and all distinct, so the wheel is asked for a
-	// different moment every time and cannot serve two keys from one. They
-	// are recorded in an order unrelated to their deadlines, so a wheel
-	// that hands them back in the order they arrived is not mistaken for
-	// one that hands them back in the order they are due.
-	i < count2; i++ {
-
+	for i := range keys {
+		// All inside one tick and all distinct, so the wheel is asked for a
+		// different moment every time and cannot serve two keys from one. They
+		// are recorded in an order unrelated to their deadlines, so a wheel
+		// that hands them back in the order they arrived is not mistaken for
+		// one that hands them back in the order they are due.
 		key := "k" + strconv.Itoa(i)
 		held[key] = baseNanos + int64((i*7919)%keys) + 1
 		w.Record(key, held[key])
-
 	}
-
 	deadlines := maps.Clone(held)
 
 	steps := drive(t, w, baseNanos, 8, 4*keys, deadlines, func(key string, now int64) {
@@ -292,23 +280,17 @@ func TestWheelSpendsItsBudgetOnTheOldestDeadlines(t *testing.T) {
 	}
 
 	held := make(map[string]int64, keys)
-
-	count3 := keys
-	for i := 0; i < count3; i++ {
-
+	for i := range keys {
 		key := "k" + strconv.Itoa(i)
 		held[key] = baseNanos + int64((i*29)%keys) + 1
 		w.Record(key, held[key])
-
 	}
 
 	// Well past every deadline, so all of them are due at once and the budget
 	// has to choose between them.
 	now := baseNanos + int64(time.Second)
 	offers := make([]int64, 0, keys)
-
-	for remaining := keys; remaining > 0; remaining-- {
-
+	for range keys {
 		if _, next := w.Step(now, 5, func(key string) bool {
 			deadline, ok := held[key]
 			if !ok {
@@ -320,7 +302,6 @@ func TestWheelSpendsItsBudgetOnTheOldestDeadlines(t *testing.T) {
 		}); next == 0 {
 			break
 		}
-
 	}
 
 	if len(held) != 0 {

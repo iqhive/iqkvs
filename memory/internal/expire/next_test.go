@@ -21,7 +21,6 @@ func TestNextIsNeverLaterThanAHeldDeadline(t *testing.T) {
 	t.Parallel()
 
 	for _, sw := range expire.NewAll() {
-		sw := sw
 		if !knowsDeadlines(sw) {
 			continue
 		}
@@ -78,9 +77,7 @@ func TestNextIsNeverLaterThanAHeldDeadline(t *testing.T) {
 			// Then run the clock forward and reclaim, checking after each step,
 			// because the bound is easiest to get wrong just after the structure
 			// has been rearranged by an expiry.
-
-			for remaining := 32; remaining > 0; remaining-- {
-
+			for range 32 {
 				now += 400 * msNanos
 				reclaimed, next := sw.Step(now, 3, func(key string) bool {
 					deadline, ok := held[key]
@@ -107,9 +104,7 @@ func TestNextIsNeverLaterThanAHeldDeadline(t *testing.T) {
 						t.Fatalf("at %d next is zero while %q is held until %d", now, key, deadline)
 					}
 				}
-
 			}
-
 		})
 	}
 }
@@ -131,7 +126,6 @@ func TestSteppingAtTheMomentReportedDrainsEverySweeper(t *testing.T) {
 	t.Parallel()
 
 	for _, sw := range expire.NewAll() {
-		sw := sw
 		if !knowsDeadlines(sw) {
 			continue
 		}

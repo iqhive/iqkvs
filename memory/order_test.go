@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/iqhive/iqkvs"
@@ -365,6 +367,164 @@ func TestAnOrderedSnapshotWalksInBytewiseOrder(t *testing.T) {
 	}
 }
 
+// The order has to hold for a scan that runs while other goroutines are
+// writing, because that is the only interesting case: a store nobody is
+// writing to could be sorted by the scan itself. Whether a concurrent write
+// appears in the result is a different question, and this store does not
+// promise a walk is one instant, so it is not asked here.
+func TestAnOrderedScanIsBytewiseWhileWritesAreInFlight(t *testing.T) {
+	bal := NewBalanced(orderedConfig())
+	t.Cleanup(func() { _ = bal.Close() })
+	keys := writeScrambled(t, bal.store, 800)
+
+	// The writers below touch only the "key-N" family, so every key of the
+	// "-suffix" family is in every generation any walk can load, and a walk
+	// that finished has to have handed back all of them.
+	//
+	// Counting them is not decoration. This test used to count walks and count
+	// pairs out of order and assert nothing about what a walk returned, and a
+	// walk that returns nothing is in bytewise order: it passed, in a hundredth
+	// of the time, against an ordered index that was never populated at all.
+	stable := 0
+	for _, k := range keys {
+		if strings.HasSuffix(k, "-suffix") {
+			stable++
+		}
+	}
+
+	var (
+		wg     sync.WaitGroup
+		stop   = make(chan struct{})
+		broken atomic.Int64
+		failed atomic.Int64
+	)
+	for w := range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; ; i++ {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				k := "key-" + strconv.Itoa((w*997+i)%2000)
+				var err error
+				if i%2 == 0 {
+					err = bal.SetString(testutil.CleanupContext(t), k, "v")
+				} else {
+					err = bal.Delete(testutil.CleanupContext(t), k)
+				}
+				if err != nil {
+					failed.Add(1)
+					return
+				}
+			}
+		}()
+	}
+
+	incomplete := 0
+	for range 100 {
+		var previous string
+		first := true
+		untouched := 0
+		out := false
+
+		advance8, finish8 := sequtil.Pull2(bal.Keys(testutil.CleanupContext(t), iqkvs.ScanOptions{Unbounded: true}))
+		defer finish8()
+		for {
+			key, err, available8 := advance8()
+			if !available8 {
+				break
+			}
+
+			if err != nil {
+				t.Errorf("scanning: %v", err)
+				break
+			}
+			if !first && key <= previous {
+				broken.Add(1)
+				out = true
+				break
+			}
+			if strings.HasSuffix(key, "-suffix") {
+				untouched++
+			}
+			previous, first = key, false
+
+		}
+		finish8(
+		// Only a walk that ran to the end owes the whole family, since a walk
+		// that stopped on a broken pair is already a failure and stopped early.
+		)
+
+		if !out && untouched != stable {
+			incomplete++
+		}
+	}
+	close(stop)
+	wg.Wait()
+
+	if n := broken.Load(); n != 0 {
+		t.Errorf("%d of 100 scans under concurrent writes handed back a key no larger than the one before", n)
+	}
+	if incomplete != 0 {
+		t.Errorf("%d of 100 scans finished without handing back all %d keys no writer touched, so their order was not checked",
+			incomplete, stable)
+	}
+	if n := failed.Load(); n != 0 {
+		t.Errorf("%d concurrent write(s) failed", n)
+	}
+}
+
+// The descriptor is where a caller finds out what they actually got, so an
+// ordered store has to say so in every field that describes an enumeration and
+// has to say what the order costs, because no field of a descriptor carries a
+// write cost.
+func TestAnOrderedStoreDescribesTheOrderItKeeps(t *testing.T) {
+	for _, c := range orderedStores(t) {
+		t.Run(c.name, func(t *testing.T) {
+			d := c.describe()
+			if d.Ordering != iqkvs.Bytewise {
+				t.Errorf("the ordering is %v, want bytewise", d.Ordering)
+			}
+			if d.Capabilities&iqkvs.CapOrderedScan == 0 {
+				t.Error("the ordered-scan capability is not offered by a store that orders")
+			}
+			if d.SupportFor(iqkvs.CapOrderedScan) != iqkvs.Native {
+				t.Errorf("the support level for an ordered scan is %v, want native",
+					d.SupportFor(iqkvs.CapOrderedScan))
+			}
+			if !d.Scan.Ordered {
+				t.Error("the scan descriptor does not report an order")
+			}
+			var found string
+			for _, note := range d.Notes {
+				if strings.Contains(note, "ordered scan") {
+					found = note
+				}
+			}
+			if found == "" {
+				t.Fatalf("no note says what the order costs; notes are %v", d.Notes)
+			}
+			if !strings.Contains(found, "write") {
+				t.Errorf("the note says nothing about what the order costs a write: %q", found)
+			}
+			// Ordering is one promise and it must not have been read as two.
+			// This table can produce a snapshot, so a caller who wants one
+			// instant asks for one; what the order did not do is turn an
+			// ordinary scan into a consistent one, or move anything else in
+			// the capability set.
+			if !d.Scan.Snapshot {
+				t.Error("an ordered store on a snapshotting table does not offer a consistent scan")
+			}
+			if d.Retention != iqkvs.NoEviction || d.Profile != iqkvs.ProfileVolatileKV {
+				t.Errorf("ordering moved the retention or the profile: %v, %v", d.Retention, d.Profile)
+			}
+		})
+	}
+}
+
 // The same engine with the option off is the store this package shipped before
 // the option existed, and the descriptor must say nothing about an order it is
 // not keeping. The reverse scan is the sharpest form of it: a store with no
@@ -390,11 +550,11 @@ func TestTheSameEngineWithoutTheOptionPromisesNothingAboutOrder(t *testing.T) {
 		t.Errorf("a store that was not asked to order carries notes about one: %v", d.Notes)
 	}
 
-	advance8, finish8 := sequtil.Pull2(rm.Scan(testutil.CleanupContext(t), iqkvs.ScanOptions{Unbounded: true, Direction: iqkvs.Reverse}))
-	defer finish8()
+	advance9, finish9 := sequtil.Pull2(rm.Scan(testutil.CleanupContext(t), iqkvs.ScanOptions{Unbounded: true, Direction: iqkvs.Reverse}))
+	defer finish9()
 	for {
-		_, nextValue, available8 := advance8()
-		if !available8 {
+		_, nextValue, available9 := advance9()
+		if !available9 {
 			break
 		}
 		err := nextValue
@@ -405,8 +565,67 @@ func TestTheSameEngineWithoutTheOptionPromisesNothingAboutOrder(t *testing.T) {
 			break
 		}
 	}
-	finish8()
+	finish9(
 
+	// A store must not serve an ordering its descriptor does not claim.
+	//
+	// The descriptor answers one question, which is whether the caller asked for an
+	// order and the table keeps one, and the scan path has to ask the same
+	// question. A table that orders because some other configuration wanted it to,
+	// under a store whose caller did not ask, is the case where the two can part:
+	// the descriptor reports an unordered store with no ordered-scan capability
+	// while the scan path, if it asked the table alone, would accept a reverse
+	// enumeration the capability set says is not there. A caller checking the
+	// descriptor before scanning would then be refused a call that works, and one
+	// checking nothing would get a call that works from a store that says it does
+	// not.
+	//
+	// This is built through newStore rather than a constructor because
+	// [Config.Validate] refuses exactly this pair, which is the right refusal and
+	// is not the rule being checked.
+	)
+
+}
+
+func TestAStoreDoesNotServeAnOrderItsDescriptorDoesNotClaim(t *testing.T) {
+	table := newTable(EngineRMK, Config{Engine: EngineRMK, OrderedScan: true, Shards: 4}.defaults(), nil)
+	if !table.Traits().Ordered {
+		t.Fatal("the table under test does not order, so this test would prove nothing")
+	}
+
+	st := newStore(table, Config{Engine: EngineRMK, Shards: 4})
+	t.Cleanup(func() { _ = st.Close() })
+	writeScrambled(t, st, 100)
+
+	d := st.descriptor("read-mostly")
+	if d.Ordering != iqkvs.Unordered || d.Capabilities&iqkvs.CapOrderedScan != 0 {
+		t.Fatalf("the descriptor claims an order nobody asked for: %v", d.Ordering)
+	}
+
+	var served bool
+
+	advance10, finish10 := sequtil.Pull2(st.Scan(testutil.CleanupContext(t), iqkvs.ScanOptions{Unbounded: true, Direction: iqkvs.Reverse}))
+	defer finish10()
+	for {
+		_, nextValue2, available10 := advance10()
+		if !available10 {
+			break
+		}
+		err := nextValue2
+		{
+			if err == nil {
+				served = true
+			} else if !errors.Is(err, iqkvs.ErrUnsupported) {
+				t.Errorf("the reverse scan failed with %v, want ErrUnsupported", err)
+			}
+			break
+		}
+	}
+	finish10()
+
+	if served {
+		t.Error("the store served a reverse scan while its descriptor offers no ordered scan")
+	}
 }
 
 // A limit on an ordered scan stops the walk, which is the whole reason the
@@ -441,11 +660,11 @@ func TestABoundedScanOfAnOrderedStoreStopsAtTheLimit(t *testing.T) {
 	seen.delivered = 0
 	var all []string
 
-	advance9, finish9 := sequtil.Pull2(st.Keys(testutil.CleanupContext(t), iqkvs.ScanOptions{Unbounded: true}))
-	defer finish9()
+	advance11, finish11 := sequtil.Pull2(st.Keys(testutil.CleanupContext(t), iqkvs.ScanOptions{Unbounded: true}))
+	defer finish11()
 	for {
-		key, err, available9 := advance9()
-		if !available9 {
+		key, err, available11 := advance11()
+		if !available11 {
 			break
 		}
 
@@ -455,7 +674,7 @@ func TestABoundedScanOfAnOrderedStoreStopsAtTheLimit(t *testing.T) {
 		all = append(all, key)
 
 	}
-	finish9()
+	finish11()
 
 	if !slices.Equal(all, descending) {
 		t.Fatalf("the front end reordered the table's walk; first break at %d",
@@ -465,11 +684,11 @@ func TestABoundedScanOfAnOrderedStoreStopsAtTheLimit(t *testing.T) {
 	seen.delivered = 0
 	var first []string
 
-	advance10, finish10 := sequtil.Pull2(st.Keys(testutil.CleanupContext(t), iqkvs.ScanOptions{Limit: 10}))
-	defer finish10()
+	advance12, finish12 := sequtil.Pull2(st.Keys(testutil.CleanupContext(t), iqkvs.ScanOptions{Limit: 10}))
+	defer finish12()
 	for {
-		key, err, available10 := advance10()
-		if !available10 {
+		key, err, available12 := advance12()
+		if !available12 {
 			break
 		}
 
@@ -479,7 +698,7 @@ func TestABoundedScanOfAnOrderedStoreStopsAtTheLimit(t *testing.T) {
 		first = append(first, key)
 
 	}
-	finish10()
+	finish12()
 
 	if !slices.Equal(first, descending[:10]) {
 		t.Errorf("a scan limited to ten handed back %v, want the first ten of the table's own walk %v",
@@ -488,6 +707,47 @@ func TestABoundedScanOfAnOrderedStoreStopsAtTheLimit(t *testing.T) {
 	if seen.delivered != 10 {
 		t.Errorf("a scan limited to ten took %d entries from a table holding %d, so the limit did not stop the walk",
 			seen.delivered, len(descending))
+	}
+}
+
+// The same limit on the real ordered table, because the test above proves what
+// the front end does with a walk and this one proves it on the engine a caller
+// actually gets.
+//
+// Counted in allocations, since the entries handed back are the same either way
+// and the walk is what differs. The two are not two arrangements of one amount
+// of work: a scan that stops after twenty entries builds twenty results and one
+// that collects the table builds one per entry, so the threshold below sits
+// nowhere near either. It is a cutoff rather than a comparison, which is what
+// keeps it out of the class of number this package refuses to write down.
+func TestABoundedScanOfTheOrderedTableDoesNotMaterialiseIt(t *testing.T) {
+	const entries = 20000
+	rm := NewReadMostly(orderedConfig())
+	t.Cleanup(func() { _ = rm.Close() })
+	for i := range entries {
+		if err := rm.SetString(testutil.CleanupContext(t), "key-"+strconv.Itoa((i*7919)%entries), "v"); err != nil {
+			t.Fatalf("writing: %v", err)
+		}
+	}
+
+	allocs := testing.AllocsPerRun(3, func() {
+
+		advance13, finish13 := sequtil.Pull2(rm.Keys(testutil.CleanupContext(t), iqkvs.ScanOptions{Limit: 20}))
+		defer finish13()
+		for {
+			_, _, available13 := advance13()
+			if !available13 {
+				break
+			}
+			{
+			}
+		}
+		finish13()
+
+	})
+	if allocs > entries/10 {
+		t.Errorf("a scan of the first twenty keys of a store holding %d allocated %.0f times, "+
+			"which is the table collected rather than a walk that stopped", entries, allocs)
 	}
 }
 
@@ -524,14 +784,14 @@ func TestAConsistentScanTakesTheSnapshotsWalk(t *testing.T) {
 			seen.snapshots = 0
 			n := 0
 
-			advance11, finish11 := sequtil.Pull2(st.Keys(testutil.CleanupContext(t), iqkvs.ScanOptions{Unbounded: true, Consistent: c.consistent}))
-			defer finish11()
+			advance14, finish14 := sequtil.Pull2(st.Keys(testutil.CleanupContext(t), iqkvs.ScanOptions{Unbounded: true, Consistent: c.consistent}))
+			defer finish14()
 			for {
-				_, nextValue2, available11 := advance11()
-				if !available11 {
+				_, nextValue3, available14 := advance14()
+				if !available14 {
 					break
 				}
-				err := nextValue2
+				err := nextValue3
 				{
 					if err != nil {
 						t.Fatalf("listing keys: %v", err)
@@ -539,7 +799,7 @@ func TestAConsistentScanTakesTheSnapshotsWalk(t *testing.T) {
 					n++
 				}
 			}
-			finish11()
+			finish14()
 
 			if n == 0 {
 				t.Fatal("the scan handed back nothing, so it settled nothing")
@@ -549,6 +809,255 @@ func TestAConsistentScanTakesTheSnapshotsWalk(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Keys and Scan are two doors onto one walk, so a refusal standing at one of
+// them is not a refusal.
+//
+// Keys used to reach the walk with no check at all, so a reverse enumeration
+// this same store refuses through Scan came back through Keys, sorted and
+// reversed by the front end, from a store whose descriptor offers no ordered
+// scan. That is the store serving an ordering it says it does not have, which
+// is the one thing the descriptor's ordering exists to stop.
+//
+// At the default configuration, which is the sharp case: a caller who sets
+// nothing gets a table that does not order.
+func TestBothEnumerationsRefuseAnOrderTheStoreDoesNotKeep(t *testing.T) {
+	rm := NewReadMostly(Config{})
+	t.Cleanup(func() { _ = rm.Close() })
+	writeScrambled(t, rm.store, 100)
+
+	if d := rm.Descriptor(); d.Capabilities&iqkvs.CapOrderedScan != 0 {
+		t.Fatal("this store claims an ordered scan, so it would prove nothing")
+	}
+
+	reverse := iqkvs.ScanOptions{Unbounded: true, Direction: iqkvs.Reverse}
+	var scanErr error
+
+	advance15, finish15 := sequtil.Pull2(rm.Scan(testutil.CleanupContext(t), reverse))
+	defer finish15()
+	for {
+		_, nextValue4, available15 := advance15()
+		if !available15 {
+			break
+		}
+		err := nextValue4
+		{
+			scanErr = err
+			break
+		}
+	}
+	finish15()
+
+	if !errors.Is(scanErr, iqkvs.ErrUnsupported) {
+		t.Errorf("Scan returned %v, want ErrUnsupported", scanErr)
+	}
+
+	var keysErr error
+	served := 0
+
+	advance16, finish16 := sequtil.Pull2(rm.Keys(testutil.CleanupContext(t), reverse))
+	defer finish16()
+	for {
+		_, nextValue5, available16 := advance16()
+		if !available16 {
+			break
+		}
+		err := nextValue5
+		{
+			if err != nil {
+				keysErr = err
+				break
+			}
+			served++
+		}
+	}
+	finish16()
+
+	if !errors.Is(keysErr, iqkvs.ErrUnsupported) {
+		t.Errorf("Keys handed back %d keys and returned %v, want ErrUnsupported", served, keysErr)
+	}
+}
+
+// A consistent enumeration is refused by a store that cannot serve one, at both
+// doors and for either of the two reasons it can be unservable.
+//
+// [store.refuseScan] asks two questions of a consistent scan: whether the table
+// is an [engine.Snapshotter], which is what serves the walk, and whether
+// [engine.Traits.Snapshot] is set, which is what the descriptor advertises. Both
+// halves have to hold, because that pairing is what lets [store.collect] treat
+// the snapshot as present rather than fall back to the live walk and call the
+// result consistent. Neither half was asserted anywhere: with the whole refusal
+// deleted, every test in this package passed, which left a store free to accept
+// the option and serve it from the one walk this package documents as not being
+// one instant.
+//
+// The first case is the one a caller meets. A balanced store at the default
+// configuration has no snapshot at all, so it must refuse, and it must refuse
+// through Keys as well as through Scan for the reason the reverse enumeration
+// must: two doors onto one walk, and a refusal at one of them is not a refusal.
+// The two after it are tables built to fail one half each, because no real table
+// here has one half without the other and the point of asking both questions is
+// what happens if one ever does.
+func TestBothEnumerationsRefuseAConsistentScanTheStoreCannotServe(t *testing.T) {
+	// A table that serves the walk and does not advertise it, and one that
+	// advertises it and cannot serve it. Over the default read-mostly table,
+	// which has both halves, so that each case differs from a working store in
+	// exactly the half it removes.
+	base := func() engine.Engine { return newTable(EngineCOW, Config{}.defaults(), nil) }
+
+	for _, c := range []struct {
+		name  string
+		store *store
+	}{
+		{"a balanced store, which has no snapshot", NewBalanced(Config{}).store},
+		{"a table that serves the walk and does not claim it", newStore(untraitedSnapshot{Engine: base()}, Config{})},
+		{"a table that claims the walk and cannot serve it", newStore(unservedSnapshot{Engine: base()}, Config{})},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Cleanup(func() { _ = c.store.Close() })
+			writeScrambled(t, c.store, 100)
+
+			consistent := iqkvs.ScanOptions{Unbounded: true, Consistent: true}
+
+			var scanErr error
+			served := 0
+
+			advance17, finish17 := sequtil.Pull2(c.store.Scan(testutil.CleanupContext(t), consistent))
+			defer finish17()
+			for {
+				_, nextValue6, available17 := advance17()
+				if !available17 {
+					break
+				}
+				err := nextValue6
+				{
+					if err != nil {
+						scanErr = err
+						break
+					}
+					served++
+				}
+			}
+			finish17()
+
+			if !errors.Is(scanErr, iqkvs.ErrUnsupported) {
+				t.Errorf("Scan handed back %d entries and returned %v, want ErrUnsupported", served, scanErr)
+			}
+
+			var keysErr error
+			served = 0
+
+			advance18, finish18 := sequtil.Pull2(c.store.Keys(testutil.CleanupContext(t), consistent))
+			defer finish18()
+			for {
+				_, nextValue7, available18 := advance18()
+				if !available18 {
+					break
+				}
+				err := nextValue7
+				{
+					if err != nil {
+						keysErr = err
+						break
+					}
+					served++
+				}
+			}
+			finish18()
+
+			if !errors.Is(keysErr, iqkvs.ErrUnsupported) {
+				t.Errorf("Keys handed back %d keys and returned %v, want ErrUnsupported", served, keysErr)
+			}
+		})
+	}
+
+	// The control, so that a refusal of everything cannot pass this test: a
+	// store with both halves serves the option through both doors.
+	t.Run("a read-mostly store, which has both", func(t *testing.T) {
+		rm := NewReadMostly(Config{})
+		t.Cleanup(func() { _ = rm.Close() })
+		writeScrambled(t, rm.store, 100)
+
+		if d := rm.Descriptor(); d.Capabilities&iqkvs.CapConsistentScan == 0 {
+			t.Fatal("this store does not claim a consistent scan, so refusing one proves nothing")
+		}
+
+		advance19, finish19 := sequtil.Pull2(rm.Scan(testutil.CleanupContext(t), iqkvs.ScanOptions{Unbounded: true, Consistent: true}))
+		defer finish19()
+		for {
+			_, nextValue8, available19 := advance19()
+			if !available19 {
+				break
+			}
+			err := nextValue8
+			{
+				if err != nil {
+					t.Fatalf("Scan refused a consistent enumeration this store claims: %v", err)
+				}
+			}
+		}
+		finish19()
+
+		advance20, finish20 := sequtil.Pull2(rm.Keys(testutil.CleanupContext(t), iqkvs.ScanOptions{Unbounded: true, Consistent: true}))
+		defer finish20()
+		for {
+			_, nextValue9, available20 := advance20()
+			if !available20 {
+				break
+			}
+			err := nextValue9
+			{
+				if err != nil {
+					t.Fatalf("Keys refused a consistent enumeration this store claims: %v", err)
+				}
+			}
+		}
+		finish20(
+
+		// untraitedSnapshot is a table that can serve a point-in-time walk and does not
+		// say so in its traits.
+		//
+		// It is the half of the pairing the descriptor reads: a store built on it
+		// advertises no consistent scan, so serving one would be the store serving what
+		// its own description says it does not have.
+		)
+
+	})
+}
+
+type untraitedSnapshot struct {
+	engine.Engine
+}
+
+// Traits reports the wrapped table's traits with the snapshot claim withdrawn.
+func (t untraitedSnapshot) Traits() engine.Traits {
+	traits := t.Engine.Traits()
+	traits.Snapshot = false
+	return traits
+}
+
+// Snapshot passes the request to the wrapped table, which is what makes this
+// the trait half rather than both halves.
+func (t untraitedSnapshot) Snapshot() engine.Snapshot {
+	return t.Engine.(engine.Snapshotter).Snapshot()
+}
+
+// unservedSnapshot is a table that claims a point-in-time walk in its traits and
+// does not implement the interface that serves one.
+//
+// It is the other half: the wrapped table is an [engine.Snapshotter] and this
+// wrapper is not, because it does not forward the method, so a store built on it
+// would advertise a walk it has no way to take.
+type unservedSnapshot struct {
+	engine.Engine
+}
+
+// Traits reports the wrapped table's traits with the snapshot claim added.
+func (t unservedSnapshot) Traits() engine.Traits {
+	traits := t.Engine.Traits()
+	traits.Snapshot = true
+	return traits
 }
 
 // probeCounts is what a scan did to the table underneath it.

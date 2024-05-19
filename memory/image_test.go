@@ -8,8 +8,10 @@ import (
 	"hash/crc32"
 	"io"
 	"maps"
+	"math"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -909,6 +911,111 @@ func TestALoadTooLargeForACacheLeavesTheCacheAsItWas(t *testing.T) {
 	}
 }
 
+// The property: a load moves the entry count by what the swap actually did, so
+// the count still describes the store once the load is over. That count is the
+// admission gate's, and a gate reading a count the store does not have is a
+// bound the store does not keep.
+//
+// The defect this was written for: the count was stored absolutely, as the
+// number of entries the image carried. A key created between the load's
+// enumeration and that store survives the load, which this method's own
+// documentation promises, and its increment was overwritten. Measured with the
+// defect in place: an image of four thousand loaded while four goroutines wrote
+// left the store holding four thousand seven hundred and fifty entries and the
+// gate counting four thousand and four of them.
+//
+// The count is not exported, so it is measured through the gate: with the
+// writers stopped, every further creation is accepted until the count reaches
+// the bound, so what the store holds plus what it still accepts is the bound
+// exactly, and only if the count agrees with the contents. The bound is far
+// above anything the load reaches because the gate is check-then-act and a
+// writer that passed it while the load had not yet published its count is a
+// writer that overshoots a near bound; that overshoot is a separate property
+// and asking for it here would make this test about something else. The striped
+// engine is the one asked, because filling to a bound that high on a
+// copy-on-write table would copy the table once per key.
+//
+// The window is real but narrow, so the test loops until it has landed a key in
+// it and says so rather than passing on a race it never won.
+func TestALoadCountsWhatItChangedRatherThanWhatItCarried(t *testing.T) {
+	const (
+		bound  = 200000
+		loaded = 4000
+	)
+
+	clock := kvtest.NewClock()
+	ctx := testutil.CleanupContext(t)
+	cfg := imageConfig(clock)
+	cfg.Engine = memory.EngineStriped
+
+	source := memory.NewBalanced(cfg)
+	t.Cleanup(func() { _ = source.Close() })
+	for i := range loaded {
+		if err := source.SetString(ctx, "img"+strconv.Itoa(i), "v"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	image := saveImage(t, source)
+
+	bounded := cfg
+	bounded.MaxEntries = bound
+	for attempt := range 8 {
+		target := memory.NewBalanced(bounded)
+
+		var (
+			writers sync.WaitGroup
+			stop    atomic.Bool
+		)
+		for w := range 4 {
+			writers.Add(1)
+			go func(w int) {
+				defer writers.Done()
+				for i := 0; !stop.Load(); i++ {
+					if err := target.SetString(ctx, "live-"+strconv.Itoa(w)+"-"+strconv.Itoa(i), "v"); err != nil {
+						t.Error(err)
+						return
+					}
+				}
+			}(w)
+		}
+		if err := target.LoadImage(ctx, bytes.NewReader(image)); err != nil {
+			t.Fatal(err)
+		}
+		stop.Store(true)
+		writers.Wait()
+
+		held, err := target.Len(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if held == loaded {
+			// Nothing was written inside the window, so there was nothing for
+			// a stored count to overwrite and this attempt proves nothing.
+			_ = target.Close()
+			continue
+		}
+
+		accepted := 0
+		for i := range bound {
+			if err := target.SetString(ctx, "fill"+strconv.Itoa(i), "v"); err != nil {
+				if !errors.Is(err, iqkvs.ErrCapacity) {
+					t.Fatalf("filling the store reported %v", err)
+				}
+				break
+			}
+			accepted++
+		}
+		if int64(accepted)+held != bound {
+			t.Errorf("attempt %d: the store held %d entries after the load and accepted %d more before"+
+				" refusing, which is %d against a bound of %d, so the gate is counting a store that is"+
+				" not the one it is guarding", attempt, held, accepted, int64(accepted)+held, bound)
+		}
+		_ = target.Close()
+		return
+	}
+	t.Skip("no key was created inside the load's window in eight attempts, so this proved nothing")
+}
+
 // The property: the image format's own limit on a key and on a value is stated,
 // is enforced where the format is built, and is enforced at exactly the byte
 // the reference can no longer name.
@@ -918,6 +1025,12 @@ func TestALoadTooLargeForACacheLeavesTheCacheAsItWas(t *testing.T) {
 // value with a twenty-four bit length. Sixteen megabytes was therefore a value
 // a store took and could never save, and the only report of it was the arena's,
 // which names a length and a limit and not the key they belong to.
+//
+// The refusal has since moved forward to the write, which is where a caller can
+// still do something about it, so what these cases check is that an item no
+// reference can name cannot be got into a store at all. SaveImage keeps its own
+// check as a backstop, and nothing public can reach it any more, so
+// TestTheImageBuilderRefusesAnItemNoReferenceCanName exercises it directly.
 func TestAnImageRefusesTheKeysAndValuesItsReferencesCannotName(t *testing.T) {
 	clock := kvtest.NewClock()
 	ctx := testutil.CleanupContext(t)
@@ -992,5 +1105,537 @@ func TestAnImageRefusesTheKeysAndValuesItsReferencesCannotName(t *testing.T) {
 				t.Errorf("SaveImage: %v; the refused write left something behind", err)
 			}
 		})
+	}
+}
+
+// The property: two loads running at once leave the store holding one of the
+// two images, whole. Not both of them, and not a mixture.
+//
+// The defect this was written for: a load enumerates the keys it is going to
+// remove and then removes them, and it removes only what it enumerated. Two
+// loads interleaving therefore each left behind the keys the other had written
+// between those two steps, and the store finished holding the union of both
+// images. The first round documented that on LoadImage as something the caller
+// should serialise, which is a defect written down rather than a defect fixed.
+// With the fix reverted this test catches the union within a few rounds, and with
+// it in place four hundred rounds find nothing. How many rounds the defect needs
+// depends on the machine and its load, which is why the count below is set high
+// enough not to depend on that rather than chosen to reproduce a rate.
+//
+// The images are disjoint and tiny so that a union is unmistakable rather than
+// something to be counted: three keys is one image, and anything else is the
+// store still holding part of the other. Four hundred rounds because the window
+// is a few instructions wide and a single round almost never lands in it.
+func TestTwoLoadsAtOnceLeaveTheStoreHoldingOneWholeImage(t *testing.T) {
+	const rounds = 400
+
+	ctx := testutil.CleanupContext(t)
+	clock := kvtest.NewClock()
+
+	image := func(prefix string) []byte {
+		source := newImageStore(t, imageConfig(clock))
+		for i := range 3 {
+			if err := source.SetString(ctx, prefix+strconv.Itoa(i), "v"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return saveImage(t, source)
+	}
+	first, second := image("a"), image("b")
+
+	wantFirst := map[string]string{"a0": "v", "a1": "v", "a2": "v"}
+	wantSecond := map[string]string{"b0": "v", "b1": "v", "b2": "v"}
+
+	for round := range rounds {
+		target := memory.NewReadMostly(imageConfig(clock))
+
+		var wg sync.WaitGroup
+		errs := make([]error, 2)
+		wg.Add(1)
+		go func() { defer wg.Done(); errs[0] = target.LoadImage(ctx, bytes.NewReader(first)) }()
+		wg.Add(1)
+		go func() { defer wg.Done(); errs[1] = target.LoadImage(ctx, bytes.NewReader(second)) }()
+		wg.Wait()
+
+		for _, err := range errs {
+			if err != nil {
+				t.Fatalf("round %d: a load failed: %v", round, err)
+			}
+		}
+		if got := contentsOf(t, target); !maps.Equal(got, wantFirst) && !maps.Equal(got, wantSecond) {
+			t.Fatalf("round %d: two loads at once left the store holding %v, which is neither image", round, got)
+		}
+		_ = target.Close()
+	}
+}
+
+// The property: a load reclaims the count of an entry whose expiry has passed
+// and which no sweep has reached. Such an entry is physically in the table and
+// invisible to every operation, and reclaiming exactly that space is part of
+// what a load is for, so both the slot and the store's count of it have to go.
+//
+// The defect this was written for: replaceWithImage runs its batch at the zero
+// time, which makes every expiry comparison false so that the batch acts on what
+// is physically in the table rather than on what an operation can see. Handing
+// it the real time instead makes the table report an expired entry as absent;
+// the removal is then counted as having removed nothing, the slot goes and the
+// count of it does not, and the store is left believing it holds entries it does
+// not have. Nothing anywhere covered that argument: changed to s.nowIfNeeded(),
+// the whole repository still passed under race, which is how this test came to
+// be written.
+//
+// The count is not exported, so it is measured through the admission gate, which
+// is the thing that reads it. With the store bounded, what it holds plus what it
+// will still accept is the bound exactly, and only if the count agrees with the
+// contents. Measured with the real time in place, on a store bounded at a
+// hundred holding ten expired entries and five live ones and then loaded with a
+// three-key image: it held three and accepted eighty-seven more, which is ninety
+// against a bound of a hundred. The ten expired entries had left the table and
+// not the count.
+//
+// Every engine kind is asked, because the argument is the store's and not any
+// one table's, and the first round's measurement found it on fifteen of the
+// seventeen.
+func TestALoadReclaimsTheCountOfAnExpiredEntryItRemoved(t *testing.T) {
+	const (
+		bound   = 100
+		expired = 10
+		live    = 5
+		carried = 3
+	)
+
+	for _, kind := range memory.EngineKinds() {
+		if kind == memory.EngineBounded {
+			// It keeps its own bound, so the store zeroes Config.MaxEntries and
+			// stands its own gate down. The gate this measures through is not
+			// the one in force there, and what a load does to that table's
+			// accounting is TestALoadTooLargeForACacheLeavesTheCacheAsItWas.
+			continue
+		}
+
+		t.Run(kind.String(), func(t *testing.T) {
+			ctx := testutil.CleanupContext(t)
+			clock := kvtest.NewClock()
+
+			cfg := imageConfig(clock)
+			cfg.Engine = kind
+			cfg.MaxEntries = bound
+
+			// The gate is the measuring instrument, so it is checked before it
+			// is used. An engine whose gate does not hold with no expiry and no
+			// load anywhere near it cannot say anything about what a load does
+			// to the count, and a failure here would be that engine's defect
+			// reported as this one.
+			probe := memory.NewBalanced(cfg)
+			accepted := 0
+			for i := range bound * 3 {
+				if err := probe.SetString(ctx, "probe"+strconv.Itoa(i), "v"); err != nil {
+					break
+				}
+				accepted++
+			}
+			_ = probe.Close()
+			if accepted != bound {
+				t.Skipf("this engine accepts %d distinct keys against a bound of %d with no expiry and no load involved, so its admission gate cannot measure what a load does to the count",
+					accepted, bound)
+			}
+
+			source := memory.NewBalanced(imageConfig(clock))
+			for i := range carried {
+				if err := source.SetString(ctx, "img"+strconv.Itoa(i), "v"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			img := saveImage(t, source)
+			_ = source.Close()
+
+			st := memory.NewBalanced(cfg)
+			t.Cleanup(func() { _ = st.Close() })
+			for i := range expired {
+				if err := st.SetTTL(ctx, "exp"+strconv.Itoa(i), []byte("v"), time.Minute); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for i := range live {
+				if err := st.SetString(ctx, "keep"+strconv.Itoa(i), "v"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// Past the expiry, with the sweep interval an hour, so the ten are
+			// invisible to every operation and still physically in the table.
+			// That is the state a load has to account for correctly, and a swept
+			// store would not have it.
+			clock.Advance(2 * time.Minute)
+
+			if err := st.LoadImage(ctx, bytes.NewReader(img)); err != nil {
+				t.Fatalf("loading a %d entry image: %v", carried, err)
+			}
+
+			held, err := st.Len(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if held != carried {
+				t.Fatalf("the load left %d entries, not the %d the image carried", held, carried)
+			}
+
+			room := 0
+			for i := range bound * 3 {
+				if err := st.SetString(ctx, "after"+strconv.Itoa(i), "v"); err != nil {
+					break
+				}
+				room++
+			}
+			if total := held + int64(room); total != bound {
+				t.Errorf("the store holds %d entries and accepted %d more, which is %d against a bound of %d: the load took the %d expired entries out of the table and not out of the count",
+					held, room, total, bound, expired)
+			}
+		})
+	}
+}
+
+// The property: Stats reports each refusal once. Rejected is one number with two
+// contributors, this front end and a table that keeps its own bound, and a
+// caller reading it is asking how many writes the store turned away for want of
+// capacity.
+//
+// The defect this was written for: the front end set the field from its own
+// counter, called into the table, and then added the field back to itself to
+// make up for the one table that assigned the field rather than adding to it.
+// Sixteen of the seventeen engines leave the field alone, so on those the front
+// end's own count survived the call and was then added to itself. Measured: a
+// store bounded at two, given four distinct keys and refusing two of them,
+// reported four; three refusals were reported as six. The fix is that the one
+// table which contributes adds, which is TestStatsAddsItsRejectionsToTheOnesItWasGiven
+// in the bounded package, and that nothing is done to the field here.
+//
+// The assertion this package already had is that Rejected is not zero, which a
+// doubled count satisfies and which is why nothing caught this. This one counts.
+func TestRejectedCountsEveryRefusalExactlyOnce(t *testing.T) {
+	const (
+		bound   = 2
+		offered = 4
+	)
+	ctx := testutil.CleanupContext(t)
+
+	for _, kind := range memory.EngineKinds() {
+		if kind == memory.EngineBounded {
+			// It evicts rather than refusing, so a bound of two would report no
+			// refusals at all. Its own contribution is asked for below, where a
+			// policy that refuses is named.
+			continue
+		}
+		t.Run(kind.String(), func(t *testing.T) {
+			cfg := memory.Config{Engine: kind, MaxEntries: bound}
+			st := memory.NewBalanced(cfg)
+			t.Cleanup(func() { _ = st.Close() })
+
+			turnedAway := uint64(0)
+			for i := range offered {
+				if err := st.SetString(ctx, "k"+strconv.Itoa(i), "v"); err != nil {
+					if !errors.Is(err, iqkvs.ErrCapacity) {
+						t.Fatalf("a write failed with %v, which is not ErrCapacity", err)
+					}
+					turnedAway++
+				}
+			}
+			if turnedAway == 0 {
+				// A refusal is what this counts, so an engine that refuses
+				// nothing has nothing for it to count and the arithmetic it
+				// checks never runs. That is a defect in that engine and not in
+				// this accounting, so it is said out loud rather than reported
+				// here as a wrong Rejected: newStore stands the front end's
+				// admission gate down whenever the table publishes a non-zero
+				// Traits().MaxEntries, and the rmk table publishes a structural
+				// slot cap there rather than a bound it enforces on the caller's
+				// behalf, so Config.MaxEntries is dropped and nothing keeps it.
+				t.Skipf("%d distinct keys into a store asked to hold %d were all accepted, so this engine has no refusal for Rejected to count",
+					offered, bound)
+			}
+			if got := st.Stats().Rejected; got != turnedAway {
+				t.Errorf("the store turned %d writes away and reports Rejected %d", turnedAway, got)
+			}
+		})
+	}
+
+	// The evicting table's own contribution, which is the half that has to keep
+	// arriving now that the front end no longer adds the field to itself. The
+	// bound is well above the shard count so that the shards have shares to
+	// refuse from, and the count of refusals is taken from the errors rather
+	// than predicted, because which key lands in which shard is seeded per store.
+	t.Run("bounded", func(t *testing.T) {
+		cfg := memory.Config{MaxEntries: 256, Eviction: "reject"}
+		st := memory.NewBalancedCache(cfg)
+		t.Cleanup(func() { _ = st.Close() })
+
+		turnedAway := uint64(0)
+		for i := range 400 {
+			if err := st.SetString(ctx, "k"+strconv.Itoa(i), "v"); err != nil {
+				if !errors.Is(err, iqkvs.ErrCapacity) {
+					t.Fatalf("a write failed with %v, which is not ErrCapacity", err)
+				}
+				turnedAway++
+			}
+		}
+		if turnedAway == 0 {
+			t.Fatal("400 distinct keys into a reject-mode cache bounded at 256 were all accepted")
+		}
+		if got := st.Stats().Rejected; got != turnedAway {
+			t.Errorf("the cache turned %d writes away and reports Rejected %d", turnedAway, got)
+		}
+	})
+}
+
+// epochClock is a clock set before the Unix epoch, so that every deadline a
+// store using it writes is a negative integer.
+//
+// It is a configuration a caller reaches in one line, [Config.Clock] with an
+// instant in the past, and it is the only way to get a negative deadline into a
+// store: a written one is a clock reading plus a duration that is never
+// negative.
+func epochClock() *kvtest.Clock {
+	return kvtest.NewClockAt(time.Date(1900, time.January, 1, 0, 0, 0, 0, time.UTC))
+}
+
+// The property: loading one image into one store repeatedly leaves the store's
+// occupancy count where its contents are. A load that reuses a slot has taken
+// no new place, whatever the deadline in that slot happens to be, so the count
+// [Config.MaxEntries] is kept against does not move for it.
+//
+// The defect this was written for: the load moved that count from
+// [engine.Result.PrevFound], which is what an operation can see, where every
+// other occupancy site in the store moves it from PrevPresent, which is what is
+// physically there. The comment defended the difference by saying the batch runs
+// at a time nothing can be expired at, and that is true only while no deadline
+// is negative. A clock set before the epoch makes every deadline negative, the
+// zero time reports every one of them as long past, and each load then counted a
+// slot it had reused as a slot it had taken. The drift is permanent: nothing
+// afterwards recounts.
+//
+// Measured before the fix, on the balanced front end over the default table: a
+// store bounded at eight, loaded three times with a one key image saved by a
+// store whose clock read 1900, held one entry and accepted five more where it
+// had room for seven. Neither Len nor Stats().Entries moves, because the table
+// really does hold one entry; the count that drifted is the store's own and the
+// only thing a caller can see it through is what the store will still take.
+//
+// Not the default configuration, and every departure is the state under
+// examination. The bound is what makes the count observable at all. The clock is
+// what makes a deadline negative. The sweep interval is an hour so that no
+// background pass can reclaim the entry this is counting; see [imageConfig].
+func TestRepeatedLoadsOfOneImageDoNotDriftTheBound(t *testing.T) {
+	const (
+		bound = 8
+		loads = 3
+	)
+
+	for _, kind := range memory.EngineKinds() {
+		if kind == memory.EngineBounded {
+			// It keeps its own bound, so the store zeroes Config.MaxEntries and
+			// stands the gate this measures through down; see
+			// TestALoadReclaimsTheCountOfAnExpiredEntryItRemoved, which skips it
+			// for the same reason.
+			continue
+		}
+
+		t.Run(kind.String(), func(t *testing.T) {
+			ctx := testutil.CleanupContext(t)
+			clock := epochClock()
+
+			cfg := imageConfig(clock)
+			cfg.Engine = kind
+			cfg.MaxEntries = bound
+
+			source := memory.NewBalanced(imageConfig(clock))
+			if err := source.SetTTL(ctx, "carried", []byte("v"), time.Hour); err != nil {
+				t.Fatal(err)
+			}
+			img := saveImage(t, source)
+			_ = source.Close()
+
+			st := memory.NewBalanced(cfg)
+			t.Cleanup(func() { _ = st.Close() })
+			for i := range loads {
+				if err := st.LoadImage(ctx, bytes.NewReader(img)); err != nil {
+					t.Fatalf("load %d: %v", i+1, err)
+				}
+				held, err := st.Len(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if held != 1 {
+					t.Fatalf("after load %d the store holds %d entries, not the one the image carries", i+1, held)
+				}
+			}
+
+			held, err := st.Len(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			room := 0
+			for i := range bound * 3 {
+				if err := st.SetString(ctx, "after"+strconv.Itoa(i), "v"); err != nil {
+					break
+				}
+				room++
+			}
+			if total := held + int64(room); total != bound {
+				t.Errorf("the store holds %d entries and accepted %d more, which is %d against a bound of %d: %d loads of a one entry image each counted the slot they reused as a place they took",
+					held, room, total, bound, loads)
+			}
+		})
+	}
+}
+
+// The property: a load replaces the store's contents. A key the image does not
+// carry is gone afterwards, whatever deadline it was holding.
+//
+// The defect this was written for: the entries a load removes were enumerated at
+// the zero time, on the argument that no expiry comparison can be true there. A
+// negative deadline is at or before the zero time, so an entry carrying one was
+// reported as already expired, was never queued for removal, and survived the
+// load. The store's own clock says that entry is live, so it was still visible
+// afterwards: a load that promises to replace the contents left a key behind
+// that the image had never heard of.
+//
+// Measured before the fix, on the balanced front end over the default table: a
+// store whose clock read 1900, holding one hour-long key, loaded with a one key
+// image that did not name it, held both keys afterwards and answered a Get for
+// the one the image had replaced.
+//
+// The clock is the state under examination, for the reason [epochClock] gives.
+// Every engine kind is asked because the enumeration is the store's and what it
+// walks is the table's.
+func TestALoadRemovesAKeyWhoseDeadlineIsBeforeTheEpoch(t *testing.T) {
+	for _, kind := range memory.EngineKinds() {
+		t.Run(kind.String(), func(t *testing.T) {
+			ctx := testutil.CleanupContext(t)
+			clock := epochClock()
+
+			cfg := imageConfig(clock)
+			cfg.Engine = kind
+			if cfg.Validate(memory.EngineStriped) != nil {
+				// The kind discards entries rather than refusing, so it has to
+				// be told what to discard and how much room it has. Which kind
+				// that is comes from Validate rather than from a name written
+				// here, so a second evicting candidate is covered on the day it
+				// is registered, and the bound is far above the two entries
+				// here so that nothing is discarded for want of room.
+				cfg.Eviction = memory.EvictionPolicies()[0]
+				cfg.MaxEntries = 1024
+			}
+
+			source := memory.NewBalanced(imageConfig(clock))
+			if err := source.SetString(ctx, "carried", "v"); err != nil {
+				t.Fatal(err)
+			}
+			img := saveImage(t, source)
+			_ = source.Close()
+
+			st := memory.NewBalanced(cfg)
+			t.Cleanup(func() { _ = st.Close() })
+			// Live on this store's clock, and negative as an integer, which is
+			// the entry the enumeration used to skip.
+			if err := st.SetTTL(ctx, "replaced", []byte("v"), time.Hour); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok, err := st.GetString(ctx, "replaced"); err != nil {
+				t.Fatal(err)
+			} else if !ok {
+				t.Fatal("the entry this test is about is not visible before the load, so the load is not what removes it")
+			}
+
+			if err := st.LoadImage(ctx, bytes.NewReader(img)); err != nil {
+				t.Fatal(err)
+			}
+
+			if _, ok, err := st.GetString(ctx, "replaced"); err != nil {
+				t.Fatal(err)
+			} else if ok {
+				t.Error("a key the image did not carry is still visible after the load")
+			}
+			if got := contentsOf(t, st); !maps.Equal(got, map[string]string{"carried": "v"}) {
+				t.Errorf("the load left the store holding %v, which is not the image", got)
+			}
+		})
+	}
+}
+
+// The property: the count a load moves follows the slots it took and gave back,
+// and not what an operation could see in them, whatever instant the load's own
+// batch runs at.
+//
+// The defect this was written for is the one
+// [TestRepeatedLoadsOfOneImageDoNotDriftTheBound] describes, and this is the
+// arm that separates the two halves of its fix. Correcting the instant the load
+// acts at closes the drift on its own, because at an instant nothing can be
+// expired at the two views agree; correcting the accounting closes it on its
+// own for the same reason from the other side. The one deadline where the
+// instant cannot help is the smallest instant there is, because that is the
+// only value [engine.Record.Expired] still answers true for; see [physicalNow].
+// An entry carrying it is invisible to every operation for ever, and a load
+// that counts from the visible view counts its slot again on every load that
+// reuses it.
+//
+// The image is built by hand because that deadline is not one a write can
+// produce: a written deadline is a clock reading plus a duration that is never
+// negative. It is one a file can name, the loader takes any of the sixty-four
+// bits it is given, and LoadImage is a public entry point, so this is a
+// caller's reach and not an internal one.
+//
+// Measured with the count taken from the visible view: the store took seven
+// keys after two loads where it had room for eight.
+//
+// The bound is what makes the count observable, for the reason
+// [TestALoadReclaimsTheCountOfAnExpiredEntryItRemoved] gives, and the sweep
+// interval of an hour is [imageConfig]'s, so that what a load leaves behind is
+// still there to be counted.
+func TestALoadCountsTheSlotOfAnEntryNoInstantCanSee(t *testing.T) {
+	const (
+		bound = 8
+		loads = 2
+	)
+	ctx := testutil.CleanupContext(t)
+	clock := kvtest.NewClock()
+
+	// One entry, laid out the way TestAnImageBuiltByHandLoads lays one out,
+	// carrying the smallest instant an expiry can be.
+	//
+	//	offset 1 length 5 "alpha"
+	//	offset 6 length 5 "first"
+	const content = "\x00alphafirst"
+	payload := append([]byte(content), imageRecord(1, 5, 6, 5, 1, math.MinInt64)...)
+	img := imageWithHeader(t, payload, 1)
+
+	cfg := imageConfig(clock)
+	cfg.MaxEntries = bound
+	st := memory.NewBalanced(cfg)
+	t.Cleanup(func() { _ = st.Close() })
+
+	for i := range loads {
+		if err := st.LoadImage(ctx, bytes.NewReader(img)); err != nil {
+			t.Fatalf("load %d: %v", i+1, err)
+		}
+		if held, err := st.Len(ctx); err != nil {
+			t.Fatal(err)
+		} else if held != 0 {
+			t.Fatalf("after load %d the store shows %d visible entries, and an entry expired at every instant is visible at none", i+1, held)
+		}
+	}
+
+	// The one slot the image left behind is holding space and nothing can see
+	// it, so the store has room for the bound: seven fresh keys, and an eighth
+	// once the escape from the bound has given that slot back. What a load that
+	// counted the slot twice leaves is room for one fewer.
+	room := 0
+	for i := range bound * 3 {
+		if err := st.SetString(ctx, "after"+strconv.Itoa(i), "v"); err != nil {
+			break
+		}
+		room++
+	}
+	if room != bound {
+		t.Errorf("the store took %d keys against a bound of %d after %d loads of a one entry image: the load counted the slot it reused as a place it took",
+			room, bound, loads)
 	}
 }

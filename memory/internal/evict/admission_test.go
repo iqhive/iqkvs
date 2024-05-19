@@ -132,24 +132,21 @@ func fillBounded(t *testing.T, s *S3FIFO, capacity int64, keys, reuse uint64, re
 		if reuse == 0 || id%reuse != 0 {
 			continue
 		}
-
-		for remaining := reads; remaining > 0; remaining-- { // The small queue is held to a tenth of the capacity, and that share is the
-			// whole shape of the policy: it is how long a key has to prove itself before it
-			// is judged. A store at its bound with reuse in its workload must settle on
-			// those proportions and stay there, so this runs the write path a bounded store
-			// would run and then reads the queues.
-			//
-			// It is a tenth in cost and not in entries, because the store's bound is a cost
-			// and a policy that counted entries would let one large value displace a
-			// hundred small ones.
-
+		for range reads {
 			s.Access(id)
-
 		}
-
 	}
 }
 
+// The small queue is held to a tenth of the capacity, and that share is the
+// whole shape of the policy: it is how long a key has to prove itself before it
+// is judged. A store at its bound with reuse in its workload must settle on
+// those proportions and stay there, so this runs the write path a bounded store
+// would run and then reads the queues.
+//
+// It is a tenth in cost and not in entries, because the store's bound is a cost
+// and a policy that counted entries would let one large value displace a
+// hundred small ones.
 func TestS3FIFOHoldsTheSmallQueueToATenthOfTheCapacity(t *testing.T) {
 	const capacity = 1000
 
