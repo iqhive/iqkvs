@@ -155,8 +155,12 @@ memory/config.go: "MaxShardEntries is " + ~r0 + ", and a segment holding more th
 memory/config.go: "MaxShardEntries is " + ~r0 + ", which is the mean occupancy of an extendible-hashing directory's s... + Config.engineIs(c, kind) + ", which has no directory to size" escapes to heap
 memory/config.go: "OrderedScan is set, but " + Config.engineIs(c, kind) + ", whose Range visits keys in the order it holds them; " + EngineKind.String(EngineKind(10)) + " is the table that keeps its keys in bytewise order, and Engine sele... escapes to heap
 memory/config.go: "Stats must be StatsOff or StatsExact, not " + ~r0 escapes to heap
+memory/config.go: "Writer.QueueDepth is " + ~r0 + " and this configuration selects " + EngineKind.String(kind) + ", which the cache constructors build and which carries no queue; " + "put a NewWriter in front of the store instead, and close it before t... escapes to heap
+memory/config.go: "Writer.WhenFull is " + QueueFullPolicy.String(c.Writer.WhenFull) + " but Writer.QueueDepth is zero, so there is no writer and no queue t... escapes to heap
+memory/config.go: "Writer.WhenFull must be QueueBlock or QueueReject, not " + ~r0 escapes to heap
 memory/config.go: "engine(" + ~r0 + ")" escapes to heap
 memory/config.go: "memory: " + e.msg escapes to heap
+memory/config.go: "queue-full-policy(" + ~r0 + ")" escapes to heap
 memory/config.go: "stats-mode(" + ~r0 + ")" escapes to heap
 memory/config.go: "this configuration selects " + EngineKind.String(kind) escapes to heap
 memory/config.go: &iqkvs.OpError{...} escapes to heap
@@ -315,6 +319,17 @@ memory/write.go: moved to heap: result
 memory/write.go: string(old) escapes to heap
 memory/write.go: string(replacement) escapes to heap
 memory/write.go: string(value) escapes to heap
+memory/writer.go: "memory: NewWriter needs a store to write to" escapes to heap
+memory/writer.go: "memory: Writer.Coalescing needs a Writer.QueueDepth to merge in" escapes to heap
+memory/writer.go: "memory: Writer.QueueDepth must not be negative" escapes to heap
+memory/writer.go: "memory: Writer.WhenFull must be QueueBlock or QueueReject" escapes to heap
+memory/writer.go: &Writer{...} escapes to heap
+memory/writer.go: &iqkvs.OpError{...} escapes to heap
+memory/writer.go: ([]byte)(it.value) escapes to heap
+memory/writer.go: context.backgroundCtx{} escapes to heap
+memory/writer.go: make(map[string]queued, cfg.Writer.QueueDepth) escapes to heap
+memory/writer.go: string(value) escapes to heap
+memory/writer.go: sw.SetString escapes to heap
 options.go: &OpError{...} escapes to heap
 options.go: &wrappedError{...} escapes to heap
 rebuild.go: "iqkvs: " + r.Wrapper + " adds " + Capability.String(c) + " as " + ~r0 + "; a wrapper's own implementation is emulation, never native" escapes to heap

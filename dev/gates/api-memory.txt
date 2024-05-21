@@ -23,6 +23,8 @@ const EngineStriped
 const EngineSwissLock
 const EngineSyncMap
 const MaxImageItemBytes = arena.MaxLen
+const QueueBlock QueueFullPolicy
+const QueueReject
 const StatsExact
 const StatsOff StatsMode
 field Balanced.*store (embedded)
@@ -44,6 +46,7 @@ field Config.OrderedScan bool
 field Config.Shards int
 field Config.Stats StatsMode
 field Config.WatchBuffer int
+field Config.Writer WriterConfig
 field ExpirationConfig.ClockResolution time.Duration
 field ExpirationConfig.Disabled bool
 field ExpirationConfig.SweepBudget int
@@ -51,20 +54,36 @@ field ExpirationConfig.SweepInterval time.Duration
 field ExpirationConfig.Sweeper string
 field ReadMostly.*store (embedded)
 field ReadMostlyCache.*cache (embedded)
+field WriterConfig.Coalescing bool
+field WriterConfig.QueueDepth int
+field WriterConfig.WhenFull QueueFullPolicy
+func (*Balanced) Close() (error)
 func (*Balanced) Descriptor() (iqkvs.Descriptor)
+func (*Balanced) Flush(ctx context.Context) (error)
 func (*Balanced) Stats() (iqkvs.Stats)
+func (*Balanced) Writer() (*Writer)
 func (*BalancedCache) Descriptor() (iqkvs.Descriptor)
+func (*ReadMostly) Close() (error)
 func (*ReadMostly) Descriptor() (iqkvs.Descriptor)
+func (*ReadMostly) Flush(ctx context.Context) (error)
 func (*ReadMostly) Snapshot() (*Snapshot)
+func (*ReadMostly) Writer() (*Writer)
 func (*ReadMostlyCache) Descriptor() (iqkvs.Descriptor)
 func (*Snapshot) Get(key string) ([]byte, bool)
 func (*Snapshot) Len() (int64)
 func (*Snapshot) LoadString(key string) (string, bool)
 func (*Snapshot) Range(fn func(key, value string) bool)
 func (*Snapshot) Release()
+func (*Writer) Close() (error)
+func (*Writer) Delete(ctx context.Context, key string) (error)
+func (*Writer) Flush(ctx context.Context) (error)
+func (*Writer) Pending() (int)
+func (*Writer) Set(ctx context.Context, key string, value []byte) (error)
+func (*Writer) SetString(ctx context.Context, key, value string) (error)
 func (Config) Validate(forEngine EngineKind) (error)
 func (Config) ValidateShared() (error)
 func (EngineKind) String() (string)
+func (QueueFullPolicy) String() (string)
 func (StatsMode) String() (string)
 func AdmissionFilters() ([]string)
 func EngineKinds() ([]EngineKind)
@@ -73,7 +92,10 @@ func NewBalanced(cfg Config) (*Balanced)
 func NewBalancedCache(cfg Config) (*BalancedCache)
 func NewReadMostly(cfg Config) (*ReadMostly)
 func NewReadMostlyCache(cfg Config) (*ReadMostlyCache)
+func NewWriter(target Target, cfg Config) (*Writer)
 func SweeperStrategies() ([]string)
+method Target.iqkvs.Deleter (embedded)
+method Target.iqkvs.Writer (embedded)
 type Balanced struct
 type BalancedCache struct
 type Clock = clock.Clock
@@ -81,8 +103,12 @@ type Config struct
 type EngineKind uint8
 type ExpirationConfig struct
 type Hasher = hash.Hasher
+type QueueFullPolicy uint8
 type ReadMostly struct
 type ReadMostlyCache struct
 type Snapshot struct
 type StatsMode uint8
+type Target interface
+type Writer struct
+type WriterConfig struct
 var ErrNotAdmitted
