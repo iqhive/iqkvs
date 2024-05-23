@@ -46,7 +46,15 @@ func WithTimeout(inner Store, timeout time.Duration) *TimeoutStore {
 		},
 	})
 	t.innerFeatures = FeaturesOf(inner)
-	t.features = FeatureSetOf(t).Without(^t.desc.Capabilities)
+	// Within as well as Without, because this store implements every optional
+	// interface and refuses the ones the store underneath lacks. Without works
+	// a capability at a time, so it left a Toucher offered over a store with
+	// SetTTL and no Touch, and it never removed the interfaces that carry no
+	// capability at all: over any store without them, a caller was handed a
+	// StringWriter, an ImmutableReader and an AppendReader whose every call
+	// refused, instead of finding none and converting to Set and Get. That was
+	// live over namespace.Prefix and emulate.Wrap, neither of which has them.
+	t.features = FeatureSetOf(t).Without(^t.desc.Capabilities).Within(t.innerFeatures, 0)
 	return t
 }
 
@@ -138,7 +146,7 @@ func (t *TimeoutStore) GetMany(ctx context.Context, keys []string, dst []GetResu
 // yielded a million entries and is still going has taken as long as a scan that
 // is stuck, from the caller's point of view.
 func (t *TimeoutStore) Scan(ctx context.Context, o ScanOptions) PairVisitor[ScanEntry, error] {
-	sc, ok := t.innerFeatures.Scanner()
+	sc, ok := ScannerOf(t.innerFeatures)
 	if !ok {
 		return ScanError(t.unsupported(OpScan))
 	}
@@ -168,7 +176,7 @@ func (t *TimeoutStore) Scan(ctx context.Context, o ScanOptions) PairVisitor[Scan
 }
 
 func (t *TimeoutStore) Keys(ctx context.Context, o ScanOptions) PairVisitor[string, error] {
-	sc, ok := t.innerFeatures.Scanner()
+	sc, ok := ScannerOf(t.innerFeatures)
 	if !ok {
 		return KeyScanError(t.unsupported(OpScan))
 	}

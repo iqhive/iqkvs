@@ -182,12 +182,14 @@ func (s *suite) testTTL(t *testing.T) {
 			if serr := st.Set(ctx, "persistent", []byte("v")); serr != nil {
 				t.Fatal(serr)
 			}
-			info, err = r.Expiration(ctx, "persistent")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if info.State != iqkvs.ExpirationPersistent {
-				t.Errorf("a key without an expiry reported %v", info.State)
+			if s.opts.DefaultExpiry == 0 || s.checkDefaultExpiry(t, st, r, "persistent") {
+				info, err = r.Expiration(ctx, "persistent")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if info.State != iqkvs.ExpirationPersistent {
+					t.Errorf("a key without an expiry reported %v", info.State)
+				}
 			}
 
 			if serr := w.SetTTL(ctx, "expiring", []byte("v"), ttl); serr != nil {

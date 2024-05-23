@@ -69,8 +69,16 @@ func NewModel(clock ClockControl) *Model {
 	}
 }
 
-// Descriptor describes the model. It claims everything, because it implements
-// everything, natively and exactly.
+// Descriptor describes the model. What it claims, it implements natively and
+// exactly.
+//
+// It claims no resumable enumeration, because it could not keep one: no
+// portable call hands out a cursor, so the one a caller holds came from
+// somewhere else, and a resumption of a snapshot enumeration would need the
+// history of every key since the first half began, which the model does not
+// keep. It used to claim one, accept any cursor and begin the walk again from
+// the start, which a caller resuming could not tell from the page it had asked
+// for; it refuses a cursor now, as its descriptor says it must.
 func (m *Model) Descriptor() iqkvs.Descriptor {
 	caps := iqkvs.CapTTL | iqkvs.CapExists | iqkvs.CapBatch | iqkvs.CapAtomicBatch |
 		iqkvs.CapConditional | iqkvs.CapVersion | iqkvs.CapValueCAS | iqkvs.CapCounter |
@@ -103,7 +111,7 @@ func (m *Model) Descriptor() iqkvs.Descriptor {
 		Ordering:        iqkvs.Bytewise,
 		Expiration:      iqkvs.NativeExact,
 		TTL:             iqkvs.TTLDescriptor{Resolution: time.Nanosecond},
-		Scan:            iqkvs.ScanDescriptor{Ordered: true, Snapshot: true, Resumable: true},
+		Scan:            iqkvs.ScanDescriptor{Ordered: true, Snapshot: true},
 		Watch: iqkvs.WatchDescriptor{
 			Tier:         iqkvs.WatchCompleteWhileConnected,
 			ValueBearing: true,
@@ -389,6 +397,9 @@ func (m *Model) CompareAndSwap(ctx context.Context, key string, expected iqkvs.V
 	if err := m.check(ctx, iqkvs.OpCompareAndSwap); err != nil {
 		return false, iqkvs.Version{}, err
 	}
+	if o.TTL < 0 {
+		return false, iqkvs.Version{}, iqkvs.ValidateTTL(o.TTL)
+	}
 	rev, err := m.parseVersion(expected)
 	if err != nil {
 		return false, iqkvs.Version{}, err
@@ -436,6 +447,9 @@ func (m *Model) CompareAndSwapValue(ctx context.Context, key string, old, replac
 	if err := m.check(ctx, iqkvs.OpCompareAndSwap); err != nil {
 		return false, err
 	}
+	if o.TTL < 0 {
+		return false, iqkvs.ValidateTTL(o.TTL)
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -450,9 +464,18 @@ func (m *Model) CompareAndSwapValue(ctx context.Context, key string, old, replac
 }
 
 // Swap stores value and returns the previous one.
+// A negative time to live is refused rather than stored, as it is on Create,
+// Replace and the batches. put reads anything that is not positive as no expiry
+// at all, so a time to live computed from a deadline that has passed, which is
+// how a caller writes one by accident, made a permanent entry out of a write
+// that meant the opposite. The reference model is what other stores are
+// compared against, so its answer here decides what "correct" means.
 func (m *Model) Swap(ctx context.Context, key string, value []byte, o iqkvs.WriteOptions) ([]byte, bool, error) {
 	if err := m.check(ctx, iqkvs.OpSwap); err != nil {
 		return nil, false, err
+	}
+	if o.TTL < 0 {
+		return nil, false, iqkvs.ValidateTTL(o.TTL)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -660,6 +683,9 @@ func (m *Model) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor
 	if err := o.Validate(); err != nil {
 		return iqkvs.ScanError(err)
 	}
+	if err := m.refuseScan(o); err != nil {
+		return iqkvs.ScanError(err)
+	}
 	entries := m.snapshotFor(o)
 	return func(yield func(iqkvs.ScanEntry, error) bool) {
 		for _, e := range entries {
@@ -678,6 +704,9 @@ func (m *Model) Keys(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor
 	if err := o.Validate(); err != nil {
 		return iqkvs.KeyScanError(err)
 	}
+	if err := m.refuseScan(o); err != nil {
+		return iqkvs.KeyScanError(err)
+	}
 	o.Values = false
 	entries := m.snapshotFor(o)
 	return func(yield func(string, error) bool) {
@@ -690,6 +719,13 @@ func (m *Model) Keys(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor
 }
 
 // NewIterator returns an iterator over entries matching o.
+//
+// A walk the descriptor does not offer is refused here, as the error, and not
+// handed back inside an iterator that reports it from Err once Next has
+// returned false. Refusing at creation is what [iqkvs.IteratorScanner] offers
+// over a sequence, and a caller who tests the error for
+// [iqkvs.ErrUnsupported] to fall back would otherwise take the empty iterator
+// for an empty answer.
 func (m *Model) NewIterator(ctx context.Context, o iqkvs.ScanOptions) (iqkvs.Iterator, error) {
 	if err := m.check(ctx, iqkvs.OpScan); err != nil {
 		return nil, err
@@ -697,7 +733,37 @@ func (m *Model) NewIterator(ctx context.Context, o iqkvs.ScanOptions) (iqkvs.Ite
 	if err := o.Validate(); err != nil {
 		return nil, err
 	}
+	if err := m.refuseScan(o); err != nil {
+		return nil, err
+	}
 	return iqkvs.IterSeq(m.Scan(ctx, o)), nil
+}
+
+// refuseScan reports the error owed to a caller who has asked an enumeration
+// for a walk the model's descriptor does not offer, and nil when the walk can
+// be served.
+//
+// Scan, Keys and NewIterator each ask it, because they are three doors onto
+// one walk and a refusal standing at one of them is not a refusal. It is
+// judged against the descriptor rather than written out walk by walk, so that
+// what the model refuses and what it publishes are one answer: a range or a
+// reverse walk without an ordered scan, a consistent walk without
+// [iqkvs.CapConsistentScan], and a cursor without a resumable enumeration.
+// The descriptor offers an ordered scan and a consistent one, so today a
+// cursor is the only walk refused; see [Model.Descriptor].
+func (m *Model) refuseScan(o iqkvs.ScanOptions) error {
+	d := m.Descriptor()
+	ordered := d.Capabilities.Has(iqkvs.CapOrderedScan) && d.Scan.Ordered
+	switch {
+	case !ordered && (o.Start != "" || o.End != "" || o.Direction == iqkvs.Reverse),
+		o.Consistent && !d.Capabilities.Has(iqkvs.CapConsistentScan),
+		o.Cursor != "" && !d.Scan.Resumable:
+		return &iqkvs.OpError{
+			Operation: iqkvs.OpScan, Driver: "kvtest", Kind: iqkvs.KindUnsupported,
+			Retry: iqkvs.RetryNever, Err: iqkvs.ErrUnsupported,
+		}
+	}
+	return nil
 }
 
 // snapshotFor materialises the matching entries under the lock, so that the
@@ -797,7 +863,15 @@ func (m *Model) Len(ctx context.Context) (int64, error) {
 	return n, nil
 }
 
-// Bytes returns the size of the live entries.
+// Bytes returns the size of the live entries, which is not the size of what is
+// held.
+//
+// An entry whose deadline has passed and which [Model.Sweep] has not reached is
+// invisible here, as it is to [Model.Len], and it is still counted by
+// [Model.Stats] and by [iqkvs.Stats.KeyBytes], which is the physical view.
+// [iqkvs.Sizer] does not say which of the two it wants, so this answers the
+// visible one and says so rather than leaving a reader of the oracle to find
+// out from a difference.
 func (m *Model) Bytes(ctx context.Context) (int64, error) {
 	if err := m.check(ctx, iqkvs.OpBytes); err != nil {
 		return -1, err
@@ -882,12 +956,26 @@ func (m *Model) Stats() iqkvs.Stats {
 
 	s := m.stats
 	s.ReadAccounting = true
-	for k := range m.data {
-		if e, ok := m.live(k); ok {
-			s.Entries++
-			s.KeyBytes += int64(len(k))
-			s.ValueBytes += int64(len(e.value))
-		}
+	// Entries is the physical count, which is what [iqkvs.Stats.Entries] says it
+	// is: an entry whose deadline has passed and which no sweep has reached is
+	// invisible to every operation and is still occupying its slot. This counted
+	// what [Model.live] admits, so the model's Entries was its Len under another
+	// name and the one implementation in this module that disagreed with the
+	// field was the one a driver author checks their store against.
+	// TestTheModelCountsExpiredEntriesInStatsAndNotInLen holds the two apart.
+	s.Entries = int64(len(m.data))
+	// The byte totals take the physical view too, for the same reason and with
+	// the same consequence if they do not. They counted what [Model.live]
+	// admits, so a model holding a hundred entries whose deadlines had passed
+	// reported a hundred slots and no bytes at all, while every memory store
+	// reports both: an entry that no sweep has reached is invisible and its key
+	// and its value are still in memory. A driver author checking their store
+	// against this oracle would have been told their accounting was wrong when
+	// it was right. [iqkvs.Stats.KeyBytes] says which view the fields take.
+	// TestTheModelCountsAnExpiredEntrysBytesUntilItIsSwept holds it.
+	for k, e := range m.data {
+		s.KeyBytes += int64(len(k))
+		s.ValueBytes += int64(len(e.value))
 	}
 	s.Watchers = int64(len(m.watchers))
 	if s.Sets+s.Deletes > 0 {
@@ -967,6 +1055,15 @@ func (t *modelTx) Set(key string, value []byte, o iqkvs.WriteOptions) error {
 		return iqkvs.ValidateTTL(o.TTL)
 	}
 	prev, existed := t.data[key]
+	if existed && t.m.expired(prev) {
+		// An expired entry is an absent one, which Get inside this transaction
+		// already answers and this did not: a preserving write over a key whose
+		// deadline had passed copied that deadline, so the transaction
+		// committed a value that was invisible the moment it landed. The model
+		// is the oracle the fuzzing compares a driver against, so a correct
+		// driver disagreed with it here.
+		existed = false
+	}
 	expires := time.Time{}
 	switch {
 	case o.TTL > 0:
@@ -988,7 +1085,10 @@ func (t *modelTx) Set(key string, value []byte, o iqkvs.WriteOptions) error {
 
 // Delete removes a key within the transaction.
 func (t *modelTx) Delete(key string) error {
-	if _, existed := t.data[key]; existed {
+	// An expired entry is already absent, so removing it changes nothing a
+	// subscriber can observe and publishing a removal would tell one that a
+	// value it never saw has gone.
+	if prev, existed := t.data[key]; existed && !t.m.expired(prev) {
 		delete(t.data, key)
 		t.m.rev++
 		t.events = append(t.events, iqkvs.Event{

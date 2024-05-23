@@ -106,8 +106,25 @@ func Wrap(inner iqkvs.Store, opts ...Options) *Store {
 	// the inner store can actually do, plus what this wrapper composes. The
 	// methods still exist, as Go requires, and they return an unsupported error
 	// exactly where the descriptor and the feature set say they will.
-	s.features = iqkvs.FeatureSetOf(s).Without(^s.desc.Capabilities)
+	//
+	// Within does the second half, interface by interface rather than
+	// capability by capability, because one capability covers several
+	// interfaces: over a store with SetTTL and no Touch, Without alone left
+	// this wrapper offering a Toucher, a Persister, a GetToucher and an
+	// ExpirationReader whose every call refused, and expiry is the family this
+	// wrapper never emulates. What it does emulate it names, and those it
+	// keeps whatever the store underneath has.
+	s.features = iqkvs.FeatureSetOf(s).Without(^s.desc.Capabilities).
+		Within(features, s.added)
 	return s
+}
+
+// invalid reports a caller's mistake, which a retry repeats exactly.
+func (s *Store) invalid(op iqkvs.Operation, err error) error {
+	return &iqkvs.OpError{
+		Operation: op, Driver: s.desc.Driver,
+		Kind: iqkvs.KindInvalid, Retry: iqkvs.RetryNever, Err: err,
+	}
 }
 
 func (s *Store) unsupported(op iqkvs.Operation) error {
@@ -174,14 +191,14 @@ func (s *Store) GetMany(ctx context.Context, keys []string, dst []iqkvs.GetResul
 
 	results := make([]iqkvs.GetResult, len(keys))
 	var wg sync.WaitGroup
-	sem := make(chan struct{}, s.opts.Concurrency)
+	sem := newSemaphore(s.opts.Concurrency)
 
 	for i, k := range keys {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
+			sem.acquire()
+			defer sem.release()
 
 			value, found, err := s.inner.Get(ctx, k)
 			// A failure belongs to its own key. One unreachable key does not
@@ -207,16 +224,27 @@ func (s *Store) SetMany(ctx context.Context, items []iqkvs.SetItem) error {
 
 	ttlWriter, hasTTL := iqkvs.FeaturesOf(s.inner).TTLWriter()
 
+	// Refused before anything is written, as a batch whose items are checked
+	// by the store underneath would be. The loop below reads anything that is
+	// not positive as no expiry at all, so a negative one, which is what a
+	// caller computes from a deadline that has passed, stored the value for
+	// ever: the opposite of what it asked for, through the emulated path only.
+	for _, it := range items {
+		if it.TTL < 0 {
+			return s.invalid(iqkvs.OpSetMany, iqkvs.ValidateTTL(it.TTL))
+		}
+	}
+
 	errs := make([]error, len(items))
 	var wg sync.WaitGroup
-	sem := make(chan struct{}, s.opts.Concurrency)
+	sem := newSemaphore(s.opts.Concurrency)
 
 	for i, it := range items {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
+			sem.acquire()
+			defer sem.release()
 
 			switch {
 			case it.TTL > 0 && hasTTL:
@@ -244,14 +272,14 @@ func (s *Store) DeleteMany(ctx context.Context, keys []string) error {
 
 	errs := make([]error, len(keys))
 	var wg sync.WaitGroup
-	sem := make(chan struct{}, s.opts.Concurrency)
+	sem := newSemaphore(s.opts.Concurrency)
 
 	for i, k := range keys {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
+			sem.acquire()
+			defer sem.release()
 			errs[i] = s.inner.Delete(ctx, k)
 		}()
 	}
@@ -293,7 +321,7 @@ func batchError(errs []error) error {
 // callers get the filtering they asked for. The store still reads everything;
 // the filtering is just done in the wrong place, which is what makes it weak.
 func (s *Store) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[iqkvs.ScanEntry, error] {
-	sc, ok := iqkvs.FeaturesOf(s.inner).Scanner()
+	sc, ok := iqkvs.ScannerOf(iqkvs.FeaturesOf(s.inner))
 	if !ok {
 		return iqkvs.ScanError(s.unsupported(iqkvs.OpScan))
 	}
@@ -302,7 +330,7 @@ func (s *Store) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor
 
 // Keys yields the keys matching o.
 func (s *Store) Keys(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[string, error] {
-	sc, ok := iqkvs.FeaturesOf(s.inner).Scanner()
+	sc, ok := iqkvs.ScannerOf(iqkvs.FeaturesOf(s.inner))
 	if !ok {
 		return iqkvs.KeyScanError(s.unsupported(iqkvs.OpScan))
 	}
@@ -563,7 +591,7 @@ func (s *Store) NewIterator(ctx context.Context, o iqkvs.ScanOptions) (iqkvs.Ite
 	if is, ok := iqkvs.FeaturesOf(s.inner).IteratorScanner(); ok {
 		return is.NewIterator(ctx, o)
 	}
-	sc, ok := iqkvs.FeaturesOf(s.inner).Scanner()
+	sc, ok := iqkvs.ScannerOf(iqkvs.FeaturesOf(s.inner))
 	if !ok {
 		return nil, s.unsupported(iqkvs.OpScan)
 	}

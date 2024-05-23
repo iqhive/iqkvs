@@ -25,8 +25,9 @@
 // about what zero meant, and the disagreement was silent. A plain [Writer.Set]
 // clears any expiry the key had; keeping it is [WriteOptions.PreserveTTL], and
 // asking for it explicitly is what stops a routine update from silently making
-// a temporary key permanent. Expiries round up, never down, so a key never
-// disappears earlier than requested.
+// a temporary key permanent. A key never disappears earlier than requested:
+// its deadline is measured from a reading of the clock taken as the write is
+// made, and rounded up, never down, to the store's resolution.
 //
 // Bytes from [Reader.Get] belong to the caller. Stores that can return a value
 // without copying offer that through separately named methods, because the
@@ -83,8 +84,11 @@
 //	iqkvs.Inspect(store)               the full descriptor, with semantics
 //
 // They are useful only because they cannot disagree, which
-// [CheckDescriptorConsistency] enforces and the conformance suite runs for
-// every store and every wrapper stack.
+// [CheckDescriptorConsistency] enforces. The conformance suite runs it over
+// every store it is given, and the repository's wrapper gate gives it every
+// wrapper constructor the repository declares, each built over several
+// different stores. A stack of several wrappers is checked where a test builds
+// that stack, which is not every stack.
 //
 // Presence is not enough. The descriptor also says how well each capability is
 // supported, because an operation a wrapper emulates with several round trips
@@ -111,4 +115,18 @@
 // This module has no third-party dependencies, in tests or otherwise, and a
 // synthetic consumer is built in CI to prove it. Drivers, middleware and codecs
 // that need third-party code are separate modules under this repository.
+//
+// # Platform support
+//
+// This library targets 64-bit platforms. The engines pack their entries
+// against a 64-bit word and a 64-byte cache line, several structures are sized
+// so that a whole number of them fits in a line, and the layout tests pin
+// those numbers. None of that holds where a pointer is four bytes wide and a
+// uint64 aligns to four, so a 32-bit build is not supported, and is refused:
+// it fails with "undefined: iqkvs_requires_a_64_bit_platform", which says why,
+// rather than with the constant overflows behind it.
+//
+// Byte order is a separate question and is supported: big-endian targets are
+// built and tested, because a stored image written on one machine has to be
+// readable on another.
 package iqkvs

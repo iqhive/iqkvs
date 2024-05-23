@@ -20,6 +20,15 @@ type FakeOptions struct {
 	// against a store that cannot do everything. A withheld capability
 	// disappears from the descriptor and the feature set, and its methods
 	// return an unsupported error, so all three views agree.
+	//
+	// A qualifier has no method of its own, so withholding one refuses the
+	// part of an enumeration it covers, as the memory engines and drivers that
+	// enumerate without it do: without [iqkvs.CapOrderedScan] a range or
+	// a reverse walk, and without [iqkvs.CapConsistentScan] a consistent one.
+	// The fake refuses the qualifier only after the checks the model makes
+	// before any enumeration, of the context, of whether it is closed and of
+	// the options, so an invalid enumeration is refused as invalid whatever it
+	// asks for.
 	Withhold iqkvs.Capability
 
 	// Limits overrides the published limits, so that a caller's handling of an
@@ -71,12 +80,13 @@ func NewFake(o FakeOptions) *Fake {
 	if o.Retention != iqkvs.RetentionUnknown {
 		d.Retention = o.Retention
 	}
-	if d.Capabilities&iqkvs.CapCounter == 0 {
-		d.CounterEncoding = iqkvs.CounterEncodingNone
-	}
-	if d.Capabilities&iqkvs.CapTxn == 0 {
-		d.TxnIsolation = iqkvs.TxnNone
-	}
+	// A fake that withholds a capability and keeps the model's claims about it
+	// publishes the descriptor the driver report's sixth item refuses: that keys
+	// expire in a store where none will, or that notifications carry values in
+	// a store that sends none. It withheld the watch and the scan that way
+	// until the wrapper gate ran over it, and a gate whose own inner store is
+	// dishonest decides nothing about the wrappers above it.
+	d = iqkvs.ApplyRebuild(d, iqkvs.Rebuild{Wrapper: "fake", Drop: o.Withhold})
 	f.desc = d
 	return f
 }
@@ -87,8 +97,15 @@ func (f *Fake) Descriptor() iqkvs.Descriptor { return f.desc }
 // Features returns the fake's optional interfaces, with the withheld ones
 // removed, so that a caller consulting the feature set sees the same store the
 // descriptor describes.
+//
+// The interfaces are the fake's own, as [iqkvs.FeatureSetOf] prescribes for
+// anything standing in front of another store. They used to be the model's,
+// so a caller reaching the enumeration through the feature set, as the
+// conformance suite does, was handed the model's scanner, which knows nothing
+// of what the fake withholds, and a string, or a value with an expiry, written
+// through it skipped the limits [Fake.Set] applies.
 func (f *Fake) Features() iqkvs.FeatureSet {
-	return iqkvs.FeaturesOf(f.model).Without(f.opts.Withhold)
+	return iqkvs.FeatureSetOf(f).Without(f.opts.Withhold)
 }
 
 // Model returns the underlying reference model, for a test that wants to
@@ -138,6 +155,24 @@ func (f *Fake) Set(ctx context.Context, key string, value []byte) error {
 		return err
 	}
 	return f.model.Set(ctx, key, value)
+}
+
+// GetString returns the value stored under key as a string.
+func (f *Fake) GetString(ctx context.Context, key string) (string, bool, error) {
+	return f.model.GetString(ctx, key)
+}
+
+// Append appends the value stored under key to dst.
+func (f *Fake) Append(ctx context.Context, key string, dst []byte) ([]byte, bool, error) {
+	return f.model.Append(ctx, key, dst)
+}
+
+// SetString stores value under key, within the limits [Fake.Set] applies.
+func (f *Fake) SetString(ctx context.Context, key, value string) error {
+	if err := f.validate(iqkvs.OpSet, key, []byte(value)); err != nil {
+		return err
+	}
+	return f.model.SetString(ctx, key, value)
 }
 
 // Delete removes key.
@@ -311,9 +346,42 @@ func (f *Fake) AtomicDeleteMany(ctx context.Context, keys []string) error {
 	return f.model.AtomicDeleteMany(ctx, keys)
 }
 
+// refuseScan returns the error an enumeration asking for a withheld
+// capability produces: any enumeration without CapScan, a range or a reverse
+// walk without CapOrderedScan, and a consistent one without CapConsistentScan.
+//
+// Only CapScan was checked, so a fake withholding the order served ranges and
+// reverse walks from the model, sorted, while its capability set said it had
+// no ordered scan, and code that must cope with a store refusing them was
+// never shown one refusing.
+//
+// A withheld scan capability is refused before options are inspected.
+// For a supported scan, model state and option checks precede qualifier
+// refusals so the error describes the earliest failing precondition.
+func (f *Fake) refuseScan(ctx context.Context, o iqkvs.ScanOptions) error {
+	if err := f.refuse(iqkvs.OpScan, iqkvs.CapScan); err != nil {
+		return err
+	}
+	if err := f.model.check(ctx, iqkvs.OpScan); err != nil {
+		return err
+	}
+	if err := o.Validate(); err != nil {
+		return err
+	}
+	if o.Direction == iqkvs.Reverse || o.Start != "" || o.End != "" {
+		if err := f.refuse(iqkvs.OpScan, iqkvs.CapOrderedScan); err != nil {
+			return err
+		}
+	}
+	if o.Consistent {
+		return f.refuse(iqkvs.OpScan, iqkvs.CapConsistentScan)
+	}
+	return nil
+}
+
 // Scan yields entries matching o.
 func (f *Fake) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[iqkvs.ScanEntry, error] {
-	if err := f.refuse(iqkvs.OpScan, iqkvs.CapScan); err != nil {
+	if err := f.refuseScan(ctx, o); err != nil {
 		return iqkvs.ScanError(err)
 	}
 	return f.model.Scan(ctx, o)
@@ -321,7 +389,7 @@ func (f *Fake) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[
 
 // Keys yields the keys matching o.
 func (f *Fake) Keys(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[string, error] {
-	if err := f.refuse(iqkvs.OpScan, iqkvs.CapScan); err != nil {
+	if err := f.refuseScan(ctx, o); err != nil {
 		return iqkvs.KeyScanError(err)
 	}
 	return f.model.Keys(ctx, o)
@@ -329,7 +397,7 @@ func (f *Fake) Keys(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[
 
 // NewIterator returns an iterator over entries matching o.
 func (f *Fake) NewIterator(ctx context.Context, o iqkvs.ScanOptions) (iqkvs.Iterator, error) {
-	if err := f.refuse(iqkvs.OpScan, iqkvs.CapScan); err != nil {
+	if err := f.refuseScan(ctx, o); err != nil {
 		return nil, err
 	}
 	return f.model.NewIterator(ctx, o)
@@ -428,21 +496,3 @@ func (f *Fake) Ping(ctx context.Context) error { return f.model.Ping(ctx) }
 
 // Stats returns the fake's counters.
 func (f *Fake) Stats() iqkvs.Stats { return f.model.Stats() }
-
-// GetString returns the value stored under key as a string.
-func (f *Fake) GetString(ctx context.Context, key string) (string, bool, error) {
-	return f.model.GetString(ctx, key)
-}
-
-// Append appends the value stored under key to dst.
-func (f *Fake) Append(ctx context.Context, key string, dst []byte) ([]byte, bool, error) {
-	return f.model.Append(ctx, key, dst)
-}
-
-// SetString stores value under key, within the limits [Fake.Set] applies.
-func (f *Fake) SetString(ctx context.Context, key, value string) error {
-	if err := f.validate(iqkvs.OpSet, key, []byte(value)); err != nil {
-		return err
-	}
-	return f.model.SetString(ctx, key, value)
-}

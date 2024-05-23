@@ -3,8 +3,9 @@ package iqkvs
 import (
 	"context"
 	"errors"
-	"math/rand/v2"
 	"time"
+
+	"github.com/iqhive/iqkvs/internal/backoff"
 )
 
 // Close closes a store if it owns resources, and does nothing otherwise.
@@ -173,7 +174,7 @@ func Update(ctx context.Context, store Store, key string, fn func(current []byte
 
 		// Someone else won. Back off with jitter so that contending callers do
 		// not retry in lockstep and collide again.
-		if err := sleepWithJitter(ctx, attempt); err != nil {
+		if err := backoff.Sleep(ctx, attempt, backoff.Base, backoff.Steps); err != nil {
 			return err
 		}
 	}
@@ -190,22 +191,6 @@ func Update(ctx context.Context, store Store, key string, fn func(current []byte
 // ErrSkipUpdate is returned by an [Update] function to leave the key unchanged.
 // It is not a failure and [Update] returns nil.
 var ErrSkipUpdate = errors.New("iqkvs: update skipped")
-
-// sleepWithJitter waits a short, randomised time that grows with the attempt
-// number, and returns early if the context ends.
-func sleepWithJitter(ctx context.Context, attempt int) error {
-	base := time.Duration(1<<min(attempt, 10)) * 50 * time.Microsecond
-	delay := base/2 + time.Duration(rand.Int64N(int64(base/2)+1))
-
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-	select {
-	case <-timer.C:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
 
 // ValidatePortableKey checks a key against the portable rules, which are the
 // intersection of what every supported backend accepts.

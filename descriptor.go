@@ -11,7 +11,10 @@ import (
 // descriptor's individual fields, which is where the actual guarantees live.
 type Profile uint8
 
-// The profiles.
+// The profiles, from the kind of store that promises least to the kind that
+// promises most. A combination of stores is the kind its weakest member is, and
+// [IntersectDescriptors] finds that by taking the smaller, so a profile added
+// here goes where its promises put it.
 const (
 	// ProfileUnknown means the profile was not declared.
 	ProfileUnknown Profile = iota
@@ -402,8 +405,10 @@ type TTLDescriptor struct {
 	// Max is the longest accepted expiry. Zero means no maximum.
 	Max time.Duration
 	// Resolution is the granularity of expiry. A requested expiry is rounded
-	// up to a multiple of it, never down, so a key never disappears earlier
-	// than the caller asked.
+	// up to a multiple of it, never down, and a key never disappears earlier
+	// than the caller asked. The second is a promise of its own rather than a
+	// result of the first: an expiry measured from a clock that lags is early
+	// by the lag however it was rounded.
 	Resolution time.Duration
 }
 
@@ -414,7 +419,10 @@ type ScanDescriptor struct {
 	// Ordered means keys arrive in the order the descriptor's Ordering field
 	// declares.
 	Ordered bool
-	// Snapshot means the enumeration observes one point in time.
+	// Snapshot means the enumeration observes one point in time: every
+	// enumeration that asks for it with [ScanOptions.Consistent], and on a
+	// store whose every walk is a snapshot, every enumeration. It agrees
+	// with [CapConsistentScan].
 	Snapshot bool
 	// MayDuplicate means a key may be yielded more than once, typically because
 	// the backend's cursor is not stable across concurrent changes.
@@ -588,6 +596,115 @@ type Inspector interface {
 	// Descriptor returns the store's description. It performs no input or
 	// output and returns the same value for the store's lifetime.
 	Descriptor() Descriptor
+}
+
+// silenceDropped takes out what a descriptor says about capabilities that have
+// just been removed from it.
+//
+// It is the write half of [Descriptor.Claims], kept beside it so that the two
+// cannot drift: a field the one refuses and the other never clears would make
+// every wrapper dropping that capability panic.
+func (d *Descriptor) silenceDropped(dropped Capability) {
+	if dropped.HasAny(CapTTL) {
+		d.Expiration = ExpirationUnsupported
+		d.TTL = TTLDescriptor{}
+	}
+	if dropped.HasAny(CapScan) {
+		d.Capabilities &^= CapOrderedScan | CapConsistentScan
+		delete(d.Support, CapOrderedScan)
+		delete(d.Support, CapConsistentScan)
+		d.Scan = ScanDescriptor{}
+	}
+	// The two qualifiers are stated in the scan descriptor and, for the order,
+	// in the ordering as well, and a wrapper can drop either while keeping the
+	// enumeration. Only a dropped CapScan used to clear anything, so a store
+	// withholding the order kept a scan descriptor and an ordering that both
+	// said keys arrive sorted, and the conformance suite, which read the order
+	// from the scan descriptor, held it to answering the ranges it had just
+	// stopped advertising and never checked that it refused a reverse walk. An
+	// ordering nobody declared is left undeclared rather than made into a
+	// claim.
+	if dropped.HasAny(CapScan|CapOrderedScan) && d.Ordering != OrderingUnknown {
+		d.Ordering = Unordered
+	}
+	if dropped.HasAny(CapOrderedScan) {
+		d.Scan.Ordered = false
+	}
+	if dropped.HasAny(CapConsistentScan) {
+		d.Scan.Snapshot = false
+	}
+	if dropped.HasAny(CapWatch) {
+		d.Capabilities &^= CapWatchValues | CapWatchPrev
+		delete(d.Support, CapWatchValues)
+		delete(d.Support, CapWatchPrev)
+		d.Watch = WatchDescriptor{}
+	}
+	if dropped.HasAny(CapCounter) {
+		d.CounterEncoding = CounterEncodingNone
+	}
+	if dropped.HasAny(CapTxn) {
+		d.TxnIsolation = TxnNone
+	}
+}
+
+// Claims returns each thing this descriptor says about a capability it does not
+// advertise.
+//
+// A capability is stated in more than one place: expiry in CapTTL, in the
+// expiration model and in the TTL descriptor; enumeration in CapScan, in two
+// qualifier bits and in the scan descriptor; notification in CapWatch, in two
+// qualifier bits and in the watch descriptor; counters in CapCounter and in the
+// counter encoding; transactions in CapTxn and in the isolation. A caller reads
+// whichever of them it happens to look at, so the capability being absent while
+// the rest still speak is a store making a promise through a field nobody
+// thought of as a promise. [Require] and [Caps] read the bits, a page renders
+// the fields, and the two then say different things about the same store.
+//
+// Intersecting a store that expires nothing with one that expires exactly
+// produced exactly that: no CapTTL, and a model saying expiry happens near the
+// time requested. The capability set was right and the field alone was the lie,
+// which is why this is about the fields rather than about the set.
+//
+// It returns the contradictions rather than panicking, because the same rule
+// serves three callers: [RebuildDescriptor] and the composites refuse a
+// descriptor they are about to hand out, the conformance suite reports one a
+// driver published, and a driver's own report lists them beside its other
+// items.
+func (d Descriptor) Claims() []string {
+	var claims []string
+	say := func(what, unless string) { claims = append(claims, what+", and it does not advertise "+unless) }
+
+	if !d.Capabilities.Has(CapTTL) {
+		if d.Expiration != ExpirationUnsupported {
+			say("the expiration model is "+d.Expiration.String(), "expiry")
+		}
+		if d.TTL != (TTLDescriptor{}) {
+			say("the expiry descriptor states a minimum, a maximum or a resolution", "expiry")
+		}
+	}
+	if !d.Capabilities.Has(CapScan) {
+		if extra := d.Capabilities & (CapOrderedScan | CapConsistentScan); extra != 0 {
+			say("the capability set carries "+extra.String(), "enumeration")
+		}
+		if d.Scan != (ScanDescriptor{}) {
+			say("the scan descriptor states how enumeration behaves", "enumeration")
+		}
+	}
+	if !d.Capabilities.Has(CapWatch) {
+		if extra := d.Capabilities & (CapWatchValues | CapWatchPrev); extra != 0 {
+			say("the capability set carries "+extra.String(), "watching")
+		}
+		if d.Watch != (WatchDescriptor{}) {
+			say("the watch descriptor states a tier or what a notification carries", "watching")
+		}
+	}
+	if !d.Capabilities.Has(CapCounter) && d.CounterEncoding != CounterEncodingNone {
+		say("counters are declared to be stored as "+d.CounterEncoding.String(), "counters")
+	}
+	if !d.Capabilities.Has(CapTxn) && d.TxnIsolation != TxnNone {
+		say("the transaction isolation is "+d.TxnIsolation.String(), "transactions")
+	}
+	return claims
 }
 
 // Inspect returns a store's descriptor, or a descriptor in which everything is

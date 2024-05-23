@@ -65,6 +65,21 @@ type Options struct {
 	// written, which only the null store legitimately does.
 	AllowImmediateEviction bool
 
+	// DefaultExpiry is the expiry the store gives a write that names none, for
+	// a store whose purpose is that nothing it holds is permanent, such as one
+	// built by [iqkvs.DefaultTTL]. Zero means a plain write is persistent,
+	// which is what the portable contract says of every other store.
+	//
+	// It exists because one case asks a store to report a plain write as
+	// persistent, and such a store contradicts that by design rather than by
+	// defect. It does not excuse the store from the question: with it set, the
+	// case asks instead that the plain write is scheduled to expire after this
+	// long, which holds the store to its own promise. The other expiry cases
+	// set short expiries of their own and expect a plain write to outlast
+	// them, so the default a run declares should be an hour or so rather than
+	// seconds.
+	DefaultExpiry time.Duration
+
 	// Bounded builds a store with a maximum entry count, which switches on the
 	// cases that hold a driver to it. Leave it nil for a driver that has no
 	// such configuration; see [WithBoundedStore] for why it cannot be derived
@@ -211,6 +226,10 @@ func conform(t *testing.T, factory Factory, o Options) {
 	s.run(t, "View", iqkvs.CapView, s.testView)
 	s.run(t, "Txn", iqkvs.CapTxn, s.testTxn)
 	s.run(t, "Image", iqkvs.CapImage, s.testImage)
+
+	if s.opts.DefaultExpiry != 0 {
+		t.Run("DeclaredDefaultExpiry", s.testDeclaredDefaultExpiry)
+	}
 
 	// Not gated on a capability, because a maximum entry count is a
 	// configuration rather than something a store either implements or does
