@@ -446,6 +446,9 @@ func (s *store) NewIterator(ctx context.Context, o iqkvs.ScanOptions) (iqkvs.Ite
 	if err := o.Validate(); err != nil {
 		return nil, err
 	}
+	if err := s.refuseScan(o); err != nil {
+		return nil, err
+	}
 	return iqkvs.IterSeq(s.Scan(ctx, o)), nil
 }
 
@@ -470,6 +473,15 @@ func (s *store) refuseScan(o iqkvs.ScanOptions) error {
 		// are not. Asked through [orderedScan] rather than of the trait alone,
 		// so that the enumeration a store serves and the ordering its
 		// descriptor claims are one answer; see [orderedScan].
+		return s.err(iqkvs.OpScan, iqkvs.KindUnsupported, iqkvs.ErrUnsupported)
+	}
+	if (o.Start != "" || o.End != "") && !orderedScan(s.cfg, traits) {
+
+		return s.err(iqkvs.OpScan, iqkvs.KindUnsupported, iqkvs.ErrUnsupported)
+	}
+	if o.Cursor != "" {
+		// A cursor can only belong to another store because this implementation
+		// issues none. Refusing it prevents silently returning the first page.
 		return s.err(iqkvs.OpScan, iqkvs.KindUnsupported, iqkvs.ErrUnsupported)
 	}
 	if o.Consistent {

@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/errutil"
 )
 
 // A miss is not a failure. This is the single most consequential decision in
@@ -18,7 +17,7 @@ func TestMissIsNeverAnOperationalError(t *testing.T) {
 	if errors.Is(iqkvs.ErrNotFound, iqkvs.ErrInvalidArgument) {
 		t.Error("ErrNotFound wraps a failure sentinel")
 	}
-	if _, ok := errutil.AsType[*iqkvs.OpError](iqkvs.ErrNotFound); ok {
+	if errors.As(iqkvs.ErrNotFound, new(*iqkvs.OpError)) {
 		t.Error("ErrNotFound is an *OpError; a miss must not carry operational failure classification")
 	}
 	if iqkvs.IsRetryable(iqkvs.ErrNotFound) {
@@ -59,7 +58,7 @@ func TestOpErrorPreservesTheBackendError(t *testing.T) {
 	if !errors.Is(err, iqkvs.ErrInvalidArgument) {
 		t.Error("the sentinel is not reachable through errors.Is")
 	}
-	if _, ok := errutil.AsType[backendError](err); !ok {
+	if !errors.As(err, new(backendError)) {
 		t.Error("the backend's own error is not reachable through errors.As")
 	}
 }

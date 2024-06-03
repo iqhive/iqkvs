@@ -3,6 +3,7 @@ package iqkvs_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -380,4 +381,80 @@ func truncate(s string) string {
 		return s[:20] + "..."
 	}
 	return s
+}
+
+func FuzzValidatePortableKey(f *testing.F) {
+	for _, s := range []string{"", "a", "user:1", "with space", "\x00", "\x7f", strings.Repeat("k", 251)} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, key string) {
+		err := iqkvs.ValidatePortableKey(key)
+
+		// The rules are the intersection of what every supported backend
+		// accepts, so a key that passes must satisfy all of them.
+		if err == nil {
+			if len(key) == 0 || len(key) > iqkvs.MaxPortableKeyBytes {
+				t.Fatalf("a key of %d bytes was accepted", len(key))
+			}
+			for i := range len(key) {
+				if c := key[i]; c <= 0x20 || c == 0x7f {
+					t.Fatalf("a key containing byte %#x at %d was accepted", c, i)
+				}
+			}
+			return
+		}
+
+		if !errors.Is(err, iqkvs.ErrInvalidArgument) {
+			t.Fatalf("rejection did not wrap ErrInvalidArgument: %v", err)
+		}
+
+		// The message must not contain the key: error text travels into logs,
+		// traces and bug reports. Checking for the key as a substring looks
+		// right and is not: the input " spac" appears inside the phrase
+		// "contains a space at", which reports a leak that did not happen.
+		// The corpus entry testdata/fuzz/FuzzValidatePortableKey/1f9e67046a1e1da3
+		// is that input, kept so the naive check cannot come back.
+		//
+		// Instead the message is compared against the complete set of
+		// templates, which is exact: anything derived from the key would not
+		// match one.
+		if !isKnownKeyRejection(err.Error()) {
+			t.Fatalf("the rejection message is not one of the known templates, so it may contain caller data: %q", err.Error())
+		}
+	})
+}
+
+// isKnownKeyRejection reports whether a message is one of the fixed templates
+// ValidatePortableKey produces, with byte offsets and lengths normalised.
+func isKnownKeyRejection(msg string) bool {
+	// Keep only the part this package wrote, before the wrapped sentinel.
+	if i := strings.Index(msg, ": iqkvs:"); i >= 0 {
+		msg = msg[:i]
+	}
+	// Normalise every run of digits, so offsets and lengths do not multiply the
+	// templates.
+	var b strings.Builder
+	inDigits := false
+	for _, r := range msg {
+		if r >= '0' && r <= '9' {
+			if !inDigits {
+				b.WriteByte('N')
+				inDigits = true
+			}
+			continue
+		}
+		inDigits = false
+		b.WriteRune(r)
+	}
+
+	return slices.Contains([]string{
+		"the key is empty; a store may permit this through its own option",
+		"the key is N bytes; the portable limit is N",
+		"the key contains a space at byte N",
+		"the key contains a line feed at byte N",
+		"the key contains a carriage return at byte N",
+		"the key contains a tab at byte N",
+		"the key contains a control character at byte N",
+		"the key contains a delete character at byte N",
+	}, b.String())
 }

@@ -16,6 +16,7 @@ package namespace
 import (
 	"context"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/iqhive/iqkvs"
@@ -53,6 +54,15 @@ type Store struct {
 	// innerFeatures is what this wrapper forwards through. The two must not be
 	// confused: forwarding through its own set makes every method call itself.
 	innerFeatures iqkvs.FeatureSet
+
+	// closed is set by Close and read only where NewIterator refuses a walk
+	// itself; see [Store.refuseScan]. Nothing else reads it. A call passed to
+	// the store underneath learns from that store whether it is closed, and a
+	// call answered here answers the same whether or not this store is
+	// closed. Among those are a refusal as unsupported where the store
+	// underneath lacks what the call asks for, Ping over a store with no Ping,
+	// and Bytes.
+	closed atomic.Bool
 }
 
 // Prefix returns a store scoped to the given prefix.
@@ -83,7 +93,7 @@ func Prefix(inner iqkvs.Store, prefix string, opts ...Options) *Store {
 
 	innerFeatures := iqkvs.FeaturesOf(inner)
 	_, hasPrefixDelete := innerFeatures.PrefixDeleter()
-	_, hasScan := innerFeatures.Scanner()
+	_, hasScan := iqkvs.ScannerOf(innerFeatures)
 	_, hasBatchWrite := innerFeatures.BatchWriter()
 	_, hasPrefixLen := innerFeatures.PrefixCounter()
 
@@ -107,21 +117,42 @@ func Prefix(inner iqkvs.Store, prefix string, opts ...Options) *Store {
 	// Counting and sizing the whole backend is not counting this namespace.
 	// Where the backend can count a prefix, the capability survives; otherwise
 	// it goes, rather than reporting somebody else's numbers.
-	if !hasPrefixLen {
+	switch {
+	case !hasPrefixLen:
 		rebuild.Drop |= iqkvs.CapLen | iqkvs.CapExactLen | iqkvs.CapBytes | iqkvs.CapExactBytes
-	} else {
+	default:
 		// A backend that can count a prefix cannot generally weigh one, so the
 		// size is reported as unknown and the exactness claim goes.
 		rebuild.Drop |= iqkvs.CapExactBytes
 	}
 
 	// Clearing is a namespace operation or it is nothing.
+	//
+	// composed names the capability this wrapper provides from others when
+	// the inner store has none of its own, so that the feature set offers
+	// the interface the descriptor now claims.
+	var composed iqkvs.Capability
 	switch {
 	case hasPrefixDelete:
 		// Native, and the best case: one request rather than an enumeration.
 	case hasScan && hasBatchWrite:
-		rebuild.Downgrade = mergeDowngrade(rebuild.Downgrade,
-			iqkvs.CapClear, iqkvs.EmulatedWeak)
+		// An enumeration and a batch delete, which is not atomic. Over a
+		// store that clears it is a weaker Clear; over one that cannot, it
+		// is a Clear this wrapper adds, and describing it as a downgrade of
+		// something the store does not have is a panic in RebuildDescriptor.
+		// A Clear the inner store publishes as Unknown is already weaker than
+		// EmulatedWeak and keeps its level, because a rebuild that raised it
+		// would panic.
+		switch d := iqkvs.Inspect(inner); {
+		case d.Capabilities.Has(iqkvs.CapClear):
+			if d.SupportFor(iqkvs.CapClear) > iqkvs.EmulatedWeak {
+				rebuild.Downgrade = mergeDowngrade(rebuild.Downgrade,
+					iqkvs.CapClear, iqkvs.EmulatedWeak)
+			}
+		default:
+			rebuild.Add = map[iqkvs.Capability]iqkvs.SupportLevel{iqkvs.CapClear: iqkvs.EmulatedWeak}
+			composed = iqkvs.CapClear
+		}
 	case o.AllowFlush:
 		// Falls through to the inner store's Clear, which empties everything.
 	default:
@@ -137,7 +168,11 @@ func Prefix(inner iqkvs.Store, prefix string, opts ...Options) *Store {
 	// inner store would hand callers interfaces that skip the prefixing
 	// entirely, and every one of them would return another namespace's keys.
 	s.innerFeatures = innerFeatures
-	s.features = iqkvs.FeatureSetOf(s).Without(^s.desc.Capabilities)
+	// Within as well, because one capability covers several interfaces and
+	// this wrapper forwards each one to one: over a store that has only part
+	// of a group, the set would otherwise offer a method whose every call
+	// refuses.
+	s.features = iqkvs.FeatureSetOf(s).Without(^s.desc.Capabilities).Within(s.innerFeatures, composed)
 	return s
 }
 
@@ -203,7 +238,10 @@ func (s *Store) Delete(ctx context.Context, key string) error {
 }
 
 // Close closes the store underneath, if it owns anything.
-func (s *Store) Close() error { return iqkvs.Close(s.inner) }
+func (s *Store) Close() error {
+	s.closed.Store(true)
+	return iqkvs.Close(s.inner)
+}
 
 // SetTTL stores value under key with an expiry.
 func (s *Store) SetTTL(ctx context.Context, key string, value []byte, ttl time.Duration) error {
@@ -443,7 +481,7 @@ func (s *Store) scoped(o iqkvs.ScanOptions) iqkvs.ScanOptions {
 
 // Scan yields entries matching o, within this namespace.
 func (s *Store) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[iqkvs.ScanEntry, error] {
-	sc, ok := s.innerFeatures.Scanner()
+	sc, ok := iqkvs.ScannerOf(s.innerFeatures)
 	if !ok {
 		return iqkvs.ScanError(s.unsupported(iqkvs.OpScan))
 	}
@@ -485,7 +523,7 @@ func (s *Store) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor
 }
 
 func (s *Store) Keys(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[string, error] {
-	sc, ok := s.innerFeatures.Scanner()
+	sc, ok := iqkvs.ScannerOf(s.innerFeatures)
 	if !ok {
 		return iqkvs.KeyScanError(s.unsupported(iqkvs.OpScan))
 	}
@@ -517,19 +555,75 @@ func (s *Store) Keys(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor
 		finish2(
 
 		// NewIterator returns an iterator over entries within this namespace.
+		//
+		// It is built on this store's Scan, and a sequence can refuse only once it is
+		// pulled, so what an iterator refuses when it is created is checked here: the
+		// options, and a walk the descriptor does not offer. A store underneath that
+		// refuses such a walk does so from its sequence, and the refusal used to reach
+		// the caller from the iterator's Err after Next had returned false. The scan
+		// half of this store's descriptor is the store underneath's, so over a store
+		// that refuses what its descriptor withholds this refuses the walks that store
+		// would, when the iterator is created; see [Store.refuseScan] for what is
+		// reported ahead of the refusal.
 		)
 
 	}
 }
 
 func (s *Store) NewIterator(ctx context.Context, o iqkvs.ScanOptions) (iqkvs.Iterator, error) {
-	if _, ok := s.innerFeatures.Scanner(); !ok {
+	if _, ok := iqkvs.ScannerOf(s.innerFeatures); !ok {
 		return nil, s.unsupported(iqkvs.OpScan)
 	}
-	if err := o.Validate(); err != nil {
-		return nil, err
+	if err := o.Validate(); err != nil || !scanOffered(s.desc, o) {
+		return nil, s.refuseScan(ctx, err)
 	}
 	return iqkvs.IterSeq(s.Scan(ctx, o)), nil
+}
+
+// refuseScan returns the error owed a caller whose walk NewIterator answers
+// itself rather than passing on: invalid, when [iqkvs.ScanOptions.Validate]
+// refused the options, and otherwise unsupported.
+//
+// The store underneath, had it been asked, might have said something else
+// first. The memory engines at their default report a nil context, then a
+// closed store, then a cancelled context, before they validate options or
+// judge a walk, and an answer in their place that said unsupported instead
+// would tell a closed store's caller to change the request when what has to
+// change is when it is made. So those three come first here too, in that
+// order. A store underneath that was closed other than through this one is not
+// seen: only this store's Close sets the flag read here. A walk passed on is
+// answered by the store underneath, which says for itself whether it is
+// closed.
+func (s *Store) refuseScan(ctx context.Context, invalid error) error {
+	switch {
+	case ctx == nil:
+		return s.opErr(iqkvs.KindInvalid, iqkvs.ErrInvalidArgument)
+	case s.closed.Load():
+		return s.opErr(iqkvs.KindClosed, iqkvs.ErrClosed)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if invalid != nil {
+		return invalid
+	}
+	return s.unsupported(iqkvs.OpScan)
+}
+
+// scanOffered reports whether a descriptor offers the walk o asks for: an
+// ordered scan for a range or a reverse walk, [iqkvs.CapConsistentScan] for a
+// consistent walk, and a resumable enumeration for a cursor.
+func scanOffered(d iqkvs.Descriptor, o iqkvs.ScanOptions) bool {
+	ordered := d.Capabilities.Has(iqkvs.CapOrderedScan) && d.Scan.Ordered
+	switch {
+	case !ordered && (o.Start != "" || o.End != "" || o.Direction == iqkvs.Reverse):
+		return false
+	case o.Consistent && !d.Capabilities.Has(iqkvs.CapConsistentScan):
+		return false
+	case o.Cursor != "" && !d.Scan.Resumable:
+		return false
+	}
+	return true
 }
 
 // Watch yields events for keys within this namespace.
@@ -624,7 +718,7 @@ func (s *Store) Clear(ctx context.Context) error {
 		return pd.DeletePrefix(ctx, s.prefix)
 	}
 
-	sc, hasScan := s.innerFeatures.Scanner()
+	sc, hasScan := iqkvs.ScannerOf(s.innerFeatures)
 	bw, hasBatch := s.innerFeatures.BatchWriter()
 	if hasScan && hasBatch {
 		// Enumerate and delete. Slower than the backend's own clear by a wide
@@ -693,9 +787,63 @@ func (s *Store) Stats() iqkvs.Stats {
 	return st.Stats()
 }
 
+// Txn runs fn within a transaction of the store underneath, with every key the
+// transaction touches scoped to this namespace.
+//
+// A prefixed store can keep this capability where it has to drop others,
+// because a transaction is expressed entirely in keys and a key is exactly what
+// this wrapper rewrites. Nothing about the isolation changes: the backend
+// decides that, and it is describing the same operations under different names.
+// Until this existed the wrapper forwarded the capability in its descriptor and
+// implemented no method for it, which the first transactional driver found by
+// failing the conformance suite's own consistency check.
+func (s *Store) Txn(ctx context.Context, fn func(iqkvs.Tx) error) error {
+	t, ok := s.innerFeatures.Transactor()
+	if !ok {
+		return s.unsupported(iqkvs.OpTxn)
+	}
+	if fn == nil {
+		return t.Txn(ctx, nil)
+	}
+	return t.Txn(ctx, func(tx iqkvs.Tx) error { return fn(prefixedTx{tx: tx, store: s}) })
+}
+
+// prefixedTx scopes a transaction's keys the way the store scopes its own.
+//
+// It is a value rather than a pointer because it holds two words and is created
+// once per attempt, and a transaction may be attempted more than once.
+type prefixedTx struct {
+	tx    iqkvs.Tx
+	store *Store
+}
+
+// Get returns the value under key, including anything this transaction has
+// already written to it.
+func (t prefixedTx) Get(key string) ([]byte, bool, error) {
+	return t.tx.Get(t.store.key(key))
+}
+
+// Set stores value under key within the transaction.
+func (t prefixedTx) Set(key string, value []byte, o iqkvs.WriteOptions) error {
+	return t.tx.Set(t.store.key(key), value, o)
+}
+
+// Delete removes key within the transaction.
+func (t prefixedTx) Delete(key string) error {
+	return t.tx.Delete(t.store.key(key))
+}
+
 func (s *Store) unsupported(op iqkvs.Operation) error {
 	return &iqkvs.OpError{
 		Operation: op, Driver: s.desc.Driver, Kind: iqkvs.KindUnsupported,
 		Retry: iqkvs.RetryNever, Err: iqkvs.ErrUnsupported,
+	}
+}
+
+// opErr is an enumeration's error of the given kind.
+func (s *Store) opErr(kind iqkvs.ErrorKind, err error) error {
+	return &iqkvs.OpError{
+		Operation: iqkvs.OpScan, Driver: s.desc.Driver, Kind: kind,
+		Retry: iqkvs.RetryNever, Err: err,
 	}
 }
