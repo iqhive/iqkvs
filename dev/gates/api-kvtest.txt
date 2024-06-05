@@ -41,6 +41,7 @@ field Options.AllowImmediateEviction bool
 field Options.Bounded BoundedFactory
 field Options.Clock ClockControl
 field Options.Contract *Contract
+field Options.DefaultExpiry time.Duration
 field Options.Seed uint64
 func (*Clock) Advance(d time.Duration)
 func (*Clock) Now() (time.Time)
@@ -205,6 +206,7 @@ func UniquePrefix(tb testing.TB) (string)
 func WithBoundedStore(f BoundedFactory) (Option)
 func WithClock(c ClockControl) (Option)
 func WithContract(c Contract) (Option)
+func WithDefaultExpiry(d time.Duration) (Option)
 func WithSeed(seed uint64) (Option)
 method ClockControl.Advance(d time.Duration)
 method ClockControl.Now() time.Time

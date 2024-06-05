@@ -45,6 +45,7 @@ func (*Store) SetTTL(ctx context.Context, key string, value []byte, ttl time.Dur
 func (*Store) Stats() (iqkvs.Stats)
 func (*Store) Swap(ctx context.Context, key string, value []byte, o iqkvs.WriteOptions) ([]byte, bool, error)
 func (*Store) Touch(ctx context.Context, key string, ttl time.Duration) (bool, error)
+func (*Store) Txn(ctx context.Context, fn func(iqkvs.Tx) error) (error)
 func (*Store) Unwrap() (iqkvs.Store)
 func (*Store) View(ctx context.Context, key string, fn func([]byte) error) (bool, error)
 func (*Store) Watch(ctx context.Context, o iqkvs.WatchOptions) (iqkvs.PairVisitor[iqkvs.Event, error])

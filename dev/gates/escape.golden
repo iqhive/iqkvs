@@ -53,8 +53,11 @@ defaultttl.go: "iqkvs: DefaultTTL requires a store" escapes to heap
 defaultttl.go: "writes without an explicit expiry receive a default of " + ~r0 escapes to heap
 defaultttl.go: &OpError{...} escapes to heap
 defaultttl.go: &TTLStore{...} escapes to heap
+defaultttl.go: &seqIterator{...} escapes to heap
 defaultttl.go: &wrappedError{...} escapes to heap
 defaultttl.go: func literal escapes to heap
+defaultttl.go: scansByIterator{...} escapes to heap
+defaultttl.go: ttlTx{...} escapes to heap
 descriptor.go: "atomicity(" + ~r0 + ")" escapes to heap
 descriptor.go: "consistency(" + ~r0 + ")" escapes to heap
 descriptor.go: "counter-encoding(" + ~r0 + ")" escapes to heap
@@ -66,6 +69,7 @@ descriptor.go: "profile(" + ~r0 + ")" escapes to heap
 descriptor.go: "retention(" + ~r0 + ")" escapes to heap
 descriptor.go: "strings: illegal use of non-zero Builder copied by value" escapes to heap
 descriptor.go: "watch-tier(" + ~r0 + ")" escapes to heap
+descriptor.go: what + ", and it does not advertise " + unless escapes to heap
 errors.go: "kind(" + ~r0 + ")" escapes to heap
 errors.go: "operation(" + ~r0 + ")" escapes to heap
 errors.go: "retry(" + ~r0 + ")" escapes to heap
@@ -82,7 +86,6 @@ features.go: e.name + " is implemented by the store but missing from the descrip
 features.go: func literal escapes to heap
 features.go: moved to heap: f
 helpers.go: "Update gave up after " + ~r0 + " attempts" escapes to heap
-helpers.go: "invalid argument to Int64N" escapes to heap
 helpers.go: "the key contains a carriage return at byte " + ~r0 escapes to heap
 helpers.go: "the key contains a control character at byte " + ~r0 escapes to heap
 helpers.go: "the key contains a delete character at byte " + ~r0 escapes to heap
@@ -90,7 +93,6 @@ helpers.go: "the key contains a line feed at byte " + ~r0 escapes to heap
 helpers.go: "the key contains a space at byte " + ~r0 escapes to heap
 helpers.go: "the key contains a tab at byte " + ~r0 escapes to heap
 helpers.go: "the key is " + ~r0 + " bytes; the portable limit is " + ~r0 escapes to heap
-helpers.go: "time: Stop called on uninitialized Timer" escapes to heap
 helpers.go: &BatchError{...} escapes to heap
 helpers.go: &OpError{...} escapes to heap
 helpers.go: &wrappedError{...} escapes to heap
@@ -132,7 +134,18 @@ mapkeys.go: "iqkvs: MapKeys requires a store" escapes to heap
 mapkeys.go: "mapkeys(" + mapper.Name() + ")" escapes to heap
 mapkeys.go: &MappedStore{...} escapes to heap
 mapkeys.go: &OpError{...} escapes to heap
+mapkeys.go: &seqIterator{...} escapes to heap
+mapkeys.go: []error{...} escapes to heap
 mapkeys.go: func literal escapes to heap
+mapkeys.go: make([]TypedItem[[]uint8], len(items)) escapes to heap
+mapkeys.go: make([]TypedResult[[]uint8], 0, len(mapped)) escapes to heap
+mapkeys.go: make([]error, len(keys)) escapes to heap
+mapkeys.go: make([]string, 0, len(keys)) escapes to heap
+mapkeys.go: make([]string, len(keys)) escapes to heap
+mapkeys.go: mappedTx{...} escapes to heap
+mapkeys.go: q.sentinel.Error() + ": the key mapper refused the key" escapes to heap
+mapkeys.go: quietError{...} escapes to heap
+mapkeys.go: scansByIterator{...} escapes to heap
 memory/bounded.go: "memory: Engine is " + EngineKind.String(kind) + ", which never evicts, but this constructor builds a cache" escapes to heap
 memory/bounded.go: &BalancedCache{...} escapes to heap
 memory/bounded.go: &ReadMostlyCache{...} escapes to heap
@@ -340,8 +353,13 @@ rebuild.go: "iqkvs: " + r.Wrapper + " raises " + Capability.String(c) + " from "
 rebuild.go: "iqkvs: " + who + " advertises " + e.name + " without a support level; say how well it is supported" escapes to heap
 rebuild.go: "iqkvs: " + who + " gives a support level for " + Capability.String(c) + ", which is not in the capability set" escapes to heap
 rebuild.go: "iqkvs: " + who + " left " + Capability.String(c) + " in the support map as unsupported; remove the entry instead" escapes to heap
+rebuild.go: "iqkvs: " + who + ": " + claim escapes to heap
+rebuild.go: "iqkvs: " + wrapper + " " + what + "; a wrapper can take away what a store promises and cannot add to it" escapes to heap
+rebuild.go: d.Driver + "/" + d.Implementation escapes to heap
+rebuild.go: make([]string, 0, len(descriptors)) escapes to heap
 rebuild.go: map[Capability]SupportLevel{} escapes to heap
 rebuild.go: moved to heap: d
+rebuild.go: name + " from " + ~r0 + " to " + ~r0 escapes to heap
 rebuild.go: r.Wrapper + "(" + d.Implementation + ")" escapes to heap
 requirements.go: "atomicity is " + ~r0 + ", weaker than the required " + ~r0 escapes to heap
 requirements.go: "durability is " + ~r0 + ", weaker than the required " + ~r0 escapes to heap
@@ -361,6 +379,7 @@ timeout.go: &OpError{...} escapes to heap
 timeout.go: &TimeoutStore{...} escapes to heap
 timeout.go: &timeoutIterator{...} escapes to heap
 timeout.go: func literal escapes to heap
+timeout.go: scansByIterator{...} escapes to heap
 version.go: "version(" + v.Driver + ", " + ~r0 + " bytes)" escapes to heap
 watch.go: "event(" + ~r0 + ")" escapes to heap
 watch.go: &watchStream{...} escapes to heap
