@@ -33,6 +33,20 @@ func TestConformanceWithLimits(t *testing.T) {
 	}, kvtest.WithClock(clock))
 }
 
+// A batch limit is the one limit the suite used to make unpassable: its batch
+// cases sent four keys and three items whatever the store published, so a
+// wrapper obeying its own descriptor was failed for obeying it, and this
+// wrapper could not be run under the option it exists to apply. The suite now
+// sizes each batch to what is published and decides the limit itself.
+func TestConformanceWithABatchLimit(t *testing.T) {
+	clock := kvtest.NewClock()
+	kvtest.Conformance(t, func(tb testing.TB) iqkvs.Store {
+		return validate.Wrap(
+			kvtest.NewFake(kvtest.FakeOptions{Clock: clock}),
+			validate.MaxBatchOps(2))
+	}, kvtest.WithClock(clock))
+}
+
 func TestLimitsAreEnforcedBeforeTheStoreSeesThem(t *testing.T) {
 	inner := kvtest.NewFake(kvtest.FakeOptions{})
 	s := validate.Wrap(inner, validate.MaxKeyBytes(10), validate.MaxValueBytes(20))

@@ -1,8 +1,8 @@
 module github.com/iqhive/iqkvs/middleware/validate
 
-go 1.21.0
+go 1.22.0
 
-// Local base snapshot, not an earlier public release.
+// Pin the root dependency to the release this module is built with.
 require github.com/iqhive/iqkvs v0.0.0
 
 replace github.com/iqhive/iqkvs v0.0.0 => ../..

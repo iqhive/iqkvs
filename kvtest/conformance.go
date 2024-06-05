@@ -218,6 +218,7 @@ func conform(t *testing.T, factory Factory, o Options) {
 	s.run(t, "Counter", iqkvs.CapCounter, s.testCounter)
 	s.run(t, "Swap", iqkvs.CapSwap, s.testSwap)
 	s.run(t, "Batch", iqkvs.CapBatch, s.testBatch)
+	s.run(t, "BatchLimit", iqkvs.CapBatch, s.testBatchLimit)
 	s.run(t, "AtomicBatch", iqkvs.CapAtomicBatch, s.testAtomicBatch)
 	s.run(t, "Scan", iqkvs.CapScan, s.testScan)
 	s.run(t, "Watch", iqkvs.CapWatch, s.testWatch)

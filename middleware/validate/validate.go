@@ -110,7 +110,11 @@ func Wrap(inner iqkvs.Store, opts ...Option) *Store {
 		},
 	})
 	s.innerFeatures = iqkvs.FeaturesOf(inner)
-	s.features = iqkvs.FeatureSetOf(s).Without(^s.desc.Capabilities)
+	// Within as well, because one capability covers several interfaces and
+	// this wrapper forwards each one to one: over a store that has only part
+	// of a group, the set would otherwise offer a method whose every call
+	// refuses.
+	s.features = iqkvs.FeatureSetOf(s).Without(^s.desc.Capabilities).Within(s.innerFeatures, 0)
 	return s
 }
 
@@ -219,7 +223,7 @@ func (s *Store) Delete(ctx context.Context, key string) error {
 
 // Scan yields entries matching o, after checking the prefix and bounds.
 func (s *Store) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[iqkvs.ScanEntry, error] {
-	sc, ok := s.innerFeatures.Scanner()
+	sc, ok := iqkvs.ScannerOf(s.innerFeatures)
 	if !ok {
 		return iqkvs.ScanError(s.unsupported(iqkvs.OpScan))
 	}
@@ -231,7 +235,7 @@ func (s *Store) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor
 
 // Keys yields the keys matching o.
 func (s *Store) Keys(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[string, error] {
-	sc, ok := s.innerFeatures.Scanner()
+	sc, ok := iqkvs.ScannerOf(s.innerFeatures)
 	if !ok {
 		return iqkvs.KeyScanError(s.unsupported(iqkvs.OpScan))
 	}

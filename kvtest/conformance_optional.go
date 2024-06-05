@@ -716,8 +716,15 @@ func (s *suite) testBatch(t *testing.T) {
 			}
 
 			// Duplicates are preserved and order is kept, so a caller can match
-			// results to inputs by position.
-			keys := []string{"a", "missing", "b", "a"}
+			// results to inputs by position. The batch is trimmed to what the
+			// store publishes as its limit, so that a store obeying its own
+			// descriptor is not failed for obeying it. The order and the
+			// missing key survive any trim; the duplicate needs all four, and
+			// what is asserted below follows how many there are.
+			keys := []string{"a", "missing", "b", "a"}[:s.batchOf(4)]
+			if len(keys) < 2 {
+				t.Skipf("the store accepts batches of %d, so nothing here is a batch", len(keys))
+			}
 			results, err := br.GetMany(ctx, keys, nil)
 			if err != nil {
 				t.Fatal(err)
@@ -733,10 +740,10 @@ func (s *suite) testBatch(t *testing.T) {
 			if !results[0].Found || string(results[0].Value) != "a" {
 				t.Errorf("result 0: %+v", results[0])
 			}
-			if results[1].Found {
+			if len(keys) > 1 && results[1].Found {
 				t.Error("a missing key was reported as found")
 			}
-			if !results[3].Found {
+			if len(keys) == 4 && !results[3].Found {
 				t.Error("a duplicated key was dropped")
 			}
 		})
@@ -795,10 +802,10 @@ func (s *suite) testBatch(t *testing.T) {
 				}
 			}
 
-			if err := bw.DeleteMany(ctx, []string{"a", "b", "never-existed"}); err != nil {
+			if err := bw.DeleteMany(ctx, []string{"a", "b", "never-existed"}[:s.batchOf(3)]); err != nil {
 				t.Fatal(err)
 			}
-			for _, k := range []string{"a", "b"} {
+			for _, k := range []string{"a", "b"}[:min(s.batchOf(3), 2)] {
 				if _, found, _ := st.Get(ctx, k); found {
 					t.Errorf("%q survived DeleteMany", k)
 				}
