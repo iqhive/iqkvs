@@ -4,7 +4,7 @@ import (
 	"context"
 	"io"
 	"maps"
-	"math/rand"
+	"math/rand/v2"
 	"sync"
 	"time"
 
@@ -48,6 +48,20 @@ type FaultConfig struct {
 
 	// SlowClose delays Close, so that shutdown ordering bugs become visible.
 	SlowClose time.Duration
+
+	// Classify decides the classification attached to an injected failure,
+	// and is called with the operation and with whether the write had already
+	// been applied when the failure was decided.
+	//
+	// The wrapper's own answer covers the two failures it invents, an
+	// unreachable backend and an ambiguous write, and a table of fault shapes
+	// needs more than two: a refused credential and an exhausted connection
+	// pool are neither, and a caller that treated them as an unreachable
+	// backend would retry what cannot recover. A nil hook keeps the wrapper's
+	// own answer, which is what every existing caller gets. The hook must
+	// return a non-nil error, because returning nil would turn an injected
+	// failure into a silent success.
+	Classify func(op iqkvs.Operation, ambiguous bool) error
 }
 
 // Faulty wraps a store and injects failures into it.
@@ -72,7 +86,7 @@ func NewFaulty(inner iqkvs.Store, cfg FaultConfig) *Faulty {
 	return &Faulty{
 		inner:  inner,
 		cfg:    cfg,
-		rng:    rand.New(rand.NewSource(int64(cfg.Seed))),
+		rng:    rand.New(rand.NewPCG(cfg.Seed, cfg.Seed^0x9e3779b97f4a7c15)),
 		calls:  map[iqkvs.Operation]int{},
 		failed: map[iqkvs.Operation]int{},
 	}
@@ -89,7 +103,12 @@ func (f *Faulty) Descriptor() iqkvs.Descriptor { return iqkvs.Inspect(f.inner) }
 // a test obtaining a Scanner from the feature set would quietly exercise a
 // store with no faults in it at all.
 func (f *Faulty) Features() iqkvs.FeatureSet {
-	return iqkvs.FeatureSetOf(f).Without(^iqkvs.Inspect(f.inner).Capabilities)
+	// Within as well, because one capability covers several interfaces and
+	// this wrapper forwards each one to one: over a store that has only part
+	// of a group, the set would otherwise offer a method whose every call
+	// refuses.
+	return iqkvs.FeatureSetOf(f).Without(^iqkvs.Inspect(f.inner).Capabilities).
+		Within(iqkvs.FeaturesOf(f.inner), 0)
 }
 
 // Unwrap returns the wrapped store.
@@ -133,7 +152,7 @@ func (f *Faulty) enter(ctx context.Context, op iqkvs.Operation) error {
 	fail := partitioned || (rate > 0 && f.rng.Float64() < rate)
 	latency := f.cfg.Latency
 	if f.cfg.LatencyJitter > 0 {
-		latency += time.Duration(f.rng.Int63n(int64(f.cfg.LatencyJitter)))
+		latency += time.Duration(f.rng.Int64N(int64(f.cfg.LatencyJitter)))
 	}
 	if fail {
 		f.failed[op]++
@@ -175,7 +194,53 @@ func (f *Faulty) ambiguous(op iqkvs.Operation) error {
 	return f.injected(op, true)
 }
 
+// appliedErr reports a write that took effect, together with the ambiguity the
+// configuration may inject for it.
+//
+// Every write goes through one of these three. The rate is documented as the
+// probability that a write succeeds and then reports failure, and for a long
+// time only Set, SetTTL and Delete consulted it, so a caller asking for
+// ambiguity got it on three paths out of twenty and nothing said so.
+func (f *Faulty) appliedErr(op iqkvs.Operation, err error) error {
+	if err != nil {
+		return err
+	}
+	return f.ambiguous(op)
+}
+
+// applied1 is [Faulty.appliedErr] for a write that also reports a result.
+//
+// The result is zeroed when the ambiguity is injected, because a caller whose
+// response never arrived did not learn the result either: a Create reporting
+// both an error and created would be describing a reply that did not come back.
+func applied1[T any](f *Faulty, op iqkvs.Operation, value T, err error) (T, error) {
+	if err != nil {
+		return value, err
+	}
+	if aerr := f.ambiguous(op); aerr != nil {
+		var zero T
+		return zero, aerr
+	}
+	return value, nil
+}
+
+// applied2 is [applied1] for a write that reports two results.
+func applied2[A, B any](f *Faulty, op iqkvs.Operation, a A, b B, err error) (A, B, error) {
+	if err != nil {
+		return a, b, err
+	}
+	if aerr := f.ambiguous(op); aerr != nil {
+		var zeroA A
+		var zeroB B
+		return zeroA, zeroB, aerr
+	}
+	return a, b, nil
+}
+
 func (f *Faulty) injected(op iqkvs.Operation, ambiguous bool) error {
+	if f.cfg.Classify != nil {
+		return f.cfg.Classify(op, ambiguous)
+	}
 	err := f.cfg.Error
 	kind := iqkvs.KindNotAvailable
 	retry := iqkvs.RetryBackoff
@@ -258,7 +323,8 @@ func (f *Faulty) Touch(ctx context.Context, key string, ttl time.Duration) (bool
 	if err := f.enter(ctx, iqkvs.OpTouch); err != nil {
 		return false, err
 	}
-	return t.Touch(ctx, key, ttl)
+	found, err := t.Touch(ctx, key, ttl)
+	return applied1(f, iqkvs.OpTouch, found, err)
 }
 
 // Persist removes a key's expiry.
@@ -270,7 +336,8 @@ func (f *Faulty) Persist(ctx context.Context, key string) (bool, error) {
 	if err := f.enter(ctx, iqkvs.OpPersist); err != nil {
 		return false, err
 	}
-	return p.Persist(ctx, key)
+	found, err := p.Persist(ctx, key)
+	return applied1(f, iqkvs.OpPersist, found, err)
 }
 
 // GetAndTouch reads a value and sets a new expiry.
@@ -282,7 +349,8 @@ func (f *Faulty) GetAndTouch(ctx context.Context, key string, ttl time.Duration)
 	if err := f.enter(ctx, iqkvs.OpGetAndTouch); err != nil {
 		return nil, false, err
 	}
-	return g.GetAndTouch(ctx, key, ttl)
+	value, found, err := g.GetAndTouch(ctx, key, ttl)
+	return applied2(f, iqkvs.OpGetAndTouch, value, found, err)
 }
 
 // Expiration returns the key's expiry state.
@@ -318,7 +386,8 @@ func (f *Faulty) Create(ctx context.Context, key string, value []byte, o iqkvs.W
 	if err := f.enter(ctx, iqkvs.OpCreate); err != nil {
 		return false, err
 	}
-	return c.Create(ctx, key, value, o)
+	created, err := c.Create(ctx, key, value, o)
+	return applied1(f, iqkvs.OpCreate, created, err)
 }
 
 // Replace stores value only if the key already exists.
@@ -330,7 +399,8 @@ func (f *Faulty) Replace(ctx context.Context, key string, value []byte, o iqkvs.
 	if err := f.enter(ctx, iqkvs.OpReplace); err != nil {
 		return false, err
 	}
-	return c.Replace(ctx, key, value, o)
+	replaced, err := c.Replace(ctx, key, value, o)
+	return applied1(f, iqkvs.OpReplace, replaced, err)
 }
 
 // GetVersioned returns the value with its version.
@@ -354,7 +424,8 @@ func (f *Faulty) CompareAndSwap(ctx context.Context, key string, expected iqkvs.
 	if err := f.enter(ctx, iqkvs.OpCompareAndSwap); err != nil {
 		return false, iqkvs.Version{}, err
 	}
-	return c.CompareAndSwap(ctx, key, expected, replacement, o)
+	swapped, version, err := c.CompareAndSwap(ctx, key, expected, replacement, o)
+	return applied2(f, iqkvs.OpCompareAndSwap, swapped, version, err)
 }
 
 // CompareAndDelete removes the key if the version matches.
@@ -366,7 +437,8 @@ func (f *Faulty) CompareAndDelete(ctx context.Context, key string, expected iqkv
 	if err := f.enter(ctx, iqkvs.OpCompareAndDelete); err != nil {
 		return false, err
 	}
-	return c.CompareAndDelete(ctx, key, expected)
+	deleted, err := c.CompareAndDelete(ctx, key, expected)
+	return applied1(f, iqkvs.OpCompareAndDelete, deleted, err)
 }
 
 // Increment adds delta to the value under key.
@@ -378,7 +450,8 @@ func (f *Faulty) Increment(ctx context.Context, key string, delta int64, ttl tim
 	if err := f.enter(ctx, iqkvs.OpIncrement); err != nil {
 		return 0, err
 	}
-	return c.Increment(ctx, key, delta, ttl)
+	value, err := c.Increment(ctx, key, delta, ttl)
+	return applied1(f, iqkvs.OpIncrement, value, err)
 }
 
 // Swap stores value and returns the previous one.
@@ -390,7 +463,8 @@ func (f *Faulty) Swap(ctx context.Context, key string, value []byte, o iqkvs.Wri
 	if err := f.enter(ctx, iqkvs.OpSwap); err != nil {
 		return nil, false, err
 	}
-	return sw.Swap(ctx, key, value, o)
+	previous, found, err := sw.Swap(ctx, key, value, o)
+	return applied2(f, iqkvs.OpSwap, previous, found, err)
 }
 
 // GetMany reads several keys.
@@ -414,7 +488,7 @@ func (f *Faulty) SetMany(ctx context.Context, items []iqkvs.SetItem) error {
 	if err := f.enter(ctx, iqkvs.OpSetMany); err != nil {
 		return err
 	}
-	return bw.SetMany(ctx, items)
+	return f.appliedErr(iqkvs.OpSetMany, bw.SetMany(ctx, items))
 }
 
 // DeleteMany removes several keys.
@@ -426,12 +500,12 @@ func (f *Faulty) DeleteMany(ctx context.Context, keys []string) error {
 	if err := f.enter(ctx, iqkvs.OpDeleteMany); err != nil {
 		return err
 	}
-	return bw.DeleteMany(ctx, keys)
+	return f.appliedErr(iqkvs.OpDeleteMany, bw.DeleteMany(ctx, keys))
 }
 
 // Scan yields entries matching o.
 func (f *Faulty) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[iqkvs.ScanEntry, error] {
-	sc, ok := iqkvs.FeaturesOf(f.inner).Scanner()
+	sc, ok := iqkvs.ScannerOf(iqkvs.FeaturesOf(f.inner))
 	if !ok {
 		return iqkvs.ScanError(unsupportedBy(iqkvs.OpScan))
 	}
@@ -443,7 +517,7 @@ func (f *Faulty) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisito
 
 // Keys yields the keys matching o.
 func (f *Faulty) Keys(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[string, error] {
-	sc, ok := iqkvs.FeaturesOf(f.inner).Scanner()
+	sc, ok := iqkvs.ScannerOf(iqkvs.FeaturesOf(f.inner))
 	if !ok {
 		return iqkvs.KeyScanError(unsupportedBy(iqkvs.OpScan))
 	}
@@ -496,7 +570,7 @@ func (f *Faulty) Clear(ctx context.Context) error {
 	if err := f.enter(ctx, iqkvs.OpClear); err != nil {
 		return err
 	}
-	return c.Clear(ctx)
+	return f.appliedErr(iqkvs.OpClear, c.Clear(ctx))
 }
 
 // Flush forces buffered writes to their declared durability.
@@ -508,7 +582,7 @@ func (f *Faulty) Flush(ctx context.Context) error {
 	if err := f.enter(ctx, iqkvs.OpFlush); err != nil {
 		return err
 	}
-	return fl.Flush(ctx)
+	return f.appliedErr(iqkvs.OpFlush, fl.Flush(ctx))
 }
 
 // View calls fn with the value, borrowed for the duration of the call.
@@ -544,7 +618,7 @@ func (f *Faulty) Txn(ctx context.Context, fn func(iqkvs.Tx) error) error {
 	if err := f.enter(ctx, iqkvs.OpTxn); err != nil {
 		return err
 	}
-	return tr.Txn(ctx, fn)
+	return f.appliedErr(iqkvs.OpTxn, tr.Txn(ctx, fn))
 }
 
 // SaveImage writes the store's contents.
@@ -568,7 +642,7 @@ func (f *Faulty) LoadImage(ctx context.Context, r io.Reader) error {
 	if err := f.enter(ctx, iqkvs.OpLoadImage); err != nil {
 		return err
 	}
-	return im.LoadImage(ctx, r)
+	return f.appliedErr(iqkvs.OpLoadImage, im.LoadImage(ctx, r))
 }
 
 func unsupportedBy(op iqkvs.Operation) error {
@@ -604,7 +678,8 @@ func (f *Faulty) CompareAndSwapValue(ctx context.Context, key string, old, repla
 	if err := f.enter(ctx, iqkvs.OpCompareAndSwap); err != nil {
 		return false, err
 	}
-	return c.CompareAndSwapValue(ctx, key, old, replacement, o)
+	swapped, err := c.CompareAndSwapValue(ctx, key, old, replacement, o)
+	return applied1(f, iqkvs.OpCompareAndSwap, swapped, err)
 }
 
 // AtomicSetMany stores every item or none.
@@ -616,7 +691,7 @@ func (f *Faulty) AtomicSetMany(ctx context.Context, items []iqkvs.SetItem) error
 	if err := f.enter(ctx, iqkvs.OpSetMany); err != nil {
 		return err
 	}
-	return ab.AtomicSetMany(ctx, items)
+	return f.appliedErr(iqkvs.OpSetMany, ab.AtomicSetMany(ctx, items))
 }
 
 // AtomicDeleteMany removes every key or none.
@@ -628,7 +703,7 @@ func (f *Faulty) AtomicDeleteMany(ctx context.Context, keys []string) error {
 	if err := f.enter(ctx, iqkvs.OpDeleteMany); err != nil {
 		return err
 	}
-	return ab.AtomicDeleteMany(ctx, keys)
+	return f.appliedErr(iqkvs.OpDeleteMany, ab.AtomicDeleteMany(ctx, keys))
 }
 
 // DeletePrefix removes every key beginning with prefix.
@@ -640,7 +715,7 @@ func (f *Faulty) DeletePrefix(ctx context.Context, prefix string) error {
 	if err := f.enter(ctx, iqkvs.OpDelete); err != nil {
 		return err
 	}
-	return pd.DeletePrefix(ctx, prefix)
+	return f.appliedErr(iqkvs.OpDelete, pd.DeletePrefix(ctx, prefix))
 }
 
 // LenPrefix counts the keys beginning with prefix.

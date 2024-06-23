@@ -728,7 +728,7 @@ func TestLoggerNeverSeesKeysOrValues(t *testing.T) {
 	}
 	for _, forbidden := range []string{"secret-key-name", "secret-value"} {
 		if strings.Contains(logged, forbidden) {
-			t.Errorf("the log contains %q:\n%s", forbidden, logged)
+			t.Errorf("the log carries a %d-byte caller input in a %d-byte rendering; the rendering is not printed", len(forbidden), len(logged))
 		}
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
+	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 )
 
@@ -39,7 +40,7 @@ func TestFaultyForwardsTheInnerDescriptor(t *testing.T) {
 }
 
 func TestFaultyInjectsFailuresReproducibly(t *testing.T) {
-	ctx := testContext(t)
+	ctx := testutil.CleanupContext(t)
 
 	run := func(seed uint64) []bool {
 		f := kvtest.NewFaulty(kvtest.NewFake(kvtest.FakeOptions{}), kvtest.FaultConfig{
@@ -49,15 +50,10 @@ func TestFaultyInjectsFailuresReproducibly(t *testing.T) {
 		t.Cleanup(func() { _ = f.Close() })
 
 		outcomes := make([]bool, 0, 40)
-
-		count := 40
-		for i := 0; i < count; i++ {
-
+		for i := range 40 {
 			_ = i
 			outcomes = append(outcomes, f.Set(ctx, "k", []byte("v")) == nil)
-
 		}
-
 		return outcomes
 	}
 
@@ -83,7 +79,7 @@ func TestFaultyInjectsFailuresReproducibly(t *testing.T) {
 }
 
 func TestFaultyPartitionAndHeal(t *testing.T) {
-	ctx := testContext(t)
+	ctx := testutil.CleanupContext(t)
 	f := kvtest.NewFaulty(kvtest.NewFake(kvtest.FakeOptions{}), kvtest.FaultConfig{})
 	t.Cleanup(func() { _ = f.Close() })
 
@@ -112,7 +108,7 @@ func TestFaultyPartitionAndHeal(t *testing.T) {
 // The case worth testing above all others: the write happened, the caller does
 // not know, and retrying would apply it twice.
 func TestFaultyAmbiguousWriteAppliesAndReportsFailure(t *testing.T) {
-	ctx := testContext(t)
+	ctx := testutil.CleanupContext(t)
 	inner := kvtest.NewFake(kvtest.FakeOptions{})
 	f := kvtest.NewFaulty(inner, kvtest.FaultConfig{Seed: 7, AmbiguousWriteRate: 1})
 	t.Cleanup(func() { _ = f.Close() })
@@ -141,7 +137,7 @@ func TestFaultyAmbiguousWriteAppliesAndReportsFailure(t *testing.T) {
 }
 
 func TestFaultyPerOperationRates(t *testing.T) {
-	ctx := testContext(t)
+	ctx := testutil.CleanupContext(t)
 	f := kvtest.NewFaulty(kvtest.NewFake(kvtest.FakeOptions{}), kvtest.FaultConfig{
 		Seed:      1,
 		ErrorRate: map[iqkvs.Operation]float64{iqkvs.OpSet: 1},
@@ -170,7 +166,7 @@ func TestFaultyLatencyRespectsTheContext(t *testing.T) {
 	})
 	t.Cleanup(func() { _ = f.Close() })
 
-	deadline, cancelDeadline := context.WithTimeout(testContext(t), 20*time.Millisecond)
+	deadline, cancelDeadline := context.WithTimeout(testutil.CleanupContext(t), 20*time.Millisecond)
 	defer cancelDeadline()
 
 	start := time.Now()

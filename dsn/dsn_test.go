@@ -25,7 +25,13 @@ func TestParse(t *testing.T) {
 		t.Errorf("Hosts = %v; a comma-separated authority is one address list, not a parameter", u.Hosts)
 	}
 	if u.User != "user" || u.Password != "secret" {
-		t.Errorf("credentials: %q / %q", u.User, u.Password)
+		// The username is quoted and the password is not. A message that
+		// quotes what a parser took out of a userinfo is a message that puts a
+		// password in a test log, and a test log is read by more people than a
+		// production log; the connection string above is the whole input, so a
+		// reader needs only to know which half came out wrong.
+		t.Errorf("the userinfo parsed as the user %q and a password of %d bytes, and the connection string above holds the user \"user\" and a password of %d bytes",
+			u.User, len(u.Password), len("secret"))
 	}
 	if u.Path != "/0" {
 		t.Errorf("Path = %q", u.Path)
@@ -39,16 +45,19 @@ func TestParseNeverRevealsThePassword(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(u.String(), password) {
-		t.Errorf("the redacted form contains the password: %s", u.String())
+	// The rendering is described and never quoted. The first of these fires
+	// exactly when it carries the password, and the second fires when the
+	// username has gone, which does not prove the password went with it.
+	if rendered := u.String(); strings.Contains(rendered, password) {
+		t.Errorf("the redacted form carries the %d-byte password, in a rendering of %d bytes that is not printed here", len(password), len(rendered))
 	}
-	if !strings.Contains(u.String(), "user") {
-		t.Errorf("redaction removed the username too: %s", u.String())
+	if rendered := u.String(); !strings.Contains(rendered, "user") {
+		t.Errorf("redaction removed the username too, out of a rendering of %d bytes that is not printed here", len(rendered))
 	}
 
 	_, err = dsn.Parse("://user:" + password + "@host")
 	if err != nil && strings.Contains(err.Error(), password) {
-		t.Errorf("a parse error contains the password: %v", err)
+		t.Errorf("a parse error carries the %d-byte password, in a message of %d bytes that is not printed here", len(password), len(err.Error()))
 	}
 }
 
