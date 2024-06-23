@@ -5,6 +5,9 @@
 # Documentation is excluded on purpose: a comment change is not an API change.
 #
 # Regenerate with: go run ./dev/tools/cmd/apisnapshot --update --pkg ./kvtest --out dev/gates/api-kvtest.txt
+const OpDelete
+const OpGet OpKind
+const OpSet
 field Contract.AllowBinaryKey bool
 field Contract.AllowEmptyKey bool
 field Contract.Atomicity iqkvs.Atomicity
@@ -22,6 +25,30 @@ field Contract.VersionsMonotonic bool
 field Contract.WatchComplete bool
 field Contract.WatchPrev bool
 field Contract.WatchValues bool
+field DescriptorDoc.Atomicity string
+field DescriptorDoc.Capabilities map[string]string
+field DescriptorDoc.Consistency string
+field DescriptorDoc.CounterEncoding string
+field DescriptorDoc.Driver string
+field DescriptorDoc.Durability string
+field DescriptorDoc.Expiration string
+field DescriptorDoc.Implementation string
+field DescriptorDoc.Limits LimitsDoc
+field DescriptorDoc.Notes []string
+field DescriptorDoc.Ordering string
+field DescriptorDoc.Probed bool
+field DescriptorDoc.Profile string
+field DescriptorDoc.Retention string
+field DescriptorDoc.Revision string
+field DescriptorDoc.Scan ScanDoc
+field DescriptorDoc.TTL TTLDoc
+field DescriptorDoc.TxnIsolation string
+field DescriptorDoc.Watch WatchDoc
+field DocumentationHeading.Accepts []string
+field DocumentationHeading.What string
+field ErrorMapping.Driver string
+field ErrorMapping.Map func(op iqkvs.Operation, key string, value []byte, native error, sent bool) error
+field ErrorMapping.Natives []error
 field FakeOptions.Clock ClockControl
 field FakeOptions.Consistency iqkvs.Consistency
 field FakeOptions.Durability iqkvs.Durability
@@ -29,6 +56,7 @@ field FakeOptions.Limits *iqkvs.Limits
 field FakeOptions.Retention iqkvs.Retention
 field FakeOptions.Withhold iqkvs.Capability
 field FaultConfig.AmbiguousWriteRate float64
+field FaultConfig.Classify func(op iqkvs.Operation, ambiguous bool) error
 field FaultConfig.DefaultErrorRate float64
 field FaultConfig.Error error
 field FaultConfig.ErrorRate map[iqkvs.Operation]float64
@@ -36,6 +64,34 @@ field FaultConfig.Latency time.Duration
 field FaultConfig.LatencyJitter time.Duration
 field FaultConfig.Seed uint64
 field FaultConfig.SlowClose time.Duration
+field FaultShape.Ambiguous bool
+field FaultShape.Kinds []iqkvs.ErrorKind
+field FaultShape.Licence string
+field FaultShape.Name string
+field FaultShape.OnTheWire bool
+field FaultShape.Retries []iqkvs.RetryClass
+field FaultShape.Retryable bool
+field FaultShape.Sent bool
+field InjectedError.Shape string
+field LimitsDoc.ConfigDependent bool
+field LimitsDoc.MaxBatchBytes int
+field LimitsDoc.MaxBatchOps int
+field LimitsDoc.MaxEntries int64
+field LimitsDoc.MaxKeyBytes int
+field LimitsDoc.MaxTxnOps int
+field LimitsDoc.MaxValueBytes int
+field NamedFactory.IgnoresTheClock bool
+field NamedFactory.Name string
+field NamedFactory.New func(tb testing.TB, clock ClockControl) iqkvs.Store
+field Op.Call int64
+field Op.Client int
+field Op.Err error
+field Op.Found bool
+field Op.Input string
+field Op.Key string
+field Op.Kind OpKind
+field Op.Output string
+field Op.Return int64
 field Options.AllowDeclaredUnsupported bool
 field Options.AllowImmediateEviction bool
 field Options.Bounded BoundedFactory
@@ -43,6 +99,22 @@ field Options.Clock ClockControl
 field Options.Contract *Contract
 field Options.DefaultExpiry time.Duration
 field Options.Seed uint64
+field ScanDoc.MayDuplicate bool
+field ScanDoc.MayMiss bool
+field ScanDoc.Ordered bool
+field ScanDoc.Resumable bool
+field ScanDoc.ServerSide bool
+field ScanDoc.Snapshot bool
+field TTLDoc.Max string
+field TTLDoc.Min string
+field TTLDoc.Resolution string
+field WatchDoc.PrevBearing bool
+field WatchDoc.SubjectToCompaction bool
+field WatchDoc.Tier string
+field WatchDoc.ValueBearing bool
+field WrapperConstructor.Name string
+field WrapperConstructor.Position string
+field WrapperConstructor.Why string
 func (*Clock) Advance(d time.Duration)
 func (*Clock) Now() (time.Time)
 func (*Clock) Set(t time.Time)
@@ -138,6 +210,11 @@ func (*Faulty) Txn(ctx context.Context, fn func(iqkvs.Tx) error) (error)
 func (*Faulty) Unwrap() (iqkvs.Store)
 func (*Faulty) View(ctx context.Context, key string, fn func([]byte) error) (bool, error)
 func (*Faulty) Watch(ctx context.Context, o iqkvs.WatchOptions) (iqkvs.PairVisitor[iqkvs.Event, error])
+func (*History) ByKey() (map[string]*History)
+func (*History) Len() (int)
+func (*History) Ops() ([]Op)
+func (*History) Record(op Op)
+func (*InjectedError) Error() (string)
 func (*Model) Append(ctx context.Context, key string, dst []byte) ([]byte, bool, error)
 func (*Model) AtomicDeleteMany(ctx context.Context, keys []string) (error)
 func (*Model) AtomicSetMany(ctx context.Context, items []iqkvs.SetItem) (error)
@@ -187,38 +264,85 @@ func (*Model) View(ctx context.Context, key string, fn func([]byte) error) (bool
 func (*Model) Watch(ctx context.Context, o iqkvs.WatchOptions) (iqkvs.PairVisitor[iqkvs.Event, error])
 func (Contract) ExpiryWait() (time.Duration)
 func (Contract) TTLFor(nominal time.Duration) (time.Duration)
+func (DescriptorDoc) Has(name string) (bool)
+func (DescriptorDoc) Level(name string) (string)
+func (FaultShape) Classify(op iqkvs.Operation, driver string, cause error) (*iqkvs.OpError)
+func (FaultShape) Kind() (iqkvs.ErrorKind)
+func (FaultShape) PermitsKind(k iqkvs.ErrorKind) (bool)
+func (FaultShape) PermitsRetry(r iqkvs.RetryClass) (bool)
+func (FaultShape) RetryClass() (iqkvs.RetryClass)
+func (FaultShape) Sentinel() (*InjectedError)
+func (Op) String() (string)
+func (OpKind) String() (string)
+func (WrapperConstructor) String() (string)
 func AllowDeclaredUnsupported() (Option)
 func AllowImmediateEviction() (Option)
 func AssertAllocs(tb testing.TB, maxAllocs float64, fn func())
+func AssertFaultClassification(tb testing.TB, s FaultShape, err error)
 func AssertIdentityCodec[T ~string | ~[]byte](tb testing.TB, name string, c iqkvs.Codec[T], extra ...[]byte)
+func AssertInjected(tb testing.TB, err error, want *InjectedError)
+func AssertNoSecret(tb testing.TB, err error, secrets ...string)
+func CheckDocumentation(path string) ([]string, error)
 func CheckIdentityCodec[T ~string | ~[]byte](name string, c iqkvs.Codec[T], extra ...[]byte) ([]string)
+func CheckLinearizable(h *History) (error)
+func CheckModule(dir string) ([]string, error)
+func CheckPrintedSecrets(dir string) ([]string, error)
 func Conformance(t *testing.T, factory Factory, opts ...Option)
 func ContractOf(d iqkvs.Descriptor) (Contract)
+func DeclaresConnectionString(dir string) (bool, error)
+func DefaultNativeErrors() ([]error)
+func Describe(d iqkvs.Descriptor) (DescriptorDoc)
+func DescriptorJSON(d iqkvs.Descriptor) ([]byte, error)
+func DocumentationHeadings() ([]DocumentationHeading)
+func FaultShapes() ([]FaultShape)
+func Faults(t *testing.T, factory Factory)
 func FormatCounter(v int64) ([]byte)
 func Fuzz(f *testing.F, factory func(testing.TB, ClockControl) iqkvs.Store)
+func FuzzDifferential(f *testing.F, stores ...NamedFactory)
+func FuzzErrorMapping(f *testing.F, m ErrorMapping)
+func FuzzTargetsIn(dir string) ([]string, error)
 func IdentityInputs() ([][]byte)
+func InOwnModule(dir string) (bool, error)
 func NewClock() (*Clock)
 func NewClockAt(t time.Time) (*Clock)
 func NewFake(o FakeOptions) (*Fake)
 func NewFaulty(inner iqkvs.Store, cfg FaultConfig) (*Faulty)
 func NewModel(clock ClockControl) (*Model)
+func RunConcurrent(tb testing.TB, store iqkvs.Store, clients, opsPerClient int, seed uint64) (*History)
+func TypedCapabilityRules(t *testing.T, factory Factory)
 func UniquePrefix(tb testing.TB) (string)
 func WithBoundedStore(f BoundedFactory) (Option)
 func WithClock(c ClockControl) (Option)
 func WithContract(c Contract) (Option)
 func WithDefaultExpiry(d time.Duration) (Option)
 func WithSeed(seed uint64) (Option)
+func WrapperConstructors(dir string) ([]WrapperConstructor, error)
 method ClockControl.Advance(d time.Duration)
 method ClockControl.Now() time.Time
 type BoundedFactory func(tb testing.TB, maxEntries int64) iqkvs.Store
 type Clock struct
 type ClockControl interface
 type Contract struct
+type DescriptorDoc struct
+type DocumentationHeading struct
+type ErrorMapping struct
 type Factory func(tb testing.TB) iqkvs.Store
 type Fake struct
 type FakeOptions struct
 type FaultConfig struct
+type FaultShape struct
 type Faulty struct
+type History struct
+type InjectedError struct
+type LimitsDoc struct
 type Model struct
+type NamedFactory struct
+type Op struct
+type OpKind uint8
 type Option func(*Options)
 type Options struct
+type ScanDoc struct
+type TTLDoc struct
+type WatchDoc struct
+type WrapperConstructor struct
+var ErrUndecided
