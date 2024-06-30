@@ -4,6 +4,8 @@ use (
 	.
 	./dev
 	./middleware/validate
+	./middleware/breaker
+	./middleware/retry
 )
 
 replace github.com/iqhive/iqkvs v0.0.0 => ./
