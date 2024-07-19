@@ -658,6 +658,8 @@ var known = map[string]string{
 	"null":      modulePath + "/null",
 	"file":      modulePath + "/driver/file",
 	"breaker":   modulePath + "/middleware/breaker",
+	"failover":  modulePath + "/middleware/failover",
+	"loader":    modulePath + "/middleware/loader",
 	"retry":     modulePath + "/middleware/retry",
 	// Aliases avoid collisions with instrumented package names.
 	"validate": modulePath + "/middleware/validate",

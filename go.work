@@ -6,6 +6,8 @@ use (
 	./middleware/validate
 	./middleware/breaker
 	./middleware/retry
+	./middleware/loader
+	./middleware/failover
 )
 
 replace github.com/iqhive/iqkvs v0.0.0 => ./
