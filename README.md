@@ -100,6 +100,8 @@ a null store, DSN registration and the durable file driver. The separate
 `middleware/validate` module adds portable-key and tighter-limit validation.
 Opt-in `middleware/retry` and `middleware/breaker` modules add bounded retries
 and circuit breaking while preserving the inner store's operation contracts.
+`middleware/loader` coalesces duplicate loads with bounded waiters;
+`middleware/failover` selects secondary stores under explicit failure policies.
 Managed writers add bounded queues with explicit flush, close and optional
 coalescing behavior. `Flush` waits for accepted work, including writes already
 inside the target. Generic-key stores arrive in a later snapshot.

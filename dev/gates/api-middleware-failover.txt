@@ -1,0 +1,67 @@
+# Exported API of ./middleware/failover, recorded by dev/tools/cmd/apisnapshot.
+#
+# A diff here is an API change. Before v1 that is allowed and expected; the
+# point is that it is visible in review rather than discovered downstream.
+# Documentation is excluded on purpose: a comment change is not an API change.
+#
+# Regenerate with: go run ./dev/tools/cmd/apisnapshot --update --pkg ./middleware/failover --out dev/gates/api-middleware-failover.txt
+const DefaultRecoveryInterval = 10 * time.Second
+const Dropped = iqkvs.CapWatch | iqkvs.CapWatchValues | iqkvs.CapWatchPrev | iqkvs.CapVersion | iqkvs.CapValueCAS | iqkvs.CapConditional | iqkvs.CapLen | iqkvs.CapExactLen | iqkvs.CapBytes | iqkvs.CapExactBytes | iqkvs.CapPrefixLen | iqkvs.CapClear | iqkvs.CapFlush | iqkvs.CapTxn | iqkvs.CapImage | iqkvs.CapSnapshot
+field Options.Clock Clock
+field Options.RecoveryInterval time.Duration
+func (*Store) Append(ctx context.Context, key string, dst []byte) ([]byte, bool, error)
+func (*Store) AtomicDeleteMany(ctx context.Context, keys []string) (error)
+func (*Store) AtomicSetMany(ctx context.Context, items []iqkvs.SetItem) (error)
+func (*Store) Bytes(context.Context) (int64, error)
+func (*Store) Clear(context.Context) (error)
+func (*Store) Close() (error)
+func (*Store) CompareAndDelete(context.Context, string, iqkvs.Version) (bool, error)
+func (*Store) CompareAndSwap(context.Context, string, iqkvs.Version, []byte, iqkvs.WriteOptions) (bool, iqkvs.Version, error)
+func (*Store) CompareAndSwapValue(context.Context, string, []byte, []byte, iqkvs.WriteOptions) (bool, error)
+func (*Store) Create(context.Context, string, []byte, iqkvs.WriteOptions) (bool, error)
+func (*Store) Delete(ctx context.Context, key string) (error)
+func (*Store) DeleteMany(ctx context.Context, keys []string) (error)
+func (*Store) DeletePrefix(ctx context.Context, prefix string) (error)
+func (*Store) Descriptor() (iqkvs.Descriptor)
+func (*Store) Exists(ctx context.Context, key string) (bool, error)
+func (*Store) Expiration(ctx context.Context, key string) (iqkvs.ExpirationInfo, error)
+func (*Store) Features() (iqkvs.FeatureSet)
+func (*Store) Flush(context.Context) (error)
+func (*Store) Get(ctx context.Context, key string) ([]byte, bool, error)
+func (*Store) GetAndTouch(ctx context.Context, key string, ttl time.Duration) ([]byte, bool, error)
+func (*Store) GetMany(ctx context.Context, keys []string, dst []iqkvs.GetResult) ([]iqkvs.GetResult, error)
+func (*Store) GetString(ctx context.Context, key string) (string, bool, error)
+func (*Store) GetVersioned(context.Context, string) (iqkvs.VersionedValue, bool, error)
+func (*Store) Increment(ctx context.Context, key string, delta int64, ttl time.Duration) (int64, error)
+func (*Store) Keys(ctx context.Context, o iqkvs.ScanOptions) (iqkvs.PairVisitor[string, error])
+func (*Store) Len(context.Context) (int64, error)
+func (*Store) LenPrefix(context.Context, string) (int64, error)
+func (*Store) LoadImage(context.Context, io.Reader) (error)
+func (*Store) NewIterator(ctx context.Context, o iqkvs.ScanOptions) (iqkvs.Iterator, error)
+func (*Store) OnSecondary() (bool)
+func (*Store) Persist(ctx context.Context, key string) (bool, error)
+func (*Store) Ping(ctx context.Context) (error)
+func (*Store) Replace(context.Context, string, []byte, iqkvs.WriteOptions) (bool, error)
+func (*Store) Revision(context.Context, string) (uint64, bool, error)
+func (*Store) SaveImage(context.Context, io.Writer) (error)
+func (*Store) Scan(ctx context.Context, o iqkvs.ScanOptions) (iqkvs.PairVisitor[iqkvs.ScanEntry, error])
+func (*Store) Set(ctx context.Context, key string, value []byte) (error)
+func (*Store) SetMany(ctx context.Context, items []iqkvs.SetItem) (error)
+func (*Store) SetString(ctx context.Context, key, value string) (error)
+func (*Store) SetTTL(ctx context.Context, key string, value []byte, ttl time.Duration) (error)
+func (*Store) Stats() (iqkvs.Stats)
+func (*Store) Stores() (primary, secondary iqkvs.Store)
+func (*Store) Swap(ctx context.Context, key string, value []byte, o iqkvs.WriteOptions) ([]byte, bool, error)
+func (*Store) Touch(ctx context.Context, key string, ttl time.Duration) (bool, error)
+func (*Store) Txn(context.Context, func(iqkvs.Tx) error) (error)
+func (*Store) Unwrap() (iqkvs.Store)
+func (*Store) View(ctx context.Context, key string, fn func([]byte) error) (bool, error)
+func (*Store) Watch(context.Context, iqkvs.WatchOptions) (iqkvs.PairVisitor[iqkvs.Event, error])
+func WithClock(c Clock) (Option)
+func WithRecoveryInterval(d time.Duration) (Option)
+func Wrap(primary, secondary iqkvs.Store, opts ...Option) (*Store)
+method Clock.Now() time.Time
+type Clock interface
+type Option func(*Options)
+type Options struct
+type Store struct
