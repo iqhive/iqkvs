@@ -48,6 +48,7 @@ establish that an implementation meets it.
 | 13 | Overlapping independent lookups in batched memory reads |
 | 14 | Expiry reclamation strategy and maintenance budgets |
 | 15 | Ordered-scan indexing and maintenance costs |
+| 16 | Noise calibration and regression-gate selection |
 ## 1 Credential handling
 
 Redact credentials from diagnostics and logs.

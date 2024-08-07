@@ -969,12 +969,8 @@ func TestARefusedCallReportsItsCallersMistakeFirst(t *testing.T) {
 			_ = it.Close()
 			return nil
 		},
-		"Keys": func(store *breaker.Store, ctx context.Context) error {
-			return firstFailure(store.Keys(ctx, scan))
-		},
-		"Scan": func(store *breaker.Store, ctx context.Context) error {
-			return firstFailure(store.Scan(ctx, scan))
-		},
+		"Keys": func(store *breaker.Store, ctx context.Context) error { return firstFailure(store.Keys(ctx, scan)) },
+		"Scan": func(store *breaker.Store, ctx context.Context) error { return firstFailure(store.Scan(ctx, scan)) },
 		"Watch": func(store *breaker.Store, ctx context.Context) error {
 
 			advance3,

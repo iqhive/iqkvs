@@ -1,0 +1,8 @@
+# Exemptions for docscheck, one per line:
+#
+#     path/to/file.md: optional regular expression
+#
+# A bare path exempts the whole file; with a pattern, only matching lines are
+# exempt. Every entry needs a comment saying why the line is not a performance
+# figure. Keep this file as short as possible: an exemption is a hole in the
+# rule that every number is labelled.
