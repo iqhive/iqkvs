@@ -37,6 +37,12 @@ func benchKeySizes() []int { return []int{8, 16, 64, 256} }
 
 // BenchmarkHasher measures each implementation over each key size.
 //
+// It reports the cost of the hash function and nothing else. No conclusion
+// about which hasher this module should default to belongs here: criterion
+// 3 selects on end-to-end lookup latency with an acceptable key distribution,
+// because a faster hash that clusters lengthens probe sequences and loses more
+// in the table than it saved here. The bake-off in dev/bench does that
+// comparison; this benchmark supplies one of its inputs.
 func BenchmarkHasher(b *testing.B) {
 	for _, c := range benchHashers() {
 		b.Run(c.name, func(b *testing.B) {
