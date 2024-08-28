@@ -11,7 +11,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/driverutil"
-	"github.com/iqhive/iqkvs/internal/errutil"
 	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
@@ -101,7 +100,7 @@ func TestWrapPreservesTheBackendError(t *testing.T) {
 	native := backendError{errors.New("WRONGTYPE")}
 
 	err := driverutil.Wrap(iqkvs.OpGet, "redis", native, driverutil.Classification{Kind: iqkvs.KindInvalid})
-	if _, ok := errutil.AsType[backendError](err); !ok {
+	if !errors.As(err, new(backendError)) {
 		t.Error("the backend's own error is not reachable")
 	}
 	if driverutil.Wrap(iqkvs.OpGet, "redis", nil, driverutil.Classification{}) != nil {
@@ -156,6 +155,16 @@ func TestMemcachedExpiryBoundary(t *testing.T) {
 	atBoundary := time.Duration(driverutil.MemcachedRelativeLimit) * time.Second
 	if got := driverutil.MemcachedExpiry(atBoundary, now); got < now.Unix() {
 		t.Errorf("the boundary value became %d, which is in the past", got)
+	}
+
+	// A clock read part of the way into a second rounds the absolute time up,
+	// because a Unix time is whole seconds and the one below the deadline is
+	// before it.
+	for _, nanos := range []int64{1, 500_000_000, 999_999_999} {
+		late := time.Unix(now.Unix(), nanos)
+		if got, want := driverutil.MemcachedExpiry(long, late), late.Add(long).Unix()+1; got != want {
+			t.Errorf("an expiry past the boundary from %v became %d, want %d, the second after the deadline", late, got, want)
+		}
 	}
 }
 
@@ -280,7 +289,8 @@ func TestBatchErrorsNamePositions(t *testing.T) {
 	errs := []error{nil, errors.New("failed"), nil, errors.New("also failed")}
 	err := driverutil.CollectBatchErrors(errs)
 
-	batchErr, ok := errutil.AsType[*iqkvs.BatchError](err)
+	var batchErr *iqkvs.BatchError
+	ok := errors.As(err, &batchErr)
 	if !ok {
 		t.Fatalf("err = %v", err)
 	}

@@ -65,6 +65,11 @@ const MemcachedRelativeLimit = 60 * 60 * 24 * 30
 // Below the thirty-day boundary it is a number of seconds from now; at or above
 // it, an absolute Unix time. Getting this wrong deletes data immediately and
 // silently, which is why it is here rather than in the driver.
+//
+// The absolute time is rounded up to a whole second, as the duration is. It was
+// the Unix time of the deadline, which drops the fraction of a second the clock
+// was into when it was read, so an expiry past the boundary was set up to a
+// second earlier than the caller asked for.
 func MemcachedExpiry(ttl time.Duration, now time.Time) int64 {
 	seconds := TTLSeconds(ttl)
 	if seconds == 0 {
@@ -73,7 +78,12 @@ func MemcachedExpiry(ttl time.Duration, now time.Time) int64 {
 	if seconds < MemcachedRelativeLimit {
 		return seconds
 	}
-	return now.Add(time.Duration(seconds) * time.Second).Unix()
+	deadline := now.Add(time.Duration(seconds) * time.Second)
+	stamp := deadline.Unix()
+	if deadline.Nanosecond() > 0 {
+		stamp++
+	}
+	return stamp
 }
 
 // ExpirationFrom builds the portable expiry report from a remaining duration.

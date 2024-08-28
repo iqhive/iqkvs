@@ -1,27 +1,13 @@
-// Package driverutil holds what every driver needs and none should reimplement.
-//
-// Drivers differ in the commands they send. They do not differ in how a key is
-// validated, how an expiry is rounded, how a counter is encoded, how a backend
-// error becomes a portable one, or how a health check is bounded. Putting those
-// here once means a new driver inherits them, and means a fix reaches every
-// driver rather than the one whose bug was noticed.
-//
-// It is importable from the nested driver modules: Go's internal rule is about
-// import paths, and every module in this repository shares the prefix.
-//
-// Redaction is deliberately not here. There is one implementation of it, in
-// package dsn, because two implementations of credential redaction means
-// fixing one and leaving the other leaking.
 package driverutil
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"io"
 	"net"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/errutil"
 )
 
 // Classification is what a driver decides about a backend error.
@@ -65,6 +51,19 @@ func Wrap(op iqkvs.Operation, driver string, err error, c Classification) error 
 // sent says whether the request had been written to the connection. A driver
 // that cannot tell must pass true, because assuming the safer thing is the
 // point.
+//
+// A failed TLS exchange ([HandshakeFailed]) is never licensed a backoff retry,
+// because retrying it with the same configuration fails identically. One that
+// arrives inside a net.Error, as every alert does, is an unavailable backend
+// with a retry class of never, or of unsafe where a write may have been
+// applied; a bare one is unknown, which forbids the retry as well.
+//
+// That holds for such a failure after the handshake too, where a fresh
+// connection would succeed, because nothing here can tell the two apart; see
+// [HandshakeFailed]. sent cannot: every networked driver passes true for a
+// read whether the request or the handshake failed, so a rule that forbade the
+// retry only where sent is false would give a refused handshake on a read its
+// endless backoff again.
 func Classify(err error, isWrite, sent bool) Classification {
 	switch {
 	case err == nil:
@@ -96,7 +95,8 @@ func Classify(err error, isWrite, sent bool) Classification {
 		}
 	}
 
-	if netErr, ok := errutil.AsType[net.Error](err); ok {
+	var netErr net.Error
+	if errors.As(err, &netErr) {
 		if netErr.Timeout() {
 			return Classification{
 				Kind:      iqkvs.KindTimeout,
@@ -104,14 +104,24 @@ func Classify(err error, isWrite, sent bool) Classification {
 				Ambiguous: isWrite && sent,
 			}
 		}
+		retry := retryFor(isWrite, sent)
+		if retry == iqkvs.RetryBackoff && HandshakeFailed(err) {
+			// A TLS exchange one end refused, which crypto/tls hands up inside
+			// a net.Error and so arrives here. The same certificates and the
+			// same configuration are refused the same way however long a
+			// caller waits, so a backoff retry is a loop that cannot end. A
+			// write that may have been applied keeps unsafe, which already
+			// forbids the retry and says why.
+			retry = iqkvs.RetryNever
+		}
 		return Classification{
 			Kind:      iqkvs.KindNotAvailable,
-			Retry:     retryFor(isWrite, sent),
+			Retry:     retry,
 			Ambiguous: isWrite && sent,
 		}
 	}
 
-	if _, ok := errutil.AsType[*net.OpError](err); ok {
+	if errors.As(err, new(*net.OpError)) {
 		return Classification{
 			Kind:      iqkvs.KindNotAvailable,
 			Retry:     retryFor(isWrite, sent),
@@ -122,6 +132,52 @@ func Classify(err error, isWrite, sent bool) Classification {
 	// Something the driver did not recognise. Unknown is the honest answer:
 	// guessing a kind produces a retry class that callers act on.
 	return Classification{Kind: iqkvs.KindUnknown, Retry: iqkvs.RetryNever}
+}
+
+// HandshakeFailed reports whether err is a TLS exchange that failed, rather
+// than a connection that was lost under one: a record that is not TLS, a
+// certificate that does not verify, or an alert one end sent the other.
+//
+// The alert is the case a list of exported types misses. crypto/tls reports an
+// alert it received as a *net.OpError whose operation is "remote error", and
+// one it sent as "local error", around a type it does not export, inside a
+// net.Error of its own; tls.AlertError is what a QUIC transport returns
+// instead. A peer that refuses the handshake, over the protocol version, the
+// cipher suites, the certificate it was shown or the name it was asked for,
+// arrives as a remote error on every platform. The two operations are
+// crypto/tls's names and nothing else in the standard library uses them, so
+// the operation is what is read.
+//
+// A connection reset or aborted during a handshake is none of these: it says
+// nothing about TLS, and a server restarting resets one as readily as a server
+// that will never speak TLS.
+//
+// It also reports true for an alert after a handshake that succeeded, which
+// is not a refusal: a record damaged in transit makes this end send a bad
+// record MAC alert, or the peer send one, and a fresh connection with the
+// same configuration does not meet it again. crypto/tls builds an alert the
+// same way in either phase and records the phase in neither the error nor
+// anything it wraps, and a client library hands a driver the error alone, so
+// the phase cannot be read. Telling a refusal from a damaged record by which
+// alert it was would be a guess about the cause, so the trade-off is kept: a
+// read that fails so mid-session is classified never rather than backoff,
+// which costs a caller that follows the class one retry that could have
+// succeeded, where the other way a refused handshake is retried with backoff
+// for ever. TestATLSFailureAfterTheHandshakeIsClassifiedAsOneDuringIt records
+// it.
+func HandshakeFailed(err error) bool {
+	if errors.As(err, new(tls.RecordHeaderError)) {
+		return true
+	}
+	if errors.As(err, new(*tls.CertificateVerificationError)) {
+		return true
+	}
+	if errors.As(err, new(tls.AlertError)) {
+		return true
+	}
+	var opErr *net.OpError
+	ok := errors.As(err, &opErr)
+	return ok && (opErr.Op == "remote error" || opErr.Op == "local error")
 }
 
 // retryFor decides whether an operation may be retried automatically.

@@ -52,3 +52,7 @@ establish that an implementation meets it.
 ## 1 Credential handling
 
 Redact credentials from diagnostics and logs.
+
+## 2 Explicit configuration
+
+Constructors take configuration explicitly. They must not read environment variables or silently discover credentials; applications own that policy.
