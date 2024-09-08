@@ -2,9 +2,8 @@ package iqkvs
 
 import (
 	"context"
+	"iter"
 	"time"
-
-	"github.com/iqhive/iqkvs/internal/sequtil"
 )
 
 // ScanEntry is one entry of an enumeration.
@@ -38,7 +37,7 @@ type TypedEntry[T any] struct {
 // The iterator is closed when iteration ends, including when the consumer
 // breaks out early, which is the case that leaks resources when it is
 // forgotten.
-func SeqIter(ctx context.Context, it Iterator) PairVisitor[ScanEntry, error] {
+func SeqIter(ctx context.Context, it Iterator) iter.Seq2[ScanEntry, error] {
 	return func(yield func(ScanEntry, error) bool) {
 		defer it.Close() //nolint:errcheck // the iteration's own error is more informative
 		for it.Next(ctx) {
@@ -62,8 +61,8 @@ func SeqIter(ctx context.Context, it Iterator) PairVisitor[ScanEntry, error] {
 // It pulls from the sequence, so the iterator must be closed even if the
 // enumeration is not run to completion; otherwise the goroutine driving the
 // sequence is left parked forever.
-func IterSeq(seq PairVisitor[ScanEntry, error]) Iterator {
-	next, stop := sequtil.Pull2(seq)
+func IterSeq(seq iter.Seq2[ScanEntry, error]) Iterator {
+	next, stop := iter.Pull2(seq)
 	return &seqIterator{next: next, stop: stop}
 }
 
@@ -181,21 +180,13 @@ func (s *seqIterator) Close() error {
 // It takes its own limit rather than trusting the sequence to be bounded,
 // because collecting into memory is exactly where an unbounded enumeration
 // stops being slow and starts being fatal. A non-positive limit is an error.
-func Collect(seq PairVisitor[ScanEntry, error], limit int) ([]ScanEntry, error) {
+func Collect(seq iter.Seq2[ScanEntry, error], limit int) ([]ScanEntry, error) {
 	if limit <= 0 {
 		return nil, newErr(OpScan, "", KindInvalid,
 			wrapf(ErrInvalidArgument, "Collect requires a positive limit"))
 	}
 	out := make([]ScanEntry, 0, min(limit, 1024))
-
-	advance, finish := sequtil.Pull2(seq)
-	defer finish()
-	for {
-		entry, err, available := advance()
-		if !available {
-			break
-		}
-
+	for entry, err := range seq {
 		if err != nil {
 			return out, err
 		}
@@ -203,29 +194,18 @@ func Collect(seq PairVisitor[ScanEntry, error], limit int) ([]ScanEntry, error) 
 		if len(out) >= limit {
 			break
 		}
-
 	}
-	finish()
-
 	return out, nil
 }
 
 // CollectKeys gathers up to limit keys from a key sequence.
-func CollectKeys(seq PairVisitor[string, error], limit int) ([]string, error) {
+func CollectKeys(seq iter.Seq2[string, error], limit int) ([]string, error) {
 	if limit <= 0 {
 		return nil, newErr(OpScan, "", KindInvalid,
 			wrapf(ErrInvalidArgument, "CollectKeys requires a positive limit"))
 	}
 	out := make([]string, 0, min(limit, 1024))
-
-	advance2, finish2 := sequtil.Pull2(seq)
-	defer finish2()
-	for {
-		key, err, available2 := advance2()
-		if !available2 {
-			break
-		}
-
+	for key, err := range seq {
 		if err != nil {
 			return out, err
 		}
@@ -233,24 +213,21 @@ func CollectKeys(seq PairVisitor[string, error], limit int) ([]string, error) {
 		if len(out) >= limit {
 			break
 		}
-
 	}
-	finish2()
-
 	return out, nil
 }
 
 // scanError returns a sequence that yields nothing but the given error. Stores
 // use it to report an invalid option, which a sequence cannot otherwise do
 // before iteration starts.
-func scanError(err error) PairVisitor[ScanEntry, error] {
+func scanError(err error) iter.Seq2[ScanEntry, error] {
 	return func(yield func(ScanEntry, error) bool) {
 		yield(ScanEntry{}, err)
 	}
 }
 
 // keyScanError is scanError for key-only enumerations.
-func keyScanError(err error) PairVisitor[string, error] {
+func keyScanError(err error) iter.Seq2[string, error] {
 	return func(yield func(string, error) bool) {
 		yield("", err)
 	}
@@ -260,10 +237,10 @@ func keyScanError(err error) PairVisitor[string, error] {
 //
 // It is exported for driver authors: an invalid [ScanOptions] must be reported,
 // and a sequence has no way to report anything before its first element.
-func ScanError(err error) PairVisitor[ScanEntry, error] { return scanError(err) }
+func ScanError(err error) iter.Seq2[ScanEntry, error] { return scanError(err) }
 
 // KeyScanError returns a key sequence that yields only err.
-func KeyScanError(err error) PairVisitor[string, error] { return keyScanError(err) }
+func KeyScanError(err error) iter.Seq2[string, error] { return keyScanError(err) }
 
 // ScannerOf returns the enumeration a feature set offers, whichever shape it
 // takes.
@@ -288,7 +265,7 @@ func ScannerOf(f FeatureSet) (Scanner, bool) {
 type scansByIterator struct{ inner IteratorScanner }
 
 // Scan yields the entries of an iterator as a sequence.
-func (a scansByIterator) Scan(ctx context.Context, o ScanOptions) PairVisitor[ScanEntry, error] {
+func (a scansByIterator) Scan(ctx context.Context, o ScanOptions) iter.Seq2[ScanEntry, error] {
 	it, err := a.inner.NewIterator(ctx, o)
 	if err != nil {
 		return ScanError(err)
@@ -300,28 +277,17 @@ func (a scansByIterator) Scan(ctx context.Context, o ScanOptions) PairVisitor[Sc
 //
 // Values are not asked for, because a caller who wanted them asked Scan, and an
 // iterator built to carry them reads what this sequence then throws away.
-func (a scansByIterator) Keys(ctx context.Context, o ScanOptions) PairVisitor[string, error] {
+func (a scansByIterator) Keys(ctx context.Context, o ScanOptions) iter.Seq2[string, error] {
 	o.Values = false
 	it, err := a.inner.NewIterator(ctx, o)
 	if err != nil {
 		return KeyScanError(err)
 	}
 	return func(yield func(string, error) bool) {
-
-		advance3, finish3 := sequtil.Pull2(SeqIter(ctx, it))
-		defer finish3()
-		for {
-			entry, err, available3 := advance3()
-			if !available3 {
-				break
-			}
-
+		for entry, err := range SeqIter(ctx, it) {
 			if !yield(entry.Key, err) {
 				return
 			}
-
 		}
-		finish3()
-
 	}
 }

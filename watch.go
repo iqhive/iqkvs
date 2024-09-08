@@ -3,9 +3,8 @@ package iqkvs
 import (
 	"context"
 	"errors"
+	"iter"
 	"time"
-
-	"github.com/iqhive/iqkvs/internal/sequtil"
 )
 
 // EventType says what happened to a key.
@@ -112,7 +111,7 @@ type TypedEvent[T any] struct {
 // ends. The channel is closed when it stops. An error ending the subscription
 // is delivered through the returned function, which blocks until the goroutine
 // has finished.
-func WatchChan(ctx context.Context, seq PairVisitor[Event, error], buffer int) (<-chan Event, func() error) {
+func WatchChan(ctx context.Context, seq iter.Seq2[Event, error], buffer int) (<-chan Event, func() error) {
 	if buffer <= 0 {
 		buffer = DefaultWatchBuffer
 	}
@@ -126,15 +125,7 @@ func WatchChan(ctx context.Context, seq PairVisitor[Event, error], buffer int) (
 	go func() {
 		defer close(done)
 		defer close(ch)
-
-		advance, finish := sequtil.Pull2(seq)
-		defer finish()
-		for {
-			event, e, available := advance()
-			if !available {
-				break
-			}
-
+		for event, e := range seq {
 			if e != nil {
 				err = e
 				return
@@ -145,10 +136,7 @@ func WatchChan(ctx context.Context, seq PairVisitor[Event, error], buffer int) (
 				err = ctx.Err()
 				return
 			}
-
 		}
-		finish()
-
 	}()
 
 	return ch, func() error {
@@ -162,7 +150,7 @@ func WatchChan(ctx context.Context, seq PairVisitor[Event, error], buffer int) (
 // Like [WatchChan] it starts one goroutine; Close ends it and waits for it to
 // finish, so that a caller can be sure nothing is still running when Close
 // returns.
-func WatchStreamOf(ctx context.Context, seq PairVisitor[Event, error], buffer int) WatchStream {
+func WatchStreamOf(ctx context.Context, seq iter.Seq2[Event, error], buffer int) WatchStream {
 	ctx, cancel := context.WithCancel(ctx)
 	ch, wait := WatchChan(ctx, seq, buffer)
 	return &watchStream{ch: ch, wait: wait, cancel: cancel}

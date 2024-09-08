@@ -5,6 +5,7 @@ import (
 	"testing"
 	"unsafe"
 
+	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 )
 
@@ -103,16 +104,8 @@ func countPointers(typ reflect.Type) int {
 		return 2
 	case reflect.Struct:
 		n := 0
-		{
-			fieldType := typ
-
-			for fieldIndex, fieldCount := 0, fieldType.NumField(); fieldIndex < fieldCount; fieldIndex++ {
-				f := fieldType.Field(fieldIndex)
-
-				n += countPointers(f.Type)
-
-			}
-
+		for f := range goutil.Fields(typ) {
+			n += countPointers(f.Type)
 		}
 		return n
 	case reflect.Array:

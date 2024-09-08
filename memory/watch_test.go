@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"iter"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,7 +13,7 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/sequtil"
+
 	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
@@ -108,13 +109,11 @@ func newCollector() *collector {
 	return &collector{lastRev: map[string]uint64{}, announced: map[string]bool{}}
 }
 
-func (c *collector) run(t *testing.T, seq iqkvs.PairVisitor[iqkvs.Event, error]) {
+func (c *collector) run(t *testing.T, seq iter.Seq2[iqkvs.Event, error]) {
 	t.Helper()
-	// Invoke the callback in the collector goroutine, as the later native
-	// iterator loop does. A pull bridge would add a handoff for every event.
-	seq(func(e iqkvs.Event, err error) bool {
+	for e, err := range seq {
 		if err != nil {
-			return false
+			return
 		}
 		c.mu.Lock()
 		switch e.Type {
@@ -141,10 +140,13 @@ func (c *collector) run(t *testing.T, seq iqkvs.PairVisitor[iqkvs.Event, error])
 		case iqkvs.EventReset, iqkvs.EventResyncRequired:
 		}
 		c.mu.Unlock()
-		return true
-	})
+	}
 }
 
+// watchableStore is what these tests need of a store: the portable contract,
+// the subscription and the context-free write the markers use, which is the
+// concrete front ends' own fast path rather than anything the interface
+// promises.
 type watchableStore interface {
 	iqkvs.Store
 	iqkvs.Watcher
@@ -810,23 +812,11 @@ func TestALoadPublishesItsResetAfterTheSilenceHasLifted(t *testing.T) {
 	drained := make(chan struct{})
 	go func() {
 		defer close(drained)
-
-		advance, finish := sequtil.Pull2(s.Watch(ctx, iqkvs.WatchOptions{Buffer: watchBuffer}))
-		defer finish()
-		for {
-			_, nextValue, available := advance()
-			if !available {
-				break
-			}
-			err := nextValue
-			{
-				if err != nil {
-					return
-				}
+		for _, err := range s.Watch(ctx, iqkvs.WatchOptions{Buffer: watchBuffer}) {
+			if err != nil {
+				return
 			}
 		}
-		finish()
-
 	}()
 	for s.Stats().Watchers == 0 {
 		if err := s.StoreString("probe", "p"); err != nil {
@@ -923,15 +913,7 @@ func TestAResetOvertakesWhatASlowSubscriberHasNotRead(t *testing.T) {
 	cancel()
 
 	var puts, resets, putsAfterReset int
-
-	advance2, finish2 := sequtil.Pull2(seq)
-	defer finish2()
-	for {
-		e, err, available2 := advance2()
-		if !available2 {
-			break
-		}
-
+	for e, err := range seq {
 		if err != nil {
 			break
 		}
@@ -946,9 +928,7 @@ func TestAResetOvertakesWhatASlowSubscriberHasNotRead(t *testing.T) {
 		case iqkvs.EventDelete, iqkvs.EventExpire, iqkvs.EventEvict,
 			iqkvs.EventLagged, iqkvs.EventResyncRequired:
 		}
-
 	}
-	finish2()
 
 	if resets != 1 {
 		t.Fatalf("the subscriber was given %d resets for one Clear, so this run tested nothing", resets)
@@ -1002,15 +982,7 @@ func TestASubscriberGetsTheBufferItAskedFor(t *testing.T) {
 	cancel()
 
 	var received, dropped int
-
-	advance3, finish3 := sequtil.Pull2(seq)
-	defer finish3()
-	for {
-		e, err, available3 := advance3()
-		if !available3 {
-			break
-		}
-
+	for e, err := range seq {
 		if err != nil {
 			break
 		}
@@ -1018,10 +990,7 @@ func TestASubscriberGetsTheBufferItAskedFor(t *testing.T) {
 			dropped += int(e.Dropped)
 		}
 		received++
-
 	}
-	finish3()
-
 	if dropped > 0 {
 		t.Errorf("a subscription that asked to hold %d events dropped %d of the %d published, "+
 			"and kept %d: the store used its own default instead of the option",
@@ -1073,15 +1042,7 @@ func TestASubscribersDepthIsSharedAcrossItsQueues(t *testing.T) {
 	cancel()
 
 	var received, dropped int
-
-	advance4, finish4 := sequtil.Pull2(seq)
-	defer finish4()
-	for {
-		e, err, available4 := advance4()
-		if !available4 {
-			break
-		}
-
+	for e, err := range seq {
 		if err != nil {
 			break
 		}
@@ -1090,17 +1051,13 @@ func TestASubscribersDepthIsSharedAcrossItsQueues(t *testing.T) {
 			continue
 		}
 		received++
-
 	}
-	finish4(
 
 	// Twice the depth rather than the depth exactly. A queue with nothing in
 	// it has no oldest event to displace and takes the event instead, so the
 	// total can sit a little above what was asked for, by at most one event
 	// per queue. Twice is well inside that and far below the four times a
 	// per queue depth would allow.
-	)
-
 	if received > 2*depth {
 		t.Errorf("a subscriber that asked to hold %d events was holding %d of the %d published: "+
 			"the depth is the subscriber's and not each queue's",
@@ -1181,23 +1138,11 @@ func BenchmarkSetWithOneSubscriber(b *testing.B) {
 	drained := make(chan struct{})
 	go func() {
 		defer close(drained)
-
-		advance5, finish5 := sequtil.Pull2(s.Watch(ctx, iqkvs.WatchOptions{Buffer: 1024}))
-		defer finish5()
-		for {
-			_, nextValue2, available5 := advance5()
-			if !available5 {
-				break
-			}
-			err := nextValue2
-			{
-				if err != nil {
-					return
-				}
+		for _, err := range s.Watch(ctx, iqkvs.WatchOptions{Buffer: 1024}) {
+			if err != nil {
+				return
 			}
 		}
-		finish5()
-
 	}()
 	for {
 		if err := s.StoreString("probe", "p"); err != nil {
@@ -1323,23 +1268,11 @@ func keysInOneQueue(t *testing.T, s *memory.Balanced) (string, string) {
 	drained := make(chan struct{})
 	go func() {
 		defer close(drained)
-
-		advance6, finish6 := sequtil.Pull2(seq)
-		defer finish6()
-		for {
-			_, nextValue3, available6 := advance6()
-			if !available6 {
-				break
-			}
-			err := nextValue3
-			{
-				if err != nil {
-					return
-				}
+		for _, err := range seq {
+			if err != nil {
+				return
 			}
 		}
-		finish6()
-
 	}()
 	defer func() {
 		cancel()
@@ -1484,15 +1417,7 @@ func TestTwoPublishersOnOneQueueCannotOverfillIt(t *testing.T) {
 	published := map[string]bool{"one": true, "two": true, "three": true}
 	var received int
 	var dropped uint64
-
-	advance7, finish7 := sequtil.Pull2(seq)
-	defer finish7()
-	for {
-		e, err, available7 := advance7()
-		if !available7 {
-			break
-		}
-
+	for e, err := range seq {
 		if err != nil {
 			break
 		}
@@ -1513,9 +1438,7 @@ func TestTwoPublishersOnOneQueueCannotOverfillIt(t *testing.T) {
 		if !published[string(e.Value)] {
 			t.Errorf("a put of %q carried %q, which no writer wrote", e.Key, e.Value)
 		}
-
 	}
-	finish7()
 
 	if uint64(received)+dropped != uint64(len(published)) {
 		t.Errorf("%d events received and %d reported dropped, of %d published: an event a subscriber does not "+
@@ -1560,15 +1483,7 @@ func TestNoSubscriberIsHandedAnEventNoWriterPublished(t *testing.T) {
 		drained := make(chan struct{})
 		go func() {
 			defer close(drained)
-
-			advance8, finish8 := sequtil.Pull2(seq)
-			defer finish8()
-			for {
-				e, err, available8 := advance8()
-				if !available8 {
-					break
-				}
-
+			for e, err := range seq {
 				if err != nil {
 					return
 				}
@@ -1586,10 +1501,7 @@ func TestNoSubscriberIsHandedAnEventNoWriterPublished(t *testing.T) {
 					wrongKey = e.Key
 				}
 				mu.Unlock()
-
 			}
-			finish8()
-
 		}()
 
 		var wg sync.WaitGroup
@@ -1675,23 +1587,11 @@ func TestASubscriberJoiningIsNeverHandedAPutWithNoValue(t *testing.T) {
 	quiet := make(chan struct{})
 	go func() {
 		defer close(quiet)
-
-		advance9, finish9 := sequtil.Pull2(quietSeq)
-		defer finish9()
-		for {
-			_, nextValue4, available9 := advance9()
-			if !available9 {
-				break
-			}
-			err := nextValue4
-			{
-				if err != nil {
-					return
-				}
+		for _, err := range quietSeq {
+			if err != nil {
+				return
 			}
 		}
-		finish9()
-
 	}()
 	defer func() {
 		quietCancel()
@@ -1719,15 +1619,7 @@ func TestASubscriberJoiningIsNeverHandedAPutWithNoValue(t *testing.T) {
 	}
 
 	var puts, valueless int
-
-	advance10, finish10 := sequtil.Pull2(seq)
-	defer finish10()
-	for {
-		e, err, available10 := advance10()
-		if !available10 {
-			break
-		}
-
+	for e, err := range seq {
 		if err != nil {
 			break
 		}
@@ -1743,9 +1635,7 @@ func TestASubscriberJoiningIsNeverHandedAPutWithNoValue(t *testing.T) {
 		if string(e.Value) == "second" {
 			break
 		}
-
 	}
-	finish10()
 
 	if valueless > 0 {
 		t.Errorf("%d of %d puts reached a subscriber that asked for values carrying none: what a publisher "+
@@ -1792,23 +1682,11 @@ func TestSubscribersJoiningUnderWritesAlwaysGetTheValuesTheyAskedFor(t *testing.
 	quiet := make(chan struct{})
 	go func() {
 		defer close(quiet)
-
-		advance11, finish11 := sequtil.Pull2(quietSeq)
-		defer finish11()
-		for {
-			_, nextValue5, available11 := advance11()
-			if !available11 {
-				break
-			}
-			err := nextValue5
-			{
-				if err != nil {
-					return
-				}
+		for _, err := range quietSeq {
+			if err != nil {
+				return
 			}
 		}
-		finish11()
-
 	}()
 
 	stop := make(chan struct{})
@@ -1844,15 +1722,7 @@ func TestSubscribersJoiningUnderWritesAlwaysGetTheValuesTheyAskedFor(t *testing.
 		go func() {
 			defer counted.Done()
 			seen := 0
-
-			advance12, finish12 := sequtil.Pull2(seq)
-			defer finish12()
-			for {
-				e, err, available12 := advance12()
-				if !available12 {
-					break
-				}
-
+			for e, err := range seq {
 				if err != nil {
 					return
 				}
@@ -1873,10 +1743,7 @@ func TestSubscribersJoiningUnderWritesAlwaysGetTheValuesTheyAskedFor(t *testing.
 				if seen++; seen == perJoin {
 					return
 				}
-
 			}
-			finish12()
-
 		}()
 		counted.Wait()
 		joinCancel()

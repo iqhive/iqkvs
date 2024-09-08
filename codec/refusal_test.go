@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -212,16 +213,9 @@ const reversedMarker = '~'
 
 func (reversed) Apply(dst, src []byte) ([]byte, error) {
 	dst = append(dst, reversedMarker)
-	items := src
-
-	for position := len(items) - 1; position >= 0; position-- {
-
-		b := items[position]
-		{
-			dst = append(dst, b)
-		}
+	for _, b := range slices.Backward(src) {
+		dst = append(dst, b)
 	}
-
 	return dst, nil
 }
 
@@ -229,16 +223,9 @@ func (reversed) Reverse(dst, src []byte) ([]byte, error) {
 	if len(src) == 0 || src[0] != reversedMarker {
 		return dst, errors.New("no marker")
 	}
-	items2 := src[1:]
-
-	for position2 := len(items2) - 1; position2 >= 0; position2-- {
-
-		b := items2[position2]
-		{
-			dst = append(dst, b)
-		}
+	for _, b := range slices.Backward(src[1:]) {
+		dst = append(dst, b)
 	}
-
 	return dst, nil
 }
 

@@ -3,6 +3,8 @@ package seqlock
 import (
 	"reflect"
 	"testing"
+
+	"github.com/iqhive/iqkvs/internal/goutil"
 )
 
 // gcPointers counts the words the garbage collector has to trace in a value of
@@ -27,22 +29,8 @@ func gcPointers(t reflect.Type) float64 {
 		return float64(t.Len()) * gcPointers(t.Elem())
 	case reflect.Struct:
 		var n float64
-		{
-			fieldType := t
-
-			for fieldIndex, fieldCount := 0, fieldType.NumField(); fieldIndex < fieldCount;
-
-			// The collector's mark time scales with the pointers it must trace per entry,
-			// so the number a table reports decides how a store behaves as it grows rather
-			// than how fast one operation is. Reporting someone else's number is how a
-			// table wins a comparison it should have lost.
-			fieldIndex++ {
-				f := fieldType.Field(fieldIndex)
-
-				n += gcPointers(f.Type)
-
-			}
-
+		for f := range goutil.Fields(t) {
+			n += gcPointers(f.Type)
 		}
 		return n
 	default:
@@ -50,6 +38,10 @@ func gcPointers(t reflect.Type) float64 {
 	}
 }
 
+// The collector's mark time scales with the pointers it must trace per entry,
+// so the number a table reports decides how a store behaves as it grows rather
+// than how fast one operation is. Reporting someone else's number is how a
+// table wins a comparison it should have lost.
 func TestGCPointersPerEntry(t *testing.T) {
 	inSlot := gcPointers(reflect.TypeFor[slot]())
 	if inSlot != 2 {
@@ -97,27 +89,22 @@ func TestTheReadPathSharesNoCacheLineWithAWrite(t *testing.T) {
 	read := map[string]bool{"seq": true, "tab": true}
 
 	var readLimit uintptr
-	fieldType2 := st
-
-	for fieldIndex2, fieldCount2 := 0, fieldType2.NumField(); fieldIndex2 < fieldCount2; fieldIndex2++ {
-		f := fieldType2.Field(fieldIndex2)
-
+	fieldType := st
+	for fieldIndex, fieldCount := 0, fieldType.NumField(); fieldIndex < fieldCount; fieldIndex++ {
+		f := fieldType.Field(fieldIndex)
 		if read[f.Name] {
 			if end := f.Offset + f.Type.Size(); end > readLimit {
 				readLimit = end
 			}
 		}
-
 	}
 
 	if readLimit == 0 {
 		t.Fatal("neither field the read path touches was found, so this test is checking nothing")
 	}
-	fieldType3 := st
-
-	for fieldIndex3, fieldCount3 := 0, fieldType3.NumField(); fieldIndex3 < fieldCount3; fieldIndex3++ {
-		f := fieldType3.Field(fieldIndex3)
-
+	fieldType2 := st
+	for fieldIndex2, fieldCount2 := 0, fieldType2.NumField(); fieldIndex2 < fieldCount2; fieldIndex2++ {
+		f := fieldType2.Field(fieldIndex2)
 		if read[f.Name] || f.Name == "_" {
 			continue
 		}
@@ -125,7 +112,6 @@ func TestTheReadPathSharesNoCacheLineWithAWrite(t *testing.T) {
 			t.Errorf("%s is at offset %d, inside the first cache line, which the read path loads on every Get",
 				f.Name, f.Offset)
 		}
-
 	}
 
 	if readLimit > cacheLine {

@@ -3,6 +3,7 @@ package memory
 import (
 	"context"
 	"hash/maphash"
+	"iter"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -717,7 +718,7 @@ func hasPrefix(s, prefix string) bool {
 // the cost is a share of the write path, so it grows with how much of the
 // store's work is writes and with how much of the write path its reads share,
 // and no figure for either belongs in a comment.
-func (h *watchHub) watch(ctx context.Context, o iqkvs.WatchOptions) iqkvs.PairVisitor[iqkvs.Event, error] {
+func (h *watchHub) watch(ctx context.Context, o iqkvs.WatchOptions) iter.Seq2[iqkvs.Event, error] {
 	buffer := o.Buffer
 	if buffer <= 0 {
 		buffer = h.buffer

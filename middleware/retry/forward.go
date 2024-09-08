@@ -3,6 +3,7 @@ package retry
 import (
 	"context"
 	"io"
+	"iter"
 	"time"
 
 	"github.com/iqhive/iqkvs"
@@ -386,7 +387,7 @@ func (s *Store) AtomicDeleteMany(ctx context.Context, keys []string) error {
 // The sequence is forwarded rather than retried. A scan reports its failure
 // partway through yielding, and a wrapper that started it again would hand the
 // caller keys they had already seen without any way to tell.
-func (s *Store) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[iqkvs.ScanEntry, error] {
+func (s *Store) Scan(ctx context.Context, o iqkvs.ScanOptions) iter.Seq2[iqkvs.ScanEntry, error] {
 	sc, ok := iqkvs.ScannerOf(s.innerFeatures)
 	if !ok {
 		return iqkvs.ScanError(s.unsupported(iqkvs.OpScan))
@@ -395,7 +396,7 @@ func (s *Store) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor
 }
 
 // Keys yields the keys matching o, and is forwarded for the reason [Store.Scan] is.
-func (s *Store) Keys(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[string, error] {
+func (s *Store) Keys(ctx context.Context, o iqkvs.ScanOptions) iter.Seq2[string, error] {
 	sc, ok := iqkvs.ScannerOf(s.innerFeatures)
 	if !ok {
 		return iqkvs.KeyScanError(s.unsupported(iqkvs.OpScan))
@@ -424,7 +425,7 @@ func (s *Store) NewIterator(ctx context.Context, o iqkvs.ScanOptions) (iqkvs.Ite
 
 // Watch yields events matching o, and is forwarded rather than retried: a
 // subscription established again has a gap in it that the caller cannot see.
-func (s *Store) Watch(ctx context.Context, o iqkvs.WatchOptions) iqkvs.PairVisitor[iqkvs.Event, error] {
+func (s *Store) Watch(ctx context.Context, o iqkvs.WatchOptions) iter.Seq2[iqkvs.Event, error] {
 	w, ok := s.innerFeatures.Watcher()
 	if !ok {
 		err := s.unsupported(iqkvs.OpWatch)

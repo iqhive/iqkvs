@@ -15,12 +15,12 @@ package namespace
 
 import (
 	"context"
+	"iter"
 	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/sequtil"
 )
 
 // Options configure a prefixed store.
@@ -480,7 +480,7 @@ func (s *Store) scoped(o iqkvs.ScanOptions) iqkvs.ScanOptions {
 }
 
 // Scan yields entries matching o, within this namespace.
-func (s *Store) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[iqkvs.ScanEntry, error] {
+func (s *Store) Scan(ctx context.Context, o iqkvs.ScanOptions) iter.Seq2[iqkvs.ScanEntry, error] {
 	sc, ok := iqkvs.ScannerOf(s.innerFeatures)
 	if !ok {
 		return iqkvs.ScanError(s.unsupported(iqkvs.OpScan))
@@ -488,15 +488,7 @@ func (s *Store) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor
 	inner := sc.Scan(ctx, s.scoped(o))
 
 	return func(yield func(iqkvs.ScanEntry, error) bool) {
-
-		advance, finish := sequtil.Pull2(inner)
-		defer finish()
-		for {
-			entry, err, available := advance()
-			if !available {
-				break
-			}
-
+		for entry, err := range inner {
 			if err != nil {
 				yield(iqkvs.ScanEntry{}, err)
 				return
@@ -512,17 +504,12 @@ func (s *Store) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor
 			if !yield(entry, nil) {
 				return
 			}
-
 		}
-		finish(
-
-		// Keys yields the keys matching o, within this namespace.
-		)
-
 	}
 }
 
-func (s *Store) Keys(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[string, error] {
+// Keys yields the keys matching o, within this namespace.
+func (s *Store) Keys(ctx context.Context, o iqkvs.ScanOptions) iter.Seq2[string, error] {
 	sc, ok := iqkvs.ScannerOf(s.innerFeatures)
 	if !ok {
 		return iqkvs.KeyScanError(s.unsupported(iqkvs.OpScan))
@@ -530,15 +517,7 @@ func (s *Store) Keys(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor
 	inner := sc.Keys(ctx, s.scoped(o))
 
 	return func(yield func(string, error) bool) {
-
-		advance2, finish2 := sequtil.Pull2(inner)
-		defer finish2()
-		for {
-			key, err, available2 := advance2()
-			if !available2 {
-				break
-			}
-
+		for key, err := range inner {
 			if err != nil {
 				yield("", err)
 				return
@@ -550,26 +529,21 @@ func (s *Store) Keys(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor
 			if !yield(stripped, nil) {
 				return
 			}
-
 		}
-		finish2(
-
-		// NewIterator returns an iterator over entries within this namespace.
-		//
-		// It is built on this store's Scan, and a sequence can refuse only once it is
-		// pulled, so what an iterator refuses when it is created is checked here: the
-		// options, and a walk the descriptor does not offer. A store underneath that
-		// refuses such a walk does so from its sequence, and the refusal used to reach
-		// the caller from the iterator's Err after Next had returned false. The scan
-		// half of this store's descriptor is the store underneath's, so over a store
-		// that refuses what its descriptor withholds this refuses the walks that store
-		// would, when the iterator is created; see [Store.refuseScan] for what is
-		// reported ahead of the refusal.
-		)
-
 	}
 }
 
+// NewIterator returns an iterator over entries within this namespace.
+//
+// It is built on this store's Scan, and a sequence can refuse only once it is
+// pulled, so what an iterator refuses when it is created is checked here: the
+// options, and a walk the descriptor does not offer. A store underneath that
+// refuses such a walk does so from its sequence, and the refusal used to reach
+// the caller from the iterator's Err after Next had returned false. The scan
+// half of this store's descriptor is the store underneath's, so over a store
+// that refuses what its descriptor withholds this refuses the walks that store
+// would, when the iterator is created; see [Store.refuseScan] for what is
+// reported ahead of the refusal.
 func (s *Store) NewIterator(ctx context.Context, o iqkvs.ScanOptions) (iqkvs.Iterator, error) {
 	if _, ok := iqkvs.ScannerOf(s.innerFeatures); !ok {
 		return nil, s.unsupported(iqkvs.OpScan)
@@ -627,7 +601,7 @@ func scanOffered(d iqkvs.Descriptor, o iqkvs.ScanOptions) bool {
 }
 
 // Watch yields events for keys within this namespace.
-func (s *Store) Watch(ctx context.Context, o iqkvs.WatchOptions) iqkvs.PairVisitor[iqkvs.Event, error] {
+func (s *Store) Watch(ctx context.Context, o iqkvs.WatchOptions) iter.Seq2[iqkvs.Event, error] {
 	w, ok := s.innerFeatures.Watcher()
 	if !ok {
 		err := s.unsupported(iqkvs.OpWatch)
@@ -642,15 +616,7 @@ func (s *Store) Watch(ctx context.Context, o iqkvs.WatchOptions) iqkvs.PairVisit
 	inner := w.Watch(ctx, scoped)
 
 	return func(yield func(iqkvs.Event, error) bool) {
-
-		advance3, finish3 := sequtil.Pull2(inner)
-		defer finish3()
-		for {
-			e, err, available3 := advance3()
-			if !available3 {
-				break
-			}
-
+		for e, err := range inner {
 			if err != nil {
 				yield(iqkvs.Event{}, err)
 				return
@@ -665,20 +631,15 @@ func (s *Store) Watch(ctx context.Context, o iqkvs.WatchOptions) iqkvs.PairVisit
 			if !yield(e, nil) {
 				return
 			}
-
 		}
-		finish3(
-
-		// Bytes reports that the size of this namespace is unknown.
-		//
-		// A backend that can count the keys under a prefix cannot generally weigh them,
-		// and reporting the whole backend's size would be reporting somebody else's
-		// data. The descriptor drops the exact-size capability accordingly.
-		)
-
 	}
 }
 
+// Bytes reports that the size of this namespace is unknown.
+//
+// A backend that can count the keys under a prefix cannot generally weigh them,
+// and reporting the whole backend's size would be reporting somebody else's
+// data. The descriptor drops the exact-size capability accordingly.
 func (s *Store) Bytes(context.Context) (int64, error) { return -1, nil }
 
 // Len returns the number of entries in this namespace.
@@ -725,23 +686,12 @@ func (s *Store) Clear(ctx context.Context) error {
 		// margin, and the only correct answer when the backend cannot delete a
 		// prefix.
 		var keys []string
-
-		advance4, finish4 := sequtil.Pull2(sc.Keys(ctx, iqkvs.ScanOptions{Prefix: s.prefix, Unbounded: true}))
-		defer finish4()
-		for {
-			key, err, available4 := advance4()
-			if !available4 {
-				break
-			}
-
+		for key, err := range sc.Keys(ctx, iqkvs.ScanOptions{Prefix: s.prefix, Unbounded: true}) {
 			if err != nil {
 				return err
 			}
 			keys = append(keys, key)
-
 		}
-		finish4()
-
 		if len(keys) == 0 {
 			return nil
 		}

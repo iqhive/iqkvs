@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/sequtil"
 	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
@@ -40,15 +39,7 @@ func TestARangeIsScannedWithinTheNamespace(t *testing.T) {
 
 	o := iqkvs.ScanOptions{Start: "b", End: "d", Unbounded: true, Values: true}
 	var keys []string
-
-	advance, finish := sequtil.Pull2(ns.Scan(ctx, o))
-	defer finish()
-	for {
-		e, err, available := advance()
-		if !available {
-			break
-		}
-
+	for e, err := range ns.Scan(ctx, o) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -56,35 +47,19 @@ func TestARangeIsScannedWithinTheNamespace(t *testing.T) {
 			t.Errorf("%s carries %q", e.Key, e.Value)
 		}
 		keys = append(keys, e.Key)
-
 	}
-	finish()
-
 	if !slices.Equal(keys, []string{"b", "c"}) {
 		t.Errorf("the range [b, d) of the namespace is %v", keys)
 	}
 
 	var names []string
-
-	advance2, finish2 := sequtil.Pull2(ns.Keys(ctx, o))
-	defer finish2()
-	for {
-		k, err, available2 := advance2()
-
-		// A caller that stops early is not asked for more.
-		if !available2 {
-			break
-		}
-
+	for k, err := range ns.Keys(ctx, o) {
 		if err != nil {
 			t.Fatal(err)
 		}
 		names = append(names, k)
-		break
-
+		break // A caller that stops early is not asked for more.
 	}
-	finish2()
-
 	if !slices.Equal(names, []string{"b"}) {
 		t.Errorf("the first key of the range is %v", names)
 	}
@@ -102,15 +77,7 @@ func TestAWatchForNamedKeysStaysInTheNamespace(t *testing.T) {
 	watchCtx, cancel := context.WithCancel(ctx)
 	t.Cleanup(cancel)
 	go func() {
-
-		advance3, finish3 := sequtil.Pull2(ns.Watch(watchCtx, iqkvs.WatchOptions{Keys: []string{"k"}}))
-		defer finish3()
-		for {
-			e, err, available3 := advance3()
-			if !available3 {
-				break
-			}
-
+		for e, err := range ns.Watch(watchCtx, iqkvs.WatchOptions{Keys: []string{"k"}}) {
 			if err != nil {
 				return
 			}
@@ -119,15 +86,10 @@ func TestAWatchForNamedKeysStaysInTheNamespace(t *testing.T) {
 			case <-watchCtx.Done():
 				return
 			}
-
 		}
-		finish3(
-
-		// Wait for the subscription by writing until the first event arrives.
-		)
-
 	}()
 
+	// Wait for the subscription by writing until the first event arrives.
 	deadline := time.After(5 * time.Second)
 	for {
 		if err := inner.Set(ctx, "k", []byte("outside")); err != nil {

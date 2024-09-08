@@ -1,6 +1,7 @@
 package rmk_test
 
 import (
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"strconv"
@@ -10,9 +11,8 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
+
 	ihash "github.com/iqhive/iqkvs/internal/hash"
-	"github.com/iqhive/iqkvs/internal/maputil"
-	"github.com/iqhive/iqkvs/internal/sliceutil"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 	"github.com/iqhive/iqkvs/memory/internal/engine/enginetest"
 	"github.com/iqhive/iqkvs/memory/internal/rmk"
@@ -59,7 +59,7 @@ func TestAnOrderedRangeIsBytewiseWhateverTheShardCount(t *testing.T) {
 			}
 
 			got := rangeKeys(tbl, 0)
-			want := sliceutil.Sorted(sliceutil.Values(keys))
+			want := slices.Sorted(slices.Values(keys))
 			requireOrder(t, got, want)
 		})
 	}
@@ -119,7 +119,7 @@ func TestAnOrderedRangeSurvivesEveryWritePath(t *testing.T) {
 				}
 			}
 
-			want := sliceutil.Sorted(sliceutil.Values(sliceutil.Collect(maputil.Keys(live))))
+			want := slices.Sorted(slices.Values(slices.Collect(maps.Keys(live))))
 			requireOrder(t, rangeKeys(tbl, 0), want)
 		})
 	}
@@ -270,7 +270,7 @@ func TestAnOrderedRangeSurvivesCompaction(t *testing.T) {
 		t.Fatal("no shard compacted, so this test says nothing about compaction")
 	}
 
-	want := sliceutil.Sorted(sliceutil.Values(keys))
+	want := slices.Sorted(slices.Values(keys))
 	requireOrder(t, rangeKeys(tbl, 0), want)
 	for _, k := range keys {
 		if r, ok := tbl.Get(tbl.Hash(k), k, 0); !ok || !strings.HasSuffix(r.Val, "w") {
@@ -366,7 +366,7 @@ func TestAnOrderedSnapshotWalksInBytewiseOrder(t *testing.T) {
 		got = append(got, key)
 		return true
 	})
-	requireOrder(t, got, sliceutil.Sorted(sliceutil.Values(keys)))
+	requireOrder(t, got, slices.Sorted(slices.Values(keys)))
 }
 
 // An ordered walk that stops early has handed back the smallest keys, not an
@@ -387,7 +387,7 @@ func TestAnOrderedWalkThatStopsEarlyHasSeenTheSmallestKeys(t *testing.T) {
 		return len(got) < take
 	})
 
-	want := sliceutil.Sorted(sliceutil.Values(keys))[:take]
+	want := slices.Sorted(slices.Values(keys))[:take]
 	if !slices.Equal(got, want) {
 		t.Errorf("the first %d keys were\n%v\nwant\n%v", take, got, want)
 	}

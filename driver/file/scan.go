@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"iter"
 	"os"
 	"path/filepath"
 	"slices"
@@ -24,7 +25,7 @@ import (
 // An expired entry is skipped, and a file that fails to decode stops the
 // enumeration with [iqkvs.ErrCorrupt] rather than being passed over: silently
 // skipping a corrupt file is how a backup ends up missing a key nobody noticed.
-func (s *Store) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[iqkvs.ScanEntry, error] {
+func (s *Store) Scan(ctx context.Context, o iqkvs.ScanOptions) iter.Seq2[iqkvs.ScanEntry, error] {
 	return func(yield func(iqkvs.ScanEntry, error) bool) {
 		if err := s.checkScan(ctx, o); err != nil {
 			yield(iqkvs.ScanEntry{}, err)
@@ -41,7 +42,7 @@ func (s *Store) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor
 }
 
 // Keys enumerates keys without their values.
-func (s *Store) Keys(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[string, error] {
+func (s *Store) Keys(ctx context.Context, o iqkvs.ScanOptions) iter.Seq2[string, error] {
 	return func(yield func(string, error) bool) {
 		if err := s.checkScan(ctx, o); err != nil {
 			yield("", err)

@@ -3,6 +3,7 @@ package emulate_test
 import (
 	"context"
 	"errors"
+	"iter"
 	"slices"
 	"sync"
 	"testing"
@@ -10,7 +11,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/emulate"
-	"github.com/iqhive/iqkvs/internal/sequtil"
 	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 )
@@ -35,19 +35,11 @@ func (s scanOnly) Delete(ctx context.Context, key string) error { return s.model
 
 var errScanBroke = errors.New("the scan broke")
 
-func (s scanOnly) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[iqkvs.ScanEntry, error] {
+func (s scanOnly) Scan(ctx context.Context, o iqkvs.ScanOptions) iter.Seq2[iqkvs.ScanEntry, error] {
 	inner := s.model.Scan(ctx, o)
 	return func(yield func(iqkvs.ScanEntry, error) bool) {
 		n := 0
-
-		advance, finish := sequtil.Pull2(inner)
-		defer finish()
-		for {
-			e, err, available := advance()
-			if !available {
-				break
-			}
-
+		for e, err := range inner {
 			if s.failAfter > 0 && n == s.failAfter {
 				yield(iqkvs.ScanEntry{}, errScanBroke)
 				return
@@ -56,14 +48,11 @@ func (s scanOnly) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisit
 			if !yield(e, err) {
 				return
 			}
-
 		}
-		finish()
-
 	}
 }
 
-func (s scanOnly) Keys(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[string, error] {
+func (s scanOnly) Keys(ctx context.Context, o iqkvs.ScanOptions) iter.Seq2[string, error] {
 	return s.model.Keys(ctx, o)
 }
 

@@ -6,12 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"iter"
 	"testing"
 	"time"
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/codec"
-	"github.com/iqhive/iqkvs/internal/sequtil"
 	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 )
@@ -196,21 +196,9 @@ type typedProbe struct {
 // says what it offers.
 func probesOf[T any](s *iqkvs.TypedStore[T], sample T) []typedProbe {
 	firstErr := func(seq func(yield func(string, error) bool)) error {
-
-		advance, finish := sequtil.Pull2(seq)
-		defer finish()
-		for {
-			_, nextValue, available := advance()
-			if !available {
-				break
-			}
-			err := nextValue
-			{
-				return err
-			}
+		for _, err := range seq {
+			return err
 		}
-		finish()
-
 		return nil
 	}
 	return []typedProbe{
@@ -268,21 +256,9 @@ func probesOf[T any](s *iqkvs.TypedStore[T], sample T) []typedProbe {
 			return err
 		}},
 		{iqkvs.CapScan, "Scan", func(ctx context.Context) error {
-
-			advance2, finish2 := sequtil.Pull2(s.Scan(ctx, iqkvs.ScanOptions{Limit: 1}))
-			defer finish2()
-			for {
-				_, nextValue2, available2 := advance2()
-				if !available2 {
-					break
-				}
-				err := nextValue2
-				{
-					return err
-				}
+			for _, err := range s.Scan(ctx, iqkvs.ScanOptions{Limit: 1}) {
+				return err
 			}
-			finish2()
-
 			return nil
 		}},
 		{iqkvs.CapScan, "Keys", func(ctx context.Context) error {
@@ -293,21 +269,9 @@ func probesOf[T any](s *iqkvs.TypedStore[T], sample T) []typedProbe {
 			// instead of waiting for a change.
 			ctx, cancel := context.WithCancel(ctx)
 			cancel()
-
-			advance3, finish3 := sequtil.Pull2(s.Watch(ctx, iqkvs.WatchOptions{}))
-			defer finish3()
-			for {
-				_, nextValue3, available3 := advance3()
-				if !available3 {
-					break
-				}
-				err := nextValue3
-				{
-					return err
-				}
+			for _, err := range s.Watch(ctx, iqkvs.WatchOptions{}) {
+				return err
 			}
-			finish3()
-
 			return nil
 		}},
 		{iqkvs.CapLen, "Len", func(ctx context.Context) error { _, err := s.Len(ctx); return err }},
@@ -647,9 +611,9 @@ func TestTypedWatchDecodesValuesAndPrev(t *testing.T) {
 	inner := everyCapabilityStore(t, 0)
 	typed := iqkvs.Typed(inner, codec.JSON[session]())
 
-	next, stop := sequtil.Pull2(typed.Watch(ctx, iqkvs.WatchOptions{WithValues: true, PrevValue: true}))
+	next, stop := iter.Pull2(typed.Watch(ctx, iqkvs.WatchOptions{WithValues: true, PrevValue: true}))
 	defer stop()
-	bare, stopBare := sequtil.Pull2(typed.Watch(ctx, iqkvs.WatchOptions{}))
+	bare, stopBare := iter.Pull2(typed.Watch(ctx, iqkvs.WatchOptions{}))
 	defer stopBare()
 
 	first, second := session{User: "a", N: 1}, session{User: "b", N: 2}
@@ -920,15 +884,7 @@ func TestTypedScanKeepsTheVersionOfAnEntryItCannotDecode(t *testing.T) {
 	s := iqkvs.Typed(inner, codec.JSON[session]())
 
 	var failures int
-
-	advance4, finish4 := sequtil.Pull2(s.Scan(ctx, iqkvs.ScanOptions{Values: true, Limit: 10}))
-	defer finish4()
-	for {
-		entry, err, available4 := advance4()
-		if !available4 {
-			break
-		}
-
+	for entry, err := range s.Scan(ctx, iqkvs.ScanOptions{Values: true, Limit: 10}) {
 		if err == nil {
 			continue
 		}
@@ -939,10 +895,7 @@ func TestTypedScanKeepsTheVersionOfAnEntryItCannotDecode(t *testing.T) {
 		if entry.Version.IsZero() {
 			t.Error("the failing entry carries no version, so a caller cannot act on it safely")
 		}
-
 	}
-	finish4()
-
 	if failures != 1 {
 		t.Errorf("the scan reported %d decode failures over one undecodable entry", failures)
 	}

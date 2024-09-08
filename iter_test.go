@@ -4,16 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
 	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/sequtil"
 	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
-func seqOf(entries ...iqkvs.ScanEntry) iqkvs.PairVisitor[iqkvs.ScanEntry, error] {
+func seqOf(entries ...iqkvs.ScanEntry) iter.Seq2[iqkvs.ScanEntry, error] {
 	return func(yield func(iqkvs.ScanEntry, error) bool) {
 		for _, e := range entries {
 			if !yield(e, nil) {
@@ -57,23 +57,12 @@ func TestSeqIterYieldsEverything(t *testing.T) {
 	it := &countingIterator{items: entries("a", "b", "c")}
 
 	var got []string
-
-	advance, finish := sequtil.Pull2(iqkvs.SeqIter(testutil.CleanupContext(t), it))
-	defer finish()
-	for {
-		e, err, available := advance()
-		if !available {
-			break
-		}
-
+	for e, err := range iqkvs.SeqIter(testutil.CleanupContext(t), it) {
 		if err != nil {
 			t.Fatal(err)
 		}
 		got = append(got, e.Key)
-
 	}
-	finish()
-
 	if strings.Join(got, ",") != "a,b,c" {
 		t.Errorf("got %v", got)
 	}
@@ -86,19 +75,9 @@ func TestSeqIterYieldsEverything(t *testing.T) {
 func TestSeqIterClosesOnEarlyBreak(t *testing.T) {
 	it := &countingIterator{items: entries("a", "b", "c")}
 
-	advance2, finish2 := sequtil.Pull2(iqkvs.SeqIter(testutil.CleanupContext(t), it))
-	defer finish2()
-	for {
-		_, _, available2 := advance2()
-		if !available2 {
-			break
-		}
-		{
-			break
-		}
+	for range iqkvs.SeqIter(testutil.CleanupContext(t), it) {
+		break
 	}
-	finish2()
-
 	if it.closed.Load() != 1 {
 		t.Error("breaking out of the loop left the iterator open")
 	}
@@ -108,23 +87,11 @@ func TestSeqIterReportsTheIteratorError(t *testing.T) {
 	it := &countingIterator{items: entries("a"), err: iqkvs.ErrUnavailable}
 
 	var gotErr error
-
-	advance3, finish3 := sequtil.Pull2(iqkvs.SeqIter(testutil.CleanupContext(t), it))
-	defer finish3()
-	for {
-		_, nextValue, available3 := advance3()
-		if !available3 {
-			break
-		}
-		err := nextValue
-		{
-			if err != nil {
-				gotErr = err
-			}
+	for _, err := range iqkvs.SeqIter(testutil.CleanupContext(t), it) {
+		if err != nil {
+			gotErr = err
 		}
 	}
-	finish3()
-
 	if !errors.Is(gotErr, iqkvs.ErrUnavailable) {
 		t.Errorf("err = %v", gotErr)
 	}
@@ -258,43 +225,19 @@ func TestScanErrorCarriesTheErrorAsTheOnlyElement(t *testing.T) {
 	// invalid option arrives as one.
 	n := 0
 	var gotErr error
-
-	advance4, finish4 := sequtil.Pull2(iqkvs.ScanError(iqkvs.ErrInvalidArgument))
-	defer finish4()
-	for {
-		_, nextValue2, available4 := advance4()
-		if !available4 {
-			break
-		}
-		err := nextValue2
-		{
-			n++
-			gotErr = err
-		}
+	for _, err := range iqkvs.ScanError(iqkvs.ErrInvalidArgument) {
+		n++
+		gotErr = err
 	}
-	finish4()
-
 	if n != 1 || !errors.Is(gotErr, iqkvs.ErrInvalidArgument) {
 		t.Errorf("yielded %d elements, last error %v", n, gotErr)
 	}
 
 	n = 0
-
-	advance5, finish5 := sequtil.Pull2(iqkvs.KeyScanError(iqkvs.ErrUnsupported))
-	defer finish5()
-	for {
-		_, nextValue3, available5 := advance5()
-		if !available5 {
-			break
-		}
-		err := nextValue3
-		{
-			n++
-			gotErr = err
-		}
+	for _, err := range iqkvs.KeyScanError(iqkvs.ErrUnsupported) {
+		n++
+		gotErr = err
 	}
-	finish5()
-
 	if n != 1 || !errors.Is(gotErr, iqkvs.ErrUnsupported) {
 		t.Errorf("yielded %d elements, last error %v", n, gotErr)
 	}

@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/sequtil"
 	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
@@ -142,21 +141,9 @@ func typedRules() []typedRule {
 			name: "EnumerationSurvives", cap: iqkvs.CapScan, survives: true,
 			why: "keys are unchanged and the values an enumeration yields are decoded",
 			call: func(ctx context.Context, s *iqkvs.TypedStore[[]byte]) error {
-
-				advance, finish := sequtil.Pull2(s.Keys(ctx, iqkvs.ScanOptions{Limit: 1}))
-				defer finish()
-				for {
-					_, nextValue, available := advance()
-					if !available {
-						break
-					}
-					err := nextValue
-					{
-						return err
-					}
+				for _, err := range s.Keys(ctx, iqkvs.ScanOptions{Limit: 1}) {
+					return err
 				}
-				finish()
-
 				return nil
 			},
 		},
@@ -170,24 +157,12 @@ func typedRules() []typedRule {
 				// be waiting for ever.
 				watchCtx, cancel := context.WithCancel(ctx)
 				cancel()
-
-				advance2, finish2 := sequtil.Pull2(s.Watch(watchCtx, iqkvs.WatchOptions{Prefix: key}))
-				defer finish2()
-				for {
-					_, nextValue2, available2 := advance2()
-					if !available2 {
-						break
+				for _, err := range s.Watch(watchCtx, iqkvs.WatchOptions{Prefix: key}) {
+					if errors.Is(err, context.Canceled) {
+						return nil
 					}
-					err := nextValue2
-					{
-						if errors.Is(err, context.Canceled) {
-							return nil
-						}
-						return err
-					}
+					return err
 				}
-				finish2()
-
 				return nil
 			},
 		},

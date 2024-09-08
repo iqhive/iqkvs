@@ -14,9 +14,8 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-
+	"github.com/iqhive/iqkvs/internal/goutil"
 	ihash "github.com/iqhive/iqkvs/internal/hash"
-
 	"github.com/iqhive/iqkvs/memory/internal/bounded"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 	"github.com/iqhive/iqkvs/memory/internal/engine/enginetest"
@@ -136,22 +135,8 @@ func pointerWords(typ reflect.Type) int {
 		return typ.Len() * pointerWords(typ.Elem())
 	case reflect.Struct:
 		n := 0
-		{
-			fieldType := typ
-
-			for fieldIndex, fieldCount := 0, fieldType.NumField(); fieldIndex < fieldCount;
-
-			// The front end publishes an eviction as an event, so an eviction that is
-			// reported twice is a duplicate event and one that is not reported at all is a
-			// key that vanished with no record of why. FIFO is used because its order is
-			// exact, so the test can name the victims rather than count them.
-			fieldIndex++ {
-				f := fieldType.Field(fieldIndex)
-
-				n += pointerWords(f.Type)
-
-			}
-
+		for f := range goutil.Fields(typ) {
+			n += pointerWords(f.Type)
 		}
 		return n
 	default:
@@ -159,6 +144,10 @@ func pointerWords(typ reflect.Type) int {
 	}
 }
 
+// The front end publishes an eviction as an event, so an eviction that is
+// reported twice is a duplicate event and one that is not reported at all is a
+// key that vanished with no record of why. FIFO is used because its order is
+// exact, so the test can name the victims rather than count them.
 func TestEachEvictionIsReportedExactlyOnce(t *testing.T) {
 	const (
 		capacity = 8

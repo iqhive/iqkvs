@@ -270,7 +270,7 @@ func callWithNil(method reflect.Value, args []reflect.Value) (panicked any, fail
 				_ = out.Interface().(iqkvs.Iterator).Close()
 			}
 		case out.Kind() == reflect.Func && out.Type().NumIn() == 1:
-			// An iqkvs.PairVisitor whose second element is an error.
+			// An iter.Seq2 whose second element is an error.
 			yield := reflect.MakeFunc(out.Type().In(0), func(in []reflect.Value) []reflect.Value {
 				if !in[1].IsNil() && failure == nil {
 					failure = in[1].Interface().(error)

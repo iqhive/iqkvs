@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/sequtil"
 	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/null"
@@ -59,21 +58,9 @@ func TestInvalidArgumentsAreStillRejected(t *testing.T) {
 	}
 
 	var gotErr error
-
-	advance, finish := sequtil.Pull2(s.Scan(ctx, iqkvs.ScanOptions{}))
-	defer finish()
-	for {
-		_, nextValue, available := advance()
-		if !available {
-			break
-		}
-		err := nextValue
-		{
-			gotErr = err
-		}
+	for _, err := range s.Scan(ctx, iqkvs.ScanOptions{}) {
+		gotErr = err
 	}
-	finish()
-
 	if !errors.Is(gotErr, iqkvs.ErrInvalidArgument) {
 		t.Errorf("an unbounded scan returned %v", gotErr)
 	}

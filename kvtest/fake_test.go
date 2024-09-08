@@ -3,11 +3,11 @@ package kvtest
 import (
 	"context"
 	"errors"
+	"iter"
 	"testing"
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/sequtil"
 	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
@@ -51,24 +51,12 @@ func TestTheFakeRefusesAWithheldQualifier(t *testing.T) {
 	answered := func(t *testing.T, st *Fake, what string, o iqkvs.ScanOptions) {
 		t.Helper()
 		n := 0
-
-		advance, finish := sequtil.Pull2(st.Keys(ctx, o))
-		defer finish()
-		for {
-			_, nextValue, available := advance()
-			if !available {
-				break
+		for _, err := range st.Keys(ctx, o) {
+			if err != nil {
+				t.Fatalf("%s failed: %v", what, err)
 			}
-			err := nextValue
-			{
-				if err != nil {
-					t.Fatalf("%s failed: %v", what, err)
-				}
-				n++
-			}
+			n++
 		}
-		finish()
-
 		if n != 3 {
 			t.Errorf("%s yielded %d keys of 3", what, n)
 		}
@@ -213,23 +201,11 @@ func TestConformanceOfTheFakeWithoutAQualifier(t *testing.T) {
 }
 
 // firstErr returns the first error an enumeration yields, or nil.
-func firstErr[T any](seq iqkvs.PairVisitor[T, error]) error {
-
-	advance2, finish2 := sequtil.Pull2(seq)
-	defer finish2()
-	for {
-		_, nextValue2, available2 := advance2()
-		if !available2 {
-			break
-		}
-		err := nextValue2
-		{
-			if err != nil {
-				return err
-			}
+func firstErr[T any](seq iter.Seq2[T, error]) error {
+	for _, err := range seq {
+		if err != nil {
+			return err
 		}
 	}
-	finish2()
-
 	return nil
 }

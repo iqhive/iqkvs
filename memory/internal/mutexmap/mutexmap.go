@@ -80,13 +80,13 @@
 package mutexmap
 
 import (
+	"slices"
 	"sort"
 	"sync"
 	"sync/atomic"
 
 	"github.com/iqhive/iqkvs"
 	ihash "github.com/iqhive/iqkvs/internal/hash"
-
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 )
 
@@ -291,25 +291,14 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn engine.Batc
 		t.shards[idx].mu.Lock()
 	}
 	defer func() {
-		items :=
-
-			// Released in reverse order, mirroring acquisition.
-
-			order
-
-		for position := len(items) - 1; position >= 0; position-- {
-
-			// Decide everything before changing anything, so a rejected batch leaves no
-			// trace. This table mutates in place, so there is no clone to discard.
-
-			idx := items[position]
-			{
-				t.shards[idx].mu.Unlock()
-			}
+		// Released in reverse order, mirroring acquisition.
+		for _, idx := range slices.Backward(order) {
+			t.shards[idx].mu.Unlock()
 		}
-
 	}()
 
+	// Decide everything before changing anything, so a rejected batch leaves no
+	// trace. This table mutates in place, so there is no clone to discard.
 	type planned struct {
 		key string
 		s   *shard

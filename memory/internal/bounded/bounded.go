@@ -8,7 +8,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	ihash "github.com/iqhive/iqkvs/internal/hash"
-
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 	"github.com/iqhive/iqkvs/memory/internal/evict"
 	"github.com/iqhive/iqkvs/memory/internal/swiss"
@@ -1186,20 +1185,10 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn engine.Batc
 		t.shards[idx].mu.Lock()
 	}
 	defer func() {
-		items :=
-
-			// Released in reverse order, mirroring acquisition.
-
-			order
-
-		for position := len(items) - 1; position >= 0; position-- {
-
-			idx := items[position]
-			{
-				t.shards[idx].mu.Unlock()
-			}
+		// Released in reverse order, mirroring acquisition.
+		for _, idx := range slices.Backward(order) {
+			t.shards[idx].mu.Unlock()
 		}
-
 	}()
 
 	plan := make([]planned, len(keys))

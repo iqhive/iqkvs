@@ -6,13 +6,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"iter"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/sequtil"
 	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
@@ -247,72 +247,36 @@ func TestMapKeysWithAnIrreversibleMapperRefusesToEnumerateOrWatch(t *testing.T) 
 		t.Error("the feature set offers a watcher")
 	}
 
-	advance, finish := sequtil.Pull2(st.Scan(ctx, iqkvs.ScanOptions{Limit: 10}))
-	defer finish()
-	for {
-		_, nextValue, available := advance()
-		if !available {
-			break
+	for _, err := range st.Scan(ctx, iqkvs.ScanOptions{Limit: 10}) {
+		if !errors.Is(err, iqkvs.ErrUnsupported) {
+			t.Errorf("Scan yielded %v, want an unsupported error", err)
 		}
-		err := nextValue
-		{
-			if !errors.Is(err, iqkvs.ErrUnsupported) {
-				t.Errorf("Scan yielded %v, want an unsupported error", err)
-			}
-			break
-		}
+		break
 	}
-	finish()
-
-	advance2, finish2 := sequtil.Pull2(st.Keys(ctx, iqkvs.ScanOptions{Limit: 10}))
-	defer finish2()
-	for {
-		_, nextValue2, available2 := advance2()
-		if !available2 {
-			break
+	for _, err := range st.Keys(ctx, iqkvs.ScanOptions{Limit: 10}) {
+		if !errors.Is(err, iqkvs.ErrUnsupported) {
+			t.Errorf("Keys yielded %v, want an unsupported error", err)
 		}
-		err := nextValue2
-		{
-			if !errors.Is(err, iqkvs.ErrUnsupported) {
-				t.Errorf("Keys yielded %v, want an unsupported error", err)
-			}
-			break
-		}
+		break
 	}
-	finish2()
-
 	if _, err := st.NewIterator(ctx, iqkvs.ScanOptions{Limit: 10}); !errors.Is(err, iqkvs.ErrUnsupported) {
 		t.Errorf("NewIterator returned %v, want an unsupported error", err)
 	}
-
-	advance3, finish3 := sequtil.Pull2(st.Watch(ctx, iqkvs.WatchOptions{}))
-	defer finish3()
-	for {
-		_, nextValue3, available3 := advance3()
-		if !available3 {
-			break
+	for _, err := range st.Watch(ctx, iqkvs.WatchOptions{}) {
+		if !errors.Is(err, iqkvs.ErrUnsupported) {
+			t.Errorf("Watch yielded %v, want an unsupported error", err)
 		}
-		err := nextValue3
-		{
-			if !errors.Is(err, iqkvs.ErrUnsupported) {
-				t.Errorf("Watch yielded %v, want an unsupported error", err)
-			}
-			break
-		}
+		break
 	}
-	finish3(
-
-	// A batch read echoes each key so that a caller can match results without
-	// relying on position, and iqkvs.GetMap builds its map from those keys. The
-	// store underneath echoes the stored spelling, so a wrapper that forwarded its
-	// results untouched would hand back keys the caller never asked about, and a
-	// map with none of the caller's keys in it. The irreversible mapper is here
-	// because mapping the stored key back is not available to it, so the caller's
-	// key has to be restored by position.
-	)
-
 }
 
+// A batch read echoes each key so that a caller can match results without
+// relying on position, and iqkvs.GetMap builds its map from those keys. The
+// store underneath echoes the stored spelling, so a wrapper that forwarded its
+// results untouched would hand back keys the caller never asked about, and a
+// map with none of the caller's keys in it. The irreversible mapper is here
+// because mapping the stored key back is not available to it, so the caller's
+// key has to be restored by position.
 func TestMapKeysBatchResultsCarryTheCallersKeys(t *testing.T) {
 	for _, mapper := range mapKeysMappers() {
 		t.Run(mapper.Name(), func(t *testing.T) {
@@ -460,21 +424,10 @@ func mapKeysFirstEvent(t *testing.T, cancel context.CancelFunc, events func(func
 	}
 	first := make(chan delivery, 1)
 	go func() {
-
-		advance4, finish4 := sequtil.Pull2(events)
-		defer finish4()
-		for {
-			e, err, available4 := advance4()
-			if !available4 {
-				break
-			}
-
+		for e, err := range events {
 			first <- delivery{e, err}
 			return
-
 		}
-		finish4()
-
 	}()
 	select {
 	case d := <-first:
@@ -698,23 +651,12 @@ func TestMapKeysForeignKeysAreInvisible(t *testing.T) {
 		keys := func(o iqkvs.ScanOptions) []string {
 			t.Helper()
 			var got []string
-
-			advance5, finish5 := sequtil.Pull2(st.Keys(ctx, o))
-			defer finish5()
-			for {
-				k, err, available5 := advance5()
-				if !available5 {
-					break
-				}
-
+			for k, err := range st.Keys(ctx, o) {
 				if err != nil {
 					t.Fatal(err)
 				}
 				got = append(got, k)
-
 			}
-			finish5()
-
 			slices.Sort(got)
 			return got
 		}
@@ -727,37 +669,17 @@ func TestMapKeysForeignKeysAreInvisible(t *testing.T) {
 		if got := keys(iqkvs.ScanOptions{Prefix: "b:", Limit: 1}); !slices.Equal(got, []string{"b:1"}) {
 			t.Errorf("Keys under a prefix, limited to one, yielded %q", got)
 		}
-
-		advance6,
-			// A range is refused, as a reverse scan is: the caller's keys come
-			// back in no order of theirs, so a range has no first key.
-			finish6 := sequtil.Pull2(st.Keys(ctx, iqkvs.ScanOptions{Start: "b", End: "c", Limit: 10}))
-		defer finish6()
-		for {
-			_, nextValue4, available6 := advance6()
-			if !available6 {
-				break
+		// A range is refused, as a reverse scan is: the caller's keys come
+		// back in no order of theirs, so a range has no first key.
+		for _, err := range st.Keys(ctx, iqkvs.ScanOptions{Start: "b", End: "c", Limit: 10}) {
+			if !errors.Is(err, iqkvs.ErrUnsupported) {
+				t.Errorf("Keys over a range yielded %v, want it refused", err)
 			}
-			err := nextValue4
-			{
-				if !errors.Is(err, iqkvs.ErrUnsupported) {
-					t.Errorf("Keys over a range yielded %v, want it refused", err)
-				}
-				break
-			}
+			break
 		}
-		finish6()
 
 		n := 0
-
-		advance7, finish7 := sequtil.Pull2(st.Scan(ctx, iqkvs.ScanOptions{Limit: 1, Values: true}))
-		defer finish7()
-		for {
-			entry, err, available7 := advance7()
-			if !available7 {
-				break
-			}
-
+		for entry, err := range st.Scan(ctx, iqkvs.ScanOptions{Limit: 1, Values: true}) {
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -765,10 +687,7 @@ func TestMapKeysForeignKeysAreInvisible(t *testing.T) {
 				t.Errorf("Scan yielded %q holding %q", entry.Key, entry.Value)
 			}
 			n++
-
 		}
-		finish7()
-
 		if n != 1 {
 			t.Errorf("Scan limited to one yielded %d entries", n)
 		}
@@ -798,34 +717,20 @@ func TestMapKeysForeignKeysAreInvisible(t *testing.T) {
 func TestMapKeysRefusesAReverseEnumeration(t *testing.T) {
 	ctx := testutil.CleanupContext(t)
 	st := iqkvs.MapKeys(kvtest.NewFake(kvtest.FakeOptions{}), mapKeysReversing{})
-
-	advance8, finish8 := sequtil.Pull2(st.Keys(ctx, iqkvs.ScanOptions{Limit: 10, Direction: iqkvs.Reverse}))
-	defer finish8()
-	for {
-		_, nextValue5, available8 := advance8()
-		if !available8 {
-			break
+	for _, err := range st.Keys(ctx, iqkvs.ScanOptions{Limit: 10, Direction: iqkvs.Reverse}) {
+		if !errors.Is(err, iqkvs.ErrUnsupported) {
+			t.Errorf("a reverse enumeration yielded %v, want an unsupported error", err)
 		}
-		err := nextValue5
-		{
-			if !errors.Is(err, iqkvs.ErrUnsupported) {
-				t.Errorf("a reverse enumeration yielded %v, want an unsupported error", err)
-			}
-			break
-		}
+		break
 	}
-	finish8(
-
-	// Expiry is one capability and five interfaces, and a store may have the
-	// expiring write without the others. This wrapper implements all five so that
-	// a caller holding the capability can find each, and so it has to take the
-	// ones the store underneath lacks out of its feature set, or the set hands a
-	// caller a Touch that can only refuse. The conformance run over the same store
-	// asserts the same thing by exercising every member it is offered.
-	)
-
 }
 
+// Expiry is one capability and five interfaces, and a store may have the
+// expiring write without the others. This wrapper implements all five so that
+// a caller holding the capability can find each, and so it has to take the
+// ones the store underneath lacks out of its feature set, or the set hands a
+// caller a Touch that can only refuse. The conformance run over the same store
+// asserts the same thing by exercising every member it is offered.
 func TestMapKeysOffersOnlyTheGroupMembersTheStoreUnderneathHas(t *testing.T) {
 	st := iqkvs.MapKeys(newMapKeysExpiringOnly(kvtest.NewClock()), mapKeysReversing{})
 	f := iqkvs.FeaturesOf(st)
@@ -878,15 +783,7 @@ func TestMapKeysAsksTheStoreUnderneathForNoMoreThanItNeeds(t *testing.T) {
 
 	counted.asks = nil
 	got := 0
-
-	advance9, finish9 := sequtil.Pull2(m.Scan(ctx, iqkvs.ScanOptions{Limit: 10}))
-	defer finish9()
-	for {
-		entry, err, available9 := advance9()
-		if !available9 {
-			break
-		}
-
+	for entry, err := range m.Scan(ctx, iqkvs.ScanOptions{Limit: 10}) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -894,10 +791,7 @@ func TestMapKeysAsksTheStoreUnderneathForNoMoreThanItNeeds(t *testing.T) {
 			t.Fatalf("a scanned key is not readable through the same store: %q", entry.Key)
 		}
 		got++
-
 	}
-	finish9()
-
 	if got != 10 {
 		t.Fatalf("the scan yielded %d entries for a limit of 10", got)
 	}
@@ -935,23 +829,12 @@ func TestMapKeysStillFillsALimitPastForeignKeys(t *testing.T) {
 	}
 
 	var got []string
-
-	advance10, finish10 := sequtil.Pull2(m.Keys(ctx, iqkvs.ScanOptions{Limit: 3}))
-	defer finish10()
-	for {
-		key, err, available10 := advance10()
-		if !available10 {
-			break
-		}
-
+	for key, err := range m.Keys(ctx, iqkvs.ScanOptions{Limit: 3}) {
 		if err != nil {
 			t.Fatal(err)
 		}
 		got = append(got, key)
-
 	}
-	finish10()
-
 	if len(got) != 3 {
 		t.Errorf("a limit of 3 over 5 of the caller's keys yielded %d: %q", len(got), got)
 	}
@@ -987,61 +870,37 @@ func (c *countingScanner) Delete(ctx context.Context, key string) error {
 
 func (c *countingScanner) Features() iqkvs.FeatureSet { return iqkvs.FeatureSetOf(c) }
 
-func (c *countingScanner) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[iqkvs.ScanEntry, error] {
+func (c *countingScanner) Scan(ctx context.Context, o iqkvs.ScanOptions) iter.Seq2[iqkvs.ScanEntry, error] {
 	sc, _ := iqkvs.FeaturesOf(c.inner).Scanner()
 	c.asks = append(c.asks, o)
 	return func(yield func(iqkvs.ScanEntry, error) bool) {
-
-		advance11, finish11 := sequtil.Pull2(sc.Scan(ctx, o))
-		defer finish11()
-		for {
-			entry, err, available11 := advance11()
-			if !available11 {
-				break
-			}
-
+		for entry, err := range sc.Scan(ctx, o) {
 			if !yield(entry, err) {
 				return
 			}
-
 		}
-		finish11()
-
 	}
 }
 
-func (c *countingScanner) Keys(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[string, error] {
+func (c *countingScanner) Keys(ctx context.Context, o iqkvs.ScanOptions) iter.Seq2[string, error] {
 	sc, _ := iqkvs.FeaturesOf(c.inner).Scanner()
 	c.asks = append(c.asks, o)
 	return func(yield func(string, error) bool) {
-
-		advance12, finish12 := sequtil.Pull2(sc.Keys(ctx, o))
-		defer finish12()
-		for {
-			key, err, available12 :=
-
-				// A mapper decides for itself what it accepts, and From alone is not enough to
-				// decide that a stored key is one this mapper produced. An escape-style mapper,
-				// which is what a caller writes when a backend forbids some bytes, accepts
-				// spellings its own To never produces: unescaping reads %2f and %2F alike. A
-				// scan that admits both hands the caller a key whose Get reads a different
-				// stored key, and the same caller key twice, in a store whose descriptor says an
-				// enumeration never repeats one.
-				advance12()
-			if !available12 {
-				break
-			}
-
+		for key, err := range sc.Keys(ctx, o) {
 			if !yield(key, err) {
 				return
 			}
-
 		}
-		finish12()
-
 	}
 }
 
+// A mapper decides for itself what it accepts, and From alone is not enough to
+// decide that a stored key is one this mapper produced. An escape-style mapper,
+// which is what a caller writes when a backend forbids some bytes, accepts
+// spellings its own To never produces: unescaping reads %2f and %2F alike. A
+// scan that admits both hands the caller a key whose Get reads a different
+// stored key, and the same caller key twice, in a store whose descriptor says an
+// enumeration never repeats one.
 func TestMapKeysYieldsOnlyKeysItsOwnMapperWouldProduce(t *testing.T) {
 	inner := kvtest.NewFake(kvtest.FakeOptions{})
 	m := iqkvs.MapKeys(inner, caseFoldingMapper{})
@@ -1057,23 +916,12 @@ func TestMapKeysYieldsOnlyKeysItsOwnMapperWouldProduce(t *testing.T) {
 	}
 
 	var keys []string
-
-	advance13, finish13 := sequtil.Pull2(m.Keys(ctx, iqkvs.ScanOptions{Limit: 10}))
-	defer finish13()
-	for {
-		key, err, available13 := advance13()
-		if !available13 {
-			break
-		}
-
+	for key, err := range m.Keys(ctx, iqkvs.ScanOptions{Limit: 10}) {
 		if err != nil {
 			t.Fatal(err)
 		}
 		keys = append(keys, key)
-
 	}
-	finish13()
-
 	if len(keys) != 1 || keys[0] != "k" {
 		t.Errorf("the scan yielded %q; only the key this mapper wrote is the caller's", keys)
 	}

@@ -673,6 +673,7 @@ var known = map[string]string{
 	"flag":     "flag",
 	"fmt":      "fmt",
 	"io":       "io",
+	"iter":     "iter",
 	"json":     "encoding/json",
 	"log":      "log",
 	"maps":     "maps",

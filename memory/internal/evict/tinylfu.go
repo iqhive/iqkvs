@@ -1,7 +1,6 @@
 package evict
 
 import (
-	"github.com/iqhive/iqkvs/internal/atomutil"
 	"math/bits"
 	"sync"
 	"sync/atomic"
@@ -254,8 +253,8 @@ func (t *TinyLFU) seen(id uint64) bool {
 // already been seen, in which case the sighting belongs in the sketch.
 func (t *TinyLFU) knock(id uint64) bool {
 	a, b := t.doorBits(id)
-	oldA := atomutil.OrUint64(&t.door[a/64], 1<<(a%64))
-	oldB := atomutil.OrUint64(&t.door[b/64], 1<<(b%64))
+	oldA := t.door[a/64].Or(1 << (a % 64))
+	oldB := t.door[b/64].Or(1 << (b % 64))
 	return oldA&(1<<(a%64)) != 0 && oldB&(1<<(b%64)) != 0
 }
 

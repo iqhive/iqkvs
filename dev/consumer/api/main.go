@@ -11,17 +11,18 @@ import (
 	"github.com/iqhive/iqkvs/memory"
 	_ "github.com/iqhive/iqkvs/namespace"
 	_ "github.com/iqhive/iqkvs/null"
+	"iter"
 )
 
 type scanner struct{}
 
-func (scanner) Scan(context.Context, iqkvs.ScanOptions) iqkvs.PairVisitor[iqkvs.ScanEntry, error] {
+func (scanner) Scan(context.Context, iqkvs.ScanOptions) iter.Seq2[iqkvs.ScanEntry, error] {
 	return func(yield func(iqkvs.ScanEntry, error) bool) {
 		yield(iqkvs.ScanEntry{Key: "example"}, nil)
 	}
 }
 
-func (scanner) Keys(context.Context, iqkvs.ScanOptions) iqkvs.PairVisitor[string, error] {
+func (scanner) Keys(context.Context, iqkvs.ScanOptions) iter.Seq2[string, error] {
 	return func(yield func(string, error) bool) { yield("example", nil) }
 }
 

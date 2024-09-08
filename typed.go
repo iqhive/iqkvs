@@ -3,9 +3,8 @@ package iqkvs
 import (
 	"context"
 	"io"
+	"iter"
 	"time"
-
-	"github.com/iqhive/iqkvs/internal/sequtil"
 )
 
 // Codec converts between a Go value and the bytes a store holds.
@@ -542,7 +541,7 @@ func (t *TypedStore[T]) AtomicDeleteMany(ctx context.Context, keys []string) err
 // raw bytes, because a caller who asked for values of type T and received bytes
 // would have to guess whether they were encoded. A value that fails to decode
 // is yielded as an error for that entry alone, and the enumeration carries on.
-func (t *TypedStore[T]) Scan(ctx context.Context, o ScanOptions) PairVisitor[TypedEntry[T], error] {
+func (t *TypedStore[T]) Scan(ctx context.Context, o ScanOptions) iter.Seq2[TypedEntry[T], error] {
 	sc, ok := ScannerOf(t.innerFeatures)
 	if !ok {
 		err := t.unsupported(OpScan)
@@ -554,15 +553,7 @@ func (t *TypedStore[T]) Scan(ctx context.Context, o ScanOptions) PairVisitor[Typ
 	// fixed at the same moment as it would be without the typing.
 	entries := sc.Scan(ctx, o)
 	return func(yield func(TypedEntry[T], error) bool) {
-
-		advance, finish := sequtil.Pull2(entries)
-		defer finish()
-		for {
-			entry, err, available := advance()
-			if !available {
-				break
-			}
-
+		for entry, err := range entries {
 			if err != nil {
 				yield(TypedEntry[T]{}, err)
 				return
@@ -588,17 +579,12 @@ func (t *TypedStore[T]) Scan(ctx context.Context, o ScanOptions) PairVisitor[Typ
 			if !yield(out, nil) {
 				return
 			}
-
 		}
-		finish(
-
-		// Keys yields the keys matching o.
-		)
-
 	}
 }
 
-func (t *TypedStore[T]) Keys(ctx context.Context, o ScanOptions) PairVisitor[string, error] {
+// Keys yields the keys matching o.
+func (t *TypedStore[T]) Keys(ctx context.Context, o ScanOptions) iter.Seq2[string, error] {
 	sc, ok := ScannerOf(t.innerFeatures)
 	if !ok {
 		return KeyScanError(t.unsupported(OpScan))
@@ -617,7 +603,7 @@ func (t *TypedStore[T]) Keys(ctx context.Context, o ScanOptions) PairVisitor[str
 // and time, no values, and a corrupt error, and the subscription carries on as
 // Scan does: one unreadable value does not end a caller's view of every change
 // after it.
-func (t *TypedStore[T]) Watch(ctx context.Context, o WatchOptions) PairVisitor[TypedEvent[T], error] {
+func (t *TypedStore[T]) Watch(ctx context.Context, o WatchOptions) iter.Seq2[TypedEvent[T], error] {
 	w, ok := t.innerFeatures.Watcher()
 	if !ok {
 		err := t.unsupported(OpWatch)
@@ -629,15 +615,7 @@ func (t *TypedStore[T]) Watch(ctx context.Context, o WatchOptions) PairVisitor[T
 	// otherwise miss, under the typing, a change it reports without it.
 	events := w.Watch(ctx, o)
 	return func(yield func(TypedEvent[T], error) bool) {
-
-		advance2, finish2 := sequtil.Pull2(events)
-		defer finish2()
-		for {
-			event, err, available2 := advance2()
-			if !available2 {
-				break
-			}
-
+		for event, err := range events {
 			if err != nil {
 				yield(TypedEvent[T]{}, err)
 				return
@@ -652,18 +630,13 @@ func (t *TypedStore[T]) Watch(ctx context.Context, o WatchOptions) PairVisitor[T
 			if !yield(out, nil) {
 				return
 			}
-
 		}
-		finish2(
-
-		// decodeEvent decodes the values an event carries. On failure the event keeps
-		// everything but its values, so a caller tracking state still learns which key
-		// changed and at which version.
-		)
-
 	}
 }
 
+// decodeEvent decodes the values an event carries. On failure the event keeps
+// everything but its values, so a caller tracking state still learns which key
+// changed and at which version.
 func (t *TypedStore[T]) decodeEvent(e Event) (TypedEvent[T], error) {
 	out := TypedEvent[T]{
 		Type: e.Type, Key: e.Key, Version: e.Version, Time: e.Time,

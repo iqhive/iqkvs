@@ -3,10 +3,10 @@ package failover
 import (
 	"context"
 	"io"
+	"iter"
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/sequtil"
 )
 
 // This file forwards every operation to one of the two stores, and refuses the
@@ -360,7 +360,7 @@ func (s *Store) AtomicDeleteMany(ctx context.Context, keys []string) error {
 // publishes no resumable enumeration. A nil context, a closed pair and a
 // cancelled context are reported ahead of such a refusal. The package
 // documentation says why, and in which order.
-func (s *Store) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[iqkvs.ScanEntry, error] {
+func (s *Store) Scan(ctx context.Context, o iqkvs.ScanOptions) iter.Seq2[iqkvs.ScanEntry, error] {
 	if _, ok := iqkvs.ScannerOf(s.features); !ok {
 		return iqkvs.ScanError(s.unsupported(iqkvs.OpScan))
 	}
@@ -373,32 +373,19 @@ func (s *Store) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor
 		return iqkvs.ScanError(s.unsupported(iqkvs.OpScan))
 	}
 	return func(yield func(iqkvs.ScanEntry, error) bool) {
-
-		advance, finish := sequtil.Pull2(sc.Scan(ctx, o))
-		defer finish()
-		for {
-			entry, err, available := advance()
-			if !available {
-				break
-			}
-
+		for entry, err := range sc.Scan(ctx, o) {
 			if err != nil && s.unwell(ctx, err) {
 				s.switched(store)
 			}
 			if !yield(entry, err) {
 				return
 			}
-
 		}
-		finish(
-
-		// Keys yields the keys matching o, on the terms [Store.Scan] states.
-		)
-
 	}
 }
 
-func (s *Store) Keys(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[string, error] {
+// Keys yields the keys matching o, on the terms [Store.Scan] states.
+func (s *Store) Keys(ctx context.Context, o iqkvs.ScanOptions) iter.Seq2[string, error] {
 	if _, ok := iqkvs.ScannerOf(s.features); !ok {
 		return iqkvs.KeyScanError(s.unsupported(iqkvs.OpScan))
 	}
@@ -411,34 +398,21 @@ func (s *Store) Keys(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor
 		return iqkvs.KeyScanError(s.unsupported(iqkvs.OpScan))
 	}
 	return func(yield func(string, error) bool) {
-
-		advance2, finish2 := sequtil.Pull2(sc.Keys(ctx, o))
-		defer finish2()
-		for {
-			key, err, available2 := advance2()
-			if !available2 {
-				break
-			}
-
+		for key, err := range sc.Keys(ctx, o) {
 			if err != nil && s.unwell(ctx, err) {
 				s.switched(store)
 			}
 			if !yield(key, err) {
 				return
 			}
-
 		}
-		finish2(
-
-		// NewIterator returns a pull-style enumeration.
-		//
-		// Opening one may fall back, because it reports its failure before it has
-		// yielded anything; what it yields afterwards is one store's, as for [Store.Scan].
-		)
-
 	}
 }
 
+// NewIterator returns a pull-style enumeration.
+//
+// Opening one may fall back, because it reports its failure before it has
+// yielded anything; what it yields afterwards is one store's, as for [Store.Scan].
 func (s *Store) NewIterator(ctx context.Context, o iqkvs.ScanOptions) (iqkvs.Iterator, error) {
 	if _, ok := s.features.IteratorScanner(); !ok {
 		return nil, s.unsupported(iqkvs.OpScan)
@@ -630,7 +604,7 @@ func (s *Store) CompareAndSwapValue(context.Context, string, []byte, []byte, iqk
 
 // Watch refuses: a subscription continued against the other store has a gap in
 // it the caller cannot see.
-func (s *Store) Watch(context.Context, iqkvs.WatchOptions) iqkvs.PairVisitor[iqkvs.Event, error] {
+func (s *Store) Watch(context.Context, iqkvs.WatchOptions) iter.Seq2[iqkvs.Event, error] {
 	err := s.unsupported(iqkvs.OpWatch)
 	return func(yield func(iqkvs.Event, error) bool) { yield(iqkvs.Event{}, err) }
 }

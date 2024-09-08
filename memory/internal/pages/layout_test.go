@@ -5,6 +5,7 @@ import (
 	"testing"
 	"unsafe"
 
+	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/memory/internal/pages"
 )
 
@@ -76,18 +77,10 @@ func pointerField(t reflect.Type, path string) (string, bool) {
 	case reflect.Array:
 		return pointerField(t.Elem(), path+"[]")
 	case reflect.Struct:
-		{
-			fieldType := t
-
-			for fieldIndex, fieldCount := 0, fieldType.NumField(); fieldIndex < fieldCount; fieldIndex++ {
-				f := fieldType.Field(fieldIndex)
-
-				if p, found := pointerField(f.Type, path+"."+f.Name); found {
-					return p, true
-				}
-
+		for f := range goutil.Fields(t) {
+			if p, found := pointerField(f.Type, path+"."+f.Name); found {
+				return p, true
 			}
-
 		}
 		return "", false
 	default:

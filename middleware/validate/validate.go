@@ -3,6 +3,7 @@ package validate
 import (
 	"context"
 	"fmt"
+	"iter"
 	"time"
 
 	"github.com/iqhive/iqkvs"
@@ -222,7 +223,7 @@ func (s *Store) Delete(ctx context.Context, key string) error {
 }
 
 // Scan yields entries matching o, after checking the prefix and bounds.
-func (s *Store) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[iqkvs.ScanEntry, error] {
+func (s *Store) Scan(ctx context.Context, o iqkvs.ScanOptions) iter.Seq2[iqkvs.ScanEntry, error] {
 	sc, ok := iqkvs.ScannerOf(s.innerFeatures)
 	if !ok {
 		return iqkvs.ScanError(s.unsupported(iqkvs.OpScan))
@@ -234,7 +235,7 @@ func (s *Store) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor
 }
 
 // Keys yields the keys matching o.
-func (s *Store) Keys(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[string, error] {
+func (s *Store) Keys(ctx context.Context, o iqkvs.ScanOptions) iter.Seq2[string, error] {
 	sc, ok := iqkvs.ScannerOf(s.innerFeatures)
 	if !ok {
 		return iqkvs.KeyScanError(s.unsupported(iqkvs.OpScan))

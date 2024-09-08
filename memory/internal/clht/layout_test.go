@@ -5,6 +5,7 @@ import (
 	"testing"
 	"unsafe"
 
+	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 )
 
@@ -139,16 +140,8 @@ func pointerWords(typ reflect.Type) int {
 		return 2
 	case reflect.Struct:
 		total := 0
-		{
-			fieldType := typ
-
-			for fieldIndex, fieldCount := 0, fieldType.NumField(); fieldIndex < fieldCount; fieldIndex++ {
-				f := fieldType.Field(fieldIndex)
-
-				total += pointerWords(f.Type)
-
-			}
-
+		for f := range goutil.Fields(typ) {
+			total += pointerWords(f.Type)
 		}
 		return total
 	case reflect.Array:

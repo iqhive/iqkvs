@@ -52,7 +52,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	ihash "github.com/iqhive/iqkvs/internal/hash"
-
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 )
 
@@ -210,23 +209,16 @@ func (v *view) collapse() map[string]engine.Record {
 	for l := v.top; l != nil; l = l.next {
 		chain = append(chain, l)
 	}
-	items := chain
-
-	for position := len(items) - 1; position >= 0; position-- {
-
-		l := items[position]
-		{
-			for i := range l.ents {
-				e := &l.ents[i]
-				if e.tomb {
-					delete(m, e.key)
-					continue
-				}
-				m[e.key] = e.rec
+	for _, l := range slices.Backward(chain) {
+		for i := range l.ents {
+			e := &l.ents[i]
+			if e.tomb {
+				delete(m, e.key)
+				continue
 			}
+			m[e.key] = e.rec
 		}
 	}
-
 	return m
 }
 
@@ -599,16 +591,9 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn engine.Batc
 		t.shards[idx].mu.Lock()
 	}
 	defer func() {
-		items2 := order
-
-		for position2 := len(items2) - 1; position2 >= 0; position2-- {
-
-			idx := items2[position2]
-			{
-				t.shards[idx].mu.Unlock()
-			}
+		for _, idx := range slices.Backward(order) {
+			t.shards[idx].mu.Unlock()
 		}
-
 	}()
 
 	views := make(map[int]*view, len(order))

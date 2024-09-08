@@ -3,15 +3,13 @@ package kvtest
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/iqhive/iqkvs/internal/stringutil"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"os"
 	"path/filepath"
 	"strings"
-
-	"github.com/iqhive/iqkvs/internal/sequtil"
-	"github.com/iqhive/iqkvs/internal/stringutil"
 )
 
 // DocumentationHeading is one of the four things the driver report's fourteenth item
@@ -94,24 +92,12 @@ func CheckDocumentation(path string) ([]string, error) {
 // documentationHeadings returns the headings of a package comment, lowercased.
 func documentationHeadings(text string) []string {
 	var out []string
-
-	advance, finish := sequtil.Pull(stringutil.
-		SplitSeq(text, "\n"))
-	defer finish()
-	for {
-		line, available := advance()
-		if !available {
-			break
-		}
-
+	for line := range stringutil.SplitSeq(text, "\n") {
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "#") {
 			out = append(out, strings.ToLower(strings.TrimSpace(strings.TrimLeft(trimmed, "# "))))
 		}
-
 	}
-	finish()
-
 	return out
 }
 
@@ -354,16 +340,7 @@ func enclosingModule(dir string) (moduleDir, modulePath string, requires bool, e
 
 // readModule returns a module's path and whether it requires anything.
 func readModule(text string) (path string, requires bool) {
-
-	advance2, finish2 := sequtil.Pull(stringutil.
-		SplitSeq(text, "\n"))
-	defer finish2()
-	for {
-		line, available2 := advance2()
-		if !available2 {
-			break
-		}
-
+	for line := range stringutil.SplitSeq(text, "\n") {
 		trimmed := strings.TrimSpace(line)
 		switch {
 		case strings.HasPrefix(trimmed, "module "):
@@ -371,10 +348,7 @@ func readModule(text string) (path string, requires bool) {
 		case strings.HasPrefix(trimmed, "require "):
 			requires = true
 		}
-
 	}
-	finish2()
-
 	return path, requires
 }
 
@@ -393,24 +367,12 @@ func workspaceRoot(dir string) (string, error) {
 
 // workspaceUses reports whether a workspace file uses a directory.
 func workspaceUses(work, relative string) bool {
-
-	advance3, finish3 := sequtil.Pull(stringutil.
-		SplitSeq(work, "\n"))
-	defer finish3()
-	for {
-		line, available3 := advance3()
-		if !available3 {
-			break
-		}
-
+	for line := range stringutil.SplitSeq(work, "\n") {
 		trimmed := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "use"))
 		trimmed = strings.Trim(trimmed, "()\t ")
 		if trimmed == "./"+relative || trimmed == relative {
 			return true
 		}
-
 	}
-	finish3()
-
 	return false
 }

@@ -14,7 +14,6 @@ import (
 	"github.com/iqhive/iqkvs/dsn"
 	"github.com/iqhive/iqkvs/emulate"
 	"github.com/iqhive/iqkvs/internal/goutil"
-	"github.com/iqhive/iqkvs/internal/sequtil"
 	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/namespace"
@@ -301,28 +300,15 @@ func TestCorruptionIsReported(t *testing.T) {
 	if _, _, err := s.Get(ctx, "k"); !errors.Is(err, iqkvs.ErrCorrupt) {
 		t.Errorf("Get on a damaged file gave %v", err)
 	}
-
-	advance, finish := sequtil.Pull2(s.Scan(ctx, iqkvs.ScanOptions{Limit: 10}))
-	defer finish()
-	for {
-		_, nextValue, available := advance()
-		if !available {
-			break
+	for _, err := range s.Scan(ctx, iqkvs.ScanOptions{Limit: 10}) {
+		if !errors.Is(err, iqkvs.ErrCorrupt) {
+			t.Errorf("Scan over a damaged file gave %v", err)
 		}
-		err := nextValue
-		{
-			if !errors.Is(err, iqkvs.ErrCorrupt) {
-				t.Errorf("Scan over a damaged file gave %v", err)
-			}
-			break
-		}
+		break
 	}
-	finish(
 
 	// A truncated file is the same answer, and must not panic on the lengths
 	// its own header claims.
-	)
-
 	if err := os.WriteFile(path, raw[:20], 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -372,23 +358,11 @@ func TestTemporaryFilesAreIgnored(t *testing.T) {
 	if n, err := s.Len(ctx); err != nil || n != 1 {
 		t.Errorf("Len = %d, %v; the temporary file was counted", n, err)
 	}
-
-	advance2, finish2 := sequtil.Pull2(s.Scan(ctx, iqkvs.ScanOptions{Limit: 10}))
-	defer finish2()
-	for {
-		_, nextValue2, available2 := advance2()
-		if !available2 {
-			break
-		}
-		err := nextValue2
-		{
-			if err != nil {
-				t.Errorf("Scan saw the temporary file: %v", err)
-			}
+	for _, err := range s.Scan(ctx, iqkvs.ScanOptions{Limit: 10}) {
+		if err != nil {
+			t.Errorf("Scan saw the temporary file: %v", err)
 		}
 	}
-	finish2()
-
 }
 
 func TestSweepReclaimsExpiredFiles(t *testing.T) {
@@ -470,44 +444,20 @@ func TestUnsupportedScanOptionsAreRefused(t *testing.T) {
 		"consistent": {Limit: 10, Consistent: true},
 	} {
 		var got error
-
-		advance3, finish3 := sequtil.Pull2(s.Scan(ctx, o))
-		defer finish3()
-		for {
-			_, nextValue3, available3 := advance3()
-			if !available3 {
-				break
-			}
-			err := nextValue3
-			{
-				got = err
-				break
-			}
+		for _, err := range s.Scan(ctx, o) {
+			got = err
+			break
 		}
-		finish3()
-
 		if !errors.Is(got, iqkvs.ErrUnsupported) {
 			t.Errorf("%s gave %v, want unsupported", name, got)
 		}
 	}
 
 	var got error
-
-	advance4, finish4 := sequtil.Pull2(s.Scan(ctx, iqkvs.ScanOptions{}))
-	defer finish4()
-	for {
-		_, nextValue4, available4 := advance4()
-		if !available4 {
-			break
-		}
-		err := nextValue4
-		{
-			got = err
-			break
-		}
+	for _, err := range s.Scan(ctx, iqkvs.ScanOptions{}) {
+		got = err
+		break
 	}
-	finish4()
-
 	if !errors.Is(got, iqkvs.ErrInvalidArgument) {
 		t.Errorf("an unbounded scan without Unbounded gave %v", got)
 	}
@@ -584,23 +534,12 @@ func TestOrderedListingIsDeterministic(t *testing.T) {
 		}
 		defer s.Close()
 		var keys []string
-
-		advance5, finish5 := sequtil.Pull2(s.Keys(ctx, iqkvs.ScanOptions{Unbounded: true}))
-		defer finish5()
-		for {
-			key, err, available5 := advance5()
-			if !available5 {
-				break
-			}
-
+		for key, err := range s.Keys(ctx, iqkvs.ScanOptions{Unbounded: true}) {
 			if err != nil {
 				t.Fatal(err)
 			}
 			keys = append(keys, key)
-
 		}
-		finish5()
-
 		return keys
 	}
 

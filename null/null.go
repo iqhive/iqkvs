@@ -12,6 +12,7 @@ package null
 
 import (
 	"context"
+	"iter"
 	"time"
 
 	"github.com/iqhive/iqkvs"
@@ -102,7 +103,7 @@ func (Store) SetMany(_ context.Context, items []iqkvs.SetItem) error {
 func (Store) DeleteMany(context.Context, []string) error { return nil }
 
 // Scan yields nothing.
-func (Store) Scan(_ context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[iqkvs.ScanEntry, error] {
+func (Store) Scan(_ context.Context, o iqkvs.ScanOptions) iter.Seq2[iqkvs.ScanEntry, error] {
 	if err := o.Validate(); err != nil {
 		return iqkvs.ScanError(err)
 	}
@@ -110,7 +111,7 @@ func (Store) Scan(_ context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[iqkv
 }
 
 // Keys yields nothing.
-func (Store) Keys(_ context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[string, error] {
+func (Store) Keys(_ context.Context, o iqkvs.ScanOptions) iter.Seq2[string, error] {
 	if err := o.Validate(); err != nil {
 		return iqkvs.KeyScanError(err)
 	}

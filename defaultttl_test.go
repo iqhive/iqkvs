@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/sequtil"
 	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
@@ -187,59 +186,24 @@ func TestDefaultTTLRefusesWhatTheStoreUnderneathLacks(t *testing.T) {
 			t.Errorf("%s over a store without it returned %v, want ErrUnsupported", name, err)
 		}
 	}
-
-	advance, finish := sequtil.Pull2(s.Scan(ctx, iqkvs.ScanOptions{Limit: 1}))
-	defer finish()
-	for {
-		_, nextValue, available := advance()
-		if !available {
-			break
-		}
-		err := nextValue
-		{
-			if !errors.Is(err, iqkvs.ErrUnsupported) {
-				t.Errorf("Scan over a store without it yielded %v, want ErrUnsupported", err)
-			}
+	for _, err := range s.Scan(ctx, iqkvs.ScanOptions{Limit: 1}) {
+		if !errors.Is(err, iqkvs.ErrUnsupported) {
+			t.Errorf("Scan over a store without it yielded %v, want ErrUnsupported", err)
 		}
 	}
-	finish()
-
-	advance2, finish2 := sequtil.Pull2(s.Keys(ctx, iqkvs.ScanOptions{Limit: 1}))
-	defer finish2()
-	for {
-		_, nextValue2, available2 := advance2()
-		if !available2 {
-			break
-		}
-		err := nextValue2
-		{
-			if !errors.Is(err, iqkvs.ErrUnsupported) {
-				t.Errorf("Keys over a store without it yielded %v, want ErrUnsupported", err)
-			}
+	for _, err := range s.Keys(ctx, iqkvs.ScanOptions{Limit: 1}) {
+		if !errors.Is(err, iqkvs.ErrUnsupported) {
+			t.Errorf("Keys over a store without it yielded %v, want ErrUnsupported", err)
 		}
 	}
-	finish2()
-
-	advance3, finish3 := sequtil.Pull2(s.Watch(ctx, iqkvs.WatchOptions{}))
-	defer finish3()
-	for {
-		_, nextValue3, available3 := advance3()
-		if !available3 {
-			break
-		}
-		err := nextValue3
-		{
-			if !errors.Is(err, iqkvs.ErrUnsupported) {
-				t.Errorf("Watch over a store without it yielded %v, want ErrUnsupported", err)
-			}
+	for _, err := range s.Watch(ctx, iqkvs.WatchOptions{}) {
+		if !errors.Is(err, iqkvs.ErrUnsupported) {
+			t.Errorf("Watch over a store without it yielded %v, want ErrUnsupported", err)
 		}
 	}
-	finish3(
 
 	// A refusal must write nothing. A refused write that stored its value
 	// anyway would have stored it without the default.
-	)
-
 	if _, found, err := s.Get(ctx, "k"); err != nil || found {
 		t.Errorf("a refused write left a value behind: found=%v err=%v", found, err)
 	}

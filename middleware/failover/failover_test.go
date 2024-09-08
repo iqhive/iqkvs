@@ -8,7 +8,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/clock"
-	"github.com/iqhive/iqkvs/internal/sequtil"
 	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/middleware/failover"
@@ -216,43 +215,19 @@ func TestANilContextIsTheCallersMistake(t *testing.T) {
 		"Set":    func() error { return store.Set(nilCtx, "k", []byte("v")) },
 		"Delete": func() error { return store.Delete(nilCtx, "k") },
 		"Keys": func() error {
-
-			advance, finish := sequtil.Pull2(store.Keys(nilCtx, iqkvs.ScanOptions{Prefix: "k", Limit: 10}))
-			defer finish()
-			for {
-				_, nextValue, available := advance()
-				if !available {
-					break
-				}
-				err := nextValue
-				{
-					if err != nil {
-						return err
-					}
+			for _, err := range store.Keys(nilCtx, iqkvs.ScanOptions{Prefix: "k", Limit: 10}) {
+				if err != nil {
+					return err
 				}
 			}
-			finish()
-
 			return nil
 		},
 		"Scan": func() error {
-
-			advance2, finish2 := sequtil.Pull2(store.Scan(nilCtx, iqkvs.ScanOptions{Prefix: "k", Limit: 10}))
-			defer finish2()
-			for {
-				_, nextValue2, available2 := advance2()
-				if !available2 {
-					break
-				}
-				err := nextValue2
-				{
-					if err != nil {
-						return err
-					}
+			for _, err := range store.Scan(nilCtx, iqkvs.ScanOptions{Prefix: "k", Limit: 10}) {
+				if err != nil {
+					return err
 				}
 			}
-			finish2()
-
 			return nil
 		},
 		"NewIterator": func() error {

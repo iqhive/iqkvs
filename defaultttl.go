@@ -2,6 +2,7 @@ package iqkvs
 
 import (
 	"context"
+	"iter"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -526,7 +527,7 @@ func (t *TTLStore) swapPreserving(ctx context.Context, key string, value []byte,
 // Scan (CapScan) is implemented by forwarding, because an enumeration reads.
 
 // Scan yields entries matching o.
-func (t *TTLStore) Scan(ctx context.Context, o ScanOptions) PairVisitor[ScanEntry, error] {
+func (t *TTLStore) Scan(ctx context.Context, o ScanOptions) iter.Seq2[ScanEntry, error] {
 	sc, ok := ScannerOf(t.innerFeatures)
 	if !ok {
 		return ScanError(t.unsupported(OpScan))
@@ -535,7 +536,7 @@ func (t *TTLStore) Scan(ctx context.Context, o ScanOptions) PairVisitor[ScanEntr
 }
 
 // Keys yields the keys matching o.
-func (t *TTLStore) Keys(ctx context.Context, o ScanOptions) PairVisitor[string, error] {
+func (t *TTLStore) Keys(ctx context.Context, o ScanOptions) iter.Seq2[string, error] {
 	sc, ok := ScannerOf(t.innerFeatures)
 	if !ok {
 		return KeyScanError(t.unsupported(OpScan))
@@ -578,7 +579,7 @@ func (t *TTLStore) NewIterator(ctx context.Context, o ScanOptions) (Iterator, er
 // store underneath needs no translation.
 
 // Watch yields events matching o.
-func (t *TTLStore) Watch(ctx context.Context, o WatchOptions) PairVisitor[Event, error] {
+func (t *TTLStore) Watch(ctx context.Context, o WatchOptions) iter.Seq2[Event, error] {
 	w, ok := t.innerFeatures.Watcher()
 	if !ok {
 		err := t.unsupported(OpWatch)

@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"testing"
 	"unsafe"
+
+	"github.com/iqhive/iqkvs/internal/goutil"
 )
 
 const cacheLine = 64
@@ -79,18 +81,10 @@ func findPointer(t reflect.Type, path string) (string, bool) {
 	case reflect.Array:
 		return findPointer(t.Elem(), path+"[]")
 	case reflect.Struct:
-		{
-			fieldType := t
-
-			for fieldIndex, fieldCount := 0, fieldType.NumField(); fieldIndex < fieldCount; fieldIndex++ {
-				f := fieldType.Field(fieldIndex)
-
-				if p, ok := findPointer(f.Type, path+"."+f.Name); ok {
-					return p, true
-				}
-
+		for f := range goutil.Fields(t) {
+			if p, ok := findPointer(f.Type, path+"."+f.Name); ok {
+				return p, true
 			}
-
 		}
 		return "", false
 	default:

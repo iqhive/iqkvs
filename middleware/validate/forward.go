@@ -3,6 +3,7 @@ package validate
 import (
 	"context"
 	"io"
+	"iter"
 	"time"
 
 	"github.com/iqhive/iqkvs"
@@ -395,7 +396,7 @@ func (s *Store) NewIterator(ctx context.Context, o iqkvs.ScanOptions) (iqkvs.Ite
 }
 
 // Watch yields events matching o.
-func (s *Store) Watch(ctx context.Context, o iqkvs.WatchOptions) iqkvs.PairVisitor[iqkvs.Event, error] {
+func (s *Store) Watch(ctx context.Context, o iqkvs.WatchOptions) iter.Seq2[iqkvs.Event, error] {
 	w, ok := s.innerFeatures.Watcher()
 	if !ok {
 		err := s.unsupported(iqkvs.OpWatch)

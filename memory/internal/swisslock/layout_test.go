@@ -5,6 +5,7 @@ import (
 	"testing"
 	"unsafe"
 
+	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 	"github.com/iqhive/iqkvs/memory/internal/swiss"
 )
@@ -54,16 +55,8 @@ func pointerWords(t reflect.Type) int {
 		return 2
 	case reflect.Struct:
 		n := 0
-		{
-			fieldType := t
-
-			for fieldIndex, fieldCount := 0, fieldType.NumField(); fieldIndex < fieldCount; fieldIndex++ {
-				f := fieldType.Field(fieldIndex)
-
-				n += pointerWords(f.Type)
-
-			}
-
+		for f := range goutil.Fields(t) {
+			n += pointerWords(f.Type)
 		}
 		return n
 	case reflect.Array:
@@ -92,11 +85,9 @@ func TestGCPointersPerEntryMatchesTheLayout(t *testing.T) {
 		entryName string
 		groupName string
 	)
-	fieldType2 := tableType
-
-	for fieldIndex2, fieldCount2 := 0, fieldType2.NumField(); fieldIndex2 < fieldCount2; fieldIndex2++ {
-		f := fieldType2.Field(fieldIndex2)
-
+	fieldType := tableType
+	for fieldIndex, fieldCount := 0, fieldType.NumField(); fieldIndex < fieldCount; fieldIndex++ {
+		f := fieldType.Field(fieldIndex)
 		if f.Type.Kind() != reflect.Slice {
 			continue
 		}
@@ -109,7 +100,6 @@ func TestGCPointersPerEntryMatchesTheLayout(t *testing.T) {
 		} else {
 			perGroup, groupName = pointerWords(elem), elem.String()
 		}
-
 	}
 
 	if perEntry < 0 || perGroup < 0 {
@@ -128,15 +118,12 @@ func hasStringField(t reflect.Type) bool {
 	if t.Kind() != reflect.Struct {
 		return false
 	}
-	fieldType3 := t
-
-	for fieldIndex3, fieldCount3 := 0, fieldType3.NumField(); fieldIndex3 < fieldCount3; fieldIndex3++ {
-		f := fieldType3.Field(fieldIndex3)
-
+	fieldType2 := t
+	for fieldIndex2, fieldCount2 := 0, fieldType2.NumField(); fieldIndex2 < fieldCount2; fieldIndex2++ {
+		f := fieldType2.Field(fieldIndex2)
 		if f.Type.Kind() == reflect.String {
 			return true
 		}
-
 	}
 
 	return false

@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/sequtil"
 	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/middleware/failover"
@@ -192,27 +191,14 @@ func TestADroppedCapabilityIsAbsentFromBothViews(t *testing.T) {
 		}
 	}
 
-	advance,
-
-		// The watch refuses through the sequence it returns, which is the only
-		// place a PairVisitor can carry an error.
-		finish := sequtil.Pull2(store.Watch(ctx, iqkvs.WatchOptions{}))
-	defer finish()
-	for {
-		_, nextValue, available := advance()
-		if !available {
-			break
+	// The watch refuses through the sequence it returns, which is the only
+	// place a Seq2 can carry an error.
+	for _, err := range store.Watch(ctx, iqkvs.WatchOptions{}) {
+		if !isUnsupported(err) {
+			t.Errorf("watch answered %v", err)
 		}
-		err := nextValue
-		{
-			if !isUnsupported(err) {
-				t.Errorf("watch answered %v", err)
-			}
-			break
-		}
+		break
 	}
-	finish()
-
 }
 
 func isUnsupported(err error) bool {

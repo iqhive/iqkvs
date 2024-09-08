@@ -14,7 +14,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/driver/file"
-	"github.com/iqhive/iqkvs/internal/sequtil"
 	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
@@ -107,24 +106,12 @@ func TestCrashAndReopen(t *testing.T) {
 			// Nothing in the directory is unreadable, which is the same claim
 			// made over the whole store rather than two keys.
 			n := 0
-
-			advance, finish := sequtil.Pull2(s.Scan(testutil.CleanupContext(t), iqkvs.ScanOptions{Unbounded: true, Values: true}))
-			defer finish()
-			for {
-				_, nextValue, available := advance()
-				if !available {
-					break
+			for _, err := range s.Scan(testutil.CleanupContext(t), iqkvs.ScanOptions{Unbounded: true, Values: true}) {
+				if err != nil {
+					t.Fatalf("a file left by the kill does not decode: %v", err)
 				}
-				err := nextValue
-				{
-					if err != nil {
-						t.Fatalf("a file left by the kill does not decode: %v", err)
-					}
-					n++
-				}
+				n++
 			}
-			finish()
-
 			if n < 2 {
 				t.Errorf("the reopened store holds %d entries, want at least the two written", n)
 			}

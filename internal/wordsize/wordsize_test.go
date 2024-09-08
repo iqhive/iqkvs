@@ -3,6 +3,8 @@ package wordsize_test
 import (
 	"bufio"
 	"bytes"
+	"github.com/iqhive/iqkvs/internal/stringutil"
+	"github.com/iqhive/iqkvs/internal/testutil"
 	"go/build/constraint"
 	"go/types"
 	"os"
@@ -10,10 +12,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/iqhive/iqkvs/internal/sequtil"
-	"github.com/iqhive/iqkvs/internal/stringutil"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // knownArch is every GOARCH value the go command recognises, as go/build's own
@@ -88,16 +86,7 @@ func TestEveryPortIsJudged(t *testing.T) {
 	if err != nil {
 		t.Fatalf("go tool dist list: %v", err)
 	}
-
-	advance, finish := sequtil.Pull(stringutil.
-		FieldsSeq(string(out)))
-	defer finish()
-	for {
-		port, available := advance()
-		if !available {
-			break
-		}
-
+	for port := range stringutil.FieldsSeq(string(out)) {
 		_, arch, ok := strings.Cut(port, "/")
 		if !ok {
 			t.Fatalf("go tool dist list printed %q, which is not a GOOS/GOARCH pair", port)
@@ -106,8 +95,5 @@ func TestEveryPortIsJudged(t *testing.T) {
 			t.Errorf("the go command builds for %s, which knownArch does not list, so nothing says whether "+
 				"the refusal should be built for it", port)
 		}
-
 	}
-	finish()
-
 }

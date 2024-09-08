@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/sequtil"
 	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/memory"
 	"github.com/iqhive/iqkvs/namespace"
@@ -65,41 +64,18 @@ func refusalOf(ctx context.Context, s iqkvs.Store, o iqkvs.ScanOptions) map[stri
 	f := iqkvs.FeaturesOf(s)
 	sc, _ := f.Scanner()
 	out := map[string]error{"Keys": nil, "Scan": nil, "NewIterator": nil}
-
-	advance, finish := sequtil.Pull2(sc.Keys(ctx, o))
-	defer finish()
-	for {
-		_, nextValue, available := advance()
-		if !available {
+	for _, err := range sc.Keys(ctx, o) {
+		if err != nil {
+			out["Keys"] = err
 			break
 		}
-		err := nextValue
-		{
-			if err != nil {
-				out["Keys"] = err
-				break
-			}
-		}
 	}
-	finish()
-
-	advance2, finish2 := sequtil.Pull2(sc.Scan(ctx, o))
-	defer finish2()
-	for {
-		_, nextValue2, available2 := advance2()
-		if !available2 {
+	for _, err := range sc.Scan(ctx, o) {
+		if err != nil {
+			out["Scan"] = err
 			break
 		}
-		err := nextValue2
-		{
-			if err != nil {
-				out["Scan"] = err
-				break
-			}
-		}
 	}
-	finish2()
-
 	is, ok := f.IteratorScanner()
 	if !ok {
 		out["NewIterator"] = errors.New("the wrapper offers no iterator")

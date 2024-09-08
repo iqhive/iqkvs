@@ -3,10 +3,10 @@ package breaker
 import (
 	"context"
 	"io"
+	"iter"
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/sequtil"
 )
 
 // This file forwards every operation but Stats through the state machine.
@@ -409,7 +409,7 @@ func (s *Store) AtomicDeleteMany(ctx context.Context, keys []string) error {
 // failures after the first are not counted. The first used to be judged when
 // the walk ended, so a caller who cancelled its context on seeing it kept it
 // from being counted.
-func (s *Store) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[iqkvs.ScanEntry, error] {
+func (s *Store) Scan(ctx context.Context, o iqkvs.ScanOptions) iter.Seq2[iqkvs.ScanEntry, error] {
 	sc, ok := iqkvs.ScannerOf(s.innerFeatures)
 	if !ok {
 		return iqkvs.ScanError(s.unsupported(iqkvs.OpScan))
@@ -419,15 +419,7 @@ func (s *Store) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor
 	}
 	return func(yield func(iqkvs.ScanEntry, error) bool) {
 		var failure error
-
-		advance, finish := sequtil.Pull2(sc.Scan(ctx, o))
-		defer finish()
-		for {
-			entry, err, available := advance()
-			if !available {
-				break
-			}
-
+		for entry, err := range sc.Scan(ctx, o) {
 			if err != nil && failure == nil {
 				failure = err
 				s.observe(ctx, err)
@@ -435,17 +427,12 @@ func (s *Store) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor
 			if !yield(entry, err) {
 				break
 			}
-
 		}
-		finish(
-
-		// Keys yields the keys matching o, on the terms [Store.Scan] states.
-		)
-
 	}
 }
 
-func (s *Store) Keys(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[string, error] {
+// Keys yields the keys matching o, on the terms [Store.Scan] states.
+func (s *Store) Keys(ctx context.Context, o iqkvs.ScanOptions) iter.Seq2[string, error] {
 	sc, ok := iqkvs.ScannerOf(s.innerFeatures)
 	if !ok {
 		return iqkvs.KeyScanError(s.unsupported(iqkvs.OpScan))
@@ -455,15 +442,7 @@ func (s *Store) Keys(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor
 	}
 	return func(yield func(string, error) bool) {
 		var failure error
-
-		advance2, finish2 := sequtil.Pull2(sc.Keys(ctx, o))
-		defer finish2()
-		for {
-			key, err, available2 := advance2()
-			if !available2 {
-				break
-			}
-
+		for key, err := range sc.Keys(ctx, o) {
 			if err != nil && failure == nil {
 				failure = err
 				s.observe(ctx, err)
@@ -471,21 +450,15 @@ func (s *Store) Keys(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor
 			if !yield(key, err) {
 				break
 			}
-
 		}
-		finish2(
-
-		// NewIterator returns a pull-style enumeration.
-		//
-		// Iterator construction may perform only local validation, so it cannot
-		// establish backend health and must not serve as the recovery probe.
-		// Once constructed, advancing the underlying iterator is outside this gate.
-
-		)
-
 	}
 }
 
+// NewIterator returns a pull-style enumeration.
+//
+// Iterator construction may perform only local validation, so it cannot
+// establish backend health and must not serve as the recovery probe.
+// Once constructed, advancing the underlying iterator is outside this gate.
 func (s *Store) NewIterator(ctx context.Context, o iqkvs.ScanOptions) (iqkvs.Iterator, error) {
 	is, ok := s.innerFeatures.IteratorScanner()
 	if !ok {
@@ -506,7 +479,7 @@ func (s *Store) NewIterator(ctx context.Context, o iqkvs.ScanOptions) (iqkvs.Ite
 // let through is not interrupted by the breaker opening afterwards, because a
 // caller watching a backend that has gone quiet is watching for it coming
 // back.
-func (s *Store) Watch(ctx context.Context, o iqkvs.WatchOptions) iqkvs.PairVisitor[iqkvs.Event, error] {
+func (s *Store) Watch(ctx context.Context, o iqkvs.WatchOptions) iter.Seq2[iqkvs.Event, error] {
 	w, ok := s.innerFeatures.Watcher()
 	if !ok {
 		err := s.unsupported(iqkvs.OpWatch)

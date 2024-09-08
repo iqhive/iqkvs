@@ -8,7 +8,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	ihash "github.com/iqhive/iqkvs/internal/hash"
-
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 	"github.com/iqhive/iqkvs/memory/internal/testhook"
 )
@@ -616,21 +615,13 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn engine.Batc
 		}
 	}
 	defer func() {
-		items2 := order
-
-		for position2 := len(items2) - 1; position2 >= 0; position2-- {
-
-			// Decide everything before changing anything, so that a rejected batch
-			// leaves no trace and no window is ever opened for a batch that fails.
-
-			idx := items2[position2]
-			{
-				t.shards[idx].mu.Unlock()
-			}
+		for _, idx := range slices.Backward(order) {
+			t.shards[idx].mu.Unlock()
 		}
-
 	}()
 
+	// Decide everything before changing anything, so that a rejected batch
+	// leaves no trace and no window is ever opened for a batch that fails.
 	type planned struct {
 		key    string
 		s      *shard
@@ -765,22 +756,15 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn engine.Batc
 			results[i].Next = p.next
 		}
 	}
-	items := order
-
-	for position := len(items) - 1; position >=
-
-		// After every window is closed and before any lock is released. A key
-		// changed by a batch is a key changed, so a subscriber has to see it in the
-		// same order as a single write of that key; see [engine.ChangeHook].
-		0; position-- {
-		oi, idx := position, items[position]
-
+	for oi, idx := range slices.Backward(order) {
 		if changes[oi] {
 			t.shards[idx].end()
 		}
-
 	}
 
+	// After every window is closed and before any lock is released. A key
+	// changed by a batch is a key changed, so a subscriber has to see it in the
+	// same order as a single write of that key; see [engine.ChangeHook].
 	for i := range plan {
 		t.publishChangeLocked(plan[i].key, results[i])
 	}

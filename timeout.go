@@ -3,9 +3,8 @@ package iqkvs
 import (
 	"context"
 	"io"
+	"iter"
 	"time"
-
-	"github.com/iqhive/iqkvs/internal/sequtil"
 )
 
 // TimeoutStore is a store that gives every operation a deadline.
@@ -145,7 +144,7 @@ func (t *TimeoutStore) GetMany(ctx context.Context, keys []string, dst []GetResu
 // The deadline covers the whole enumeration, not each element: a scan that has
 // yielded a million entries and is still going has taken as long as a scan that
 // is stuck, from the caller's point of view.
-func (t *TimeoutStore) Scan(ctx context.Context, o ScanOptions) PairVisitor[ScanEntry, error] {
+func (t *TimeoutStore) Scan(ctx context.Context, o ScanOptions) iter.Seq2[ScanEntry, error] {
 	sc, ok := ScannerOf(t.innerFeatures)
 	if !ok {
 		return ScanError(t.unsupported(OpScan))
@@ -153,29 +152,16 @@ func (t *TimeoutStore) Scan(ctx context.Context, o ScanOptions) PairVisitor[Scan
 	return func(yield func(ScanEntry, error) bool) {
 		ctx, cancel := t.with(ctx)
 		defer cancel()
-
-		advance, finish := sequtil.Pull2(sc.Scan(ctx, o))
-		defer finish()
-		for {
-			entry, err, available :=
-
-				// Keys yields the keys matching o.
-				advance()
-			if !available {
-				break
-			}
-
+		for entry, err := range sc.Scan(ctx, o) {
 			if !yield(entry, err) {
 				return
 			}
-
 		}
-		finish()
-
 	}
 }
 
-func (t *TimeoutStore) Keys(ctx context.Context, o ScanOptions) PairVisitor[string, error] {
+// Keys yields the keys matching o.
+func (t *TimeoutStore) Keys(ctx context.Context, o ScanOptions) iter.Seq2[string, error] {
 	sc, ok := ScannerOf(t.innerFeatures)
 	if !ok {
 		return KeyScanError(t.unsupported(OpScan))
@@ -183,33 +169,20 @@ func (t *TimeoutStore) Keys(ctx context.Context, o ScanOptions) PairVisitor[stri
 	return func(yield func(string, error) bool) {
 		ctx, cancel := t.with(ctx)
 		defer cancel()
-
-		advance2, finish2 := sequtil.Pull2(sc.Keys(ctx, o))
-		defer finish2()
-		for {
-			key, err, available2 :=
-
-				// Watch yields events matching o.
-				//
-				// The caller's context is passed through untouched. A subscription is meant to
-				// last, and ending one after the operation timeout would look like the backend
-				// failing.
-				advance2()
-			if !available2 {
-				break
-			}
-
+		for key, err := range sc.Keys(ctx, o) {
 			if !yield(key, err) {
 				return
 			}
-
 		}
-		finish2()
-
 	}
 }
 
-func (t *TimeoutStore) Watch(ctx context.Context, o WatchOptions) PairVisitor[Event, error] {
+// Watch yields events matching o.
+//
+// The caller's context is passed through untouched. A subscription is meant to
+// last, and ending one after the operation timeout would look like the backend
+// failing.
+func (t *TimeoutStore) Watch(ctx context.Context, o WatchOptions) iter.Seq2[Event, error] {
 	w, ok := t.innerFeatures.Watcher()
 	if !ok {
 		err := t.unsupported(OpWatch)

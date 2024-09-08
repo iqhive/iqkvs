@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"hash/crc32"
+	"iter"
 	"math"
 	"runtime"
 	"slices"
@@ -18,8 +19,8 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/clock"
+
 	ihash "github.com/iqhive/iqkvs/internal/hash"
-	"github.com/iqhive/iqkvs/internal/sequtil"
 	"github.com/iqhive/iqkvs/memory/internal/arena"
 	"github.com/iqhive/iqkvs/memory/internal/bounded"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
@@ -117,16 +118,8 @@ type expiryCollector struct {
 	other int
 }
 
-func (c *expiryCollector) run(seq iqkvs.PairVisitor[iqkvs.Event, error]) {
-
-	advance, finish := sequtil.Pull2(seq)
-	defer finish()
-	for {
-		e, err, available := advance()
-		if !available {
-			break
-		}
-
+func (c *expiryCollector) run(seq iter.Seq2[iqkvs.Event, error]) {
+	for e, err := range seq {
 		if err != nil {
 			return
 		}
@@ -144,15 +137,10 @@ func (c *expiryCollector) run(seq iqkvs.PairVisitor[iqkvs.Event, error]) {
 			c.other++
 		}
 		c.mu.Unlock()
-
 	}
-	finish(
-
-	// count returns how many expiries have been delivered so far.
-	)
-
 }
 
+// count returns how many expiries have been delivered so far.
 func (c *expiryCollector) count() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()

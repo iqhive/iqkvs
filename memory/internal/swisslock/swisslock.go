@@ -102,13 +102,13 @@
 package swisslock
 
 import (
+	"slices"
 	"sort"
 	"sync"
 	"sync/atomic"
 
 	"github.com/iqhive/iqkvs"
 	ihash "github.com/iqhive/iqkvs/internal/hash"
-
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 	"github.com/iqhive/iqkvs/memory/internal/swiss"
 )
@@ -563,34 +563,23 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn engine.Batc
 		t.shards[idx].mu.Lock()
 	}
 	defer func() {
-		items :=
-
-			// Released in reverse order, mirroring acquisition.
-
-			order
-
-		for position := len(items) - 1; position >= 0; position-- {
-
-			// Room for the whole batch is taken before anything is decided, so that a
-			// batch which cannot fit fails having changed nothing, and so that no table
-			// is replaced between deciding and applying, which would leave the plan
-			// holding stale answers.
-			//
-			// The reservation is an upper bound. A key already in the shard needs no
-			// room, so it is not counted, but a key that turns out to be deleted rather
-			// than written is, because which is which is only known once the callback
-			// has run and running it before there is room would mean running it twice.
-			// The consequence is that a full [Fixed] shard refuses a batch of deletions
-			// as well as a batch of insertions.
-
-			idx := items[position]
-			{
-				t.shards[idx].mu.Unlock()
-			}
+		// Released in reverse order, mirroring acquisition.
+		for _, idx := range slices.Backward(order) {
+			t.shards[idx].mu.Unlock()
 		}
-
 	}()
 
+	// Room for the whole batch is taken before anything is decided, so that a
+	// batch which cannot fit fails having changed nothing, and so that no table
+	// is replaced between deciding and applying, which would leave the plan
+	// holding stale answers.
+	//
+	// The reservation is an upper bound. A key already in the shard needs no
+	// room, so it is not counted, but a key that turns out to be deleted rather
+	// than written is, because which is which is only known once the callback
+	// has run and running it before there is room would mean running it twice.
+	// The consequence is that a full [Fixed] shard refuses a batch of deletions
+	// as well as a batch of insertions.
 	need := make(map[int]int64, len(order))
 	for i, h := range hs {
 		if _, present, _ := t.shardFor(h).lookup(h, keys[i]); !present {

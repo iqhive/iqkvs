@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/sequtil"
 )
 
 // page is the documentation this wrapper publishes, read from the repository
@@ -105,15 +104,7 @@ func tableOf(t *testing.T) (retried, refused []string) {
 	if err != nil {
 		t.Fatalf("the page this wrapper publishes could not be read: %v", err)
 	}
-
-	advance, finish := sequtil.Pull(compatLines(string(raw)))
-	defer finish()
-	for {
-		line, available := advance()
-		if !available {
-			break
-		}
-
+	for line := range compatLines(string(raw)) {
 		line = strings.TrimSpace(line)
 		if !strings.HasPrefix(line, "| `") {
 			continue
@@ -124,10 +115,7 @@ func tableOf(t *testing.T) (retried, refused []string) {
 		}
 		retried = append(retried, identifiers(columns[0])...)
 		refused = append(refused, identifiers(columns[1])...)
-
 	}
-	finish()
-
 	return retried, refused
 }
 

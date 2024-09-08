@@ -1,13 +1,14 @@
 package syncmaptable
 
 import (
+	"sync"
 	"testing"
 	"unsafe"
 
 	ihash "github.com/iqhive/iqkvs/internal/hash"
 )
 
-// Keep wrapper writer state away from the map-generation pointer readers
+// Keep wrapper writer state away from the map header readers
 // load. Go 1.21's sync.Map may also update its own bookkeeping on a miss;
 // this pins isolation of the wrapper's state, not a lock-free map.
 func TestWriteStateIsPaddedAwayFromTheReadPath(t *testing.T) {
@@ -42,7 +43,7 @@ func TestTableLayout(t *testing.T) {
 	if got := unsafe.Offsetof(tbl.m); got != 0 {
 		t.Errorf("the sync.Map is at offset %d, not 0", got)
 	}
-	if got, want := unsafe.Offsetof(tbl.hasher), unsafe.Sizeof(tbl.m); got != want {
+	if got, want := unsafe.Offsetof(tbl.hasher), unsafe.Sizeof(sync.Map{}); got != want {
 		t.Errorf("the hasher is at offset %d, not %d: something has been inserted between the map and it", got, want)
 	}
 	if got, want := unsafe.Sizeof(tbl.hasher), uintptr(16); got != want {

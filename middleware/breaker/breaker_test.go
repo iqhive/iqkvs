@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
 	"runtime"
 	"strings"
 	"sync"
@@ -13,7 +14,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/clock"
-	"github.com/iqhive/iqkvs/internal/sequtil"
 	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/middleware/breaker"
@@ -546,39 +546,15 @@ func TestANilContextIsTheCallersMistake(t *testing.T) {
 		"Set":    func() error { return store.Set(nilCtx, "k", []byte("v")) },
 		"Delete": func() error { return store.Delete(nilCtx, "k") },
 		"Keys": func() error {
-
-			advance, finish := sequtil.Pull2(store.Keys(nilCtx, iqkvs.ScanOptions{Limit: 10}))
-			defer finish()
-			for {
-				_, nextValue, available := advance()
-				if !available {
-					break
-				}
-				err := nextValue
-				{
-					return err
-				}
+			for _, err := range store.Keys(nilCtx, iqkvs.ScanOptions{Limit: 10}) {
+				return err
 			}
-			finish()
-
 			return nil
 		},
 		"Scan": func() error {
-
-			advance2, finish2 := sequtil.Pull2(store.Scan(nilCtx, iqkvs.ScanOptions{Limit: 10}))
-			defer finish2()
-			for {
-				_, nextValue2, available2 := advance2()
-				if !available2 {
-					break
-				}
-				err := nextValue2
-				{
-					return err
-				}
+			for _, err := range store.Scan(nilCtx, iqkvs.ScanOptions{Limit: 10}) {
+				return err
 			}
-			finish2()
-
 			return nil
 		},
 		"NewIterator": func() error {
@@ -972,24 +948,11 @@ func TestARefusedCallReportsItsCallersMistakeFirst(t *testing.T) {
 		"Keys": func(store *breaker.Store, ctx context.Context) error { return firstFailure(store.Keys(ctx, scan)) },
 		"Scan": func(store *breaker.Store, ctx context.Context) error { return firstFailure(store.Scan(ctx, scan)) },
 		"Watch": func(store *breaker.Store, ctx context.Context) error {
-
-			advance3,
-				// Not firstFromAWatch, which cannot bound a nil context. A watch
-				// the breaker refuses yields its refusal at once.
-				finish3 := sequtil.Pull2(store.Watch(ctx, iqkvs.WatchOptions{}))
-			defer finish3()
-			for {
-				_, nextValue3, available3 := advance3()
-				if !available3 {
-					break
-				}
-				err := nextValue3
-				{
-					return err
-				}
+			// Not firstFromAWatch, which cannot bound a nil context. A watch
+			// the breaker refuses yields its refusal at once.
+			for _, err := range store.Watch(ctx, iqkvs.WatchOptions{}) {
+				return err
 			}
-			finish3()
-
 			return nil
 		},
 	}
@@ -1114,7 +1077,7 @@ func TestAWalkBegunWithNoProbeInFlightGoesThroughAndIsNotTheProbe(t *testing.T) 
 
 				scan := iqkvs.ScanOptions{Limit: 10}
 				before, _ := faulty.Counts()
-				var watch iqkvs.PairVisitor[iqkvs.Event, error]
+				var watch iter.Seq2[iqkvs.Event, error]
 				switch via {
 				case "Keys":
 					if err := firstFailure(store.Keys(ctx, scan)); err != nil {
@@ -1157,15 +1120,7 @@ func TestAWalkBegunWithNoProbeInFlightGoesThroughAndIsNotTheProbe(t *testing.T) 
 					t.Fatalf("a write through the closed breaker failed: %v", err)
 				}
 				seen := false
-
-				advance4, finish4 := sequtil.Pull2(watch)
-				defer finish4()
-				for {
-					event, err, available4 := advance4()
-					if !available4 {
-						break
-					}
-
+				for event, err := range watch {
 					if err != nil {
 						t.Fatalf("a Watch begun %s with no probe in flight returned %v, want it let through", when, err)
 					}
@@ -1174,10 +1129,7 @@ func TestAWalkBegunWithNoProbeInFlightGoesThroughAndIsNotTheProbe(t *testing.T) 
 					}
 					seen = true
 					break
-
 				}
-				finish4()
-
 				if !seen {
 					t.Errorf("a Watch begun %s ended without seeing the write made after it", when)
 				}
@@ -1451,44 +1403,20 @@ func TestAWalksFailureIsJudgedWhenItIsYielded(t *testing.T) {
 					live = err != nil && ctx.Err() == nil
 					cancel()
 				case "Keys":
-					{
-						advance5, finish5 := sequtil.Pull2(store.Keys(ctx, scan))
-						defer finish5()
-						for {
-							_, nextValue4, available5 := advance5()
-							if !available5 {
-								break
-							}
-							err := nextValue4
-							{
-								if err != nil {
-									live = ctx.Err() == nil
-									cancel()
-									break
-								}
-							}
+					for _, err := range store.Keys(ctx, scan) {
+						if err != nil {
+							live = ctx.Err() == nil
+							cancel()
+							break
 						}
-						finish5()
 					}
 				case "Scan":
-					{
-						advance6, finish6 := sequtil.Pull2(store.Scan(ctx, scan))
-						defer finish6()
-						for {
-							_, nextValue5, available6 := advance6()
-							if !available6 {
-								break
-							}
-							err := nextValue5
-							{
-								if err != nil {
-									live = ctx.Err() == nil
-									cancel()
-									break
-								}
-							}
+					for _, err := range store.Scan(ctx, scan) {
+						if err != nil {
+							live = ctx.Err() == nil
+							cancel()
+							break
 						}
-						finish6()
 					}
 				}
 				cancel()
@@ -1577,24 +1505,12 @@ func TestAWalkWhoseContextHasEndedWhenItFailsIsNotCounted(t *testing.T) {
 // whetherEndedAndFailure walks seq until it yields an error, and returns
 // whether ctx had ended when the caller was handed that error, and the error,
 // or nil if seq ends without one.
-func whetherEndedAndFailure[V any](ctx context.Context, seq iqkvs.PairVisitor[V, error]) (bool, error) {
-
-	advance7, finish7 := sequtil.Pull2(seq)
-	defer finish7()
-	for {
-		_, nextValue6, available7 := advance7()
-		if !available7 {
-			break
-		}
-		err := nextValue6
-		{
-			if err != nil {
-				return ctx.Err() != nil, err
-			}
+func whetherEndedAndFailure[V any](ctx context.Context, seq iter.Seq2[V, error]) (bool, error) {
+	for _, err := range seq {
+		if err != nil {
+			return ctx.Err() != nil, err
 		}
 	}
-	finish7()
-
 	return ctx.Err() != nil, nil
 }
 
@@ -1612,7 +1528,7 @@ func (s *endsItsWalker) Features() iqkvs.FeatureSet {
 	return iqkvs.FeatureSetOf(s).Within(s.Faulty.Features(), 0)
 }
 
-func (s *endsItsWalker) Scan(context.Context, iqkvs.ScanOptions) iqkvs.PairVisitor[iqkvs.ScanEntry, error] {
+func (s *endsItsWalker) Scan(context.Context, iqkvs.ScanOptions) iter.Seq2[iqkvs.ScanEntry, error] {
 	return func(yield func(iqkvs.ScanEntry, error) bool) {
 		if s.cancel != nil {
 			s.cancel()
@@ -1621,7 +1537,7 @@ func (s *endsItsWalker) Scan(context.Context, iqkvs.ScanOptions) iqkvs.PairVisit
 	}
 }
 
-func (s *endsItsWalker) Keys(context.Context, iqkvs.ScanOptions) iqkvs.PairVisitor[string, error] {
+func (s *endsItsWalker) Keys(context.Context, iqkvs.ScanOptions) iter.Seq2[string, error] {
 	return func(yield func(string, error) bool) {
 		if s.cancel != nil {
 			s.cancel()
@@ -2097,33 +2013,20 @@ func (failingIterator) Close() error              { return nil }
 
 // failuresOf ranges over seq, stopping at its first failure if stop is set,
 // and returns how many failures it saw.
-func failuresOf[V any](seq iqkvs.PairVisitor[V, error], stop bool) int {
+func failuresOf[V any](seq iter.Seq2[V, error], stop bool) int {
 	n := 0
-
-	advance8, finish8 := sequtil.Pull2(seq)
-	defer finish8()
-	for {
-		_, nextValue7, available8 := advance8()
-		if !available8 {
-
-			// failsEveryWalk yields its failures, in order, from every Keys walk and Scan.
-			break
-		}
-		err := nextValue7
-		{
-			if err != nil {
-				n++
-				if stop {
-					break
-				}
+	for _, err := range seq {
+		if err != nil {
+			n++
+			if stop {
+				break
 			}
 		}
 	}
-	finish8()
-
 	return n
 }
 
+// failsEveryWalk yields its failures, in order, from every Keys walk and Scan.
 type failsEveryWalk struct {
 	*kvtest.Faulty
 	failures []func() error
@@ -2135,7 +2038,7 @@ func (s *failsEveryWalk) Features() iqkvs.FeatureSet {
 	return iqkvs.FeatureSetOf(s).Within(s.Faulty.Features(), 0)
 }
 
-func (s *failsEveryWalk) Scan(context.Context, iqkvs.ScanOptions) iqkvs.PairVisitor[iqkvs.ScanEntry, error] {
+func (s *failsEveryWalk) Scan(context.Context, iqkvs.ScanOptions) iter.Seq2[iqkvs.ScanEntry, error] {
 	return func(yield func(iqkvs.ScanEntry, error) bool) {
 		for _, failure := range s.failures {
 			if !yield(iqkvs.ScanEntry{}, failure()) {
@@ -2145,7 +2048,7 @@ func (s *failsEveryWalk) Scan(context.Context, iqkvs.ScanOptions) iqkvs.PairVisi
 	}
 }
 
-func (s *failsEveryWalk) Keys(context.Context, iqkvs.ScanOptions) iqkvs.PairVisitor[string, error] {
+func (s *failsEveryWalk) Keys(context.Context, iqkvs.ScanOptions) iter.Seq2[string, error] {
 	return func(yield func(string, error) bool) {
 		for _, failure := range s.failures {
 			if !yield("", failure()) {
@@ -2198,48 +2101,24 @@ func TestAWalkIsDecidedWhenItIsCalledNotWhenItIsRanged(t *testing.T) {
 			seq := store.Keys(ctx, scan)
 			return func() (int, error) {
 				n := 0
-
-				advance9, finish9 := sequtil.Pull2(seq)
-				defer finish9()
-				for {
-					_, nextValue8, available9 := advance9()
-					if !available9 {
-						break
+				for _, err := range seq {
+					if err != nil {
+						return n, err
 					}
-					err := nextValue8
-					{
-						if err != nil {
-							return n, err
-						}
-						n++
-					}
+					n++
 				}
-				finish9()
-
 				return n, nil
 			}
 		case "Scan":
 			seq := store.Scan(ctx, scan)
 			return func() (int, error) {
 				n := 0
-
-				advance10, finish10 := sequtil.Pull2(seq)
-				defer finish10()
-				for {
-					_, nextValue9, available10 := advance10()
-					if !available10 {
-						break
+				for _, err := range seq {
+					if err != nil {
+						return n, err
 					}
-					err := nextValue9
-					{
-						if err != nil {
-							return n, err
-						}
-						n++
-					}
+					n++
 				}
-				finish10()
-
 				return n, nil
 			}
 		default:
@@ -2248,15 +2127,7 @@ func TestAWalkIsDecidedWhenItIsCalledNotWhenItIsRanged(t *testing.T) {
 			t.Cleanup(cancel)
 			seq := store.Watch(watchCtx, iqkvs.WatchOptions{})
 			return func() (int, error) {
-
-				advance11, finish11 := sequtil.Pull2(seq)
-				defer finish11()
-				for {
-					event, err, available11 := advance11()
-					if !available11 {
-						break
-					}
-
+				for event, err := range seq {
 					if err != nil {
 						return 0, err
 					}
@@ -2264,10 +2135,7 @@ func TestAWalkIsDecidedWhenItIsCalledNotWhenItIsRanged(t *testing.T) {
 						t.Fatalf("a Watch yielded a %v event first, want the write's put", event.Type)
 					}
 					return 1, nil
-
 				}
-				finish11()
-
 				return 0, nil
 			}
 		}
@@ -2419,53 +2287,25 @@ func TestAWalkIsDecidedWhenItIsCalledNotWhenItIsRanged(t *testing.T) {
 func firstFromAWatch(ctx context.Context, store *breaker.Store) error {
 	ctx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
 	defer cancel()
+	for _, err := range store.Watch(ctx, iqkvs.WatchOptions{}) {
+		return err
+	}
+	return nil
+}
 
-	advance12, finish12 := sequtil.Pull2(store.Watch(ctx, iqkvs.WatchOptions{}))
-	defer finish12()
-	for {
-		_, nextValue10,
-
-			// firstFailure walks a sequence until it yields an error, and returns that
-			// error, or nil if the sequence ends without one.
-			available12 := advance12()
-		if !available12 {
-			break
-		}
-		err := nextValue10
-		{
+// firstFailure walks a sequence until it yields an error, and returns that
+// error, or nil if the sequence ends without one.
+func firstFailure[V any](seq iter.Seq2[V, error]) error {
+	for _, err := range seq {
+		if err != nil {
 			return err
 		}
 	}
-	finish12()
-
 	return nil
 }
 
-func firstFailure[V any](seq iqkvs.PairVisitor[V, error]) error {
-
-	advance13, finish13 := sequtil.Pull2(seq)
-	defer finish13()
-	for {
-		_, nextValue11, available13 := advance13(
-
-		// underAHeldProbe is [under] with a [holdsItsProbe] between the breaker and
-		// the fault injector.
-		)
-		if !available13 {
-			break
-		}
-		err := nextValue11
-		{
-			if err != nil {
-				return err
-			}
-		}
-	}
-	finish13()
-
-	return nil
-}
-
+// underAHeldProbe is [under] with a [holdsItsProbe] between the breaker and
+// the fault injector.
 func underAHeldProbe(t *testing.T) (*breaker.Store, *kvtest.Faulty, *clock.Fake, *holdsItsProbe) {
 	t.Helper()
 
@@ -2509,7 +2349,7 @@ func (s *holdsItsProbe) Features() iqkvs.FeatureSet {
 	return iqkvs.FeatureSetOf(s).Within(s.Faulty.Features(), 0)
 }
 
-func (s *holdsItsProbe) Watch(ctx context.Context, o iqkvs.WatchOptions) iqkvs.PairVisitor[iqkvs.Event, error] {
+func (s *holdsItsProbe) Watch(ctx context.Context, o iqkvs.WatchOptions) iter.Seq2[iqkvs.Event, error] {
 	s.watches.Add(1)
 	return s.Faulty.Watch(ctx, o)
 }

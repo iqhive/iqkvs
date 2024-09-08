@@ -2,12 +2,10 @@ package driverutil
 
 import (
 	"fmt"
+	"github.com/iqhive/iqkvs/internal/stringutil"
 	"reflect"
 	"strconv"
 	"strings"
-
-	"github.com/iqhive/iqkvs/internal/sequtil"
-	"github.com/iqhive/iqkvs/internal/stringutil"
 )
 
 // RedactedText stands in for a secret that is set.
@@ -283,23 +281,11 @@ func taggedSecret(f reflect.StructField) bool {
 	if strings.TrimSpace(name) == "@password" {
 		return true
 	}
-
-	advance, finish := sequtil.Pull(stringutil.
-		SplitSeq(opts, ","))
-	defer finish()
-	for {
-		opt, available := advance()
-		if !available {
-			break
-		}
-
+	for opt := range stringutil.SplitSeq(opts, ",") {
 		if key, _, _ := strings.Cut(opt, "="); strings.TrimSpace(key) == "secret" {
 			return true
 		}
-
 	}
-	finish()
-
 	return false
 }
 

@@ -8,8 +8,6 @@
 // The wrapper is therefore kept as thin as the interface allows, because the
 // number this candidate contributes is what sync.Map costs, not what a clever
 // wrapper around sync.Map costs.
-// The generation pointer adds a read-path load so Clear can replace the map
-// without mutating the generation a reader already holds.
 //
 // # What this design gives up
 //
@@ -143,7 +141,7 @@ type Table struct {
 	// m holds engine.Record values under string keys. Records are immutable
 	// once stored: a write replaces the whole record, so a reader either sees
 	// the old one or the new one and never a half-written value.
-	m atomic.Pointer[sync.Map]
+	m sync.Map
 
 	// hasher answers Hash. Nothing in this table consults the result.
 	hasher ihash.Hasher
@@ -158,9 +156,7 @@ func New(cfg Config) *Table {
 	if h == nil {
 		h = ihash.NewMaphash()
 	}
-	t := &Table{hasher: h}
-	t.generation()
-	return t
+	return &Table{hasher: h}
 }
 
 // Hash returns the hash of a key.
@@ -179,7 +175,7 @@ func (t *Table) Hash(key string) uint64 { return t.hasher.String(key) }
 // never writes, so an expired entry stays where it is until a sweep removes it.
 // The hash is ignored, because sync.Map computes its own.
 func (t *Table) Get(_ uint64, key string, now int64) (engine.Record, bool) {
-	v, ok := t.generation().Load(key)
+	v, ok := t.m.Load(key)
 	if !ok {
 		return engine.Record{}, false
 	}
@@ -220,7 +216,7 @@ func (t *Table) applyLocked(key string, now int64, fn engine.UpdateFunc) (engine
 	// and which no sweep has reached is absent to the caller and still
 	// occupying space. The removal uses this; the callback and the result use
 	// what the caller saw.
-	_, present := t.generation().Load(key)
+	_, present := t.m.Load(key)
 
 	next, action, err := fn(cur, found, present)
 	if err != nil {
@@ -255,7 +251,7 @@ func (t *Table) storeLocked(key string, rec engine.Record) engine.Record {
 
 	// Swap rather than a load followed by a store, so that the accounting and
 	// the write are one pass over sync.Map rather than two.
-	prev, loaded := t.generation().Swap(key, rec)
+	prev, loaded := t.m.Swap(key, rec)
 	if loaded {
 		t.w.valBytes.Add(int64(len(rec.Val)) - int64(len(prev.(engine.Record).Val)))
 	} else {
@@ -275,7 +271,7 @@ func (t *Table) storeLocked(key string, rec engine.Record) engine.Record {
 // deleteLocked removes key and reports whether it was there. The caller holds
 // the write mutex.
 func (t *Table) deleteLocked(key string) bool {
-	prev, loaded := t.generation().LoadAndDelete(key)
+	prev, loaded := t.m.LoadAndDelete(key)
 	if !loaded {
 		return false
 	}
@@ -330,7 +326,7 @@ func (t *Table) UpdateMany(_ []uint64, keys []string, now int64, fn engine.Batch
 
 	for i, k := range keys {
 		cur, found := t.Get(0, k, now)
-		_, present := t.generation().Load(k)
+		_, present := t.m.Load(k)
 		// A batch that names the same key twice must see its own earlier
 		// decision, not the stored record, or the second write would be based
 		// on a state that never existed.
@@ -384,7 +380,7 @@ func (t *Table) UpdateMany(_ []uint64, keys []string, now int64, fn engine.Batch
 // the call may be missed. That is why the traits do not claim a consistent
 // range.
 func (t *Table) Range(now int64, fn func(string, engine.Record) bool) {
-	t.generation().Range(func(k, v any) bool {
+	t.m.Range(func(k, v any) bool {
 		r := v.(engine.Record)
 		if r.Expired(now) {
 			return true
@@ -417,7 +413,7 @@ func (t *Table) Clear() {
 	t.lockWrite()
 	defer t.w.mu.Unlock()
 
-	t.m.Store(new(sync.Map))
+	t.m.Clear()
 	t.w.entries.Store(0)
 	t.w.keyBytes.Store(0)
 	t.w.valBytes.Store(0)
@@ -476,7 +472,7 @@ func (t *Table) SweepShard(_ int, now int64, budget int, onExpire func(string, e
 		reclaimed int
 		earliest  int64
 	)
-	t.generation().Range(func(k, v any) bool {
+	t.m.Range(func(k, v any) bool {
 		r := v.(engine.Record)
 		if r.Exp == 0 {
 			return true
@@ -522,7 +518,7 @@ func (t *Table) ExpireKeys(_ int, now int64, keys []string, onExpire func(string
 
 	reclaimed := 0
 	for _, k := range keys {
-		v, ok := t.generation().Load(k)
+		v, ok := t.m.Load(k)
 		if !ok {
 			continue
 		}
@@ -592,16 +588,3 @@ func (t *Table) Stats(dst *iqkvs.Stats) {
 func (t *Table) Close() {}
 
 var _ engine.Engine = (*Table)(nil)
-
-// generation pins the map so Clear can replace it without mutating a view
-// that a concurrent reader is traversing.
-func (t *Table) generation() *sync.Map {
-	if current := t.m.Load(); current != nil {
-		return current
-	}
-	current := new(sync.Map)
-	if t.m.CompareAndSwap(nil, current) {
-		return current
-	}
-	return t.m.Load()
-}

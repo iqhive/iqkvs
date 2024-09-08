@@ -2,6 +2,7 @@ package kvtest
 
 import (
 	"context"
+	"iter"
 	"slices"
 
 	"github.com/iqhive/iqkvs"
@@ -98,7 +99,7 @@ func (m *Model) publish(e iqkvs.Event) {
 }
 
 // Watch yields events matching o until ctx is cancelled.
-func (m *Model) Watch(ctx context.Context, o iqkvs.WatchOptions) iqkvs.PairVisitor[iqkvs.Event, error] {
+func (m *Model) Watch(ctx context.Context, o iqkvs.WatchOptions) iter.Seq2[iqkvs.Event, error] {
 	if err := m.check(ctx, iqkvs.OpWatch); err != nil {
 		return func(yield func(iqkvs.Event, error) bool) { yield(iqkvs.Event{}, err) }
 	}

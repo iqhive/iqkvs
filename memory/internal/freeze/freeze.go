@@ -112,6 +112,7 @@ package freeze
 import (
 	"maps"
 	"math"
+	"slices"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -119,7 +120,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	ihash "github.com/iqhive/iqkvs/internal/hash"
-
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 )
 
@@ -572,26 +572,15 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn engine.Batc
 		t.shards[idx].mu.Lock()
 	}
 	defer func() {
-		items :=
-
-			// Released in reverse order, mirroring acquisition.
-
-			order
-
-		for position := len(items) - 1; position >= 0; position-- {
-
-			// Two passes: decide everything first, so that a rejected batch has changed
-			// nothing. Applying as we go and unwinding afterwards would be visible to
-			// readers in between, which is not atomicity.
-
-			idx := items[position]
-			{
-				t.shards[idx].mu.Unlock()
-			}
+		// Released in reverse order, mirroring acquisition.
+		for _, idx := range slices.Backward(order) {
+			t.shards[idx].mu.Unlock()
 		}
-
 	}()
 
+	// Two passes: decide everything first, so that a rejected batch has changed
+	// nothing. Applying as we go and unwinding afterwards would be visible to
+	// readers in between, which is not atomicity.
 	type planned struct {
 		key     string
 		s       *shard

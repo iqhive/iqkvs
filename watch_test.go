@@ -3,6 +3,7 @@ package iqkvs_test
 import (
 	"context"
 	"errors"
+	"iter"
 	"runtime"
 	"testing"
 	"time"
@@ -11,7 +12,7 @@ import (
 	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
-func eventSeq(events ...iqkvs.Event) iqkvs.PairVisitor[iqkvs.Event, error] {
+func eventSeq(events ...iqkvs.Event) iter.Seq2[iqkvs.Event, error] {
 	return func(yield func(iqkvs.Event, error) bool) {
 		for _, e := range events {
 			if !yield(e, nil) {

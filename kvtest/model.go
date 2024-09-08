@@ -6,6 +6,7 @@ import (
 	"encoding/gob"
 	"errors"
 	"io"
+	"iter"
 	"maps"
 	"math/rand/v2"
 	"slices"
@@ -14,8 +15,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/maputil"
-	"github.com/iqhive/iqkvs/internal/sliceutil"
 )
 
 // Model is a reference implementation of every operation in the portable
@@ -676,7 +675,7 @@ func (m *Model) AtomicDeleteMany(ctx context.Context, keys []string) error {
 // --- enumeration -----------------------------------------------------------
 
 // Scan yields entries matching o.
-func (m *Model) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[iqkvs.ScanEntry, error] {
+func (m *Model) Scan(ctx context.Context, o iqkvs.ScanOptions) iter.Seq2[iqkvs.ScanEntry, error] {
 	if err := m.check(ctx, iqkvs.OpScan); err != nil {
 		return iqkvs.ScanError(err)
 	}
@@ -697,7 +696,7 @@ func (m *Model) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor
 }
 
 // Keys yields the keys matching o.
-func (m *Model) Keys(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[string, error] {
+func (m *Model) Keys(ctx context.Context, o iqkvs.ScanOptions) iter.Seq2[string, error] {
 	if err := m.check(ctx, iqkvs.OpScan); err != nil {
 		return iqkvs.KeyScanError(err)
 	}
@@ -819,7 +818,7 @@ func (m *Model) DeletePrefix(ctx context.Context, prefix string) error {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for _, k := range sliceutil.Sorted(maputil.Keys(m.data)) {
+	for _, k := range slices.Sorted(maps.Keys(m.data)) {
 		if hasPrefix(k, prefix) {
 			m.remove(k)
 		}
@@ -1123,7 +1122,7 @@ func (m *Model) SaveImage(ctx context.Context, w io.Writer) error {
 	}
 	m.mu.Lock()
 	img := modelImage{Magic: modelImageMagic, Version: 1}
-	for _, k := range sliceutil.Sorted(maputil.Keys(m.data)) {
+	for _, k := range slices.Sorted(maps.Keys(m.data)) {
 		if e, ok := m.live(k); ok {
 			img.Entries = append(img.Entries, modelImageEntry{
 				Key: k, Value: e.value, Rev: e.rev, Expires: e.expires,

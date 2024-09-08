@@ -3,10 +3,10 @@ package observe
 import (
 	"context"
 	"io"
+	"iter"
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/sequtil"
 )
 
 // This file forwards every operation to the store underneath and reports what
@@ -559,7 +559,7 @@ func (s *Store) AtomicDeleteMany(ctx context.Context, keys []string) error {
 // which is what a caller means by how long a scan took. The entries are counted
 // as they pass, so a scan that yielded nothing and a scan that was abandoned
 // after one entry are different numbers rather than the same one.
-func (s *Store) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[iqkvs.ScanEntry, error] {
+func (s *Store) Scan(ctx context.Context, o iqkvs.ScanOptions) iter.Seq2[iqkvs.ScanEntry, error] {
 	sc, ok := iqkvs.ScannerOf(s.inf)
 	if !ok {
 		return iqkvs.ScanError(s.unsupported(iqkvs.OpScan))
@@ -576,15 +576,7 @@ func (s *Store) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor
 		start := s.now()
 		var failure error
 		entries, bytes := 0, 0
-
-		advance, finish := sequtil.Pull2(sc.Scan(spanCtx, o))
-		defer finish()
-		for {
-			entry, err, available := advance()
-			if !available {
-				break
-			}
-
+		for entry, err := range sc.Scan(spanCtx, o) {
 			switch {
 			case err != nil:
 				failure = err
@@ -595,10 +587,7 @@ func (s *Store) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor
 			if !yield(entry, err) {
 				break
 			}
-
 		}
-		finish()
-
 		if end != nil {
 			end(failure)
 		}
@@ -607,7 +596,7 @@ func (s *Store) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor
 }
 
 // Keys yields the keys matching o.
-func (s *Store) Keys(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[string, error] {
+func (s *Store) Keys(ctx context.Context, o iqkvs.ScanOptions) iter.Seq2[string, error] {
 	sc, ok := iqkvs.ScannerOf(s.inf)
 	if !ok {
 		return iqkvs.KeyScanError(s.unsupported(iqkvs.OpScan))
@@ -624,15 +613,7 @@ func (s *Store) Keys(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor
 		start := s.now()
 		var failure error
 		entries := 0
-
-		advance2, finish2 := sequtil.Pull2(sc.Keys(spanCtx, o))
-		defer finish2()
-		for {
-			key, err, available2 := advance2()
-			if !available2 {
-				break
-			}
-
+		for key, err := range sc.Keys(spanCtx, o) {
 			switch {
 			case err != nil:
 				failure = err
@@ -642,10 +623,7 @@ func (s *Store) Keys(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor
 			if !yield(key, err) {
 				break
 			}
-
 		}
-		finish2()
-
 		if end != nil {
 			end(failure)
 		}
@@ -682,7 +660,7 @@ func (s *Store) NewIterator(ctx context.Context, o iqkvs.ScanOptions) (iqkvs.Ite
 // The span covers the subscription and the event is reported when it ends,
 // because a watch is a call that lasts as long as the caller wants it to and a
 // duration measured at its start would be zero for all of them.
-func (s *Store) Watch(ctx context.Context, o iqkvs.WatchOptions) iqkvs.PairVisitor[iqkvs.Event, error] {
+func (s *Store) Watch(ctx context.Context, o iqkvs.WatchOptions) iter.Seq2[iqkvs.Event, error] {
 	w, ok := s.inf.Watcher()
 	if !ok {
 		err := s.unsupported(iqkvs.OpWatch)
@@ -700,15 +678,7 @@ func (s *Store) Watch(ctx context.Context, o iqkvs.WatchOptions) iqkvs.PairVisit
 		start := s.now()
 		var failure error
 		delivered := 0
-
-		advance3, finish3 := sequtil.Pull2(w.Watch(spanCtx, o))
-		defer finish3()
-		for {
-			event, err, available3 := advance3()
-			if !available3 {
-				break
-			}
-
+		for event, err := range w.Watch(spanCtx, o) {
 			switch {
 			case err != nil:
 				failure = err
@@ -718,10 +688,7 @@ func (s *Store) Watch(ctx context.Context, o iqkvs.WatchOptions) iqkvs.PairVisit
 			if !yield(event, err) {
 				break
 			}
-
 		}
-		finish3()
-
 		if end != nil {
 			end(failure)
 		}

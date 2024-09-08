@@ -81,22 +81,19 @@ func refuseUnread(driver string, v reflect.Value, prefix string, read []string) 
 // act on.
 func hasExportedField(t reflect.Type) bool {
 	fieldType := t
+	for fieldIndex, fieldCount := 0, fieldType.NumField(); fieldIndex < fieldCount;
 
-	for fieldIndex, fieldCount := 0, fieldType.NumField(); fieldIndex <
-
-		// fieldIsSet reports whether a caller put something in a field.
-		//
-		// Length rather than zeroness for the three kinds that have one, so that a
-		// caller who wrote an empty slice to say "nothing" is not told they configured
-		// a dial. An array is compared as a whole, because an array of zeroes has a
-		// length and is still nothing.
-		fieldCount; fieldIndex++ {
+	// fieldIsSet reports whether a caller put something in a field.
+	//
+	// Length rather than zeroness for the three kinds that have one, so that a
+	// caller who wrote an empty slice to say "nothing" is not told they configured
+	// a dial. An array is compared as a whole, because an array of zeroes has a
+	// length and is still nothing.
+	fieldIndex++ {
 		f := fieldType.Field(fieldIndex)
-
 		if f.PkgPath == "" {
 			return true
 		}
-
 	}
 
 	return false

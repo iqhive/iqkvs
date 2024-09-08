@@ -2,9 +2,9 @@ package file
 
 import (
 	"context"
+	"iter"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/sequtil"
 )
 
 // NewIterator returns a pull-style enumeration.
@@ -17,13 +17,13 @@ func (s *Store) NewIterator(ctx context.Context, o iqkvs.ScanOptions) (iqkvs.Ite
 		return nil, err
 	}
 
-	next, stop := sequtil.Pull2(s.Scan(ctx, o))
+	next, stop := iter.Pull2(s.Scan(ctx, o))
 	return &iterator{next: next, stop: stop}, nil
 }
 
 // iterator adapts the sequence to the pull interface.
 //
-// It holds the goroutine sequtil.Pull2 starts, which is why Close is not optional:
+// It holds the goroutine iter.Pull2 starts, which is why Close is not optional:
 // an iterator abandoned without closing leaks it until the sequence is
 // exhausted, and a bounded scan the caller stopped early never is.
 type iterator struct {

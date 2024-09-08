@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/sequtil"
 	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
@@ -22,15 +21,7 @@ func (s *suite) testWatch(t *testing.T) {
 		errs := make(chan error, 1)
 		go func() {
 			defer close(events)
-
-			advance, finish := sequtil.Pull2(w.Watch(ctx, iqkvs.WatchOptions{WithValues: true}))
-			defer finish()
-			for {
-				e, err, available := advance()
-				if !available {
-					break
-				}
-
+			for e, err := range w.Watch(ctx, iqkvs.WatchOptions{WithValues: true}) {
 				if err != nil {
 					errs <- err
 					return
@@ -40,17 +31,12 @@ func (s *suite) testWatch(t *testing.T) {
 				case <-ctx.Done():
 					return
 				}
-
 			}
-			finish(
-
-			// Give the subscription a moment to establish. A store whose watch is
-			// best-effort may legitimately miss a change made this quickly, which
-			// is why the assertions below are conditional on the declared tier.
-			)
-
 		}()
 
+		// Give the subscription a moment to establish. A store whose watch is
+		// best-effort may legitimately miss a change made this quickly, which
+		// is why the assertions below are conditional on the declared tier.
 		time.Sleep(20 * time.Millisecond)
 
 		if err := st.Set(ctx, "k", []byte("v")); err != nil {
@@ -96,15 +82,7 @@ func (s *suite) testWatch(t *testing.T) {
 		events := make(chan iqkvs.Event, 16)
 		go func() {
 			defer close(events)
-
-			advance2, finish2 := sequtil.Pull2(w.Watch(ctx, iqkvs.WatchOptions{}))
-			defer finish2()
-			for {
-				e, err, available2 := advance2()
-				if !available2 {
-					break
-				}
-
+			for e, err := range w.Watch(ctx, iqkvs.WatchOptions{}) {
 				if err != nil {
 					return
 				}
@@ -113,10 +91,7 @@ func (s *suite) testWatch(t *testing.T) {
 				case <-ctx.Done():
 					return
 				}
-
 			}
-			finish2()
-
 		}()
 		time.Sleep(20 * time.Millisecond)
 
@@ -153,15 +128,7 @@ func (s *suite) testWatch(t *testing.T) {
 		events := make(chan iqkvs.Event, 16)
 		go func() {
 			defer close(events)
-
-			advance3, finish3 := sequtil.Pull2(w.Watch(ctx, iqkvs.WatchOptions{Prefix: "wanted:"}))
-			defer finish3()
-			for {
-				e, err, available3 := advance3()
-				if !available3 {
-					break
-				}
-
+			for e, err := range w.Watch(ctx, iqkvs.WatchOptions{Prefix: "wanted:"}) {
 				if err != nil {
 					return
 				}
@@ -170,10 +137,7 @@ func (s *suite) testWatch(t *testing.T) {
 				case <-ctx.Done():
 					return
 				}
-
 			}
-			finish3()
-
 		}()
 		time.Sleep(20 * time.Millisecond)
 
@@ -207,28 +171,15 @@ func (s *suite) testWatch(t *testing.T) {
 		started := make(chan struct{})
 		go func() {
 			first := true
-
-			advance4, finish4 := sequtil.Pull2(w.Watch(ctx, iqkvs.WatchOptions{Buffer: 4}))
-			defer finish4()
-			for {
-				_, _, available4 := advance4()
-				if !available4 {
-					break
-
-					// Then stop consuming entirely.
+			for range w.Watch(ctx, iqkvs.WatchOptions{Buffer: 4}) {
+				if first {
+					close(started)
+					first = false
 				}
-				{
-					if first {
-						close(started)
-						first = false
-					}
-
-					<-ctx.Done()
-					return
-				}
+				// Then stop consuming entirely.
+				<-ctx.Done()
+				return
 			}
-			finish4()
-
 		}()
 
 		if err := st.Set(ctx, "warmup", []byte("v")); err != nil {

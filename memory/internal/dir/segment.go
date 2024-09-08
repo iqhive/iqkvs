@@ -68,6 +68,12 @@ type segment interface {
 // mapGroupSlots is how many entries the Go runtime fits in one group, which is
 // the size below which a map keeps its entries directly under its header and
 // above which it grows a table to hold them.
+//
+// It is named here because a map segment's collector cost turns on it, and it
+// is checked rather than trusted: TestBucketMapSegmentStructuralFloor
+// counts the objects a segment of each size allocates, so a release that moved
+// this boundary would fail that test rather than quietly change a column the
+// bake-off ranks on.
 const mapGroupSlots = 8
 
 // mapSeg is a segment backed by a plain Go map, which is RM-D.

@@ -10,7 +10,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/observe"
-	"github.com/iqhive/iqkvs/internal/sequtil"
 	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/memory"
 )
@@ -74,57 +73,21 @@ func TestEveryOptionalOperationIsRefusedOverAStoreThatLacksIt(t *testing.T) {
 	w := iqkvs.WriteOptions{}
 
 	first := func(seq func(func(iqkvs.ScanEntry, error) bool)) (err error) {
-
-		advance, finish := sequtil.Pull2(seq)
-		defer finish()
-		for {
-			_, nextValue, available := advance()
-			if !available {
-				break
-			}
-			e := nextValue
-			{
-				return e
-			}
+		for _, e := range seq {
+			return e
 		}
-		finish()
-
 		return nil
 	}
 	firstKey := func(seq func(func(string, error) bool)) (err error) {
-
-		advance2, finish2 := sequtil.Pull2(seq)
-		defer finish2()
-		for {
-			_, nextValue2, available2 := advance2()
-			if !available2 {
-				break
-			}
-			e := nextValue2
-			{
-				return e
-			}
+		for _, e := range seq {
+			return e
 		}
-		finish2()
-
 		return nil
 	}
 	firstEvent := func(seq func(func(iqkvs.Event, error) bool)) (err error) {
-
-		advance3, finish3 := sequtil.Pull2(seq)
-		defer finish3()
-		for {
-			_, nextValue3, available3 := advance3()
-			if !available3 {
-				break
-			}
-			e := nextValue3
-			{
-				return e
-			}
+		for _, e := range seq {
+			return e
 		}
-		finish3()
-
 		return nil
 	}
 

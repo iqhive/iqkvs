@@ -1,11 +1,11 @@
 package clht_test
 
 import (
+	"maps"
+	"slices"
 	"strconv"
 	"testing"
 
-	"github.com/iqhive/iqkvs/internal/maputil"
-	"github.com/iqhive/iqkvs/internal/sliceutil"
 	"github.com/iqhive/iqkvs/memory/internal/clht"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 )
@@ -183,7 +183,7 @@ func check(t *testing.T, step int, e engine.Engine, model map[string]engine.Reco
 	}
 	if len(seen) != len(live) {
 		t.Fatalf("step %d: Range yielded %d entries, want %d (%v vs %v)",
-			step, len(seen), len(live), sliceutil.Sorted(maputil.Keys(seen)), sliceutil.Sorted(maputil.Keys(live)))
+			step, len(seen), len(live), slices.Sorted(maps.Keys(seen)), slices.Sorted(maps.Keys(live)))
 	}
 	for k, r := range live {
 		if got, ok := seen[k]; !ok || got.Val != r.Val {

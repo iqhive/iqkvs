@@ -6,7 +6,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/emulate"
-	"github.com/iqhive/iqkvs/internal/sequtil"
 	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
@@ -106,23 +105,12 @@ func TestAdjacentNamespacesDoNotOverlap(t *testing.T) {
 	}
 
 	var seen []string
-
-	advance, finish := sequtil.Pull2(user.Keys(ctx, iqkvs.ScanOptions{Unbounded: true}))
-	defer finish()
-	for {
-		key, err, available := advance()
-		if !available {
-			break
-		}
-
+	for key, err := range user.Keys(ctx, iqkvs.ScanOptions{Unbounded: true}) {
 		if err != nil {
 			t.Fatal(err)
 		}
 		seen = append(seen, key)
-
 	}
-	finish()
-
 	if len(seen) != 0 {
 		t.Errorf("scanning namespace \"user\" returned %v", seen)
 	}
@@ -151,31 +139,19 @@ func TestNamespaceStripsItsPrefixFromResults(t *testing.T) {
 		}
 	}
 
-	advance2, finish2 := sequtil.Pull2(ns.Keys(ctx, iqkvs.ScanOptions{Unbounded: true}))
-	defer finish2()
-	for {
-		key, err, available2 := advance2()
-		if !available2 {
-			break
-		}
-
+	for key, err := range ns.Keys(ctx, iqkvs.ScanOptions{Unbounded: true}) {
 		if err != nil {
 			t.Fatal(err)
 		}
 		if key != "one" && key != "two" {
 			t.Errorf("a scan returned %q, which is the backend's key rather than the caller's", key)
 		}
-
 	}
-	finish2(
-
-	// Counting the whole backend is not counting a namespace. Where the backend
-	// cannot count a prefix, the capability goes rather than reporting somebody
-	// else's number.
-	)
-
 }
 
+// Counting the whole backend is not counting a namespace. Where the backend
+// cannot count a prefix, the capability goes rather than reporting somebody
+// else's number.
 func TestNamespaceCountsItselfOrNotAtAll(t *testing.T) {
 	inner := memory.NewBalanced(memory.Config{})
 	t.Cleanup(func() { _ = inner.Close() })

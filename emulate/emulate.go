@@ -25,11 +25,11 @@ package emulate
 import (
 	"context"
 	"io"
+	"iter"
 	"sync"
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/sequtil"
 )
 
 // Options configure an emulating wrapper.
@@ -320,7 +320,7 @@ func batchError(errs []error) error {
 // A prefix is applied here when the inner store's scan cannot do it, so that
 // callers get the filtering they asked for. The store still reads everything;
 // the filtering is just done in the wrong place, which is what makes it weak.
-func (s *Store) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[iqkvs.ScanEntry, error] {
+func (s *Store) Scan(ctx context.Context, o iqkvs.ScanOptions) iter.Seq2[iqkvs.ScanEntry, error] {
 	sc, ok := iqkvs.ScannerOf(iqkvs.FeaturesOf(s.inner))
 	if !ok {
 		return iqkvs.ScanError(s.unsupported(iqkvs.OpScan))
@@ -329,7 +329,7 @@ func (s *Store) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor
 }
 
 // Keys yields the keys matching o.
-func (s *Store) Keys(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[string, error] {
+func (s *Store) Keys(ctx context.Context, o iqkvs.ScanOptions) iter.Seq2[string, error] {
 	sc, ok := iqkvs.ScannerOf(iqkvs.FeaturesOf(s.inner))
 	if !ok {
 		return iqkvs.KeyScanError(s.unsupported(iqkvs.OpScan))
@@ -499,7 +499,7 @@ func (s *Store) View(ctx context.Context, key string, fn func([]byte) error) (bo
 }
 
 // Watch yields events matching o.
-func (s *Store) Watch(ctx context.Context, o iqkvs.WatchOptions) iqkvs.PairVisitor[iqkvs.Event, error] {
+func (s *Store) Watch(ctx context.Context, o iqkvs.WatchOptions) iter.Seq2[iqkvs.Event, error] {
 	w, ok := iqkvs.FeaturesOf(s.inner).Watcher()
 	if !ok {
 		err := s.unsupported(iqkvs.OpWatch)
@@ -598,7 +598,7 @@ func (s *Store) NewIterator(ctx context.Context, o iqkvs.ScanOptions) (iqkvs.Ite
 	// An iterator reports an invalid option when it is created, which is the
 	// difference a caller chose it for. A sequence cannot, so the check is
 	// made here by taking the first element and keeping it.
-	next, stop := sequtil.Pull2(sc.Scan(ctx, o))
+	next, stop := iter.Pull2(sc.Scan(ctx, o))
 	entry, err, ok := next()
 	if err != nil {
 		stop()
@@ -609,7 +609,7 @@ func (s *Store) NewIterator(ctx context.Context, o iqkvs.ScanOptions) (iqkvs.Ite
 
 // pulledIterator drives a sequence from the caller's side.
 //
-// It holds the goroutine sequtil.Pull2 starts, so Close is not optional: an
+// It holds the goroutine iter.Pull2 starts, so Close is not optional: an
 // iterator abandoned without closing leaks it until the sequence is exhausted,
 // and a bounded scan stopped early never is.
 type pulledIterator struct {

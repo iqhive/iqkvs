@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"iter"
 	"slices"
 	"time"
 
@@ -395,7 +396,7 @@ func (s *store) deleteMany(ctx context.Context, keys []string, atomic bool) erro
 }
 
 // Scan yields entries matching o.
-func (s *store) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[iqkvs.ScanEntry, error] {
+func (s *store) Scan(ctx context.Context, o iqkvs.ScanOptions) iter.Seq2[iqkvs.ScanEntry, error] {
 	if err := s.check(ctx, iqkvs.OpScan); err != nil {
 		return iqkvs.ScanError(err)
 	}
@@ -417,7 +418,7 @@ func (s *store) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor
 }
 
 // Keys yields the keys matching o.
-func (s *store) Keys(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[string, error] {
+func (s *store) Keys(ctx context.Context, o iqkvs.ScanOptions) iter.Seq2[string, error] {
 	if err := s.check(ctx, iqkvs.OpScan); err != nil {
 		return iqkvs.KeyScanError(err)
 	}
@@ -692,7 +693,7 @@ func (s *store) LenPrefix(ctx context.Context, prefix string) (int64, error) {
 // one so that whatever else the machine is doing falls on both, and writes down
 // the throughput of each arm rather than the ratio between them. Iteration and overflow
 // benchmarks answer different questions.
-func (s *store) Watch(ctx context.Context, o iqkvs.WatchOptions) iqkvs.PairVisitor[iqkvs.Event, error] {
+func (s *store) Watch(ctx context.Context, o iqkvs.WatchOptions) iter.Seq2[iqkvs.Event, error] {
 	if err := s.check(ctx, iqkvs.OpWatch); err != nil {
 		return func(yield func(iqkvs.Event, error) bool) { yield(iqkvs.Event{}, err) }
 	}

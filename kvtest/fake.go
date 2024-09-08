@@ -3,6 +3,7 @@ package kvtest
 import (
 	"context"
 	"io"
+	"iter"
 	"time"
 
 	"github.com/iqhive/iqkvs"
@@ -380,7 +381,7 @@ func (f *Fake) refuseScan(ctx context.Context, o iqkvs.ScanOptions) error {
 }
 
 // Scan yields entries matching o.
-func (f *Fake) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[iqkvs.ScanEntry, error] {
+func (f *Fake) Scan(ctx context.Context, o iqkvs.ScanOptions) iter.Seq2[iqkvs.ScanEntry, error] {
 	if err := f.refuseScan(ctx, o); err != nil {
 		return iqkvs.ScanError(err)
 	}
@@ -388,7 +389,7 @@ func (f *Fake) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[
 }
 
 // Keys yields the keys matching o.
-func (f *Fake) Keys(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[string, error] {
+func (f *Fake) Keys(ctx context.Context, o iqkvs.ScanOptions) iter.Seq2[string, error] {
 	if err := f.refuseScan(ctx, o); err != nil {
 		return iqkvs.KeyScanError(err)
 	}
@@ -404,7 +405,7 @@ func (f *Fake) NewIterator(ctx context.Context, o iqkvs.ScanOptions) (iqkvs.Iter
 }
 
 // Watch yields events matching o.
-func (f *Fake) Watch(ctx context.Context, o iqkvs.WatchOptions) iqkvs.PairVisitor[iqkvs.Event, error] {
+func (f *Fake) Watch(ctx context.Context, o iqkvs.WatchOptions) iter.Seq2[iqkvs.Event, error] {
 	if err := f.refuse(iqkvs.OpWatch, iqkvs.CapWatch); err != nil {
 		return func(yield func(iqkvs.Event, error) bool) { yield(iqkvs.Event{}, err) }
 	}

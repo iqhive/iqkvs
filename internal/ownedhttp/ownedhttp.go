@@ -6,12 +6,11 @@ package ownedhttp
 import (
 	"context"
 	"io"
+	"maps"
 	"net"
 	"net/http"
+	"slices"
 	"sync"
-
-	"github.com/iqhive/iqkvs/internal/maputil"
-	"github.com/iqhive/iqkvs/internal/sliceutil"
 )
 
 // Transport is the HTTP transport of a client a store built for itself,
@@ -126,7 +125,7 @@ func (t *Transport) finished() {
 func (t *Transport) releaseLocked() {
 	t.base.CloseIdleConnections()
 	t.connMu.Lock()
-	open := sliceutil.Collect(maputil.Keys(t.conns))
+	open := slices.Collect(maps.Keys(t.conns))
 	t.connMu.Unlock()
 	for _, c := range open {
 		_ = c.Close()

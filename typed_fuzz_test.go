@@ -7,7 +7,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/codec"
-	"github.com/iqhive/iqkvs/internal/sequtil"
 	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 )
@@ -104,24 +103,12 @@ func FuzzTyped(f *testing.F) {
 		}
 
 		seen := 0
-
-		advance, finish := sequtil.Pull2(typed.Scan(ctx, iqkvs.ScanOptions{Values: true, Limit: 10}))
-		defer finish()
-		for {
-			_, nextValue, available := advance()
-			if !available {
-				break
+		for _, err := range typed.Scan(ctx, iqkvs.ScanOptions{Values: true, Limit: 10}) {
+			if err != nil && !errors.Is(err, iqkvs.ErrCorrupt) {
+				t.Fatalf("an enumeration failed with %v, which is not corrupt data", err)
 			}
-			err := nextValue
-			{
-				if err != nil && !errors.Is(err, iqkvs.ErrCorrupt) {
-					t.Fatalf("an enumeration failed with %v, which is not corrupt data", err)
-				}
-				seen++
-			}
+			seen++
 		}
-		finish()
-
 		if seen == 0 {
 			t.Fatal("an enumeration over a store with entries yielded nothing")
 		}

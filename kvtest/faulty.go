@@ -3,6 +3,7 @@ package kvtest
 import (
 	"context"
 	"io"
+	"iter"
 	"maps"
 	"math/rand/v2"
 	"sync"
@@ -504,7 +505,7 @@ func (f *Faulty) DeleteMany(ctx context.Context, keys []string) error {
 }
 
 // Scan yields entries matching o.
-func (f *Faulty) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[iqkvs.ScanEntry, error] {
+func (f *Faulty) Scan(ctx context.Context, o iqkvs.ScanOptions) iter.Seq2[iqkvs.ScanEntry, error] {
 	sc, ok := iqkvs.ScannerOf(iqkvs.FeaturesOf(f.inner))
 	if !ok {
 		return iqkvs.ScanError(unsupportedBy(iqkvs.OpScan))
@@ -516,7 +517,7 @@ func (f *Faulty) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisito
 }
 
 // Keys yields the keys matching o.
-func (f *Faulty) Keys(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[string, error] {
+func (f *Faulty) Keys(ctx context.Context, o iqkvs.ScanOptions) iter.Seq2[string, error] {
 	sc, ok := iqkvs.ScannerOf(iqkvs.FeaturesOf(f.inner))
 	if !ok {
 		return iqkvs.KeyScanError(unsupportedBy(iqkvs.OpScan))
@@ -528,7 +529,7 @@ func (f *Faulty) Keys(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisito
 }
 
 // Watch yields events matching o.
-func (f *Faulty) Watch(ctx context.Context, o iqkvs.WatchOptions) iqkvs.PairVisitor[iqkvs.Event, error] {
+func (f *Faulty) Watch(ctx context.Context, o iqkvs.WatchOptions) iter.Seq2[iqkvs.Event, error] {
 	w, ok := iqkvs.FeaturesOf(f.inner).Watcher()
 	if !ok {
 		err := unsupportedBy(iqkvs.OpWatch)

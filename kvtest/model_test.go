@@ -8,8 +8,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/sequtil"
-	"github.com/iqhive/iqkvs/internal/sliceutil"
 	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 )
@@ -46,49 +44,25 @@ func TestTheModelRefusesACursor(t *testing.T) {
 
 	n := 0
 	var err error
-
-	advance, finish := sequtil.Pull2(m.Keys(ctx, o))
-	defer finish()
-	for {
-		_, nextValue, available := advance()
-		if !available {
+	for _, e := range m.Keys(ctx, o) {
+		if e != nil {
+			err = e
 			break
 		}
-		e := nextValue
-		{
-			if e != nil {
-				err = e
-				break
-			}
-			n++
-		}
+		n++
 	}
-	finish()
-
 	if !errors.Is(err, iqkvs.ErrUnsupported) {
 		t.Errorf("a cursor through Keys yielded %d keys and %v, want it refused as unsupported", n, err)
 	}
 
 	n, err = 0, nil
-
-	advance2, finish2 := sequtil.Pull2(m.Scan(ctx, o))
-	defer finish2()
-	for {
-		_, nextValue2, available2 := advance2()
-		if !available2 {
+	for _, ierr := range m.Scan(ctx, o) {
+		if ierr != nil {
+			err = ierr
 			break
 		}
-		ierr := nextValue2
-		{
-			if ierr != nil {
-				err = ierr
-				break
-			}
-			n++
-		}
+		n++
 	}
-	finish2()
-
 	if !errors.Is(err, iqkvs.ErrUnsupported) {
 		t.Errorf("a cursor through Scan yielded %d entries and %v, want it refused as unsupported", n, err)
 	}
@@ -259,7 +233,7 @@ func TestModelDumpReportsLiveEntriesOnly(t *testing.T) {
 	}
 	clock.Advance(120_000_000_000)
 
-	got := sliceutil.Sorted(func(yield func(string) bool) {
+	got := slices.Sorted(func(yield func(string) bool) {
 		for k := range m.Dump() {
 			if !yield(k) {
 				return

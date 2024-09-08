@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"iter"
 	"runtime"
 	"strconv"
 	"strings"
@@ -14,7 +15,7 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/sequtil"
+
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
 	"github.com/iqhive/iqkvs/memory/internal/bounded"
@@ -36,7 +37,7 @@ type cacheStore interface {
 	Increment(ctx context.Context, key string, delta int64, ttl time.Duration) (int64, error)
 	SetMany(ctx context.Context, items []iqkvs.SetItem) error
 	AtomicSetMany(ctx context.Context, items []iqkvs.SetItem) error
-	Watch(ctx context.Context, o iqkvs.WatchOptions) iqkvs.PairVisitor[iqkvs.Event, error]
+	Watch(ctx context.Context, o iqkvs.WatchOptions) iter.Seq2[iqkvs.Event, error]
 	LoadImage(ctx context.Context, r io.Reader) error
 	Len(ctx context.Context) (int64, error)
 	Descriptor() iqkvs.Descriptor
@@ -450,25 +451,11 @@ func TestACacheKeepsItsBoundUnderConcurrentWriters(t *testing.T) {
 			watching := make(chan struct{})
 			go func() {
 				defer close(watching)
-
-				advance2, finish := sequtil.
-
+				for range seq {
 					// Draining is the point: a subscriber that never reads
 					// would only exercise the ring overflowing.
-					Pull2(seq)
-				defer finish()
-				for {
-					_, _, available := advance2()
-					if !available {
-						break
-					}
-					{
-
-						_ = 0
-					}
+					_ = 0
 				}
-				finish()
-
 			}()
 
 			var wg sync.WaitGroup
@@ -507,19 +494,11 @@ func TestACacheKeepsItsBoundUnderConcurrentWriters(t *testing.T) {
 // It stops at want rather than reading to the end because a live subscription
 // has no end: the alternative is waiting for a timeout on every call, which
 // would put seconds into a test that has nothing to wait for.
-func drain(ctx context.Context, t *testing.T, seq iqkvs.PairVisitor[iqkvs.Event, error], want int) []iqkvs.Event {
+func drain(ctx context.Context, t *testing.T, seq iter.Seq2[iqkvs.Event, error], want int) []iqkvs.Event {
 	t.Helper()
 
 	events := make([]iqkvs.Event, 0, want)
-
-	advance3, finish2 := sequtil.Pull2(seq)
-	defer finish2()
-	for {
-		e, err, available2 := advance3()
-		if !available2 {
-			break
-		}
-
+	for e, err := range seq {
 		if err != nil {
 			t.Fatalf("the subscription failed after %d of %d events: %v", len(events), want, err)
 		}
@@ -530,10 +509,7 @@ func drain(ctx context.Context, t *testing.T, seq iqkvs.PairVisitor[iqkvs.Event,
 		if len(events) == want {
 			return events
 		}
-
 	}
-	finish2()
-
 	if err := ctx.Err(); err != nil {
 		t.Fatalf("only %d of %d events arrived before the subscription ended: %v", len(events), want, err)
 	}
@@ -1129,23 +1105,11 @@ func TestAJoiningSubscriberIsNeverHandedARemovalWithNoPreviousValue(t *testing.T
 			quiet := make(chan struct{})
 			go func() {
 				defer close(quiet)
-
-				advance4, finish3 := sequtil.Pull2(quietSeq)
-				defer finish3()
-				for {
-					_, nextValue, available3 := advance4()
-					if !available3 {
-						break
-					}
-					err := nextValue
-					{
-						if err != nil {
-							return
-						}
+				for _, err := range quietSeq {
+					if err != nil {
+						return
 					}
 				}
-				finish3()
-
 			}()
 
 			stop := make(chan struct{})
@@ -1187,15 +1151,7 @@ func TestAJoiningSubscriberIsNeverHandedARemovalWithNoPreviousValue(t *testing.T
 				go func() {
 					defer counted.Done()
 					seen := 0
-
-					advance5, finish4 := sequtil.Pull2(seq)
-					defer finish4()
-					for {
-						e, err, available4 := advance5()
-						if !available4 {
-							break
-						}
-
+					for e, err := range seq {
 						if err != nil {
 							return
 						}
@@ -1211,10 +1167,7 @@ func TestAJoiningSubscriberIsNeverHandedARemovalWithNoPreviousValue(t *testing.T
 						if seen++; seen == perJoin {
 							return
 						}
-
 					}
-					finish4()
-
 				}()
 				counted.Wait()
 				joinCancel()
@@ -1285,23 +1238,11 @@ func TestASubscriberJoiningWhileAnEvictionIsPublishedIsNeverHandedItEmpty(t *tes
 			quiet := make(chan struct{})
 			go func() {
 				defer close(quiet)
-
-				advance6, finish5 := sequtil.Pull2(quietSeq)
-				defer finish5()
-				for {
-					_, nextValue2, available5 := advance6()
-					if !available5 {
-						break
-					}
-					err := nextValue2
-					{
-						if err != nil {
-							return
-						}
+				for _, err := range quietSeq {
+					if err != nil {
+						return
 					}
 				}
-				finish5()
-
 			}()
 
 			built := testhook.NewBarrier("watch.removalBuilt")
@@ -1329,15 +1270,7 @@ func TestASubscriberJoiningWhileAnEvictionIsPublishedIsNeverHandedItEmpty(t *tes
 			joinCancel()
 
 			var removals, empty int
-
-			advance7, finish6 := sequtil.Pull2(seq)
-			defer finish6()
-			for {
-				e, err, available6 := advance7()
-				if !available6 {
-					break
-				}
-
+			for e, err := range seq {
 				if err != nil {
 					break
 				}
@@ -1350,9 +1283,7 @@ func TestASubscriberJoiningWhileAnEvictionIsPublishedIsNeverHandedItEmpty(t *tes
 				case iqkvs.EventPut, iqkvs.EventDelete, iqkvs.EventLagged,
 					iqkvs.EventReset, iqkvs.EventResyncRequired:
 				}
-
 			}
-			finish6()
 
 			cancel()
 			<-quiet
@@ -1384,57 +1315,17 @@ func setInBackground(t *testing.T, s cacheStore, key, value string) <-chan struc
 	return done
 }
 
-// The property: a removal is suspended while the store is being replaced
-// wholesale, exactly as every other per key event is.
-//
-// A load replaces the contents and announces that with one [iqkvs.EventReset],
-// and the per key events of the replacement itself are silenced while it
-// happens, because a subscriber following them would rebuild a state the store
-// never had. [cache.publishRemoval] was not silenced: it asked only whether
-// anybody was listening, so the evictions a concurrent writer caused during a
-// load were announced from inside the silence that exists to stop exactly that,
-// and they describe a store the reset immediately following them tells the
-// subscriber to forget. Moving the site onto the same snapshot the rest of the
-// publication path reads is what closes it, and this is the half of that change
-// which is a change in behaviour rather than a repair.
-//
-// The accounting is what makes this observable without a schedule. Every write
-// here evicts or does not, and both facts are counted by the store, so the
-// writer reads the eviction count and the delivered-event count either side of
-// each of its own writes and classifies what it did: an evicting write that
-// delivered nothing was silenced in both halves, one that delivered two events
-// published both halves, and one that delivered exactly one published half of
-// itself, which is the defect. A load publishes exactly one reset, and a reset
-// is one delivery that can land inside one measured write, so a run of n loads
-// can show at most n writes whose count is neither zero nor two for that reason
-// alone. That is the bound asserted below, and it is why the number of loads is
-// small while the number of writes is not.
-//
-// Reverted, with the removal published on a bare question about whether anybody
-// is listening again, this fails on both front ends in every run, under the race
-// detector as well as without it: removals are announced from inside every
-// load's silence, far past the bound of one per load that the counting allows,
-// and not one evicting write is silenced in either half, where the fixed tree
-// silences evicting writes in both halves and stays inside the bound.
-//
-// The bound of 1024 entries is what keeps the store at its bound between loads:
-// a load leaves it holding the image's sixty-four entries, and the writer
-// refills it during the gap so that the next load's silence has evicting writes
-// running in it.
+// A removal must be suspended while an image replaces the store.
+// The configured hasher pauses the load on a removed key, after admission and
+// enumeration but inside publication silence. A single shard makes each full
+// write evict exactly one entry. The test asks for zero delivered events there,
+// one reset after the load, and both removal/write events outside the silence.
+// It forces the interleaving through the existing public configuration seam.
 func TestARemovalIsSilencedWhileTheStoreIsBeingReplaced(t *testing.T) {
-	const (
-		bound = 1024
-		loads = 20
-		// Long enough for the writer to refill the store past its bound after
-		// the load before it, so that the writes inside the next silence are
-		// evicting writes.
-		gap = 20 * time.Millisecond
-	)
-
+	const bound = 8
 	ctx := context.Background()
-
 	source := memory.NewReadMostly(memory.Config{})
-	for i := range 64 {
+	for i := 0; i < 2; i++ {
 		if err := source.SetString(ctx, "img"+strconv.Itoa(i), "v"); err != nil {
 			t.Fatal(err)
 		}
@@ -1446,117 +1337,112 @@ func TestARemovalIsSilencedWhileTheStoreIsBeingReplaced(t *testing.T) {
 	if err := source.Close(); err != nil {
 		t.Fatal(err)
 	}
-
-	for _, c := range caches(memory.Config{MaxEntries: bound}) {
-		t.Run(c.name, func(t *testing.T) {
-			for i := range bound {
-				if err := c.store.SetString(ctx, "fill"+strconv.Itoa(i), "value"); err != nil {
+	for _, name := range []string{"read-mostly", "balanced"} {
+		t.Run(name, func(t *testing.T) {
+			h := newImageLoadGateHasher()
+			defer h.release()
+			cfg := oneShard(bound)
+			cfg.Hasher = h
+			var store cacheStore
+			if name == "read-mostly" {
+				store = memory.NewReadMostlyCache(cfg)
+			} else {
+				store = memory.NewBalancedCache(cfg)
+			}
+			defer func() { _ = iqkvs.Close(store) }()
+			for i := 0; i < bound; i++ {
+				if err := store.SetString(ctx, "fill"+strconv.Itoa(i), "v"); err != nil {
 					t.Fatal(err)
 				}
 			}
-
 			watchCtx, cancel := context.WithCancel(ctx)
 			defer cancel()
-			// A ring nothing can overflow, because the accounting below reads
-			// the delivered count and an event dropped from a full ring is one
-			// this test would read as half a write published. The run checks
-			// afterwards that nothing was dropped rather than assuming it.
-			seq := c.store.Watch(watchCtx, iqkvs.WatchOptions{PrevValue: true, Buffer: 1 << 20})
+			seq := store.Watch(watchCtx, iqkvs.WatchOptions{PrevValue: true, Buffer: 256})
 			var resets atomic.Int64
+			reset := make(chan struct{}, 1)
 			drained := make(chan struct{})
 			go func() {
 				defer close(drained)
-
-				advance8, finish7 := sequtil.Pull2(seq)
-				defer finish7()
-				for {
-					e, err, available7 := advance8()
-					if !available7 {
-						break
-					}
-
+				for e, err := range seq {
 					if err != nil {
+						if watchCtx.Err() == nil {
+							t.Error(err)
+						}
 						return
 					}
 					if e.Type == iqkvs.EventReset {
 						resets.Add(1)
-					}
-
-				}
-				finish7()
-
-			}()
-
-			var silenced, published, split, noEviction int
-			stop := make(chan struct{})
-			var writing sync.WaitGroup
-			writing.Add(1)
-			go func() {
-				defer writing.
-					// One writer, because the counters it reads are the store's
-					// and a second writer would be putting its own events between
-					// this one's two readings.
-					Done()
-
-				for i := 0; ; i++ {
-					select {
-					case <-stop:
-						return
-					default:
-					}
-					before := c.store.Stats()
-					if err := c.store.SetString(ctx, "hot"+strconv.Itoa(i), "value"); err != nil {
-						t.Error(err)
-						return
-					}
-					after := c.store.Stats()
-					switch events := after.EventsDelivered - before.EventsDelivered; {
-					case after.Evicted == before.Evicted:
-						noEviction++
-					case events == 0:
-						silenced++
-					case events == 2:
-						published++
-					default:
-						split++
+						select {
+						case reset <- struct{}{}:
+						default:
+						}
 					}
 				}
 			}()
-
-			for range loads {
-				time.Sleep(gap)
-				if err := c.store.LoadImage(ctx, bytes.NewReader(image.Bytes())); err != nil {
-					t.Fatalf("load: %v", err)
+			h.armed.Store(true)
+			loaded := make(chan error, 1)
+			go func() { loaded <- store.LoadImage(ctx, bytes.NewReader(image.Bytes())) }()
+			select {
+			case <-h.reached:
+			case <-time.After(5 * time.Second):
+				t.Fatal("load did not reach the silenced removal-hash barrier")
+			}
+			before := store.Stats()
+			if err := store.SetString(ctx, "inside", "v"); err != nil {
+				t.Fatal(err)
+			}
+			after := store.Stats()
+			if got := after.Evicted - before.Evicted; got != 1 {
+				t.Errorf("inside write evicted %d entries, want one", got)
+			}
+			if got := after.EventsDelivered - before.EventsDelivered; got != 0 {
+				t.Errorf("inside evicting write delivered %d events, want both halves silenced", got)
+			}
+			h.release()
+			select {
+			case err := <-loaded:
+				if err != nil {
+					t.Fatal(err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("load did not finish after barrier release")
+			}
+			select {
+			case <-reset:
+			case <-time.After(5 * time.Second):
+				t.Fatal("completed load did not publish its reset")
+			}
+			n, err := store.Len(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i := n; i < bound; i++ {
+				if err := store.SetString(ctx, "refill"+strconv.FormatInt(i, 10), "v"); err != nil {
+					t.Fatal(err)
 				}
 			}
-
-			close(stop)
-			writing.Wait()
+			before = store.Stats()
+			if err := store.SetString(ctx, "outside", "v"); err != nil {
+				t.Fatal(err)
+			}
+			after = store.Stats()
+			if got := after.Evicted - before.Evicted; got != 1 {
+				t.Errorf("outside write evicted %d entries, want one", got)
+			}
+			if got := after.EventsDelivered - before.EventsDelivered; got != 2 {
+				t.Errorf("outside evicting write delivered %d events, want removal and write", got)
+			}
 			cancel()
-			<-drained
-
-			if split > loads {
-				t.Errorf("%d evicting writes published one half of themselves and silenced the other, which "+
-					"%d loads can account for at most %d of: a removal has to be suspended by the "+
-					"replacement like every other per key event (%d silenced, %d published, %d evicted "+
-					"nothing)", split, loads, loads, silenced, published, noEviction)
+			select {
+			case <-drained:
+			case <-time.After(5 * time.Second):
+				t.Fatal("watch did not stop after cancellation")
 			}
-			if silenced == 0 {
-				t.Errorf("no evicting write landed inside a load's silence in %d loads, so this run tested "+
-					"nothing (%d published, %d evicted nothing)", loads, published, noEviction)
+			if got := resets.Load(); got != 1 {
+				t.Errorf("got %d resets, want one", got)
 			}
-			if published == 0 {
-				t.Errorf("no evicting write outside a load was announced at all, so the counting this test "+
-					"rests on is not measuring what it thinks (%d silenced, %d evicted nothing)",
-					silenced, noEviction)
-			}
-			if got := resets.Load(); got == 0 {
-				t.Errorf("the subscriber was given no reset for %d loads, so the loads it is counting "+
-					"around did not reach it", loads)
-			}
-			if dropped := c.store.Stats().EventsDropped; dropped > 0 {
-				t.Errorf("%d events were dropped from a ring of a million, so a write counted here as half "+
-					"published may only have been half delivered and the accounting is not sound", dropped)
+			if got := store.Stats().EventsDropped; got != 0 {
+				t.Errorf("dropped %d events", got)
 			}
 		})
 	}

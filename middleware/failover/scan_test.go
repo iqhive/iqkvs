@@ -3,12 +3,12 @@ package failover_test
 import (
 	"context"
 	"errors"
+	"iter"
 	"maps"
 	"testing"
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/sequtil"
 	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
@@ -131,11 +131,11 @@ func resume(o iqkvs.ScanOptions) iqkvs.ScanOptions {
 	return o
 }
 
-func (r resumable) Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[iqkvs.ScanEntry, error] {
+func (r resumable) Scan(ctx context.Context, o iqkvs.ScanOptions) iter.Seq2[iqkvs.ScanEntry, error] {
 	return r.Fake.Scan(ctx, resume(o))
 }
 
-func (r resumable) Keys(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[string, error] {
+func (r resumable) Keys(ctx context.Context, o iqkvs.ScanOptions) iter.Seq2[string, error] {
 	return r.Fake.Keys(ctx, resume(o))
 }
 
@@ -244,45 +244,21 @@ func enumerations(t *testing.T, store *failover.Store, o iqkvs.ScanOptions) map[
 	out := map[string]error{}
 
 	var err error
-
-	advance, finish := sequtil.Pull2(store.Scan(ctx, o))
-	defer finish()
-	for {
-		_, nextValue, available := advance()
-		if !available {
+	for _, e := range store.Scan(ctx, o) {
+		if e != nil {
+			err = e
 			break
 		}
-		e := nextValue
-		{
-			if e != nil {
-				err = e
-				break
-			}
-		}
 	}
-	finish()
-
 	out["Scan"] = err
 
 	err = nil
-
-	advance2, finish2 := sequtil.Pull2(store.Keys(ctx, o))
-	defer finish2()
-	for {
-		_, nextValue2, available2 := advance2()
-		if !available2 {
+	for _, e := range store.Keys(ctx, o) {
+		if e != nil {
+			err = e
 			break
 		}
-		e := nextValue2
-		{
-			if e != nil {
-				err = e
-				break
-			}
-		}
 	}
-	finish2()
-
 	out["Keys"] = err
 
 	it, err := store.NewIterator(ctx, o)
@@ -411,41 +387,18 @@ func wantEach(t *testing.T, where, name string, got map[string]error, want error
 // created an iterator, which is closed unread.
 func refusalOf(ctx context.Context, store *failover.Store, o iqkvs.ScanOptions) map[string]error {
 	out := map[string]error{"Scan": nil, "Keys": nil, "NewIterator": nil}
-
-	advance3, finish3 := sequtil.Pull2(store.Scan(ctx, o))
-	defer finish3()
-	for {
-		_, nextValue3, available3 := advance3()
-		if !available3 {
+	for _, err := range store.Scan(ctx, o) {
+		if err != nil {
+			out["Scan"] = err
 			break
 		}
-		err := nextValue3
-		{
-			if err != nil {
-				out["Scan"] = err
-				break
-			}
-		}
 	}
-	finish3()
-
-	advance4, finish4 := sequtil.Pull2(store.Keys(ctx, o))
-	defer finish4()
-	for {
-		_, nextValue4, available4 := advance4()
-		if !available4 {
+	for _, err := range store.Keys(ctx, o) {
+		if err != nil {
+			out["Keys"] = err
 			break
 		}
-		err := nextValue4
-		{
-			if err != nil {
-				out["Keys"] = err
-				break
-			}
-		}
 	}
-	finish4()
-
 	it, err := store.NewIterator(ctx, o)
 	if err == nil {
 		_ = it.Close()

@@ -116,7 +116,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	ihash "github.com/iqhive/iqkvs/internal/hash"
-
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 )
 
@@ -698,22 +697,14 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn engine.Batc
 		t.shards[idx].mu.Lock()
 	}
 	defer func() {
-		items := order
-
-		for position := len(items) - 1; position >= 0; position-- {
-
-			// Two passes: decide everything before applying anything, so that a rejected
-			// batch has changed nothing. Applying and unwinding would be visible to a
-			// reader in between, which is not atomicity.
-
-			idx := items[position]
-			{
-				t.shards[idx].mu.Unlock()
-			}
+		for _, idx := range slices.Backward(order) {
+			t.shards[idx].mu.Unlock()
 		}
-
 	}()
 
+	// Two passes: decide everything before applying anything, so that a rejected
+	// batch has changed nothing. Applying and unwinding would be visible to a
+	// reader in between, which is not atomicity.
 	plan := make([]planned, len(keys))
 	for i, k := range keys {
 		si := ihash.Shard(hs[i], len(t.shards))

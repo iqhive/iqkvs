@@ -7,6 +7,7 @@ import (
 	"errors"
 	"hash/crc32"
 	"io"
+	"iter"
 	"maps"
 	"math"
 	"strconv"
@@ -17,8 +18,8 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
+
 	"github.com/iqhive/iqkvs/internal/errutil"
-	"github.com/iqhive/iqkvs/internal/sequtil"
 	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
@@ -60,7 +61,7 @@ func newImageStore(tb testing.TB, cfg memory.Config) *memory.ReadMostly {
 // itself. The bounded front ends are the only place the capacity refusal has
 // anything to refuse, and they are a different concrete type.
 type imageStore interface {
-	Scan(ctx context.Context, o iqkvs.ScanOptions) iqkvs.PairVisitor[iqkvs.ScanEntry, error]
+	Scan(ctx context.Context, o iqkvs.ScanOptions) iter.Seq2[iqkvs.ScanEntry, error]
 	SetString(ctx context.Context, key, value string) error
 	Len(ctx context.Context) (int64, error)
 	SaveImage(ctx context.Context, w io.Writer) error
@@ -73,23 +74,12 @@ type imageStore interface {
 func contentsOf(tb testing.TB, st imageStore) map[string]string {
 	tb.Helper()
 	out := map[string]string{}
-
-	advance, finish := sequtil.Pull2(st.Scan(testutil.CleanupContext(tb), iqkvs.ScanOptions{Values: true, Unbounded: true}))
-	defer finish()
-	for {
-		e, err, available := advance()
-		if !available {
-			break
-		}
-
+	for e, err := range st.Scan(testutil.CleanupContext(tb), iqkvs.ScanOptions{Values: true, Unbounded: true}) {
 		if err != nil {
 			tb.Fatalf("scanning the store: %v", err)
 		}
 		out[e.Key] = string(e.Value)
-
 	}
-	finish()
-
 	return out
 }
 
@@ -362,23 +352,12 @@ func TestALoadTellsWatchersTheirViewWasReplaced(t *testing.T) {
 	received := make(chan iqkvs.Event, 64)
 	go func() {
 		defer close(received)
-
-		advance2, finish2 := sequtil.Pull2(events)
-		defer finish2()
-		for {
-			e, err, available2 := advance2()
-			if !available2 {
-				break
-			}
-
+		for e, err := range events {
 			if err != nil {
 				return
 			}
 			received <- e
-
 		}
-		finish2()
-
 	}()
 
 	if err := target.LoadImage(ctx, bytes.NewReader(image)); err != nil {

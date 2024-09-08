@@ -208,7 +208,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	ihash "github.com/iqhive/iqkvs/internal/hash"
-
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 )
 
@@ -920,31 +919,20 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn engine.Batc
 			}
 		}
 		if moved {
-			items2 :=
-
-				// Released in reverse order, mirroring acquisition.
-
-				order
-
-			for position2 := len(items2) - 1; position2 >= 0; position2-- {
-
-				// The marker is per bucket and the retry is per batch, so retrying
-				// in the successor with only some of these buckets migrated would
-				// carry a key whose own bucket is still live: the batch would insert
-				// it into the successor while its old entry is still there and still
-				// what every read returns, which is two entries for one key, a lost
-				// write and totals that are over by one for ever. So the batch
-				// migrates the rest of its own buckets before it retries, and every
-				// one of its keys is then on the same side of the marker. That is at
-				// most one bucket per distinct bucket the batch touches, which is
-				// bounded work in the same way a helper's chunk is.
-
-				idx := items2[position2]
-				{
-					g.buckets[idx].unlock()
-				}
+			// Released in reverse order, mirroring acquisition.
+			for _, idx := range slices.Backward(order) {
+				g.buckets[idx].unlock()
 			}
-
+			// The marker is per bucket and the retry is per batch, so retrying
+			// in the successor with only some of these buckets migrated would
+			// carry a key whose own bucket is still live: the batch would insert
+			// it into the successor while its old entry is still there and still
+			// what every read returns, which is two entries for one key, a lost
+			// write and totals that are over by one for ever. So the batch
+			// migrates the rest of its own buckets before it retries, and every
+			// one of its keys is then on the same side of the marker. That is at
+			// most one bucket per distinct bucket the batch touches, which is
+			// bounded work in the same way a helper's chunk is.
 			if next := g.next.Load(); next != nil {
 				for _, idx := range order {
 					t.migrateBucket(g, next, idx)
@@ -955,21 +943,12 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn engine.Batc
 		}
 
 		err := t.applyBatchLocked(g, hs, keys, now, fn, results)
-		items := order
-
-		for position := len(items) - 1; position >=
-
-			// A batch fills buckets exactly as single writes do, so it has to be
-			// able to declare the generation full; a store written only in batches
-			// would otherwise never grow.
-			0; position-- {
-
-			idx := items[position]
-			{
-				g.buckets[idx].unlock()
-			}
+		for _, idx := range slices.Backward(order) {
+			g.buckets[idx].unlock()
 		}
-
+		// A batch fills buckets exactly as single writes do, so it has to be
+		// able to declare the generation full; a store written only in batches
+		// would otherwise never grow.
 		t.maybeGrow(g)
 		if g.next.Load() != nil {
 			t.migrateSome(g)

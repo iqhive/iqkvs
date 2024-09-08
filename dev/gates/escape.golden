@@ -104,12 +104,6 @@ internal/clock/clock.go: System{} escapes to heap
 internal/clock/clock.go: func literal escapes to heap
 internal/errutil/errutil.go: moved to heap: errutil.result
 internal/hash/xxh3.go: &XXH3{...} escapes to heap
-internal/sequtil/sequtil.go: func literal escapes to heap
-internal/sequtil/sequtil.go: moved to heap: sequtil.exited
-internal/sequtil/sequtil.go: moved to heap: sequtil.failure
-internal/sequtil/sequtil.go: moved to heap: sequtil.panicked
-internal/sequtil/sequtil.go: moved to heap: sequtil.started
-internal/sequtil/sequtil.go: moved to heap: sequtil.stopped
 internal/rcu/ring.go: "rcu: Publish of a slot that does not belong to this ring" escapes to heap
 internal/rcu/ring.go: "rcu: Publish of a slot that is not reserved" escapes to heap
 internal/rcu/ring.go: "rcu: Publish of the slot that is already published" escapes to heap
@@ -117,7 +111,6 @@ internal/rcu/ring.go: "rcu: Retire of a slot that does not belong to this ring" 
 internal/rcu/ring.go: "rcu: Retire of a slot that was not reserved or was already retired" escapes to heap
 internal/rcu/ring.go: "rcu: Retire of the generation that is currently published" escapes to heap
 internal/rcu/ring.go: moved to heap: rcu.grown
-internal/sliceutil/backward.go: func literal escapes to heap
 internal/unsafeutil/convert_safe.go: ([]byte)(s) escapes to heap
 internal/unsafeutil/convert_safe.go: []byte{} escapes to heap
 internal/unsafeutil/convert_safe.go: string(b) escapes to heap
@@ -128,6 +121,10 @@ iter.go: &wrappedError{...} escapes to heap
 iter.go: func literal escapes to heap
 iter.go: make([]TypedEntry[[]uint8], 0, min(limit, 1024)) escapes to heap
 iter.go: make([]string, 0, min(limit, 1024)) escapes to heap
+iter.go: moved to heap: #rv1
+iter.go: moved to heap: #rv2
+iter.go: moved to heap: #state1
+iter.go: moved to heap: out
 iter.go: scansByIterator{...} escapes to heap
 mapkeys.go: "iqkvs: MapKeys requires a mapper" escapes to heap
 mapkeys.go: "iqkvs: MapKeys requires a store" escapes to heap
@@ -143,6 +140,13 @@ mapkeys.go: make([]error, len(keys)) escapes to heap
 mapkeys.go: make([]string, 0, len(keys)) escapes to heap
 mapkeys.go: make([]string, len(keys)) escapes to heap
 mapkeys.go: mappedTx{...} escapes to heap
+mapkeys.go: moved to heap: #state1
+mapkeys.go: moved to heap: complete
+mapkeys.go: moved to heap: err
+mapkeys.go: moved to heap: page
+mapkeys.go: moved to heap: seen
+mapkeys.go: moved to heap: skipped
+mapkeys.go: moved to heap: yielded
 mapkeys.go: q.sentinel.Error() + ": the key mapper refused the key" escapes to heap
 mapkeys.go: quietError{...} escapes to heap
 mapkeys.go: scansByIterator{...} escapes to heap
@@ -197,9 +201,11 @@ memory/engines.go: "memory: the default engine was not resolved before construct
 memory/engines.go: &Balanced{...} escapes to heap
 memory/engines.go: &ReadMostly{...} escapes to heap
 memory/engines.go: &Snapshot{...} escapes to heap
+memory/engines.go: &syncmaptable.Table{...} escapes to heap
 memory/engines.go: ([]byte)(r.Val) escapes to heap
 memory/engines.go: err.Error() escapes to heap
 memory/engines.go: func literal escapes to heap
+memory/engines.go: hash.NewMaphash() escapes to heap
 memory/expiry.go: "time: Stop called on uninitialized Timer" escapes to heap
 memory/expiry.go: &expire.Heap{...} escapes to heap
 memory/expiry.go: &expire.Incremental{...} escapes to heap
@@ -248,7 +254,6 @@ memory/image.go: string(bytes) escapes to heap
 memory/image.go: what escapes to heap
 memory/internal/cow/cow.go: &Table{...} escapes to heap
 memory/internal/cow/cow.go: &snapshot{...} escapes to heap
-memory/internal/cow/cow.go: func literal escapes to heap
 memory/internal/cow/cow.go: hash.NewMaphash() escapes to heap
 memory/internal/cow/cow.go: make([]*map[string]engine.Record, len(t.shards)) escapes to heap
 memory/internal/cow/cow.go: make([]engine.Result, len(keys)) escapes to heap
@@ -261,7 +266,6 @@ memory/internal/cow/cow.go: moved to heap: empty
 memory/internal/cow/cow.go: moved to heap: m
 memory/internal/cow/cow.go: moved to heap: updated
 memory/internal/striped/striped.go: &Table{...} escapes to heap
-memory/internal/striped/striped.go: func literal escapes to heap
 memory/internal/striped/striped.go: hash.NewMaphash() escapes to heap
 memory/internal/striped/striped.go: make([]engine.Result, len(keys)) escapes to heap
 memory/internal/striped/striped.go: make([]int, 0, len(hs)) escapes to heap
@@ -379,9 +383,11 @@ timeout.go: &OpError{...} escapes to heap
 timeout.go: &TimeoutStore{...} escapes to heap
 timeout.go: &timeoutIterator{...} escapes to heap
 timeout.go: func literal escapes to heap
+timeout.go: moved to heap: #state1
 timeout.go: scansByIterator{...} escapes to heap
 version.go: "version(" + v.Driver + ", " + ~r0 + " bytes)" escapes to heap
 watch.go: "event(" + ~r0 + ")" escapes to heap
 watch.go: &watchStream{...} escapes to heap
 watch.go: func literal escapes to heap
+watch.go: moved to heap: #state1
 watch.go: moved to heap: err

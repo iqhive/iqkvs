@@ -3,6 +3,7 @@ package iqkvs
 import (
 	"context"
 	"io"
+	"iter"
 	"time"
 )
 
@@ -318,11 +319,11 @@ type Scanner interface {
 	// Scan yields entries matching o. Because a sequence cannot report an error
 	// before iteration begins, an invalid option is yielded as the first and
 	// only element with a non-nil error.
-	Scan(ctx context.Context, o ScanOptions) PairVisitor[ScanEntry, error]
+	Scan(ctx context.Context, o ScanOptions) iter.Seq2[ScanEntry, error]
 
 	// Keys yields only the keys matching o, so that a caller who does not need
 	// values does not pay for transferring them.
-	Keys(ctx context.Context, o ScanOptions) PairVisitor[string, error]
+	Keys(ctx context.Context, o ScanOptions) iter.Seq2[string, error]
 }
 
 // Iterator is the cursor-shaped enumeration, for callers and backends that
@@ -365,7 +366,7 @@ type Watcher interface {
 	// [EventLagged] saying how many. A slow subscriber never blocks a writer:
 	// the alternative, backpressure onto the write path, turns an observability
 	// feature into an outage.
-	Watch(ctx context.Context, o WatchOptions) PairVisitor[Event, error]
+	Watch(ctx context.Context, o WatchOptions) iter.Seq2[Event, error]
 }
 
 // WatchStream is the channel-shaped subscription, for callers who want to

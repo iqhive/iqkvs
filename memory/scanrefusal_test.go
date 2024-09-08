@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
 	"testing"
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/codec"
-	"github.com/iqhive/iqkvs/internal/sequtil"
 	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
@@ -131,26 +131,14 @@ func scanDoors() []scanDoor {
 }
 
 // walkSeq takes a sequence to its end or to its first error.
-func walkSeq[T any](seq iqkvs.PairVisitor[T, error]) (int, error, bool) {
+func walkSeq[T any](seq iter.Seq2[T, error]) (int, error, bool) {
 	served := 0
-
-	advance, finish := sequtil.Pull2(seq)
-	defer finish()
-	for {
-		_, nextValue, available := advance()
-		if !available {
-			break
+	for _, err := range seq {
+		if err != nil {
+			return served, err, false
 		}
-		err := nextValue
-		{
-			if err != nil {
-				return served, err, false
-			}
-			served++
-		}
+		served++
 	}
-	finish()
-
 	return served, nil, false
 }
 

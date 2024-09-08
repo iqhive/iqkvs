@@ -2,10 +2,9 @@ package iqkvs
 
 import (
 	"context"
+	"iter"
 	"sync/atomic"
 	"time"
-
-	"github.com/iqhive/iqkvs/internal/sequtil"
 )
 
 // KeyMapper transforms keys on their way to and from a store.
@@ -552,7 +551,7 @@ func (m *MappedStore) AtomicDeleteMany(ctx context.Context, keys []string) error
 }
 
 // Scan yields entries whose keys map back into the caller's keyspace.
-func (m *MappedStore) Scan(ctx context.Context, o ScanOptions) PairVisitor[ScanEntry, error] {
+func (m *MappedStore) Scan(ctx context.Context, o ScanOptions) iter.Seq2[ScanEntry, error] {
 	sc, ok := ScannerOf(m.innerFeatures)
 	if !ok || !m.reversible {
 		// The descriptor dropped enumeration for a mapper that cannot map back,
@@ -565,7 +564,7 @@ func (m *MappedStore) Scan(ctx context.Context, o ScanOptions) PairVisitor[ScanE
 	}
 
 	return mappedEnumeration(r, asked,
-		func(o ScanOptions) PairVisitor[ScanEntry, error] { return sc.Scan(ctx, o) },
+		func(o ScanOptions) iter.Seq2[ScanEntry, error] { return sc.Scan(ctx, o) },
 		func(entry ScanEntry) (string, ScanEntry, bool) {
 			key, ok := m.ours(entry.Key)
 			entry.Key = key
@@ -574,7 +573,7 @@ func (m *MappedStore) Scan(ctx context.Context, o ScanOptions) PairVisitor[ScanE
 }
 
 // Keys yields the keys that map back into the caller's keyspace.
-func (m *MappedStore) Keys(ctx context.Context, o ScanOptions) PairVisitor[string, error] {
+func (m *MappedStore) Keys(ctx context.Context, o ScanOptions) iter.Seq2[string, error] {
 	sc, ok := ScannerOf(m.innerFeatures)
 	if !ok || !m.reversible {
 		return KeyScanError(m.unsupported(OpScan))
@@ -585,7 +584,7 @@ func (m *MappedStore) Keys(ctx context.Context, o ScanOptions) PairVisitor[strin
 	}
 
 	return mappedEnumeration(r, asked,
-		func(o ScanOptions) PairVisitor[string, error] { return sc.Keys(ctx, o) },
+		func(o ScanOptions) iter.Seq2[string, error] { return sc.Keys(ctx, o) },
 		func(stored string) (string, string, bool) {
 			key, ok := m.ours(stored)
 			return key, key, ok
@@ -616,9 +615,9 @@ func (m *MappedStore) Keys(ctx context.Context, o ScanOptions) PairVisitor[strin
 // the beginning and a caller that had already received the page would see those
 // entries twice.
 func mappedEnumeration[T any](r mappedRange, asked ScanOptions,
-	enumerate func(ScanOptions) PairVisitor[T, error],
+	enumerate func(ScanOptions) iter.Seq2[T, error],
 	mapBack func(T) (key string, out T, ok bool),
-) PairVisitor[T, error] {
+) iter.Seq2[T, error] {
 	return func(yield func(T, error) bool) {
 		var zero T
 		if r.limit > 0 {
@@ -638,15 +637,7 @@ func mappedEnumeration[T any](r mappedRange, asked ScanOptions,
 		}
 
 		yielded := 0
-
-		advance, finish := sequtil.Pull2(enumerate(asked))
-		defer finish()
-		for {
-			entry, err, available := advance()
-			if !available {
-				break
-			}
-
+		for entry, err := range enumerate(asked) {
 			if err != nil {
 				yield(zero, err)
 				return
@@ -662,39 +653,26 @@ func mappedEnumeration[T any](r mappedRange, asked ScanOptions,
 			if r.limit > 0 && yielded >= r.limit {
 				return
 			}
-
 		}
-		finish(
-
-		// mappedPage reads one bounded page from the store underneath and reports
-		// whether what it kept is the whole answer.
-		//
-		// It is the whole answer when nothing in the page was skipped, so the caller's
-		// limit was reached out of entries that all belong to them, or when the store
-		// underneath returned fewer entries than were asked for, which says there are
-		// no more to return.
-		)
-
 	}
 }
 
+// mappedPage reads one bounded page from the store underneath and reports
+// whether what it kept is the whole answer.
+//
+// It is the whole answer when nothing in the page was skipped, so the caller's
+// limit was reached out of entries that all belong to them, or when the store
+// underneath returned fewer entries than were asked for, which says there are
+// no more to return.
 func mappedPage[T any](r mappedRange, asked ScanOptions,
-	enumerate func(ScanOptions) PairVisitor[T, error],
+	enumerate func(ScanOptions) iter.Seq2[T, error],
 	mapBack func(T) (key string, out T, ok bool),
 ) (page []T, complete bool, err error) {
 	bounded := asked
 	bounded.Limit, bounded.Unbounded = r.limit, false
 
 	seen, skipped := 0, false
-
-	advance2, finish2 := sequtil.Pull2(enumerate(bounded))
-	defer finish2()
-	for {
-		entry, ierr, available2 := advance2()
-		if !available2 {
-			break
-		}
-
+	for entry, ierr := range enumerate(bounded) {
 		if ierr != nil {
 			return nil, false, ierr
 		}
@@ -705,10 +683,7 @@ func mappedPage[T any](r mappedRange, asked ScanOptions,
 			continue
 		}
 		page = append(page, out)
-
 	}
-	finish2()
-
 	return page, !skipped || seen < r.limit, nil
 }
 
@@ -814,7 +789,7 @@ func (m *MappedStore) scanOf(ctx context.Context, o ScanOptions) (ScanOptions, m
 // underneath therefore carries every change, and the count on an
 // [EventLagged] includes changes this store would have skipped, so it is an
 // upper bound on what this subscriber missed rather than an exact count.
-func (m *MappedStore) Watch(ctx context.Context, o WatchOptions) PairVisitor[Event, error] {
+func (m *MappedStore) Watch(ctx context.Context, o WatchOptions) iter.Seq2[Event, error] {
 	w, ok := m.innerFeatures.Watcher()
 	if !ok || !m.reversible {
 		return m.watchError(m.unsupported(OpWatch))
@@ -832,15 +807,7 @@ func (m *MappedStore) Watch(ctx context.Context, o WatchOptions) PairVisitor[Eve
 
 	inner := w.Watch(ctx, o)
 	return func(yield func(Event, error) bool) {
-
-		advance3, finish3 := sequtil.Pull2(inner)
-		defer finish3()
-		for {
-			e, err, available3 := advance3()
-			if !available3 {
-				break
-			}
-
+		for e, err := range inner {
 			if err != nil {
 				yield(Event{}, err)
 				return
@@ -852,27 +819,22 @@ func (m *MappedStore) Watch(ctx context.Context, o WatchOptions) PairVisitor[Eve
 			if !yield(out, nil) {
 				return
 			}
-
 		}
-		finish3(
-
-		// ours reports whether a stored key is one this mapper produced, and returns the
-		// caller's key when it is.
-		//
-		// From alone is not enough. A mapper decides for itself what it accepts, and an
-		// escape-style mapper, which is what a caller writes when a backend forbids some
-		// bytes, accepts strings its own To never produces: the standard library's path
-		// unescaping reads both %2f and %2F. A scan admitting those hands the caller a
-		// key whose Get reads a different stored key, or the same caller key twice from
-		// two stored ones, in a store whose descriptor says an enumeration never
-		// repeats a key. The constructor probes the mapper with one key, which cannot
-		// see this, so each key is checked as it is yielded: the mapping is undone and
-		// redone, and only a key that arrives back where it started is the caller's.
-		)
-
 	}
 }
 
+// ours reports whether a stored key is one this mapper produced, and returns the
+// caller's key when it is.
+//
+// From alone is not enough. A mapper decides for itself what it accepts, and an
+// escape-style mapper, which is what a caller writes when a backend forbids some
+// bytes, accepts strings its own To never produces: the standard library's path
+// unescaping reads both %2f and %2F. A scan admitting those hands the caller a
+// key whose Get reads a different stored key, or the same caller key twice from
+// two stored ones, in a store whose descriptor says an enumeration never
+// repeats a key. The constructor probes the mapper with one key, which cannot
+// see this, so each key is checked as it is yielded: the mapping is undone and
+// redone, and only a key that arrives back where it started is the caller's.
 func (m *MappedStore) ours(stored string) (string, bool) {
 	key, ok := m.mapper.From(stored)
 	if !ok {
@@ -927,7 +889,7 @@ func aboutTheSubscription(e Event) bool {
 }
 
 // watchError returns a subscription that yields only err.
-func (m *MappedStore) watchError(err error) PairVisitor[Event, error] {
+func (m *MappedStore) watchError(err error) iter.Seq2[Event, error] {
 	return func(yield func(Event, error) bool) { yield(Event{}, err) }
 }
 
