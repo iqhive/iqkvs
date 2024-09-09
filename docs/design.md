@@ -49,6 +49,12 @@ establish that an implementation meets it.
 | 14 | Expiry reclamation strategy and maintenance budgets |
 | 15 | Ordered-scan indexing and maintenance costs |
 | 16 | Noise calibration and regression-gate selection |
+| 17 | Missing-value reporting |
+| 18 | The cost of returning caller-owned values |
+| 19 | Batch-read semantics and cost |
+| 20 | Enumeration semantics and cost |
+| 21 | Instrumentation attachment and overhead |
+| 22 | Store construction and the cost of registry lookup and dispatch |
 ## 1 Credential handling
 
 Redact credentials from diagnostics and logs.
