@@ -54,11 +54,19 @@ type Options struct {
 	// AllowDeclaredUnsupported permits a store to implement a method, declare
 	// the capability unsupported, and return an unsupported error from it.
 	//
-	// It exists for two legitimate cases: a fake configured to withhold a
-	// capability, and a wrapper that must satisfy an interface it forwards
-	// conditionally. Without the option, implementing a method and refusing to
-	// perform it is a defect, because a caller who checked the type assertion
-	// has been misled.
+	// It exists for a fake configured to withhold a capability, which has the
+	// methods of everything it can be asked to be and refuses what this run
+	// withheld.
+	//
+	// It used to name a second case, a wrapper that must satisfy an interface
+	// it forwards conditionally, and seven test tables passed it for that
+	// reason. A wrapper has the honest answer available to it: a feature set
+	// that withdraws what the store beneath cannot serve, which is what the
+	// wrappers in this repository now build. So the second case is not a case,
+	// and a wrapper that needs this option is a wrapper whose feature set is
+	// wrong. Without the option, implementing a method and refusing to perform
+	// it is a defect, because a caller who checked the type assertion has been
+	// misled.
 	AllowDeclaredUnsupported bool
 
 	// AllowImmediateEviction permits a store to lose a value the moment it is
@@ -86,9 +94,54 @@ type Options struct {
 	// from the plain factory.
 	Bounded BoundedFactory
 
+	// ScanCursor hands the suite the resumption token
+	// [iqkvs.ScanOptions.Cursor] takes, for a store that claims a resumable
+	// enumeration.
+	//
+	// It is here because the portable interface has a gap rather than because
+	// the suite wants a hook: the options take a cursor and no portable call
+	// produces one, so a driver that claims the capability supplies its own way
+	// of reading one out. A store that claims the capability and gives the
+	// suite no way to obtain a cursor has the case reported as undecided rather
+	// than passed.
+	ScanCursor ScanCursorFunc
+
+	// DiscardHistory makes the backend throw away the revisions a resuming
+	// subscriber would ask for, for a store whose watches are subject to it.
+	//
+	// Only the backend can do it, and no portable call asks for it, so a driver
+	// whose descriptor says its history can be discarded supplies the means or
+	// the case says it could not run.
+	DiscardHistory DiscardHistoryFunc
+
 	// Seed makes randomised cases reproducible.
 	Seed uint64
 }
+
+// ScanCursorFunc takes the first part of an enumeration and returns the keys it
+// yielded and the cursor that resumes just past them.
+//
+// It is given the store the case is running against, so that the cursor belongs
+// to the enumeration the case then resumes; a function that enumerated some
+// other store would hand back a token for the wrong keyspace, and the case
+// would report the driver's cursor as broken.
+type ScanCursorFunc func(tb testing.TB, st iqkvs.Store, opts iqkvs.ScanOptions) (keys []string, cursor string, err error)
+
+// DiscardHistoryFunc makes the backend discard its history, including the
+// changes made before it was called, so that a resumption from a version taken
+// before those changes cannot be answered.
+//
+// Including them is the whole of what the case needs, and it is the part an
+// implementation gets wrong: a backend told to discard everything before the
+// present keeps the present, so a subscription resumed from the change just
+// before it is answered normally and the case decides nothing. A driver whose
+// backend discards up to a revision therefore makes one more change of its own
+// first.
+//
+// Returning an error is not a failure of the driver: a backend that will not
+// discard on demand is a reason the case cannot run, and the case says so
+// rather than failing.
+type DiscardHistoryFunc func(tb testing.TB, st iqkvs.Store) error
 
 // Option configures a conformance run.
 type Option func(*Options)
@@ -100,7 +153,8 @@ func WithClock(c ClockControl) Option { return func(o *Options) { o.Clock = c } 
 func WithContract(c Contract) Option { return func(o *Options) { o.Contract = &c } }
 
 // AllowDeclaredUnsupported permits methods that exist and refuse to work,
-// provided the descriptor says so.
+// provided the descriptor says so. It is for a fake withholding a capability;
+// see [Options.AllowDeclaredUnsupported] for why a wrapper does not need it.
 func AllowDeclaredUnsupported() Option {
 	return func(o *Options) { o.AllowDeclaredUnsupported = true }
 }
@@ -110,8 +164,25 @@ func AllowImmediateEviction() Option {
 	return func(o *Options) { o.AllowImmediateEviction = true }
 }
 
+// WithDefaultExpiry declares that the store gives a write naming no expiry one
+// of d, so that the case about plain writes checks for that expiry rather than
+// for none.
+func WithDefaultExpiry(d time.Duration) Option {
+	return func(o *Options) { o.DefaultExpiry = d }
+}
+
 // WithSeed makes randomised cases reproducible.
 func WithSeed(seed uint64) Option { return func(o *Options) { o.Seed = seed } }
+
+// WithScanCursor supplies the resumption token a resumable enumeration is
+// checked with.
+func WithScanCursor(fn ScanCursorFunc) Option { return func(o *Options) { o.ScanCursor = fn } }
+
+// WithDiscardHistory supplies the means of discarding the history a resuming
+// subscription would read.
+func WithDiscardHistory(fn DiscardHistoryFunc) Option {
+	return func(o *Options) { o.DiscardHistory = fn }
+}
 
 // Conformance runs the portable contract against a store.
 //
@@ -222,12 +293,29 @@ func conform(t *testing.T, factory Factory, o Options) {
 	s.run(t, "AtomicBatch", iqkvs.CapAtomicBatch, s.testAtomicBatch)
 	s.run(t, "Scan", iqkvs.CapScan, s.testScan)
 	s.run(t, "Watch", iqkvs.CapWatch, s.testWatch)
+
+	// The cases a revision buys, each gated on the contract field derived from
+	// the claim it is about rather than on a capability bit: a store may
+	// enumerate without its enumeration being a point in time, and may watch
+	// without keeping a history to resume from, and until this phase none of
+	// them could do either.
+	if contract.ScanSnapshot || contract.ScanResumable {
+		s.run(t, "ScanAtARevision", iqkvs.CapScan, s.testScanAtARevision)
+	}
+	if contract.WatchRevisioned {
+		s.run(t, "WatchAtARevision", iqkvs.CapWatch, s.testWatchAtARevision)
+	}
 	s.run(t, "Size", iqkvs.CapLen, s.testSize)
 	s.run(t, "Clear", iqkvs.CapClear, s.testClear)
 	s.run(t, "View", iqkvs.CapView, s.testView)
 	s.run(t, "Txn", iqkvs.CapTxn, s.testTxn)
 	s.run(t, "Image", iqkvs.CapImage, s.testImage)
-
+	s.run(t, "PrefixDelete", iqkvs.CapPrefixDelete, s.testPrefixDelete)
+	s.run(t, "PrefixLen", iqkvs.CapPrefixLen, s.testPrefixLen)
+	s.run(t, "Flush", iqkvs.CapFlush, s.testFlush)
+	// Not gated on a capability: every write path that takes an expiry is
+	// asked, and a store without expiry has none of them to ask.
+	t.Run("NegativeExpiry", s.testNegativeExpiry)
 	if s.opts.DefaultExpiry != 0 {
 		t.Run("DeclaredDefaultExpiry", s.testDeclaredDefaultExpiry)
 	}

@@ -55,6 +55,7 @@ establish that an implementation meets it.
 | 20 | Enumeration semantics and cost |
 | 21 | Instrumentation attachment and overhead |
 | 22 | Store construction and the cost of registry lookup and dispatch |
+
 ## 1 Credential handling
 
 Redact credentials from diagnostics and logs.
@@ -62,3 +63,19 @@ Redact credentials from diagnostics and logs.
 ## 2 Explicit configuration
 
 Constructors take configuration explicitly. They must not read environment variables or silently discover credentials; applications own that policy.
+
+## 3 Acceptance and gates
+
+Coverage, races, allocation budgets and benchmark gates are separate obligations. The acceptance ledger reports their evidence and limitations. Later policy amendments belong to their dated release records.
+
+## 4 Bounded diagnostics
+
+Read-only diagnostics at Open may refine capabilities. Unprobed properties remain unknown; diagnostics must be bounded and must not mutate application data.
+
+## 5 Error details
+
+Errors may report an operation and failure class. Exclude key and value contents.
+
+## 6 Remote adapters
+
+Provide redacted configuration, classified errors, lifecycle ownership, conformance mapping and a native-client escape hatch. Do not add hidden retries beyond native client policy.

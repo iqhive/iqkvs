@@ -15,13 +15,33 @@ import (
 // A store whose descriptions disagree cannot be meaningfully tested against
 // either of them.
 func (s *suite) testDescriptor(t *testing.T) {
-	st := s.store(t)
+	s.checkDescriptor(t, s.store(t))
+}
 
+// checkDescriptor is the Descriptor case over a store the caller made. It takes
+// a testing.TB rather than the *testing.T every case is run with, so that a
+// test can hand it a recorder and prove it fails a descriptor it must refuse,
+// which a real test could only show by failing.
+//
+// It is not a helper, so each failure is reported at a line inside it: a check
+// written here at its own line, and the consistency check, the claims and the
+// scan agreement rules, which come back as an error or as messages, each at the
+// one line that prints them, where a failure is told apart by its message. The
+// scan agreement messages are the ones the sixth the driver report item prints.
+// Marking it a helper would report every failure at the Descriptor case's
+// single call.
+func (s *suite) checkDescriptor(t testing.TB, st iqkvs.Store) {
 	if err := iqkvs.CheckDescriptorConsistency(st); err != nil && !s.opts.AllowDeclaredUnsupported {
 		t.Error(err)
 	}
 
 	d := iqkvs.Inspect(st)
+	// A field speaking for a capability the set does not carry is a promise
+	// made where nobody looks for one, and the suite is where a driver meets it
+	// even when its own driver report is not run.
+	for _, claim := range d.Claims() {
+		t.Error(claim)
+	}
 	if d.Driver == "" {
 		t.Error("the descriptor names no driver")
 	}
@@ -41,10 +61,13 @@ func (s *suite) testDescriptor(t *testing.T) {
 		if d.Capabilities&bit == 0 {
 			continue
 		}
-		if level, ok := d.Support[bit]; !ok {
+		switch level, ok := d.Support[bit]; {
+		case !ok:
 			t.Errorf("%v is advertised without a support level", bit)
-		} else if level == iqkvs.Unsupported {
-			t.Errorf("%v is advertised and its support level says unsupported", bit)
+		default:
+			if level == iqkvs.Unsupported {
+				t.Errorf("%v is advertised and its support level says unsupported", bit)
+			}
 		}
 	}
 
@@ -61,6 +84,23 @@ func (s *suite) testDescriptor(t *testing.T) {
 	}
 	if d.Capabilities.Has(iqkvs.CapWatch) && d.Watch.Tier == iqkvs.WatchUnsupported {
 		t.Error("the store has watches but declares no watch tier, so nobody can tell what they guarantee")
+	}
+
+	// The scan cases steer by the order and the point in time this descriptor
+	// states, and each is stated in more than one place. Only the sixth item
+	// of the driver report compared them. That report runs over the
+	// drivers, the memory engines, the example skeleton and the fake
+	// withholding nothing; the null store, the fake withholding a qualifier
+	// and every wrapper are run through this suite and are not subjects of
+	// that report. The fake withholding the order kept its model's sorted scan
+	// descriptor beside a capability set without the order: it passed here,
+	// and the range case, reading the scan descriptor, held it to answering a
+	// range it should have refused, which it did from its model. The null
+	// store published an ordered snapshot beside a capability set with neither
+	// and passed here too; its scan cases never ran, because its run skips
+	// every optional group.
+	for _, disagreement := range scanDisagreements(d) {
+		t.Error(disagreement)
 	}
 }
 

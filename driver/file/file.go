@@ -69,13 +69,16 @@ func Open(ctx context.Context, cfg Config) (*Store, error) {
 		return nil, fmt.Errorf("%w: file: cannot resolve %q: %w", iqkvs.ErrInvalidArgument, cfg.Dir, err)
 	}
 
-	if cfg.ReadOnly {
+	switch {
+	case cfg.ReadOnly:
 		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
 			return nil, fmt.Errorf("%w: file: %s is not a directory this store can read",
 				iqkvs.ErrInvalidArgument, dir)
 		}
-	} else if err := os.MkdirAll(dir, cfg.DirMode); err != nil {
-		return nil, fmt.Errorf("file: cannot create %s: %w", dir, err)
+	default:
+		if err := os.MkdirAll(dir, cfg.DirMode); err != nil {
+			return nil, fmt.Errorf("file: cannot create %s: %w", dir, err)
+		}
 	}
 
 	var lock *dirLock
@@ -114,7 +117,12 @@ func Open(ctx context.Context, cfg Config) (*Store, error) {
 // New opens a store and returns it as an [iqkvs.ManagedStore], for callers that
 // want the interface rather than the concrete type.
 func New(ctx context.Context, cfg Config) (iqkvs.ManagedStore, error) {
-	return Open(ctx, cfg)
+	store, err := Open(ctx, cfg)
+	if err != nil {
+		// A nil *Store inside the interface would not be a nil interface.
+		return nil, err
+	}
+	return store, nil
 }
 
 // probe confirms the directory can be listed, which is the cheapest operation

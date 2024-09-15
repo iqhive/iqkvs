@@ -144,10 +144,11 @@ func (s *Store) write(ctx context.Context, op iqkvs.Operation, key string, value
 // nextRecord builds the record to write, carrying the version forward.
 func (s *Store) nextRecord(key string, value []byte, prev record, found bool, o iqkvs.WriteOptions) record {
 	rec := record{key: key, value: value}
-	if found {
+	switch {
+	case found:
 		rec.version = prev.version + 1
 		rec.birth = prev.birth
-	} else {
+	default:
 		rec.version = 1
 		rec.birth = s.nextBirth()
 	}
@@ -390,6 +391,10 @@ func (s *Store) CompareAndSwap(ctx context.Context, key string, expected iqkvs.V
 	if err := driverutil.ValidateValue(iqkvs.OpCompareAndSwap, driverName, replacement, s.limits()); err != nil {
 		return false, iqkvs.Version{}, err
 	}
+	if o.TTL < 0 {
+		return false, iqkvs.Version{}, driverutil.Invalid(iqkvs.OpCompareAndSwap, driverName,
+			fmt.Errorf("%w: file: the expiry is %v", iqkvs.ErrInvalidTTL, o.TTL))
+	}
 	if err := s.checkVersion(iqkvs.OpCompareAndSwap, expected); err != nil {
 		return false, iqkvs.Version{}, err
 	}
@@ -469,6 +474,10 @@ func (s *Store) CompareAndSwapValue(ctx context.Context, key string, old, replac
 	if err := driverutil.ValidateValue(iqkvs.OpCompareAndSwap, driverName, replacement, s.limits()); err != nil {
 		return false, err
 	}
+	if o.TTL < 0 {
+		return false, driverutil.Invalid(iqkvs.OpCompareAndSwap, driverName,
+			fmt.Errorf("%w: file: the expiry is %v", iqkvs.ErrInvalidTTL, o.TTL))
+	}
 
 	mu := s.stripeFor(key)
 	mu.Lock()
@@ -478,13 +487,14 @@ func (s *Store) CompareAndSwapValue(ctx context.Context, key string, old, replac
 	if err != nil {
 		return false, err
 	}
-	// A nil old means "only if absent", matching the zero version's meaning in
-	// CompareAndSwap.
-	if old == nil {
-		if found {
-			return false, nil
-		}
-	} else if !found || !bytes.Equal(prev.value, old) {
+	// A nil old is a value of no bytes and not a way of asking for the key to
+	// be absent. The portable contract says an absent key matches no old value,
+	// including an empty one, and the zero version's meaning in CompareAndSwap
+	// does not carry over: a version is a token this store issued, and an empty
+	// value is a value a caller stored. Reading nil as "only if absent" made
+	// the common sequence of reading a value and swapping against it create the
+	// key when the read found nothing, and refuse when the key held no bytes.
+	if !found || !bytes.Equal(prev.value, old) {
 		return false, nil
 	}
 	return true, s.writeFile(iqkvs.OpCompareAndSwap, s.nextRecord(key, replacement, prev, found, o))
@@ -500,6 +510,10 @@ func (s *Store) Swap(ctx context.Context, key string, value []byte, o iqkvs.Writ
 	}
 	if err := driverutil.ValidateValue(iqkvs.OpSwap, driverName, value, s.limits()); err != nil {
 		return nil, false, err
+	}
+	if o.TTL < 0 {
+		return nil, false, driverutil.Invalid(iqkvs.OpSwap, driverName,
+			fmt.Errorf("%w: file: the expiry is %v", iqkvs.ErrInvalidTTL, o.TTL))
 	}
 
 	mu := s.stripeFor(key)

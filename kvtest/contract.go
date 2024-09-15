@@ -24,7 +24,15 @@ type Contract struct {
 	MinTTL time.Duration
 
 	// Ordered means enumeration order is defined, so a test may compare
-	// sequences rather than sets.
+	// sequences rather than sets, and a range or a reverse walk must be
+	// answered rather than refused.
+	//
+	// It is read from [iqkvs.CapOrderedScan], because that is what the rule is
+	// stated in: [iqkvs.Reverse] requires the capability, and [iqkvs.Require]
+	// and every caller checking for an order read the bit. It used to be read
+	// from [iqkvs.ScanDescriptor.Ordered], a second statement of the same
+	// thing, so a store whose two statements disagreed was held to the one
+	// callers do not check. The Descriptor case fails such a store outright.
 	Ordered bool
 
 	// MayDuplicate means an enumeration may yield a key more than once.
@@ -66,6 +74,25 @@ type Contract struct {
 	// AllowBinaryKey means keys may contain arbitrary bytes.
 	AllowBinaryKey bool
 
+	// ScanSnapshot means an enumeration observes one point in time, so a write
+	// committed after it began is not in its answer.
+	ScanSnapshot bool
+
+	// ScanResumable means an interrupted enumeration can continue from a
+	// cursor, so the two halves together are the whole enumeration with nothing
+	// repeated and nothing lost.
+	ScanResumable bool
+
+	// WatchRevisioned means a subscription can resume from a version, so a
+	// consumer that stopped and started again is given what happened while it
+	// was away rather than only what happens next.
+	WatchRevisioned bool
+
+	// WatchSubjectToCompaction means the backend may discard the history a
+	// resuming subscriber asks for, in which case the resumption must say so
+	// rather than deliver a gap.
+	WatchSubjectToCompaction bool
+
 	// Atomicity is the scope within which a multi-key write is indivisible.
 	Atomicity iqkvs.Atomicity
 
@@ -82,7 +109,7 @@ func ContractOf(d iqkvs.Descriptor) Contract {
 	c := Contract{
 		TTLResolution:     d.TTL.Resolution,
 		MinTTL:            d.TTL.Min,
-		Ordered:           d.Scan.Ordered,
+		Ordered:           d.Capabilities.Has(iqkvs.CapOrderedScan),
 		MayDuplicate:      d.Scan.MayDuplicate,
 		MayMiss:           d.Scan.MayMiss,
 		MayEvict:          d.Retention == iqkvs.MayEvict || d.Retention == iqkvs.RetentionBackendConfigured,
@@ -97,6 +124,15 @@ func ContractOf(d iqkvs.Descriptor) Contract {
 		AllowBinaryKey:    d.Capabilities.Has(iqkvs.CapBinaryKey),
 		Atomicity:         d.Atomicity,
 		TxnIsolation:      d.TxnIsolation,
+		// The four fields a revision buys, derived from the descriptor like
+		// every other. Nothing in the tree could turn them on until a store
+		// arrived whose enumeration is pinned to a revision and whose watch
+		// resumes from one, which is why the cases they gate are newer than the
+		// suite around them.
+		ScanSnapshot:             d.Scan.Snapshot,
+		ScanResumable:            d.Scan.Resumable,
+		WatchRevisioned:          d.Watch.Tier >= iqkvs.WatchRevisioned,
+		WatchSubjectToCompaction: d.Watch.SubjectToCompaction,
 	}
 	if c.TTLResolution <= 0 {
 		c.TTLResolution = time.Millisecond

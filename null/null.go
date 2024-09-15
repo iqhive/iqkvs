@@ -56,8 +56,13 @@ func (Store) Descriptor() iqkvs.Descriptor {
 		Ordering:    iqkvs.Unordered,
 		Expiration:  iqkvs.NativeExact,
 		TTL:         iqkvs.TTLDescriptor{Resolution: time.Nanosecond},
-		Scan:        iqkvs.ScanDescriptor{Ordered: true, Snapshot: true},
-		Watch:       iqkvs.WatchDescriptor{Tier: iqkvs.WatchUnsupported},
+		// An empty enumeration is trivially sorted and trivially a point in
+		// time, and this used to say both beside a capability set with
+		// neither and an unordered ordering. It now says neither, like the
+		// capability set, nor that an enumeration resumes from a cursor, and
+		// a scan refuses all three.
+		Scan:  iqkvs.ScanDescriptor{},
+		Watch: iqkvs.WatchDescriptor{Tier: iqkvs.WatchUnsupported},
 	}
 }
 
@@ -102,20 +107,46 @@ func (Store) SetMany(_ context.Context, items []iqkvs.SetItem) error {
 // DeleteMany succeeds.
 func (Store) DeleteMany(context.Context, []string) error { return nil }
 
-// Scan yields nothing.
+// Scan yields nothing. It refuses a range, a reverse walk, a consistent walk
+// and a resumption from a cursor, none of which [Store.Descriptor] offers.
 func (Store) Scan(_ context.Context, o iqkvs.ScanOptions) iter.Seq2[iqkvs.ScanEntry, error] {
-	if err := o.Validate(); err != nil {
+	if err := checkScan(o); err != nil {
 		return iqkvs.ScanError(err)
 	}
 	return func(func(iqkvs.ScanEntry, error) bool) {}
 }
 
-// Keys yields nothing.
+// Keys yields nothing. It refuses a range, a reverse walk, a consistent walk
+// and a resumption from a cursor, none of which [Store.Descriptor] offers.
 func (Store) Keys(_ context.Context, o iqkvs.ScanOptions) iter.Seq2[string, error] {
-	if err := o.Validate(); err != nil {
+	if err := checkScan(o); err != nil {
 		return iqkvs.KeyScanError(err)
 	}
 	return func(func(string, error) bool) {}
+}
+
+// checkScan refuses an invalid enumeration, and one asking for an order, a
+// single point in time or a resumption from a cursor, none of which this store
+// advertises.
+//
+// The memory engines and drivers that enumerate without an order refuse a
+// range and a reverse walk, those that enumerate without a single point in
+// time refuse a consistent walk, and every driver whose scans are not
+// resumable refuses a cursor. This one answered all of them with nothing, so
+// code that asks an unordered store for a range, or hands a store a cursor
+// another store produced, passed against it and failed against the store it
+// stood in for, which is the one thing substituting it must not do.
+func checkScan(o iqkvs.ScanOptions) error {
+	if err := o.Validate(); err != nil {
+		return err
+	}
+	if o.Direction == iqkvs.Reverse || o.Start != "" || o.End != "" || o.Consistent || o.Cursor != "" {
+		return &iqkvs.OpError{
+			Operation: iqkvs.OpScan, Driver: "null", Kind: iqkvs.KindUnsupported,
+			Retry: iqkvs.RetryNever, Err: iqkvs.ErrUnsupported,
+		}
+	}
+	return nil
 }
 
 // Len reports zero.

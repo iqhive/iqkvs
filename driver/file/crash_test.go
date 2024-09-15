@@ -76,9 +76,22 @@ func TestCrashAndReopen(t *testing.T) {
 			dir := t.TempDir()
 			killChild(t, dir, syncing)
 
-			// The lock was held by a process that no longer exists, so
-			// reopening must work without any intervention.
-			s, err := file.Open(testutil.CleanupContext(t), file.Config{Dir: dir})
+			// Where the lock is the kernel's, it was released when the process
+			// holding it ended, so reopening must work without any
+			// intervention. Where it is a file whose existence is the lock,
+			// the kill left the file behind and the store must refuse to open
+			// until the caller says nothing else is running, which is what
+			// BreakStaleLock is documented to be for. Either way the kill is
+			// followed by an open, and what that open finds is the point.
+			cfg := file.Config{Dir: dir}
+			if !theKernelReleasesTheLock {
+				_, err := file.Open(testutil.CleanupContext(t), cfg)
+				if !errors.Is(err, iqkvs.ErrConflict) {
+					t.Fatalf("reopening after a kill without breaking the stale lock gave %v, want a conflict", err)
+				}
+				cfg.BreakStaleLock = true
+			}
+			s, err := file.Open(testutil.CleanupContext(t), cfg)
 			if err != nil {
 				t.Fatalf("reopening after a kill: %v", err)
 			}

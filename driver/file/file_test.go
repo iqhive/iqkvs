@@ -3,8 +3,10 @@ package file_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -424,9 +426,10 @@ func TestReadOnlyRefusesWrites(t *testing.T) {
 	}
 	// It takes no lock, so the writer can still open the directory.
 	writer, err := file.Open(ctx, file.Config{Dir: dir})
-	if err != nil {
+	switch {
+	case err != nil:
 		t.Errorf("a read-only store blocked the writer: %v", err)
-	} else {
+	default:
 		writer.Close()
 	}
 }
@@ -566,6 +569,13 @@ func TestOrderedListingIsDeterministic(t *testing.T) {
 }
 
 func TestConnectionStrings(t *testing.T) {
+	// A drive is written after the slash that ends the authority, and the
+	// slash is dropped only where a drive is a thing a path can have. Anywhere
+	// else "C:" is an ordinary directory name and the path is kept as written.
+	driveDir := "/C:/data"
+	if runtime.GOOS == "windows" {
+		driveDir = "C:/data"
+	}
 	for _, c := range []struct {
 		raw     string
 		dir     string
@@ -573,6 +583,7 @@ func TestConnectionStrings(t *testing.T) {
 		wantErr bool
 	}{
 		{raw: "file:///var/lib/app/kv", dir: "/var/lib/app/kv", fanout: 0},
+		{raw: "file:///C:/data", dir: driveDir},
 		{raw: "file://./data?fanout=3", dir: "./data", fanout: 3},
 		{raw: "file:///tmp/kv?sync=false&ordered=true", dir: "/tmp/kv"},
 		{raw: "file:///tmp/kv?fanut=2", wantErr: true},
@@ -630,7 +641,7 @@ func TestOpenByRegistry(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	store, err := r.Open(testutil.CleanupContext(t), "file://"+dir+"?ns=tenant-a")
+	store, err := r.Open(testutil.CleanupContext(t), "file://"+dsnPath(dir)+"?ns=tenant-a")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -644,6 +655,26 @@ func TestOpenByRegistry(t *testing.T) {
 	if value, found, err := store.Get(testutil.CleanupContext(t), "k"); err != nil || !found || string(value) != "v" {
 		t.Errorf("Get = %q, %v, %v", value, found, err)
 	}
+}
+
+// dsnPath writes a directory as the path of a file connection string: with
+// forward slashes, and after the slash that ends the authority. On Windows a
+// temporary directory begins with its drive, and appended to "file://" as it
+// stands the drive became the authority and the backslashes made the string
+// something no URL parser accepts.
+func dsnPath(dir string) string {
+	p := filepath.ToSlash(dir)
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	return p
+}
+
+// describeTheLog says where a captured log carries a text, without writing the
+// log out.
+func describeTheLog(logged, forbidden string) string {
+	return fmt.Sprintf("at byte %d of the %d it holds, and the log is not printed here",
+		strings.Index(logged, forbidden), len(logged))
 }
 
 // A store's logger sees what happened, never what was stored.
@@ -667,7 +698,8 @@ func TestLoggerNeverSeesKeysOrValues(t *testing.T) {
 	}
 	for _, forbidden := range []string{"secret-key-name", "secret-value"} {
 		if strings.Contains(logged, forbidden) {
-			t.Errorf("the log carries a %d-byte caller input in a %d-byte rendering; the rendering is not printed", len(forbidden), len(logged))
+			t.Errorf("the log carries %q, so this store wrote down what a caller gave it: %s",
+				forbidden, describeTheLog(logged, forbidden))
 		}
 	}
 }

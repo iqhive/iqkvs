@@ -53,11 +53,14 @@ func fuzzSeeds() [][]byte {
 		{},
 		{opSet, 0, 0, opGet, 0},
 		{opSet, 0, 0, opDelete, 0, opGet, 0},
-		{opSetTTL, 0, 0, 1, opAdvance, 4, opGet, 0},
+		{opSetTTL, 0, 0, 1, opAdvance, 0, 4, opGet, 0},
 		{opCreate, 0, 0, opCreate, 0, 1, opGet, 0},
 		{opIncrement, 0, 3, opIncrement, 0, 3, opGet, 0},
-		{opSet, 0, 0, opSetTTL, 0, 1, 1, opAdvance, 8, opExists, 0},
+		{opSet, 0, 0, opSetTTL, 0, 1, 1, opAdvance, 0, 8, opExists, 0},
 		{opSet, 0, 5, opSwap, 0, 6, opGet, 0},
+		{opSet, 1, 2, opReplace, 1, 3, opReplace, 2, 3, opGet, 1},
+		{opSetTTL, 0, 1, 5, opTouch, 0, 9, opAdvance, 0, 7, opPersist, 0, opAdvance, 0, 20, opGet, 0},
+		{opSet, 0, 1, opSet, 1, 2, opGetMany, 0, opDeleteMany, 0, 1, opGetMany, 0, opClear, 0},
 	}
 }
 
@@ -158,10 +161,11 @@ func runProgram(t *testing.T, program []byte, store iqkvs.Store, model *Model, c
 			value := values[int(next(&pos))%len(values)]
 			var got, want bool
 			var gotErr, wantErr error
-			if op == opCreate {
+			switch op {
+			case opCreate:
 				got, gotErr = c.Create(ctx, key, []byte(value), iqkvs.WriteOptions{})
 				want, wantErr = model.Create(ctx, key, []byte(value), iqkvs.WriteOptions{})
-			} else {
+			default:
 				got, gotErr = c.Replace(ctx, key, []byte(value), iqkvs.WriteOptions{})
 				want, wantErr = model.Replace(ctx, key, []byte(value), iqkvs.WriteOptions{})
 			}
@@ -352,7 +356,10 @@ func UniquePrefix(tb testing.TB) string {
 			return '-'
 		}
 	}, tb.Name())
-	return fmt.Sprintf("kvtest-%s-%d-", name, time.Now().UnixNano())
+	// The clock alone repeats: two calls on Windows returned the same
+	// nanosecond. Thirteen characters of crypto/rand's text, 65 bits, make a
+	// repeat within one run as good as impossible.
+	return fmt.Sprintf("kvtest-%s-%d-%s-", name, time.Now().UnixNano(), prefixEntropy()[:13])
 }
 
 // AssertAllocs fails when fn allocates more than max times per call.
