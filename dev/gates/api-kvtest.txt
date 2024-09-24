@@ -5,9 +5,33 @@
 # Documentation is excluded on purpose: a comment change is not an API change.
 #
 # Regenerate with: go run ./dev/tools/cmd/apisnapshot --update --pkg ./kvtest --out dev/gates/api-kvtest.txt
+const ItemFailed
+const ItemPassed
+const ItemPassedInPart
+const ItemUnchecked ItemStatus
+const NeedsBackend
+const NoConnection ConnectionNeed
 const OpDelete
 const OpGet OpKind
 const OpSet
+const Tier1
+const Tier2
+const TierCommunity
+const TierUnstated Tier
+field Check.Clause string
+field Check.Connection ConnectionNeed
+field Check.Item int
+field Check.Name string
+field Check.Needs iqkvs.Capability
+field Construction.Bound time.Duration
+field Construction.Invalid []InvalidConfig
+field Construction.Logged func(tb testing.TB, logger *slog.Logger) error
+field Construction.Printed func(tb testing.TB) []Printable
+field Construction.PrintsASecret []KnownLeak
+field Construction.Render func() string
+field Construction.Secrets []string
+field Construction.Unreachable func(tb testing.TB) (iqkvs.Store, error)
+field Construction.Valid func(tb testing.TB) (iqkvs.Store, error)
 field Contract.AllowBinaryKey bool
 field Contract.AllowEmptyKey bool
 field Contract.Atomicity iqkvs.Atomicity
@@ -19,11 +43,15 @@ field Contract.MayEvict bool
 field Contract.MayMiss bool
 field Contract.MinTTL time.Duration
 field Contract.Ordered bool
+field Contract.ScanResumable bool
+field Contract.ScanSnapshot bool
 field Contract.TTLResolution time.Duration
 field Contract.TxnIsolation iqkvs.TxnIsolation
 field Contract.VersionsMonotonic bool
 field Contract.WatchComplete bool
 field Contract.WatchPrev bool
+field Contract.WatchRevisioned bool
+field Contract.WatchSubjectToCompaction bool
 field Contract.WatchValues bool
 field DescriptorDoc.Atomicity string
 field DescriptorDoc.Capabilities map[string]string
@@ -49,6 +77,10 @@ field DocumentationHeading.What string
 field ErrorMapping.Driver string
 field ErrorMapping.Map func(op iqkvs.Operation, key string, value []byte, native error, sent bool) error
 field ErrorMapping.Natives []error
+field Evidence.By string
+field Evidence.Item int
+field Evidence.Note string
+field Evidence.Passed bool
 field FakeOptions.Clock ClockControl
 field FakeOptions.Consistency iqkvs.Consistency
 field FakeOptions.Durability iqkvs.Durability
@@ -72,7 +104,21 @@ field FaultShape.OnTheWire bool
 field FaultShape.Retries []iqkvs.RetryClass
 field FaultShape.Retryable bool
 field FaultShape.Sent bool
+field FuzzedElsewhere.Covers string
+field FuzzedElsewhere.Package string
+field FuzzedElsewhere.Target string
 field InjectedError.Shape string
+field InvalidConfig.Name string
+field InvalidConfig.Open func(tb testing.TB) (iqkvs.Store, error)
+field InvalidConfig.Sentinel error
+field Item.DecidedBy []string
+field Item.Number int
+field Item.Status ItemStatus
+field Item.Title string
+field Item.Undecided []string
+field KnownLeak.Build func(tb testing.TB) any
+field KnownLeak.Name string
+field KnownLeak.Why string
 field LimitsDoc.ConfigDependent bool
 field LimitsDoc.MaxBatchBytes int
 field LimitsDoc.MaxBatchOps int
@@ -80,6 +126,23 @@ field LimitsDoc.MaxEntries int64
 field LimitsDoc.MaxKeyBytes int
 field LimitsDoc.MaxTxnOps int
 field LimitsDoc.MaxValueBytes int
+field Mapping.Backend string
+field Mapping.BackendVersions string
+field Mapping.Driver string
+field Mapping.Maintainer string
+field Mapping.Operations []MappingRow
+field Mapping.Probed *bool
+field Mapping.Refusals []MappingRefusal
+field Mapping.SecurityPlan string
+field Mapping.Tier Tier
+field MappingRefusal.Capability string
+field MappingRefusal.Why string
+field MappingRow.Also []iqkvs.SupportLevel
+field MappingRow.Capability string
+field MappingRow.Descriptor string
+field MappingRow.Native string
+field MappingRow.Operation string
+field MappingRow.Support iqkvs.SupportLevel
 field NamedFactory.IgnoresTheClock bool
 field NamedFactory.Name string
 field NamedFactory.New func(tb testing.TB, clock ClockControl) iqkvs.Store
@@ -98,13 +161,43 @@ field Options.Bounded BoundedFactory
 field Options.Clock ClockControl
 field Options.Contract *Contract
 field Options.DefaultExpiry time.Duration
+field Options.DiscardHistory DiscardHistoryFunc
+field Options.ScanCursor ScanCursorFunc
 field Options.Seed uint64
+field OverheadPublication.Artefacts []string
+field OverheadPublication.Document string
+field OverheadPublication.Module string
+field OverheadPublication.Newest string
+field OverheadPublication.Release string
+field OverheadPublication.Releasing string
+field OverheadPublication.Rows []string
+field Printable.Name string
+field Printable.Value any
+field Report.Connected bool
+field Report.Driver string
+field Report.Items []Item
+field Report.Tier Tier
 field ScanDoc.MayDuplicate bool
 field ScanDoc.MayMiss bool
 field ScanDoc.Ordered bool
 field ScanDoc.Resumable bool
 field ScanDoc.ServerSide bool
 field ScanDoc.Snapshot bool
+field Subject.Borrowed func(tb testing.TB) (store iqkvs.Store, clientUsable func() bool)
+field Subject.Conformance []Option
+field Subject.Connected bool
+field Subject.Construction *Construction
+field Subject.Doc string
+field Subject.Evidence []Evidence
+field Subject.Factory Factory
+field Subject.FuzzedElsewhere []FuzzedElsewhere
+field Subject.Mapping string
+field Subject.Name string
+field Subject.OpenConnections func() int
+field Subject.Package string
+field Subject.ReportPath string
+field Subject.Tier Tier
+field Subject.Withheld string
 field TTLDoc.Max string
 field TTLDoc.Min string
 field TTLDoc.Resolution string
@@ -272,11 +365,23 @@ func (FaultShape) PermitsKind(k iqkvs.ErrorKind) (bool)
 func (FaultShape) PermitsRetry(r iqkvs.RetryClass) (bool)
 func (FaultShape) RetryClass() (iqkvs.RetryClass)
 func (FaultShape) Sentinel() (*InjectedError)
+func (ItemStatus) String() (string)
+func (Mapping) Disagreements(document string, d iqkvs.Descriptor) ([]string)
+func (Mapping) Problems() ([]string)
 func (Op) String() (string)
 func (OpKind) String() (string)
+func (OverheadPublication) Describe() (string)
+func (Report) Counts() (passed, inPart, failed, unchecked int)
+func (Report) Failed() (bool)
+func (Report) ItemNumber(n int) (Item, bool)
+func (Report) String() (string)
+func (Report) WriteTo(w io.Writer) (int64, error)
+func (Tier) BenchmarkCadence() (string)
+func (Tier) String() (string)
 func (WrapperConstructor) String() (string)
 func AllowDeclaredUnsupported() (Option)
 func AllowImmediateEviction() (Option)
+func DriverReport(t *testing.T, s Subject) (Report)
 func AssertAllocs(tb testing.TB, maxAllocs float64, fn func())
 func AssertFaultClassification(tb testing.TB, s FaultShape, err error)
 func AssertIdentityCodec[T ~string | ~[]byte](tb testing.TB, name string, c iqkvs.Codec[T], extra ...[]byte)
@@ -285,8 +390,11 @@ func AssertNoSecret(tb testing.TB, err error, secrets ...string)
 func CheckDocumentation(path string) ([]string, error)
 func CheckIdentityCodec[T ~string | ~[]byte](name string, c iqkvs.Codec[T], extra ...[]byte) ([]string)
 func CheckLinearizable(h *History) (error)
+func CheckMapping(t *testing.T, store iqkvs.Store, path string) (Mapping)
 func CheckModule(dir string) ([]string, error)
+func CheckOverheadBenchmark(dir string, tier Tier) (OverheadPublication, []string, error)
 func CheckPrintedSecrets(dir string) ([]string, error)
+func Checks() ([]Check)
 func Conformance(t *testing.T, factory Factory, opts ...Option)
 func ContractOf(d iqkvs.Descriptor) (Contract)
 func DeclaresConnectionString(dir string) (bool, error)
@@ -301,48 +409,76 @@ func Fuzz(f *testing.F, factory func(testing.TB, ClockControl) iqkvs.Store)
 func FuzzDifferential(f *testing.F, stores ...NamedFactory)
 func FuzzErrorMapping(f *testing.F, m ErrorMapping)
 func FuzzTargetsIn(dir string) ([]string, error)
+func Hidden(value any) (any)
 func IdentityInputs() ([][]byte)
 func InOwnModule(dir string) (bool, error)
+func Nestings(t *testing.T, s Subject)
 func NewClock() (*Clock)
 func NewClockAt(t time.Time) (*Clock)
 func NewFake(o FakeOptions) (*Fake)
 func NewFaulty(inner iqkvs.Store, cfg FaultConfig) (*Faulty)
 func NewModel(clock ClockControl) (*Model)
+func ParseMapping(data []byte) (Mapping, error)
 func RunConcurrent(tb testing.TB, store iqkvs.Store, clients, opsPerClient int, seed uint64) (*History)
+func SecurityPlanPath(document string, m Mapping) (string)
+func TypedBytes(inner iqkvs.Store) (iqkvs.Store)
 func TypedCapabilityRules(t *testing.T, factory Factory)
+func TypedTransforming(inner iqkvs.Store) (iqkvs.Store)
 func UniquePrefix(tb testing.TB) (string)
 func WithBoundedStore(f BoundedFactory) (Option)
 func WithClock(c ClockControl) (Option)
 func WithContract(c Contract) (Option)
 func WithDefaultExpiry(d time.Duration) (Option)
+func WithDiscardHistory(fn DiscardHistoryFunc) (Option)
+func WithScanCursor(fn ScanCursorFunc) (Option)
 func WithSeed(seed uint64) (Option)
 func WrapperConstructors(dir string) ([]WrapperConstructor, error)
 method ClockControl.Advance(d time.Duration)
 method ClockControl.Now() time.Time
 type BoundedFactory func(tb testing.TB, maxEntries int64) iqkvs.Store
+type Check struct
 type Clock struct
 type ClockControl interface
+type ConnectionNeed uint8
+type Construction struct
 type Contract struct
 type DescriptorDoc struct
+type DiscardHistoryFunc func(tb testing.TB, st iqkvs.Store) error
 type DocumentationHeading struct
 type ErrorMapping struct
+type Evidence struct
 type Factory func(tb testing.TB) iqkvs.Store
 type Fake struct
 type FakeOptions struct
 type FaultConfig struct
 type FaultShape struct
 type Faulty struct
+type FuzzedElsewhere struct
 type History struct
 type InjectedError struct
+type InvalidConfig struct
+type Item struct
+type ItemStatus uint8
+type KnownLeak struct
 type LimitsDoc struct
+type Mapping struct
+type MappingRefusal struct
+type MappingRow struct
 type Model struct
 type NamedFactory struct
 type Op struct
 type OpKind uint8
 type Option func(*Options)
 type Options struct
+type OverheadPublication struct
+type Printable struct
+type Report struct
+type ScanCursorFunc func(tb testing.TB, st iqkvs.Store, opts iqkvs.ScanOptions) (keys []string, cursor string, err error)
 type ScanDoc struct
+type Subject struct
 type TTLDoc struct
+type Tier uint8
 type WatchDoc struct
 type WrapperConstructor struct
+var ErrMalformedMapping
 var ErrUndecided

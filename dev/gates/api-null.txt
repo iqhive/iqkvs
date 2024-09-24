@@ -5,6 +5,7 @@
 # Documentation is excluded on purpose: a comment change is not an API change.
 #
 # Regenerate with: go run ./dev/tools/cmd/apisnapshot --update --pkg ./null --out dev/gates/api-null.txt
+const Scheme = "null"
 func (Store) Bytes(context.Context) (int64, error)
 func (Store) Clear(context.Context) (error)
 func (Store) Delete(context.Context, string) (error)
@@ -22,5 +23,7 @@ func (Store) Set(context.Context, string, []byte) (error)
 func (Store) SetMany(_ context.Context, items []iqkvs.SetItem) (error)
 func (Store) SetTTL(_ context.Context, _ string, _ []byte, ttl time.Duration) (error)
 func (Store) Stats() (iqkvs.Stats)
+func DSNGrammar() (dsn.Grammar)
 func New() (Store)
+func OpenDSN(_ context.Context, u dsn.URL) (iqkvs.Store, error)
 type Store struct

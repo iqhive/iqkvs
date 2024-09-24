@@ -106,4 +106,7 @@ Managed writers add bounded queues with explicit flush, close and optional
 coalescing behavior. `Flush` waits for accepted work, including writes already
 inside the target. Generic-key stores arrive in a later snapshot.
 
+The `kvtest` toolkit provides driver acceptance reports, shared fault injection
+and checks for cancellation, ownership, privacy and wrapper nesting.
+
 With the Go version in `.go-version`, run `go vet ./...` and `go test ./...` from each module you change.
