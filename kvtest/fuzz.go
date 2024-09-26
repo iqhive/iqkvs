@@ -48,6 +48,12 @@ func Fuzz(f *testing.F, factory func(testing.TB, ClockControl) iqkvs.Store) {
 // conditional writes, counters and deletion, so the fuzzer begins from
 // sequences that already reach the awkward code rather than discovering it by
 // chance.
+//
+// Every operation is its code, then its key, then its arguments, and that
+// includes an advance, whose key is read and not used. Two seeds once left an
+// advance's key out and ran as a different program from the one written;
+// TestEverySeedRunsTheProgramItWasWrittenAs holds each seed to the operations
+// and the clock advance it is written as.
 func fuzzSeeds() [][]byte {
 	return [][]byte{
 		{},

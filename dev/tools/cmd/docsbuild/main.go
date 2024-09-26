@@ -660,8 +660,11 @@ var known = map[string]string{
 	"breaker":   modulePath + "/middleware/breaker",
 	"failover":  modulePath + "/middleware/failover",
 	"loader":    modulePath + "/middleware/loader",
+	"mirror":    modulePath + "/middleware/mirror",
 	"retry":     modulePath + "/middleware/retry",
+	"sharded":   modulePath + "/middleware/sharded",
 	// Aliases avoid collisions with instrumented package names.
+	"kvslog":   modulePath + "/middleware/slog",
 	"validate": modulePath + "/middleware/validate",
 
 	// The standard library, as far as the documentation uses it.
