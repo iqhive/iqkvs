@@ -102,6 +102,8 @@ Opt-in `middleware/retry` and `middleware/breaker` modules add bounded retries
 and circuit breaking while preserving the inner store's operation contracts.
 `middleware/loader` coalesces duplicate loads with bounded waiters;
 `middleware/failover` selects secondary stores under explicit failure policies.
+`middleware/mirror` and `middleware/sharded` compose stores with explicit policies;
+`middleware/slog` records operation metadata while excluding keys and values.
 Managed writers add bounded queues with explicit flush, close and optional
 coalescing behavior. `Flush` waits for accepted work, including writes already
 inside the target. Generic-key stores arrive in a later snapshot.
