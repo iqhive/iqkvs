@@ -653,6 +653,7 @@ var known = map[string]string{
 	"dsn":       modulePath + "/dsn",
 	"emulate":   modulePath + "/emulate",
 	"kvtest":    modulePath + "/kvtest",
+	"legacy":    modulePath + "/legacy",
 	"memory":    modulePath + "/memory",
 	"namespace": modulePath + "/namespace",
 	"null":      modulePath + "/null",
