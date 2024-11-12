@@ -18,6 +18,7 @@ import (
 	"bytes"
 	"flag"
 	"fmt"
+	"github.com/iqhive/iqkvs/internal/stringutil"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -168,7 +169,7 @@ func analyse(s spec) ([]string, error) {
 	}
 
 	seen := map[string]bool{}
-	for _, line := range strings.Split(stderr.String(), "\n") {
+	for line := range stringutil.SplitSeq(stderr.String(), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || !escapeRe.MatchString(line) {
 			continue
@@ -240,7 +241,7 @@ func readGolden(path string) ([]string, error) {
 		return nil, err
 	}
 	var out []string
-	for _, line := range strings.Split(string(b), "\n") {
+	for line := range stringutil.SplitSeq(string(b), "\n") {
 		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
 			out = append(out, line)
 		}
