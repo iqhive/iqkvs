@@ -11,6 +11,7 @@ use (
 	./middleware/retry
 	./middleware/sharded
 	./middleware/slog
+	./middleware/tiered
 	./middleware/validate
 )
 

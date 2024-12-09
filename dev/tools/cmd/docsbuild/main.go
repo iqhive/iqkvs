@@ -666,6 +666,7 @@ var known = map[string]string{
 	"sharded":   modulePath + "/middleware/sharded",
 	// Aliases avoid collisions with instrumented package names.
 	"kvslog":   modulePath + "/middleware/slog",
+	"tiered":   modulePath + "/middleware/tiered",
 	"validate": modulePath + "/middleware/validate",
 
 	// The standard library, as far as the documentation uses it.
