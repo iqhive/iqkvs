@@ -104,6 +104,8 @@ and circuit breaking while preserving the inner store's operation contracts.
 `middleware/failover` selects secondary stores under explicit failure policies.
 `middleware/mirror` and `middleware/sharded` compose stores with explicit policies;
 `middleware/slog` records operation metadata while excluding keys and values.
+`middleware/tiered` combines caches with an authoritative store, including bounded
+fills, invalidation and explicit write-through or write-back policies.
 Managed writers add bounded queues with explicit flush, close and optional
 coalescing behavior. `Flush` waits for accepted work, including writes already
 inside the target. Generic-key stores arrive in a later snapshot.
