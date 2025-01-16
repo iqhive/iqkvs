@@ -79,3 +79,9 @@ Errors may report an operation and failure class. Exclude key and value contents
 ## 6 Remote adapters
 
 Provide redacted configuration, classified errors, lifecycle ownership, conformance mapping and a native-client escape hatch. Do not add hidden retries beyond native client policy.
+
+## 7 Portable operation semantics
+
+Reject a nil context before checking whether the store is closed. After that check, return the caller’s cancellation error when its context has ended.
+
+Report a watch gap or compaction to the subscriber. Drivers document their recovery semantics.
