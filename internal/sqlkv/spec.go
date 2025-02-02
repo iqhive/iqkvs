@@ -17,7 +17,8 @@ const (
 	EngineSQLite Engine = iota + 1
 	// EnginePostgres is PostgreSQL 15 and later, over its wire protocol.
 	EnginePostgres
-
+	// EngineMySQL is MySQL 8.4 and 9 and MariaDB 11.4 and 11.6, over
+	// go-sql-driver/mysql. The flavour is the engine module's concern.
 	EngineMySQL
 )
 

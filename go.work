@@ -3,6 +3,8 @@ go 1.23.0
 use (
 	.
 	./dev
+	./driver/mysql
+	./driver/postgres
 	./legacy
 	./middleware/breaker
 	./middleware/failover

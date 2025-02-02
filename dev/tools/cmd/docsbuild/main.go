@@ -658,6 +658,8 @@ var known = map[string]string{
 	"namespace": modulePath + "/namespace",
 	"null":      modulePath + "/null",
 	"file":      modulePath + "/driver/file",
+	"postgres":  modulePath + "/driver/postgres",
+	"mysql":     modulePath + "/driver/mysql",
 	"breaker":   modulePath + "/middleware/breaker",
 	"failover":  modulePath + "/middleware/failover",
 	"loader":    modulePath + "/middleware/loader",

@@ -53,7 +53,13 @@ type Options struct {
 	// returning driver.ErrBadConn for FaultBadConnAfterApply, which
 	// database/sql answers on a pool by sending the statement again.
 	ReplaySafe bool
-
+	// PrepareArgs makes the fake behave as go-sql-driver/mysql does with
+	// interpolateParams off: a statement with arguments run with its text is
+	// refused with driver.ErrSkip, so database/sql prepares it on the
+	// connection, runs it through the preparation and closes it. Every
+	// such run is then a KindPrepare call the script can refuse, followed by
+	// an execution marked Prepared. Without it the fake runs text as pgx's
+	// driver does, with no preparation.
 	PrepareArgs bool
 	// Script answers each call. Nil answers every statement with one row
 	// affected and no rows.

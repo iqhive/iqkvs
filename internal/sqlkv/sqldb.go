@@ -31,7 +31,15 @@ type SQLDBOptions struct {
 	// on it. The store closes its executor at its own Close whatever this
 	// says, so this alone decides whether the pool outlives the store.
 	Owned bool
-
+	// ReplaySafe says the pool's driver never returns driver.ErrBadConn
+	// after a statement was sent, so database/sql's own retry on that error
+	// never re-runs a write. It is true of pgx's database/sql driver, which
+	// returns ErrBadConn only for a failure it marks safe to retry, and of
+	// go-sql-driver/mysql, which returns it only when nothing was written,
+	// and is set only for those two, by the pool's driver type. Without it
+	// every write and every transaction runs on a pinned *sql.Conn, where
+	// database/sql does not retry, and an ErrBadConn after a write was sent
+	// is reported as ambiguous instead of being sent again.
 	ReplaySafe bool
 	// Arrays is how array parameters are bound.
 	Arrays ArrayBind
@@ -41,7 +49,14 @@ type SQLDBOptions struct {
 	// TxRepeatableRead to repeatable read and TxImmediate to the driver's
 	// default.
 	TxOptions func(TxMode) (*sql.TxOptions, error)
-
+	// Lends says the pool's driver hands database/sql byte values that
+	// slice its own receive buffer, so that the sql.RawBytes a row is
+	// scanned into, and ColumnRaw with them, lend that buffer rather than a
+	// copy the driver already made. It is set for go-sql-driver/mysql and
+	// for nothing else: pgx's database/sql driver, lib/pq and ncruces'
+	// driver copy every value they return, and an executor over them that
+	// claimed to lend would publish View for a zero-copy read it does not
+	// deliver. It sets Traits().LendsBuffers and changes nothing else.
 	Lends bool
 	// Prepare chooses the hot set: a statement for which it returns true is
 	// prepared once per executor, through the pool, and reused. Nil
