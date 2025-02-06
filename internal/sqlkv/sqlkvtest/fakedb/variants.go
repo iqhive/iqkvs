@@ -101,6 +101,8 @@ func Variants(e sqlkv.Engine) []Variant {
 	}
 }
 
+// PrepareRefused is the fake's 1461, a PREPARE refused for want of room, as
+// driver/mysql's prepareRefused recognises the server's.
 func PrepareRefused(err error) bool {
 	var ce *CodeError
 	ok := errors.As(err, &ce)
@@ -128,7 +130,8 @@ func SQLiteStatements() []sqlkv.StmtID {
 	}
 }
 
-// PostgresStatements lets preparation checks exercise dialect-specific shapes.
+// PostgresStatements are the statements driver/postgres supplies on every
+// server it supports. The variants add the locked Swap statement.
 func PostgresStatements() []sqlkv.StmtID {
 	return []sqlkv.StmtID{
 		sqlkv.StmtPing, sqlkv.StmtMeta, sqlkv.StmtGet, sqlkv.StmtSet, sqlkv.StmtDelete, sqlkv.StmtClock,
@@ -144,7 +147,8 @@ func PostgresStatements() []sqlkv.StmtID {
 	}
 }
 
-// MySQLStatements lets preparation checks exercise dialect-specific shapes.
+// MySQLStatements are the statements driver/mysql supplies, MySQL and
+// MariaDB alike.
 func MySQLStatements() []sqlkv.StmtID {
 	return []sqlkv.StmtID{
 		sqlkv.StmtPing, sqlkv.StmtMeta, sqlkv.StmtGet, sqlkv.StmtSet, sqlkv.StmtDelete, sqlkv.StmtClock,
