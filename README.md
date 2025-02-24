@@ -113,4 +113,7 @@ inside the target. Generic-key stores arrive in a later snapshot.
 The `kvtest` toolkit provides driver acceptance reports, shared fault injection
 and checks for cancellation, ownership, privacy and wrapper nesting.
 
+The PostgreSQL and MySQL modules add owned or borrowed connection pools,
+explicit TLS policies and the shared SQL operation contracts.
+
 With the Go version in `.go-version`, run `go vet ./...` and `go test ./...` from each module you change.
