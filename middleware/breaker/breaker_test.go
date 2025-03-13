@@ -14,7 +14,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/clock"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/middleware/breaker"
 	"github.com/iqhive/iqkvs/namespace"
@@ -45,7 +44,7 @@ func under(t *testing.T, opts ...breaker.Option) (*breaker.Store, *kvtest.Faulty
 // TestItOpensOnTheConfiguredFailureAndNotBefore asserts the boundary from both
 // sides, which is the only way to assert a threshold at all.
 func TestItOpensOnTheConfiguredFailureAndNotBefore(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	store, faulty, _ := under(t)
 	faulty.Partition()
 
@@ -83,7 +82,7 @@ func TestItOpensOnTheConfiguredFailureAndNotBefore(t *testing.T) {
 // store underneath is a [holdsItsProbe], which does, and a Watch made through
 // the closed breaker first shows that one let through is counted.
 func TestWhileOpenNothingReachesTheStore(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	store, faulty, _, held := underAHeldProbe(t)
 	if err := firstFromAWatch(ctx, store); err != nil {
 		t.Fatalf("a Watch through the closed breaker returned %v", err)
@@ -136,7 +135,7 @@ func TestWhileOpenNothingReachesTheStore(t *testing.T) {
 // TestTheRefusalIsSomethingACallerCanActOn holds the error to what the
 // descriptor's note promises about it.
 func TestTheRefusalIsSomethingACallerCanActOn(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	store, faulty, _ := under(t)
 	faulty.Partition()
 	openIt(t, store, ctx)
@@ -172,7 +171,7 @@ func TestTheRefusalIsSomethingACallerCanActOn(t *testing.T) {
 // one at a time, so none of them is made while the probe is in flight;
 // TestWhileTheProbeIsInFlightTheOtherCallsAreRefused holds one there.
 func TestAfterTheCooldownExactlyOneCallProbes(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	store, faulty, fake := under(t)
 	faulty.Partition()
 	openIt(t, store, ctx)
@@ -224,7 +223,7 @@ func TestAfterTheCooldownExactlyOneCallProbes(t *testing.T) {
 // TestAProbeThatSucceedsClosesIt is the recovery path, and Heal is what makes
 // it a real path rather than an assumed one.
 func TestAProbeThatSucceedsClosesIt(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	store, faulty, fake := under(t)
 	faulty.Partition()
 	openIt(t, store, ctx)
@@ -256,7 +255,7 @@ func TestAProbeThatSucceedsClosesIt(t *testing.T) {
 // TestAKindThatDoesNotCountLeavesItClosed is the judgement this package makes
 // rather than inherits, asserted with the kind the record names at minimum.
 func TestAKindThatDoesNotCountLeavesItClosed(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	for name, kind := range map[string]iqkvs.ErrorKind{
 		"invalid":     iqkvs.KindInvalid,
 		"unsupported": iqkvs.KindUnsupported,
@@ -299,7 +298,7 @@ func TestAKindThatDoesNotCountLeavesItClosed(t *testing.T) {
 // the reason this package counts by kind rather than by IsRetryable: an error
 // nothing recognised is the failure a breaker exists for.
 func TestAnUnclassifiedFailureCounts(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	fake := clock.NewFake(time.Now())
 	faulty := kvtest.NewFaulty(kvtest.NewFake(kvtest.FakeOptions{}), kvtest.FaultConfig{
 		DefaultErrorRate: 1,
@@ -355,7 +354,7 @@ func TestTheCallersOwnCancellationIsNotEvidence(t *testing.T) {
 // TestTheWindowForgets is what makes the threshold a rate rather than a total:
 // failures spread thinly enough never open it.
 func TestTheWindowForgets(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	store, faulty, fake := under(t)
 	faulty.Partition()
 
@@ -375,7 +374,7 @@ func TestTheWindowForgets(t *testing.T) {
 // nothing, which is why it decides its state on the next call rather than on a
 // timer.
 func TestCloseLeavesNoGoroutineBehind(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	before := goroutinesSettled()
 
 	fake := clock.NewFake(time.Now())
@@ -433,7 +432,7 @@ func openIt(t *testing.T, store *breaker.Store, ctx context.Context) {
 // them, and opened against a backend that was answering perfectly: the suite
 // makes a handful of deliberately invalid calls, and five of them were enough.
 func TestACallersOwnMistakeIsNotEvidence(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	store, _, _ := under(t)
 
 	// Nothing is partitioned. These fail because the caller asked for something
@@ -457,7 +456,7 @@ func TestACallersOwnMistakeIsNotEvidence(t *testing.T) {
 // whole family: a failure carrying one of this library's sentinels and no
 // classification is read through the sentinel.
 func TestEverySentinelIsReadRatherThanCounted(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	for name, sentinel := range map[string]error{
 		"invalid argument": iqkvs.ErrInvalidArgument,
 		"invalid key":      iqkvs.ErrInvalidKey,
@@ -498,7 +497,7 @@ func TestEverySentinelIsReadRatherThanCounted(t *testing.T) {
 // TestTheBackendSentinelsStillCount is the other direction of the same test: a
 // sentinel that does say the backend is in trouble opens it.
 func TestTheBackendSentinelsStillCount(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	for name, sentinel := range map[string]error{
 		"unavailable": iqkvs.ErrUnavailable,
 		"timeout":     iqkvs.ErrTimeout,
@@ -601,7 +600,7 @@ func TestAProbeTheCallerSpoiltDecidesNothing(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			store, faulty, clk := under(t)
 			faulty.Partition()
-			openIt(t, store, testutil.CleanupContext(t))
+			openIt(t, store, t.Context())
 			clk.Advance(31 * time.Second)
 
 			if _, _, err := store.Get(spoilt, "k"); err == nil {
@@ -617,7 +616,7 @@ func TestAProbeTheCallerSpoiltDecidesNothing(t *testing.T) {
 			// after it do not reach the store.
 			before, _ := faulty.Counts()
 			for range 5 {
-				if _, _, err := store.Get(testutil.CleanupContext(t), "k"); err == nil {
+				if _, _, err := store.Get(t.Context(), "k"); err == nil {
 					t.Fatal("the partitioned store answered")
 				}
 			}
@@ -650,7 +649,7 @@ func TestAProbeTheBackendAnsweredClosesItWhateverItsContext(t *testing.T) {
 	})
 
 	faulty.Partition()
-	openIt(t, store, testutil.CleanupContext(t))
+	openIt(t, store, t.Context())
 	faulty.Heal()
 	fake.Advance(31 * time.Second)
 
@@ -725,7 +724,7 @@ func TestAContextThatEndsWhileTheCallIsMadeDecidesNothing(t *testing.T) {
 
 	t.Run("probe", func(t *testing.T) {
 		store, faulty, fake, late := build(t)
-		openIt(t, store, testutil.CleanupContext(t))
+		openIt(t, store, t.Context())
 		fake.Advance(31 * time.Second)
 		endingGet(t, store, late)
 		if got := store.State(); got != breaker.HalfOpen {
@@ -733,7 +732,7 @@ func TestAContextThatEndsWhileTheCallIsMadeDecidesNothing(t *testing.T) {
 				"want it still half-open", got)
 		}
 		before, _ := faulty.Counts()
-		if _, _, err := store.Get(testutil.CleanupContext(t), "k"); err == nil {
+		if _, _, err := store.Get(t.Context(), "k"); err == nil {
 			t.Fatal("the partitioned store answered")
 		}
 		after, _ := faulty.Counts()
@@ -771,7 +770,7 @@ func (s *endsItsCaller) Get(ctx context.Context, key string) ([]byte, bool, erro
 // [kvtest.Faulty.Counts] does not count them, and a Watch made once the
 // breaker has closed shows that one let through is counted.
 func TestWhileTheProbeIsInFlightTheOtherCallsAreRefused(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	store, faulty, fake, held := underAHeldProbe(t)
 	faulty.Partition()
 	openIt(t, store, ctx)
@@ -865,13 +864,13 @@ func TestStatsAndCloseGoThroughWhileOpenAndWhileTheProbeIsInFlight(t *testing.T)
 		if err := store.Close(); err != nil {
 			t.Fatalf("Close %s returned %v", when, err)
 		}
-		if _, _, err := faulty.Get(testutil.CleanupContext(t), "k"); !errors.Is(err, iqkvs.ErrClosed) {
+		if _, _, err := faulty.Get(t.Context(), "k"); !errors.Is(err, iqkvs.ErrClosed) {
 			t.Errorf("after Close %s the store underneath answered a Get with %v, want ErrClosed", when, err)
 		}
 	}
 
 	t.Run("open", func(t *testing.T) {
-		ctx := testutil.CleanupContext(t)
+		ctx := t.Context()
 		store, faulty, _ := under(t)
 		if err := store.Set(ctx, "k", []byte("v")); err != nil {
 			t.Fatalf("a write through the closed breaker failed: %v", err)
@@ -885,7 +884,7 @@ func TestStatsAndCloseGoThroughWhileOpenAndWhileTheProbeIsInFlight(t *testing.T)
 	})
 
 	t.Run("probe in flight", func(t *testing.T) {
-		ctx := testutil.CleanupContext(t)
+		ctx := t.Context()
 		store, faulty, fake, held := underAHeldProbe(t)
 		if err := store.Set(ctx, "k", []byte("v")); err != nil {
 			t.Fatalf("a write through the closed breaker failed: %v", err)
@@ -959,7 +958,7 @@ func TestARefusedCallReportsItsCallersMistakeFirst(t *testing.T) {
 	contexts := []struct {
 		name string
 		ctx  context.Context
-	}{{"a nil context", nil}, {"a cancelled context", cancelled}, {"a live context", testutil.CleanupContext(t)}}
+	}{{"a nil context", nil}, {"a cancelled context", cancelled}, {"a live context", t.Context()}}
 	// want is the sentinel a call refused with ctx must match.
 	want := func(ctx context.Context, closed bool) error {
 		switch {
@@ -975,7 +974,7 @@ func TestARefusedCallReportsItsCallersMistakeFirst(t *testing.T) {
 	for _, state := range []string{"open", "probe in flight"} {
 		for _, closed := range []bool{false, true} {
 			for _, c := range contexts {
-				if !closed && c.ctx == testutil.CleanupContext(t) {
+				if !closed && c.ctx == t.Context() {
 					// A live context before Close is refused as the breaker
 					// refuses, which TestWhileOpenNothingReachesTheStore and
 					// TestWhileTheProbeIsInFlightTheOtherCallsAreRefused hold.
@@ -987,7 +986,7 @@ func TestARefusedCallReportsItsCallersMistakeFirst(t *testing.T) {
 				}
 				for name, call := range calls {
 					t.Run(state+" "+when+" "+name+" with "+c.name, func(t *testing.T) {
-						ctx := testutil.CleanupContext(t)
+						ctx := t.Context()
 						store, faulty, fake, held := underAHeldProbe(t)
 						faulty.Partition()
 						openIt(t, store, ctx)
@@ -1059,7 +1058,7 @@ func TestAWalkBegunWithNoProbeInFlightGoesThroughAndIsNotTheProbe(t *testing.T) 
 		}
 		for _, via := range []string{"Keys", "Scan", "Watch"} {
 			t.Run(via+" "+when, func(t *testing.T) {
-				ctx := testutil.CleanupContext(t)
+				ctx := t.Context()
 				store, faulty, fake := under(t)
 				faulty.Partition()
 				openIt(t, store, ctx)
@@ -1158,7 +1157,7 @@ func TestAWalkThatFailsWithNoProbeInFlightReopensNothing(t *testing.T) {
 		}
 		for _, via := range []string{"Keys", "Scan"} {
 			t.Run(via+" "+when, func(t *testing.T) {
-				ctx := testutil.CleanupContext(t)
+				ctx := t.Context()
 				store, faulty, fake := under(t)
 				faulty.Partition()
 				openIt(t, store, ctx)
@@ -1228,7 +1227,7 @@ func TestAWalkThatFailsWithNoProbeInFlightReopensNothing(t *testing.T) {
 func TestAWalkBegunInHalfOpenCountsAFailureYieldedOnceAProbeHasClosedIt(t *testing.T) {
 	for _, via := range []string{"Keys", "Scan"} {
 		t.Run(via, func(t *testing.T) {
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			fake := clock.NewFake(time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC))
 			faulty := kvtest.NewFaulty(kvtest.NewFake(kvtest.FakeOptions{}), kvtest.FaultConfig{})
 			inner := &failsEveryWalk{Faulty: faulty, failures: []func() error{walkFailed}}
@@ -1329,7 +1328,7 @@ func TestAWalkThatFailsThroughAClosedBreakerCountsItsFirstFailure(t *testing.T) 
 			}
 			for _, via := range []string{"Keys", "Scan"} {
 				t.Run(via+" "+tc.name+" "+how, func(t *testing.T) {
-					ctx := testutil.CleanupContext(t)
+					ctx := t.Context()
 					fake := clock.NewFake(time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC))
 					faulty := kvtest.NewFaulty(kvtest.NewFake(kvtest.FakeOptions{}), kvtest.FaultConfig{})
 					inner := &failsEveryWalk{Faulty: faulty, failures: tc.failures}
@@ -1487,7 +1486,7 @@ func TestAWalkWhoseContextHasEndedWhenItFailsIsNotCounted(t *testing.T) {
 					}
 				}
 				for i := 1; i <= 3; i++ {
-					ended, failure := walk(testutil.CleanupContext(t))
+					ended, failure := walk(t.Context())
 					if !errors.Is(failure, iqkvs.ErrUnavailable) || ended {
 						t.Fatalf("%s %d with a live context yielded %v with its context ended %v, "+
 							"want ErrUnavailable with it live", via, i, failure, ended)
@@ -1563,7 +1562,7 @@ func TestNewIteratorIsJudgedAsACallAndItsIteratorIsNot(t *testing.T) {
 	scan := iqkvs.ScanOptions{Limit: 10}
 
 	t.Run("failures to open it are counted", func(t *testing.T) {
-		ctx := testutil.CleanupContext(t)
+		ctx := t.Context()
 		store, faulty, _ := under(t)
 		faulty.Partition()
 		for i := 1; i <= 3; i++ {
@@ -1582,7 +1581,7 @@ func TestNewIteratorIsJudgedAsACallAndItsIteratorIsNot(t *testing.T) {
 			name, want = "it is never the probe, against a partitioned store", breaker.Open
 		}
 		t.Run(name, func(t *testing.T) {
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			store, faulty, fake := under(t)
 			faulty.Partition()
 			openIt(t, store, ctx)
@@ -1625,7 +1624,7 @@ func TestNewIteratorIsJudgedAsACallAndItsIteratorIsNot(t *testing.T) {
 	}
 
 	t.Run("its iterator is advanced while the breaker is open", func(t *testing.T) {
-		ctx := testutil.CleanupContext(t)
+		ctx := t.Context()
 		store, faulty, _ := under(t)
 		for _, key := range []string{"a", "b"} {
 			if err := store.Set(ctx, key, []byte("v")); err != nil {
@@ -1654,7 +1653,7 @@ func TestNewIteratorIsJudgedAsACallAndItsIteratorIsNot(t *testing.T) {
 	})
 
 	t.Run("failures its iterator reports are not counted", func(t *testing.T) {
-		ctx := testutil.CleanupContext(t)
+		ctx := t.Context()
 		fake := clock.NewFake(time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC))
 		faulty := kvtest.NewFaulty(kvtest.NewFake(kvtest.FakeOptions{}), kvtest.FaultConfig{})
 		store := breaker.Wrap(&failsEveryNext{Faulty: faulty}, breaker.Failures(3), breaker.Window(time.Minute),
@@ -1683,7 +1682,7 @@ func TestNewIteratorIsJudgedAsACallAndItsIteratorIsNot(t *testing.T) {
 }
 
 func TestANewIteratorThatMakesNoCallIsNotTheProbe(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	fake := clock.NewFake(time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC))
 	faulty := kvtest.NewFaulty(kvtest.NewFake(kvtest.FakeOptions{}), kvtest.FaultConfig{})
 	store := breaker.Wrap(namespace.Prefix(faulty, "ns"), breaker.Failures(3), breaker.Window(time.Minute),
@@ -1735,7 +1734,7 @@ func TestANewIteratorThatMakesNoCallIsNotTheProbe(t *testing.T) {
 func TestAnEmptyBatchIsNotTheProbe(t *testing.T) {
 	for name, call := range batchCalls() {
 		t.Run(name, func(t *testing.T) {
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			fake := clock.NewFake(time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC))
 			faulty := kvtest.NewFaulty(kvtest.NewFake(kvtest.FakeOptions{}), kvtest.FaultConfig{})
 			store := breaker.Wrap(&answersAnEmptyBatchItself{Faulty: faulty}, breaker.Failures(3),
@@ -1843,7 +1842,7 @@ func TestAnEmptyBatchThatFailsIsCountedAsAFailedCallIs(t *testing.T) {
 						t.Errorf("closing: %v", err)
 					}
 				})
-				ctx := testutil.CleanupContext(t)
+				ctx := t.Context()
 				if tc.ended {
 					ctx = ended
 				}
@@ -1869,7 +1868,7 @@ func TestAnEmptyBatchThatFailsIsCountedAsAFailedCallIs(t *testing.T) {
 				}
 
 				before, _ := faulty.Counts()
-				_, _, err := store.Get(testutil.CleanupContext(t), "k")
+				_, _, err := store.Get(t.Context(), "k")
 				after, _ := faulty.Counts()
 				reachedByGet := after[iqkvs.OpGet] - before[iqkvs.OpGet]
 				if tc.counted {
@@ -2094,7 +2093,7 @@ func TestAWalkIsDecidedWhenItIsCalledNotWhenItIsRanged(t *testing.T) {
 	// error, and that error. A watch is ranged until its first event.
 	obtain := func(t *testing.T, store *breaker.Store, via string) func() (int, error) {
 		t.Helper()
-		ctx := testutil.CleanupContext(t)
+		ctx := t.Context()
 		scan := iqkvs.ScanOptions{Limit: 10}
 		switch via {
 		case "Keys":
@@ -2147,7 +2146,7 @@ func TestAWalkIsDecidedWhenItIsCalledNotWhenItIsRanged(t *testing.T) {
 		held.hold.Store(true)
 		probed := make(chan error, 1)
 		go func() {
-			_, _, err := store.Get(testutil.CleanupContext(t), "k")
+			_, _, err := store.Get(t.Context(), "k")
 			probed <- err
 		}()
 		select {
@@ -2160,7 +2159,7 @@ func TestAWalkIsDecidedWhenItIsCalledNotWhenItIsRanged(t *testing.T) {
 
 	for _, via := range []string{"Keys", "Scan", "Watch"} {
 		t.Run(via+" returned while closed and ranged while open", func(t *testing.T) {
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			store, faulty, _ := under(t)
 			if err := store.Set(ctx, "k", []byte("v")); err != nil {
 				t.Fatalf("a write through the closed breaker failed: %v", err)
@@ -2192,7 +2191,7 @@ func TestAWalkIsDecidedWhenItIsCalledNotWhenItIsRanged(t *testing.T) {
 		})
 
 		t.Run(via+" returned with no probe in flight and ranged while one is", func(t *testing.T) {
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			store, faulty, fake, held := underAHeldProbe(t)
 			if err := store.Set(ctx, "k", []byte("v")); err != nil {
 				t.Fatalf("a write through the closed breaker failed: %v", err)
@@ -2234,7 +2233,7 @@ func TestAWalkIsDecidedWhenItIsCalledNotWhenItIsRanged(t *testing.T) {
 		})
 
 		t.Run(via+" refused and ranged once the breaker has closed", func(t *testing.T) {
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			store, faulty, fake, held := underAHeldProbe(t)
 			if err := store.Set(ctx, "k", []byte("v")); err != nil {
 				t.Fatalf("a write through the closed breaker failed: %v", err)

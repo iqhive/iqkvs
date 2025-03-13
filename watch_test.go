@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 func eventSeq(events ...iqkvs.Event) iter.Seq2[iqkvs.Event, error] {
@@ -23,10 +22,11 @@ func eventSeq(events ...iqkvs.Event) iter.Seq2[iqkvs.Event, error] {
 }
 
 func TestWatchChanDeliversAndCloses(t *testing.T) {
-	ch, wait := iqkvs.WatchChan(testutil.CleanupContext(t), eventSeq(
-		iqkvs.Event{Type: iqkvs.EventPut, Key: "a"},
-		iqkvs.Event{Type: iqkvs.EventDelete, Key: "b"},
-	), 4)
+	ch, wait := iqkvs.WatchChan(t.Context(),
+		eventSeq(
+			iqkvs.Event{Type: iqkvs.EventPut, Key: "a"},
+			iqkvs.Event{Type: iqkvs.EventDelete, Key: "b"},
+		), 4)
 
 	var got []string
 	for e := range ch {
@@ -71,7 +71,7 @@ func TestWatchChanSurfacesSequenceErrors(t *testing.T) {
 		yield(iqkvs.Event{}, iqkvs.ErrUnavailable)
 	}
 
-	ch, wait := iqkvs.WatchChan(testutil.CleanupContext(t), failing, 4)
+	ch, wait := iqkvs.WatchChan(t.Context(), failing, 4)
 	for range ch {
 		// Draining so the producing goroutine is never blocked on a full channel.
 	}
@@ -92,7 +92,7 @@ func TestWatchStreamCloseStopsItsGoroutine(t *testing.T) {
 	}
 
 	before := runtime.NumGoroutine()
-	stream := iqkvs.WatchStreamOf(testutil.CleanupContext(t), endless, 1)
+	stream := iqkvs.WatchStreamOf(t.Context(), endless, 1)
 	<-stream.Events()
 
 	if err := stream.Close(); err != nil {
@@ -151,7 +151,7 @@ func TestDefaultWatchBufferIsBounded(t *testing.T) {
 	}
 	// Requesting no buffer must not mean an unbounded one: that turns a slow
 	// consumer into unbounded memory growth.
-	ch, wait := iqkvs.WatchChan(testutil.CleanupContext(t), eventSeq(), 0)
+	ch, wait := iqkvs.WatchChan(t.Context(), eventSeq(), 0)
 	for range ch {
 		// Draining so the producing goroutine is never blocked on a full channel.
 	}

@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/null"
 )
@@ -20,7 +19,7 @@ func TestConformance(t *testing.T) {
 }
 
 func TestWritesDisappear(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	s := null.New()
 
 	if err := s.Set(ctx, "k", []byte("v")); err != nil {
@@ -47,7 +46,7 @@ func TestRequiringNoEvictionRejectsIt(t *testing.T) {
 // Substituting this store must not let a bug through that every other store
 // would reject.
 func TestInvalidArgumentsAreStillRejected(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	s := null.New()
 
 	if err := s.SetTTL(ctx, "k", []byte("v"), 0); !errors.Is(err, iqkvs.ErrInvalidTTL) {
@@ -67,7 +66,7 @@ func TestInvalidArgumentsAreStillRejected(t *testing.T) {
 }
 
 func TestBatchReportsEveryKeyAbsent(t *testing.T) {
-	results, err := null.New().GetMany(testutil.CleanupContext(t), []string{"a", "b"}, nil)
+	results, err := null.New().GetMany(t.Context(), []string{"a", "b"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +84,7 @@ func TestBatchReportsEveryKeyAbsent(t *testing.T) {
 // maintenance call succeeds: code that sizes, walks or clears a cache works
 // when handed this one.
 func TestEveryReadReportsNothing(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	s := null.New()
 	if err := s.Set(ctx, "k", []byte("v")); err != nil {
 		t.Fatal(err)
@@ -125,7 +124,7 @@ func TestEveryReadReportsNothing(t *testing.T) {
 // A scan with options every other store refuses is refused here too, through
 // the iterator as everywhere else, rather than yielding nothing and passing.
 func TestAnInvalidScanIsRefused(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	s := null.New()
 	bad := iqkvs.ScanOptions{Limit: 0}
 
@@ -152,7 +151,7 @@ func TestAnInvalidScanIsRefused(t *testing.T) {
 // store a cursor it had not produced, passed against this one and failed
 // against the store it stood in for.
 func TestAnOrderAPointInTimeOrACursorIsRefused(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	s := null.New()
 
 	d := s.Descriptor()

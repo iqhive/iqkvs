@@ -12,7 +12,6 @@ import (
 	"github.com/iqhive/iqkvs/driver/mysql"
 	"github.com/iqhive/iqkvs/internal/sqlkv"
 	"github.com/iqhive/iqkvs/internal/sqlkv/sqlkvtest"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // TestAnUpsertJudgesTheRowItMetOnce runs each upsert that judges the row it
@@ -58,7 +57,7 @@ func TestAnUpsertJudgesTheRowItMetOnce(t *testing.T) {
 				if held == c.r.Text {
 					t.Fatalf("the statement has no second judgement to hold back: %s", c.r.Text)
 				}
-				ctx, cancel := context.WithTimeout(testutil.CleanupContext(t), time.Minute)
+				ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 				defer cancel()
 				key := []byte(c.name)
 				if _, err := db.ExecContext(ctx, "INSERT INTO `"+table+"` (k, v, life, ver, exp) "+
@@ -138,7 +137,7 @@ func TestExpirationReadsTheClockOnce(t *testing.T) {
 		if held == r.Text {
 			t.Fatalf("the statement has no select list to hold back: %s", r.Text)
 		}
-		ctx, cancel := context.WithTimeout(testutil.CleanupContext(t), time.Minute)
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 		defer cancel()
 		key := []byte("k")
 		if _, err := db.ExecContext(ctx, "INSERT INTO `"+table+"` (k, v, life, ver, exp) "+

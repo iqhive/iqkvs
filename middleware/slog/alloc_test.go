@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	kvslog "github.com/iqhive/iqkvs/middleware/slog"
 )
@@ -42,7 +41,7 @@ func TestAllocationWithLoggingDisabledIsNone(t *testing.T) {
 			"go test runs this in a plain build")
 	}
 
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	fake := kvtest.NewFake(kvtest.FakeOptions{})
 	plain := iqkvs.Store(forwarding{fake})
 	store := kvslog.Wrap(fake, stdslog.New(discarding{}))
@@ -90,7 +89,7 @@ func TestAllocationWithLoggingEnabledIsReported(t *testing.T) {
 			"go test runs this in a plain build")
 	}
 
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	fake := kvtest.NewFake(kvtest.FakeOptions{})
 	store := kvslog.Wrap(fake, stdslog.New(&capturing{level: stdslog.LevelDebug}))
 	if err := store.Set(ctx, "k", []byte("v")); err != nil {

@@ -12,7 +12,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/codec"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 )
 
@@ -305,7 +304,7 @@ func assertRefusesWhatItDoesNotAdvertise[T any](t *testing.T, s *iqkvs.TypedStor
 	var probed iqkvs.Capability
 	for _, p := range probes {
 		probed |= p.bit
-		err := p.call(testutil.CleanupContext(t))
+		err := p.call(t.Context())
 		refused := errors.Is(err, iqkvs.ErrUnsupported)
 		switch has := advertised.Has(p.bit); {
 		case has && refused:
@@ -389,7 +388,7 @@ func TestTypedDropsWhatEncodingInvalidates(t *testing.T) {
 // store of bytes must not offer them through its feature set, or a caller who
 // consulted either would be told something the descriptor denies.
 func TestTypedIdentityOnlyMethodsRefuseUnderATransformingCodec(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	identityOnly := iqkvs.CapCounter | iqkvs.CapValueCAS | iqkvs.CapView | iqkvs.CapImage
 
 	typed := iqkvs.Typed[[]byte](everyCapabilityStore(t, 0), scrambled{})
@@ -441,7 +440,7 @@ func TestTypedFeaturesOfferOnlyWhatTheStoreBeneathServes(t *testing.T) {
 	if _, ok := features.BatchWriter(); ok {
 		t.Error("a batch write is offered over a store that has none")
 	}
-	if err := typed.SetMany(testutil.CleanupContext(t), []iqkvs.SetItem{{Key: "k", Value: []byte("v")}}); !errors.Is(err, iqkvs.ErrUnsupported) {
+	if err := typed.SetMany(t.Context(), []iqkvs.SetItem{{Key: "k", Value: []byte("v")}}); !errors.Is(err, iqkvs.ErrUnsupported) {
 		t.Errorf("SetMany over a store with no batch write returned %v, want ErrUnsupported", err)
 	}
 	if err := iqkvs.CheckDescriptorConsistency(typed); err != nil {
@@ -484,7 +483,7 @@ func TestTypedReportsTheValueLimitAsUnknown(t *testing.T) {
 }
 
 func TestTypedRoundTrip(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	typed := iqkvs.Typed[int](fullFeaturedStore(), jsonish{})
 
 	if _, found, err := typed.Get(ctx, "absent"); err != nil || found {
@@ -502,7 +501,7 @@ func TestTypedRoundTrip(t *testing.T) {
 // A value that cannot be decoded is corrupt from the caller's side, whether it
 // was damaged, written by an older version, or written by something else.
 func TestTypedReportsUndecodableValuesAsCorrupt(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	inner := fullFeaturedStore()
 	typed := iqkvs.Typed[int](inner, jsonish{})
 
@@ -526,7 +525,7 @@ func TestTypedReportsUndecodableValuesAsCorrupt(t *testing.T) {
 // are appended to the caller's buffer, as a portable batch read's are, so a
 // caller reusing one allocates nothing per batch.
 func TestTypedBatchFailsOnlyTheAffectedKey(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	inner := fullFeaturedStore()
 	typed := iqkvs.Typed[int](inner, jsonish{})
 
@@ -564,7 +563,7 @@ func TestTypedBatchFailsOnlyTheAffectedKey(t *testing.T) {
 // A typed batch write encodes each value and carries each item's expiry, and a
 // value that cannot be encoded fails the batch before anything is written.
 func TestTypedBatchWriteEncodesEachItem(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	inner := everyCapabilityStore(t, 0)
 	typed := iqkvs.Typed(inner, codec.JSON[session]())
 
@@ -606,7 +605,7 @@ func TestTypedBatchWriteEncodesEachItem(t *testing.T) {
 // value is not decoded, since decoding nothing would report corruption that is
 // not there.
 func TestTypedWatchDecodesValuesAndPrev(t *testing.T) {
-	ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	inner := everyCapabilityStore(t, 0)
 	typed := iqkvs.Typed(inner, codec.JSON[session]())
@@ -681,7 +680,7 @@ func TestTypedWatchDecodesValuesAndPrev(t *testing.T) {
 // decodes on Get, including a value this transaction wrote, and encodes on
 // Set, so what is committed is the codec's encoding.
 func TestTypedTxnDecodesAndEncodes(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	inner := everyCapabilityStore(t, 0)
 	typed := iqkvs.Typed(inner, codec.JSON[session]())
 	if err := inner.Set(ctx, "bad", []byte("not json")); err != nil {
@@ -722,7 +721,7 @@ func TestTypedTxnDecodesAndEncodes(t *testing.T) {
 // version-based compare-and-swap with the version it was handed, and the value
 // comes back decoded.
 func TestTypedVersionedReadDrivesCompareAndSwap(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	typed := iqkvs.Typed(everyCapabilityStore(t, 0), codec.JSON[session]())
 
 	if err := typed.Set(ctx, "k", session{User: "a"}); err != nil {
@@ -745,7 +744,7 @@ func TestTypedVersionedReadDrivesCompareAndSwap(t *testing.T) {
 // decoding what the store lends would copy it, so the borrow is passed on and
 // the codec is not asked.
 func TestTypedViewLendsRatherThanDecodesUnderAnIdentityCodec(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	decodes := 0
 	typed := iqkvs.Typed[[]byte](everyCapabilityStore(t, 0), countingIdentity{decodes: &decodes})
 	if err := typed.Set(ctx, "k", []byte("value")); err != nil {
@@ -788,7 +787,7 @@ func TestTypedNeverTurnsAnEmptyValueIntoNil(t *testing.T) {
 	var oldWasNil bool
 	typed := iqkvs.Typed(recordingValueCAS{mapStore: inner, oldWasNil: &oldWasNil}, codec.Bytes())
 
-	if _, err := typed.CompareAndSwapValue(testutil.CleanupContext(t), "absent", []byte{}, []byte("new"), iqkvs.WriteOptions{}); err != nil {
+	if _, err := typed.CompareAndSwapValue(t.Context(), "absent", []byte{}, []byte("new"), iqkvs.WriteOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if oldWasNil {
@@ -825,7 +824,7 @@ func TestTypedSwapSaysTheWriteHappenedWhenThePreviousValueWillNotDecode(t *testi
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			inner := kvtest.NewFake(kvtest.FakeOptions{})
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			// Bytes this codec cannot read, as an older version of a
 			// program would have left behind.
 			if err := inner.Set(ctx, "k", []byte("not this codec's")); err != nil {
@@ -854,7 +853,7 @@ func TestTypedSwapSaysTheWriteHappenedWhenThePreviousValueWillNotDecode(t *testi
 
 	// The write really did take effect, which is the fact the error is about.
 	inner := kvtest.NewFake(kvtest.FakeOptions{})
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	if err := inner.Set(ctx, "k", []byte("not this codec's")); err != nil {
 		t.Fatal(err)
 	}
@@ -877,7 +876,7 @@ func TestTypedSwapSaysTheWriteHappenedWhenThePreviousValueWillNotDecode(t *testi
 // it without racing whoever writes next.
 func TestTypedScanKeepsTheVersionOfAnEntryItCannotDecode(t *testing.T) {
 	inner := kvtest.NewFake(kvtest.FakeOptions{})
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	if err := inner.Set(ctx, "k", []byte("not this codec's")); err != nil {
 		t.Fatal(err)
 	}
@@ -909,7 +908,7 @@ func TestTypedScanKeepsTheVersionOfAnEntryItCannotDecode(t *testing.T) {
 // decoding, so the caller's own is what the store underneath fills.
 func TestTypedBatchReadIntoACallerBufferAllocatesNothing(t *testing.T) {
 	inner := kvtest.NewFake(kvtest.FakeOptions{})
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	keys := []string{"a", "b", "c"}
 	for _, k := range keys {
 		if err := inner.Set(ctx, k, []byte(k)); err != nil {

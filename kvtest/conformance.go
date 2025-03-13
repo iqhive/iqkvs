@@ -31,7 +31,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // Factory creates a store for one test. The store is closed by the suite.
@@ -413,4 +412,4 @@ func (s *suite) unsupported(err error) bool {
 	return s.opts.AllowDeclaredUnsupported && errors.Is(err, iqkvs.ErrUnsupported)
 }
 
-func ctxOf(t *testing.T) context.Context { return testutil.CleanupContext(t) }
+func ctxOf(t *testing.T) context.Context { return t.Context() }

@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
 )
@@ -28,7 +27,7 @@ func imageFile(t *testing.T, clock *kvtest.Clock) (string, map[string]string) {
 	t.Helper()
 	src := memory.NewReadMostly(imageConfig(clock))
 	defer func() { _ = src.Close() }()
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	want := map[string]string{"a": "alpha", "b": "", "c": string(bytes.Repeat([]byte{0xff}, 4096))}
 	for k, v := range want {
 		if err := src.SetString(ctx, k, v); err != nil {
@@ -74,7 +73,7 @@ func TestLoadImageFileMatchesLoadImage(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			defer func() { _ = st.Close() }()
-			source, err := st.LoadImageFile(testutil.CleanupContext(t), path)
+			source, err := st.LoadImageFile(t.Context(), path)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -86,7 +85,7 @@ func TestLoadImageFileMatchesLoadImage(t *testing.T) {
 				t.Errorf("the file was read as %v on %s, want %v", source, runtime.GOOS, wantSource)
 			}
 			for k, v := range want {
-				got, found, err := st.Get(testutil.CleanupContext(t), k)
+				got, found, err := st.Get(t.Context(), k)
 				if err != nil || !found || string(got) != v {
 					t.Errorf("%s loaded as %d bytes, found=%v, err=%v", k, len(got), found, err)
 				}
@@ -105,7 +104,7 @@ func TestAWriteAfterALoadLeavesTheFileAlone(t *testing.T) {
 
 	st := memory.NewReadMostly(imageConfig(clock))
 	defer func() { _ = st.Close() }()
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	if _, err := st.LoadImageFile(ctx, path); err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +138,7 @@ func TestAFileThatIsNotAnImage(t *testing.T) {
 	}
 	st := memory.NewReadMostly(imageConfig(clock))
 	defer func() { _ = st.Close() }()
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	if err := st.SetString(ctx, "kept", "value"); err != nil {
 		t.Fatal(err)
 	}

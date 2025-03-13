@@ -7,7 +7,6 @@ import (
 	"github.com/iqhive/iqkvs/driver/postgres"
 	"github.com/iqhive/iqkvs/internal/sqlkv"
 	"github.com/iqhive/iqkvs/internal/sqlkv/sqlkvtest"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // withExplain adds the shared suite's Explain hook to hooks: EXPLAIN (FORMAT
@@ -19,7 +18,7 @@ import (
 func withExplain(hooks sqlkvtest.Hooks) sqlkvtest.Hooks {
 	hooks.Explain = func(tb testing.TB, st iqkvs.Store) map[string]string {
 		tb.Helper()
-		ctx := testutil.CleanupContext(tb)
+		ctx := tb.Context()
 		db, _ := reachOf(tb, st)
 		tx, err := db.BeginTx(ctx, nil)
 		if err != nil {

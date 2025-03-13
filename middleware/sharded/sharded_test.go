@@ -13,7 +13,7 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/dsn"
-	"github.com/iqhive/iqkvs/internal/testutil"
+
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/middleware/sharded"
 )
@@ -22,7 +22,7 @@ import (
 // rests on: a single-key operation runs entirely on one member, which is why
 // this shape keeps conditional writes, versions, counters and swap.
 func TestEveryKeyGoesToOneMemberAndStaysThere(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	clock := kvtest.NewClock()
 	parts := members(clock, 4)
 	store := sharded.New(parts)
@@ -126,7 +126,7 @@ func TestChangingTheMemberCountMovesOnlySomeKeys(t *testing.T) {
 // TestACrossShardIndivisibleBatchIsRefusedByName is the refusal the grouping
 // code a few lines above it makes tempting.
 func TestACrossShardIndivisibleBatchIsRefusedByName(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	clock := kvtest.NewClock()
 	store := sharded.New(members(clock, 4))
 	defer closeStore(t, store)
@@ -188,7 +188,7 @@ func keysOnTwoShards(t *testing.T, store *sharded.Store) (string, string) {
 // TestAnIndivisibleBatchOnOneShardIsPerformed is the other half of the rule:
 // the refusal is about the spread and not about the operation.
 func TestAnIndivisibleBatchOnOneShardIsPerformed(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	clock := kvtest.NewClock()
 	store := sharded.New(members(clock, 4))
 	defer closeStore(t, store)
@@ -227,7 +227,7 @@ func TestAnIndivisibleBatchOnOneShardIsPerformed(t *testing.T) {
 
 // TestClosingLeavesBorrowedMembersOpen is the portable API contract item 7 on a composite.
 func TestClosingLeavesBorrowedMembersOpen(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	clock := kvtest.NewClock()
 	parts := members(clock, 3)
 	store := sharded.New(parts)
@@ -422,7 +422,7 @@ func TestAClosedRouterSaysSoAheadOfItsWatchContext(t *testing.T) {
 		"a watch":                {},
 		"a watch from a version": {FromVersion: iqkvs.Version{Token: []byte{1}}},
 	} {
-		for ctxName, ctx := range map[string]context.Context{"live": testutil.CleanupContext(t), "cancelled": cancelled, "nil": nilCtx} {
+		for ctxName, ctx := range map[string]context.Context{"live": t.Context(), "cancelled": cancelled, "nil": nilCtx} {
 			var got error
 			for _, err := range store.Watch(ctx, o) {
 				got = err
@@ -437,7 +437,7 @@ func TestAClosedRouterSaysSoAheadOfItsWatchContext(t *testing.T) {
 
 // TestStatsAreTheWrappersOwn, not a sum of the members'.
 func TestStatsAreTheWrappersOwn(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	clock := kvtest.NewClock()
 	store := sharded.New(members(clock, 3))
 	defer closeStore(t, store)
@@ -502,7 +502,7 @@ func TestReorderingTheCallersSliceDoesNotMoveKeys(t *testing.T) {
 // TestOpenOwnsWhatItBuilt is the other half of the portable API contract item 7: ownership
 // follows from which constructor ran.
 func TestOpenOwnsWhatItBuilt(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	built := map[iqkvs.Store]bool{}
 	var mu sync.Mutex
 	scheme := register(t, "sharded-test-owned", func(context.Context, dsn.URL) (iqkvs.Store, error) {
@@ -534,7 +534,7 @@ func TestOpenOwnsWhatItBuilt(t *testing.T) {
 // returns an error and leaves backends open has leaked them somewhere the
 // caller cannot see.
 func TestOpenClosesWhatItBuiltWhenALaterMemberFails(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	var opened []iqkvs.Store
 	var mu sync.Mutex
 	good := register(t, "sharded-test-good", func(context.Context, dsn.URL) (iqkvs.Store, error) {
@@ -579,7 +579,7 @@ func (e *memberRefusal) Error() string { return "the member refused: code " + st
 // was not there from a connection string it had got wrong, which tiered.Open
 // and mirror.Open, which wrap, let it do.
 func TestOpenKeepsAMembersFailureReachable(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	good := register(t, "sharded-test-reachable-good", func(context.Context, dsn.URL) (iqkvs.Store, error) {
 		return kvtest.NewFake(kvtest.FakeOptions{}), nil
 	})
@@ -643,7 +643,7 @@ func TestOpenRefusesWhatNewPanicsOnAndClosesWhatItBuilt(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			mu.Lock()
 			built, shared = nil, nil
 			mu.Unlock()

@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs/internal/sqlkv"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // walBound is the most the write-ahead log may hold after item 9's writes:
@@ -34,7 +33,7 @@ func item09WAL(t *testing.T, s Subject) {
 		t.Skip("item 9: the subject supplies no WALBytes hook")
 	}
 	st, _ := s.open(t)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	const (
 		writes  = 20000
 		writers = 4

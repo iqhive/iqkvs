@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/sqlkv"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"slices"
 	"strings"
 	"sync"
@@ -50,14 +49,12 @@ func item21Atomic(t *testing.T, s Subject) {
 	if level := iqkvs.Inspect(st).Support[iqkvs.CapAtomicBatch]; level == iqkvs.EmulatedWeak {
 		t.Skip("item 21: the store publishes atomic_batch as EmulatedWeak, whose note allows these outcomes")
 	}
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	n := 200
 	if limit := iqkvs.Inspect(st).Limits.MaxBatchOps; limit > 0 && 3*n > limit {
 		n = limit / 3
 	}
-	key := func(family string, round, i int) string {
-		return fmt.Sprintf("item21-%s-%02d-%03d", family, round, i)
-	}
+	key := func(family string, round, i int) string { return fmt.Sprintf("item21-%s-%02d-%03d", family, round, i) }
 	for round := range 15 {
 		all, ys := make([]string, 0, 3*n), make([]string, 0, n)
 		for i := range n {
@@ -162,9 +159,7 @@ func item21Prefix(t *testing.T, s Subject) {
 			if !ok {
 				return nil, false
 			}
-			return func() error {
-				return pd.DeletePrefix(testutil.CleanupContext(t), fmt.Sprintf("item21p-%02d-", round))
-			}, true
+			return func() error { return pd.DeletePrefix(t.Context(), fmt.Sprintf("item21p-%02d-", round)) }, true
 		})
 	})
 	t.Run("Clear", func(t *testing.T) {
@@ -173,7 +168,7 @@ func item21Prefix(t *testing.T, s Subject) {
 			if !ok {
 				return nil, false
 			}
-			return func() error { return cl.Clear(testutil.CleanupContext(t)) }, true
+			return func() error { return cl.Clear(t.Context()) }, true
 		})
 	})
 }
@@ -187,7 +182,7 @@ func prefixRange(t *testing.T, s Subject) {
 	if !ok {
 		t.Skip("item 21: the store offers no DeletePrefix")
 	}
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	keys := append(HazardKeys(), "\xff\xff", "\xff\x00", "a\xff", "a\xff\xff", "a\x01", "b", "`")
 	for _, prefix := range []string{"a\x00", "a\xff", "\xff", "a", "A", "a ", "\\", ""} {
 		for _, k := range keys {
@@ -237,16 +232,14 @@ func interleave(t *testing.T, s Subject, c iqkvs.Capability, del func(st iqkvs.S
 	if !ok || iqkvs.Inspect(st).Support[iqkvs.CapAtomicBatch] == iqkvs.EmulatedWeak {
 		ab = nil
 	}
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	const (
 		rounds = 10
 		n      = 100  // m and z keys a round
 		wide   = 3000 // y keys a round
 		sample = 100  // y keys the reader reads
 	)
-	key := func(family string, round, i int) string {
-		return fmt.Sprintf("item21p-%02d-%s-%04d", round, family, i)
-	}
+	key := func(family string, round, i int) string { return fmt.Sprintf("item21p-%02d-%s-%04d", round, family, i) }
 	setAll := func(keys []string, value []byte) {
 		t.Helper()
 		bw, ok := iqkvs.FeaturesOf(st).BatchWriter()
@@ -396,7 +389,7 @@ const pairWriters = 4
 // its m key and loses its z key. ab must be nil for a store that publishes
 // atomic_batch as EmulatedWeak, whose batch may itself be seen in part.
 func writePairs(t *testing.T, st iqkvs.Store, ab iqkvs.AtomicBatcher, round, n int, key func(family string, round, i int) string) []func() {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	out := make([]func(), pairWriters)
 	for w := range out {
 		out[w] = func() {
@@ -454,7 +447,7 @@ func item20Lock(t *testing.T, s Subject) {
 	}
 	timeout := s.Hooks.LockTimeout
 	st, _ := s.open(t)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	if err := st.Set(ctx, "item20", []byte("first")); err != nil {
 		t.Fatal(err)
 	}

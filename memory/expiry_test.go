@@ -21,7 +21,6 @@ import (
 	"github.com/iqhive/iqkvs/internal/clock"
 	"github.com/iqhive/iqkvs/internal/goutil"
 	ihash "github.com/iqhive/iqkvs/internal/hash"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/memory/internal/arena"
 	"github.com/iqhive/iqkvs/memory/internal/bounded"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
@@ -1799,7 +1798,7 @@ func TestNoWriteThatMeasuresADeadlineFindsAKeyPastItsOwn(t *testing.T) {
 // of.
 func prevSeenByAWatcher(t *testing.T, s *Balanced, write func() error) []byte {
 	t.Helper()
-	ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	// The subscription is in place when Watch returns.
 	next, stop := iter.Pull2(s.Watch(ctx, iqkvs.WatchOptions{Keys: []string{"k"}, PrevValue: true}))

@@ -12,15 +12,14 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	// startedHere counts the goroutines this package and its clock started, by the
-	// function that started them. It is the stack rather than
-	// [runtime.NumGoroutine], so that a goroutine the testing package or another
-	// test starts or ends while this one counts is not mistaken for a store's.
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
 )
 
+// startedHere counts the goroutines this package and its clock started, by the
+// function that started them. It is the stack rather than
+// [runtime.NumGoroutine], so that a goroutine the testing package or another
+// test starts or ends while this one counts is not mistaken for a store's.
 func startedHere() int {
 	buf := make([]byte, 1<<20)
 	for {
@@ -98,7 +97,7 @@ func settle() {
 // the backstop down and a backstop that ran anyway would close a channel Close
 // had already closed, on the runtime's cleanup goroutine, which is a crash.
 func TestAStoreNobodyClosesStopsItsGoroutinesWhenCollected(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	touch := func(s iqkvs.Store) {
 		// Touch raises the expiry flag before it looks the key up, so an
 		// expiry on a key that is absent starts everything an expiry does.
@@ -222,7 +221,7 @@ func TestAWriterNobodyClosesAppliesEveryWriteItAcceptedBeforeItStops(t *testing.
 	func() {
 		w := memory.NewWriter(target, writerConfig(writes, memory.QueueBlock))
 		for i := range writes {
-			mustWrite(t, w.SetString(testutil.CleanupContext(t), "k"+strconv.Itoa(i), "v"))
+			mustWrite(t, w.SetString(t.Context(), "k"+strconv.Itoa(i), "v"))
 		}
 	}()
 
@@ -261,7 +260,7 @@ func TestAWriterNobodyClosesAppliesEveryWriteItAcceptedBeforeItStops(t *testing.
 // subscription has ended.
 func TestASubscriptionKeepsAStoreNobodyClosedAlive(t *testing.T) {
 	clock := kvtest.NewClock()
-	ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
+	ctx, cancel := context.WithCancel(t.Context())
 	before := startedHere()
 
 	expired := make(chan struct{}, 1)
@@ -367,7 +366,7 @@ func TestTheBackstopDoesNotWaitForTheStoresClock(t *testing.T) {
 			Clock:      clock,
 			Expiration: memory.ExpirationConfig{SweepInterval: time.Hour},
 		})
-		if _, err := s.Touch(testutil.CleanupContext(t), "absent", time.Minute); err != nil {
+		if _, err := s.Touch(t.Context(), "absent", time.Minute); err != nil {
 			t.Fatalf("Touch: %v", err)
 		}
 
@@ -413,7 +412,7 @@ func TestTheBackstopDoesNotWaitForTheStoresClock(t *testing.T) {
 func TestAPendingWakeDoesNotTieAWriterToItsCleanup(t *testing.T) {
 	target := newGatedTarget(t, true)
 	w := memory.NewWriter(target, writerConfig(4, memory.QueueBlock))
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	mustWrite(t, w.SetString(ctx, "first", "v"))
 	for deadline := time.Now().Add(backstopWait); w.Pending() != 0; {

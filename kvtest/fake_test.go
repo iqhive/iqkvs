@@ -8,11 +8,10 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 func TestTheFakeRefusesAWithheldQualifier(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	// Asked of the fake's methods and of the ones its feature set hands out,
 	// which is where the conformance suite and most callers find them.
@@ -168,14 +167,14 @@ func TestTheFakesFeatureSetIsTheFake(t *testing.T) {
 	if !ok {
 		t.Fatal("the fake's feature set has no string writer, which the model it stands in front of has")
 	}
-	if err := w.SetString(testutil.CleanupContext(t), "longer than four", "v"); !errors.Is(err, iqkvs.ErrKeyTooLarge) {
+	if err := w.SetString(t.Context(), "longer than four", "v"); !errors.Is(err, iqkvs.ErrKeyTooLarge) {
 		t.Errorf("a string write through the feature set with a key over the published limit returned %v", err)
 	}
 	ttl, ok := iqkvs.FeaturesOf(st).TTLWriter()
 	if !ok {
 		t.Fatal("the fake's feature set has no expiring writer, which the model it stands in front of has")
 	}
-	if err := ttl.SetTTL(testutil.CleanupContext(t), "longer than four", []byte("v"), time.Minute); !errors.Is(err, iqkvs.ErrKeyTooLarge) {
+	if err := ttl.SetTTL(t.Context(), "longer than four", []byte("v"), time.Minute); !errors.Is(err, iqkvs.ErrKeyTooLarge) {
 		t.Errorf("a write with an expiry through the feature set with a key over the published limit returned %v", err)
 	}
 	if _, ok := iqkvs.FeaturesOf(st).AppendReader(); !ok {

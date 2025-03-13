@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // stubExec is the smallest executor: it records what the core asks of it,
@@ -74,7 +73,7 @@ func TestReadTxRunsInsideASnapshotAndRollsBack(t *testing.T) {
 	x := &stubExec{}
 	s := stubStore(t, x)
 	ran := false
-	err := s.readTx(testutil.CleanupContext(t), iqkvs.OpGetMany, func(c Conn, at Instant) error {
+	err := s.readTx(t.Context(), iqkvs.OpGetMany, func(c Conn, at Instant) error {
 		ran = c.InTxn() && at.NowMS != 0
 		return nil
 	})
@@ -87,7 +86,7 @@ func TestReadTxRunsInsideASnapshotAndRollsBack(t *testing.T) {
 
 	x = &stubExec{beginErr: errors.New("no snapshot")}
 	s = stubStore(t, x)
-	err = s.readTx(testutil.CleanupContext(t), iqkvs.OpGetMany, func(Conn, Instant) error {
+	err = s.readTx(t.Context(), iqkvs.OpGetMany, func(Conn, Instant) error {
 		t.Error("fn ran without a transaction")
 		return nil
 	})
@@ -100,7 +99,7 @@ func TestAFailedWriteRollsBackAndReportsItsOwnError(t *testing.T) {
 	x := &stubExec{}
 	s := stubStore(t, x)
 	own := &iqkvs.OpError{Operation: iqkvs.OpSet, Kind: iqkvs.KindInvalid, Err: iqkvs.ErrNotAnInteger}
-	err := s.write(testutil.CleanupContext(t), iqkvs.OpSet, func(Conn, Instant) error { return own })
+	err := s.write(t.Context(), iqkvs.OpSet, func(Conn, Instant) error { return own })
 	if !errors.Is(err, iqkvs.ErrNotAnInteger) {
 		t.Errorf("the write's own error became %v", err)
 	}
@@ -111,7 +110,7 @@ func TestAFailedWriteRollsBackAndReportsItsOwnError(t *testing.T) {
 	// A context that ends before COMMIT: definite, rolled back, not committed.
 	x = &stubExec{}
 	s = stubStore(t, x)
-	ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
+	ctx, cancel := context.WithCancel(t.Context())
 	err = s.write(ctx, iqkvs.OpSet, func(Conn, Instant) error { cancel(); return nil })
 	if !errors.Is(err, context.Canceled) || iqkvs.IsAmbiguous(err) {
 		t.Errorf("a cancellation before COMMIT: %v", err)

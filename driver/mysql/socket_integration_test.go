@@ -14,7 +14,6 @@ import (
 	"github.com/iqhive/iqkvs/driver/mysql"
 	"github.com/iqhive/iqkvs/internal/sqlkv"
 	"github.com/iqhive/iqkvs/internal/sqlkv/sqlkvtest"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 )
 
@@ -45,7 +44,7 @@ func TestOverAUnixSocket(t *testing.T) {
 				if clock != nil {
 					cfg.Clock = clock
 				}
-				s, err := mysql.Open(testutil.CleanupContext(tb), cfg)
+				s, err := mysql.Open(tb.Context(), cfg)
 				if err != nil {
 					tb.Fatalf("opening a store over the socket: %v", err)
 				}
@@ -59,7 +58,7 @@ func TestOverAUnixSocket(t *testing.T) {
 				var log bytes.Buffer
 				cfg := config(path, sv.flavour, provisionOn(t, admin, sv.flavour))
 				cfg.Logger = slog.New(slog.NewTextHandler(&log, nil))
-				s, err := mysql.Open(testutil.CleanupContext(t), cfg)
+				s, err := mysql.Open(t.Context(), cfg)
 				if err != nil {
 					t.Fatal(err)
 				}

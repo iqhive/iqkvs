@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/middleware/tiered"
 )
@@ -47,7 +46,7 @@ func TestAFillDoesNotOverwriteAWaitingWrite(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			clock := kvtest.NewClock()
 			strictOpts := keeping
 			strictOpts.Clock = clock
@@ -104,7 +103,7 @@ func TestAFillDoesNotOverwriteAWriteBeingFlushed(t *testing.T) {
 		{name: "AfterTheFlush", finished: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			l2 := &heldStore{Fake: kvtest.NewFake(keeping), get: newHold(), set: newHold()}
 			if err := l2.Fake.Set(ctx, "k", []byte("old")); err != nil {
 				t.Fatalf("seeding L2: %v", err)
@@ -153,7 +152,7 @@ func TestAFillDoesNotOverwriteAWriteBeingFlushed(t *testing.T) {
 // what the store would lose if the process ended, did not count the delete
 // either while the flush was writing it.
 func TestAReadDuringAFlushDoesNotBringBackAWaitingDelete(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	l2 := &heldStore{Fake: kvtest.NewFake(keeping), del: newHold()}
 	if err := l2.Fake.Set(ctx, "k", []byte("old")); err != nil {
 		t.Fatalf("seeding L2: %v", err)
@@ -226,7 +225,7 @@ func TestAnExpiryCallDoesNotRemoveAWaitingWrite(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			clock := kvtest.NewClock()
 			strictOpts := keeping
 			strictOpts.Clock = clock
@@ -269,7 +268,7 @@ func TestAnExpiryCallDoesNotRemoveAWaitingWrite(t *testing.T) {
 // A Touch that did not hold the lock across both removed the write's value
 // from L1 after the write had recorded it, and a read then took it to be gone.
 func TestAnExpiryCallHoldsTheNextWriteOut(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	l1 := &heldStore{Fake: kvtest.NewFake(keeping), del: newHold()}
 	l2 := kvtest.NewFake(keeping)
 	if err := l2.SetTTL(ctx, "k", []byte("old"), time.Minute); err != nil {
@@ -311,7 +310,7 @@ func TestAnExpiryCallHoldsTheNextWriteOut(t *testing.T) {
 // gone, and forgot it, although L1 had had it since just after the read
 // looked. L1 went on serving it, the flush left it out, and L2 never had it.
 func TestAReadThatMissedL1DoesNotForgetAWriteMadeSince(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	l1 := &heldStore{Fake: kvtest.NewFake(keeping), get: newHold()}
 	l2 := kvtest.NewFake(keeping)
 	store := tiered.Wrap(l1, l2, tiered.WithWriteBack(8))
@@ -344,7 +343,7 @@ func TestAReadThatMissedL1DoesNotForgetAWriteMadeSince(t *testing.T) {
 // between the fill's check and the fill's write, and the fill's older value
 // then sat over it in L1.
 func TestAWriteWaitsForAFillThatHasChecked(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	l1 := &heldStore{Fake: kvtest.NewFake(keeping), set: newHold()}
 	l2 := kvtest.NewFake(keeping)
 	if err := l2.Set(ctx, "k", []byte("old")); err != nil {
@@ -420,7 +419,7 @@ func TestAWriteRecordsItselfUnderTheLockItWroteL1Under(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			l2 := &heldStore{Fake: kvtest.NewFake(keeping), get: newHold()}
 			if err := l2.Fake.Set(ctx, "k", []byte("old")); err != nil {
 				t.Fatalf("seeding L2: %v", err)
@@ -495,7 +494,7 @@ func TestAReadThatForgetsAWriteHoldsTheNextWriteOut(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			clock := kvtest.NewClock()
 			o := keeping
 			o.Clock = clock
@@ -554,7 +553,7 @@ func TestAReadThatForgetsAWriteHoldsTheNextWriteOut(t *testing.T) {
 // forgotten, which would leave the delete in place whichever write the read
 // judged.
 func TestAReadJudgesTheWriteWaitingOnceItHasTheLock(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	clock := kvtest.NewClock()
 	o := keeping
 	o.Clock = clock
@@ -608,7 +607,7 @@ func TestAReadJudgesTheWriteWaitingOnceItHasTheLock(t *testing.T) {
 // Without that flush the write stayed waiting after L1 had lost it, nothing
 // read it, and the next flush wrote it to L2 after the prefix had been deleted.
 func TestDeletePrefixFlushesWhatWasWaitingWhenItBegan(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	l2 := kvtest.NewFake(keeping)
 	store := tiered.Wrap(kvtest.NewFake(keeping), l2, tiered.WithWriteBack(64))
 	defer closeStore(t, store)
@@ -636,7 +635,7 @@ func TestDeletePrefixFlushesWhatWasWaitingWhenItBegan(t *testing.T) {
 // flush it was waiting when L1 was emptied, a read took it to be gone, and the
 // flush left it out.
 func TestDeletePrefixFlushesAgainOnceItHoldsEveryLock(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	withoutPrefixDelete := keeping
 	withoutPrefixDelete.Withhold = iqkvs.CapPrefixDelete
 	l1 := &heldStore{Fake: kvtest.NewFake(withoutPrefixDelete), without: iqkvs.CapPrefixDelete, set: newHold()}
@@ -688,7 +687,7 @@ func TestDeletePrefixDropsWhatL2RefusesForGoodAtItsSecondFlush(t *testing.T) {
 			name = "ContextEnds"
 		}
 		t.Run(name, func(t *testing.T) {
-			bg := testutil.CleanupContext(t)
+			bg := t.Context()
 			ctx, cancel := context.WithCancel(bg)
 			defer cancel()
 			withoutPrefixDelete := keeping
@@ -753,7 +752,7 @@ func TestDeletePrefixDropsWhatL2RefusesForGoodAtItsSecondFlush(t *testing.T) {
 // until the next flush makes the removal again, which DeletePrefix made again
 // does in its first flush.
 func TestDeletePrefixWhoseSecondFlushFailsToTakeADropOutOfL1IsClassifiedByThat(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	withoutPrefixDelete := keeping
 	withoutPrefixDelete.Withhold = iqkvs.CapPrefixDelete
 	l1 := &heldStore{Fake: kvtest.NewFake(withoutPrefixDelete), without: iqkvs.CapPrefixDelete, set: newHold()}
@@ -804,7 +803,7 @@ func TestDeletePrefixWhoseSecondFlushFailsToTakeADropOutOfL1IsClassifiedByThat(t
 // and took that as L1 having lost it: it answered absent for a key L1 held and
 // forgot the write, so the flush left it out.
 func TestExistsOverAnL1WithoutExistsDoesNotForgetAWaitingWrite(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	withoutExists := keeping
 	withoutExists.Withhold = iqkvs.CapExists
 	l2 := kvtest.NewFake(keeping)
@@ -831,7 +830,7 @@ func TestExistsOverAnL1WithoutExistsDoesNotForgetAWaitingWrite(t *testing.T) {
 // having lost the write, reported the key absent and forgot the write, and the
 // flush left it out, although L1 still had it.
 func TestAnL1ReadErrorDoesNotForgetAWaitingWrite(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	l1 := &heldStore{Fake: kvtest.NewFake(keeping)}
 	l2 := kvtest.NewFake(keeping)
 	store := tiered.Wrap(l1, l2, tiered.WithWriteBack(8))
@@ -858,7 +857,7 @@ func TestAnL1ReadErrorDoesNotForgetAWaitingWrite(t *testing.T) {
 // value although both flushes had returned. L1 went on serving the newer
 // value until it lost the entry, and then the store answered with the older.
 func TestFlushesReachL2InTheOrderTheyTookTheirWrites(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	l2 := &heldStore{Fake: kvtest.NewFake(keeping), set: newHold()}
 	store := tiered.Wrap(kvtest.NewFake(keeping), l2, tiered.WithWriteBack(64))
 	defer closeStore(t, store)
@@ -895,7 +894,7 @@ func TestFlushesReachL2InTheOrderTheyTookTheirWrites(t *testing.T) {
 // Clear had returned. A read then found a key that had been written before the
 // Clear and should have gone with it.
 func TestClearWaitsForAFlushInProgress(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	l2 := &heldStore{Fake: kvtest.NewFake(keeping), set: newHold()}
 	store := tiered.Wrap(kvtest.NewFake(keeping), l2, tiered.WithWriteBack(64))
 	defer closeStore(t, store)
@@ -933,7 +932,7 @@ func TestClearWaitsForAFlushInProgress(t *testing.T) {
 // in L1 when L1 was emptied: a read then forgot it and the flush left it out,
 // although it was not under the prefix.
 func TestDeletePrefixDoesNotDiscardAWriteToAnotherKey(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	withoutPrefixDelete := keeping
 	withoutPrefixDelete.Withhold = iqkvs.CapPrefixDelete
 	l2 := &heldStore{Fake: kvtest.NewFake(keeping), deletePrefix: newHold()}
@@ -1016,7 +1015,7 @@ func TestDeletePrefixHoldsOutOnlyWhatItMust(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			l1 := keeping
 			if c.l1WithoutPrefixDelete {
 				l1.Withhold = iqkvs.CapPrefixDelete
@@ -1057,7 +1056,7 @@ func TestDeletePrefixHoldsOutOnlyWhatItMust(t *testing.T) {
 // Pending said two when L2 lacked one, although it is documented as the size of
 // what the store would lose if the process ended.
 func TestPendingDuringAFlushCountsOnlyWhatL2DoesNotHave(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	l2 := &heldStore{Fake: kvtest.NewFake(keeping), set: newHold()}
 	store := tiered.Wrap(kvtest.NewFake(keeping), l2, tiered.WithWriteBack(64))
 	defer closeStore(t, store)
@@ -1107,7 +1106,7 @@ func TestAClearThatFailsKeepsWhatWasWaiting(t *testing.T) {
 		{name: "L2Failed"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			l2 := &heldStore{Fake: kvtest.NewFake(keeping)}
 			if err := l2.Fake.Set(ctx, "deleted", []byte("old")); err != nil {
 				t.Fatalf("seeding L2: %v", err)
@@ -1156,7 +1155,7 @@ func TestAClearThatFailsKeepsWhatWasWaiting(t *testing.T) {
 // so the read found nothing waiting, fell through to L2, which had not been
 // cleared yet, and returned the value deleted before Clear began.
 func TestAReadDuringAClearDoesNotBringBackAWaitingDelete(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	l2 := &heldStore{Fake: kvtest.NewFake(keeping), clear: newHold()}
 	if err := l2.Fake.Set(ctx, "k", []byte("old")); err != nil {
 		t.Fatalf("seeding L2: %v", err)
@@ -1186,7 +1185,7 @@ func TestAReadDuringAClearDoesNotBringBackAWaitingDelete(t *testing.T) {
 // Close's flush did not see it and nothing flushed afterwards, so the write
 // returned success and never reached L2.
 func TestAWriteThatRacesCloseReachesL2OrFails(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	l1 := &heldStore{Fake: kvtest.NewFake(keeping), set: newHold()}
 	l2 := kvtest.NewFake(keeping)
 	store := tiered.Wrap(l1, l2, tiered.WithWriteBack(64))
@@ -1217,7 +1216,7 @@ func TestAWriteThatRacesCloseReachesL2OrFails(t *testing.T) {
 // takes what is waiting: marked afterwards, the write returned success and
 // never reached L2.
 func TestAWriteRecordedDuringClosesFlushReachesL2OrFails(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	l1 := &heldStore{Fake: kvtest.NewFake(keeping), set: newHold()}
 	l2 := &heldStore{Fake: kvtest.NewFake(keeping), set: newHold()}
 	store := tiered.Wrap(l1, l2, tiered.WithWriteBack(64))
@@ -1325,7 +1324,7 @@ func TestAFillDoesNotLandAfterANewerChange(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			l2 := &heldStore{Fake: kvtest.NewFake(keeping), get: newHold()}
 			if err := l2.Fake.Set(ctx, "p/k", []byte("old")); err != nil {
 				t.Fatalf("seeding L2: %v", err)
@@ -1362,7 +1361,7 @@ func TestAFillDoesNotLandAfterANewerChange(t *testing.T) {
 // count the fill that read L2's old value before the reset wrote it into L1
 // after it, and L1 served it until something else removed it.
 func TestAFillDoesNotLandAfterAFeedEmptiedL1(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	l2 := &heldStore{Fake: kvtest.NewFake(keeping), get: newHold()}
 	if err := l2.Fake.Set(ctx, "k", []byte("old")); err != nil {
 		t.Fatalf("seeding L2: %v", err)
@@ -1404,7 +1403,7 @@ func TestAFillDoesNotLandAfterTouchGaveAnExpiry(t *testing.T) {
 		{name: "WriteBack", policy: []tiered.Option{tiered.WithWriteBack(64)}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			clock := kvtest.NewClock()
 			o := keeping
 			o.Clock = clock
@@ -1485,7 +1484,7 @@ func TestAReadThatJoinsAFillDoesNotReturnWhatANewerWriteReplaced(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			l2 := &heldStore{Fake: kvtest.NewFake(keeping), get: newHold()}
 			if err := l2.Fake.Set(ctx, "k", []byte("old")); err != nil {
 				t.Fatalf("seeding L2: %v", err)
@@ -1580,7 +1579,7 @@ func TestAReadThatJoinsAFillAndReadsL2ItselfDoesNotFillL1(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			l2 := &twoHeldReads{Fake: kvtest.NewFake(keeping), first: newHold(), second: newHold()}
 			if err := l2.Set(ctx, "k", []byte("old")); err != nil {
 				t.Fatalf("seeding L2: %v", err)
@@ -1683,7 +1682,7 @@ func TestAJoiningReadsOwnReadOfL2EndsWithItsContext(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			l2 := &heldThenUnanswering{Fake: kvtest.NewFake(keeping), first: newHold(), second: make(chan struct{})}
 			if err := l2.Set(ctx, "k", []byte("old")); err != nil {
 				t.Fatalf("seeding L2: %v", err)
@@ -1747,7 +1746,7 @@ func TestAJoiningReadsOwnReadOfL2EndsWithItsContext(t *testing.T) {
 func TestAJoiningReadWhoseFillFailedReadsL2Itself(t *testing.T) {
 	for _, c := range newerWrites() {
 		t.Run(c.name, func(t *testing.T) {
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			l2 := &heldThenFailing{Fake: kvtest.NewFake(keeping), first: newHold()}
 			if err := l2.Set(ctx, "k", []byte("old")); err != nil {
 				t.Fatalf("seeding L2: %v", err)
@@ -1806,7 +1805,7 @@ func TestAJoiningReadWhoseFillFailedReadsL2Itself(t *testing.T) {
 func TestAJoiningReadWhoseContextEndsDoesNotReadL2(t *testing.T) {
 	for _, c := range newerWrites() {
 		t.Run(c.name, func(t *testing.T) {
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			l2 := &heldThenFailing{Fake: kvtest.NewFake(keeping), first: newHold()}
 			if err := l2.Set(ctx, "k", []byte("old")); err != nil {
 				t.Fatalf("seeding L2: %v", err)
@@ -1874,7 +1873,7 @@ func TestAFillAnswersEveryReadWhoseCountHasNotMoved(t *testing.T) {
 	for _, o := range outcomes {
 		for _, c := range newerWrites() {
 			t.Run(o.name+"/"+c.name, func(t *testing.T) {
-				ctx := testutil.CleanupContext(t)
+				ctx := t.Context()
 				l2 := &heldFirstRead{Fake: kvtest.NewFake(keeping), first: newHold(), fail: o.fail, miss: o.miss}
 				l1 := kvtest.NewFake(keeping)
 				store := tiered.Wrap(l1, l2, c.policy...)
@@ -1959,7 +1958,7 @@ func TestGetAndTouchDoesNotRefillOverANewerChange(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			clock := kvtest.NewClock()
 			o := keeping
 			o.Clock = clock
@@ -2005,7 +2004,7 @@ func TestGetAndTouchDoesNotRefillOverANewerChange(t *testing.T) {
 func TestGetAndTouchDoesNotRefillOverAWriteMadeDuringItsSettle(t *testing.T) {
 	for _, name := range []string{"Set", "Delete"} {
 		t.Run(name, func(t *testing.T) {
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			clock := kvtest.NewClock()
 			o := keeping
 			o.Clock = clock
@@ -2146,10 +2145,10 @@ func TestAContextEndsTheWaitForAnotherCallersFlush(t *testing.T) {
 				defer closeStore(t, store)
 
 				l2.set.arm()
-				other := eventually(func() error { return store.Set(testutil.CleanupContext(t), "k", []byte("v")) })
+				other := eventually(func() error { return store.Set(t.Context(), "k", []byte("v")) })
 				l2.set.reached(t)
 
-				ctx, cancel := context.WithTimeout(testutil.CleanupContext(t), 50*time.Millisecond)
+				ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 				defer cancel()
 				if cancelled {
 					cancel()
@@ -2195,7 +2194,7 @@ func TestAContextEndsTheWaitForAnotherCallersFlush(t *testing.T) {
 func TestAWriteMadeWhileAFailedCallHeldTheKeyWins(t *testing.T) {
 	for _, name := range []string{"Clear", "Flush"} {
 		t.Run(name, func(t *testing.T) {
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			l2 := &heldStore{Fake: kvtest.NewFake(keeping), set: newHold(), clear: newHold()}
 			store := tiered.Wrap(kvtest.NewFake(keeping), l2, tiered.WithWriteBack(64))
 			defer closeStore(t, store)
@@ -2248,7 +2247,7 @@ func TestAWriteMadeWhileAFailedCallHeldTheKeyWins(t *testing.T) {
 // another handle had since written to L2 found it absent, and Pending counted
 // a write that nothing would ever flush.
 func TestAfterAClearThatSucceedsNothingIsWaiting(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	l2 := kvtest.NewFake(keeping)
 	if err := l2.Set(ctx, "k", []byte("old")); err != nil {
 		t.Fatalf("seeding L2: %v", err)
@@ -2301,7 +2300,7 @@ func TestAWriteAtTheLimitWhoseFlushFailsMayHaveTakenEffect(t *testing.T) {
 				name = w.name + "WhoseContextEndedWaiting"
 			}
 			t.Run(name, func(t *testing.T) {
-				ctx := testutil.CleanupContext(t)
+				ctx := t.Context()
 				l2 := &heldStore{Fake: kvtest.NewFake(keeping), set: newHold()}
 				if err := l2.Fake.Set(ctx, "w", []byte("old")); err != nil {
 					t.Fatalf("seeding L2: %v", err)
@@ -2376,7 +2375,7 @@ func TestAWriteAtTheLimitWhoseFlushFailsMayHaveTakenEffect(t *testing.T) {
 // that did left the newer write waiting and gone from L1, the next read
 // forgot it, and the key read as absent and never reached L2.
 func TestADropLeavesANewerWaitingWriteInL1(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	l2 := &valueRefusingL2{Fake: kvtest.NewFake(keeping), bad: "bad", hold: newHold()}
 	if err := l2.Fake.Set(ctx, "k", []byte("old")); err != nil {
 		t.Fatalf("seeding L2: %v", err)
@@ -2421,7 +2420,7 @@ func TestADropLeavesANewerWaitingWriteInL1(t *testing.T) {
 // with the flush in progress, so the key reads as absent after that flush and
 // the next flush deletes what that one wrote.
 func TestAWriteWhoseExpiryPassesWhileItsFlushWritesItStaysAbsent(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	clock := kvtest.NewClock()
 	o := keeping
 	o.Clock = clock
@@ -2473,7 +2472,7 @@ func TestTheExpiryOfADroppedWriteGoesWithIt(t *testing.T) {
 		{name: "AWriteBehind", prev: "prev", want: "prev"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			store, _, l2, flushing := droppedWithItsExpiryPassed(t, c.prev)
 			wantAbsent(t, "a read during the flush, after the expiry", store, "k")
 			l2.setTTL.let()
@@ -2494,7 +2493,7 @@ func TestTheExpiryOfADroppedWriteGoesWithIt(t *testing.T) {
 	// the tier's clock never reaches the deadline, the flush gives L2 the 4ms
 	// it finds left, and L1 has expired the write by the read.
 	t.Run("WithinL1sResolution", func(t *testing.T) {
-		ctx := testutil.CleanupContext(t)
+		ctx := t.Context()
 		tierClock := kvtest.NewClock()
 		l1Clock := kvtest.NewClockAt(tierClock.Now().Add(-5 * time.Millisecond))
 		o1, o2 := keeping, keeping
@@ -2533,7 +2532,7 @@ func TestTheExpiryOfADroppedWriteGoesWithIt(t *testing.T) {
 	// delete behind it, and L2 refuses that write for good at the next flush,
 	// which writes what it kept in its place.
 	t.Run("BehindANewerWrite", func(t *testing.T) {
-		ctx := testutil.CleanupContext(t)
+		ctx := t.Context()
 		store, _, l2, flushing := droppedWithItsExpiryPassed(t, "prev")
 		wantAbsent(t, "a read during the flush, after the expiry", store, "k")
 		if err := store.Set(ctx, "k", []byte("bad")); err != nil {
@@ -2561,7 +2560,7 @@ func TestTheExpiryOfADroppedWriteGoesWithIt(t *testing.T) {
 	// now keeps both, and a mark for a delete is covered by
 	// TestAMarkForAnExpiryDeleteGoesWithTheDroppedWrite.
 	t.Run("BehindTwoNewerWrites", func(t *testing.T) {
-		ctx := testutil.CleanupContext(t)
+		ctx := t.Context()
 		store, _, l2, flushing := droppedWithItsExpiryPassed(t, "prev")
 		wantAbsent(t, "a read during the flush, after the expiry", store, "k")
 		for range 2 {
@@ -2588,7 +2587,7 @@ func TestTheExpiryOfADroppedWriteGoesWithIt(t *testing.T) {
 	// before that flush has taken the write out of L1: an Invalidate of the
 	// key holds the key's lock, which the removal needs.
 	t.Run("AnotherFlushBeforeTheRemoval", func(t *testing.T) {
-		ctx := testutil.CleanupContext(t)
+		ctx := t.Context()
 		store, l1, l2, flushing := droppedWithItsExpiryPassed(t, "prev")
 		wantAbsent(t, "a read during the flush, after the expiry", store, "k")
 		l1.del.arm()
@@ -2612,7 +2611,7 @@ func TestTheExpiryOfADroppedWriteGoesWithIt(t *testing.T) {
 	// after: L1's answer is held until another caller's flush, which waits
 	// for the one that drops the write, has returned.
 	t.Run("AReadThatDecidesAfterTheDrop", func(t *testing.T) {
-		ctx := testutil.CleanupContext(t)
+		ctx := t.Context()
 		store, l1, l2, flushing := droppedWithItsExpiryPassed(t, "prev")
 		l1.get.armAfter(1)
 		reading := eventually(func() error {
@@ -2681,7 +2680,7 @@ func TestARefusedWriteThatWaitsAgainGoesBehindAWriteMadeDuringItsFlush(t *testin
 		{name: "ANewerWriteForgotten", newer: "w2", forget: true, want: "w0", dropped: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			tierClock := kvtest.NewClock()
 			l1Clock := kvtest.NewClockAt(tierClock.Now().Add(-5 * time.Millisecond))
 			o1, o2 := keeping, keeping
@@ -2760,7 +2759,7 @@ func TestARefusedWriteThatWaitsAgainGoesBehindAWriteMadeDuringItsFlush(t *testin
 // write, and the key read as L2 had it before both. The failed flush now puts
 // the older write behind the newer one, and the drop writes it in its place.
 func TestAWriteAFlushFailedToTakeStaysBehindANewerOne(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	l2 := &valueRefusingL2{Fake: kvtest.NewFake(keeping), bad: "bad", taken: newHold()}
 	if err := l2.Fake.Set(ctx, "k", []byte("old")); err != nil {
 		t.Fatalf("seeding L2: %v", err)
@@ -2806,7 +2805,7 @@ func TestAWriteAFlushFailedToTakeStaysBehindANewerOne(t *testing.T) {
 // read as a value an acknowledged write had replaced.
 func TestAFailedFlushLeavesANewerWriteKeepingTheOneItReplaced(t *testing.T) {
 	store, l2 := failWhileTwoWritesAreMade(t, "b", "bad")
-	err := store.Flush(testutil.CleanupContext(t))
+	err := store.Flush(t.Context())
 	switch {
 	case !errors.Is(err, iqkvs.ErrInvalidArgument):
 		t.Errorf("the next flush did not report the drop: %v", err)
@@ -2829,7 +2828,7 @@ func TestAFailedFlushLeavesANewerWriteKeepingTheOneItReplaced(t *testing.T) {
 // "a" in their place.
 func TestAFailedFlushKeepsItsWriteBehindTwoLaterWritesTheNextFlushDrops(t *testing.T) {
 	store, l2 := failWhileTwoWritesAreMade(t, "bad", "bad")
-	err := store.Flush(testutil.CleanupContext(t))
+	err := store.Flush(t.Context())
 	switch {
 	case !errors.Is(err, iqkvs.ErrInvalidArgument):
 		t.Errorf("the next flush did not report the drops: %v", err)
@@ -2872,7 +2871,7 @@ func TestAnExpiryDeleteBehindTwoLaterWritesTheFlushDropsIsMade(t *testing.T) {
 		failed bool
 	}{{name: "BehindNewerWrites"}, {name: "PutBackByAFailedFlush", failed: true}} {
 		t.Run(c.name, func(t *testing.T) {
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			clock := kvtest.NewClock()
 			o := keeping
 			o.Clock = clock
@@ -2942,7 +2941,7 @@ func TestAnExpiryDeleteBehindTwoLaterWritesTheFlushDropsIsMade(t *testing.T) {
 // say that it did not take effect. The two are told apart by the number each
 // was given when it was recorded, not by the key.
 func TestAWriteAtTheLimitIsNotToldANewerWritesDropIsItsOwn(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	l1 := kvtest.NewFake(keeping)
 	l2 := &valueRefusingL2{Fake: kvtest.NewFake(keeping), bad: "bad", taken: newHold()}
 	store := tiered.Wrap(l1, l2, tiered.WithWriteBack(1))
@@ -3005,7 +3004,7 @@ func TestAWriteAtTheLimitIsNotToldANewerWritesDropIsItsOwn(t *testing.T) {
 // first, and waits for the flush in progress to do so; where its context ends
 // while it waits, it is not made, and its error says so.
 func TestAWriteOfAKeyAtItsLimitFlushesBeforeItIsMade(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	l1 := kvtest.NewFake(keeping)
 	l2 := &valueRefusingL2{Fake: kvtest.NewFake(keeping), bad: "bad", taken: newHold()}
 	store := tiered.Wrap(l1, l2, tiered.WithWriteBack(2))

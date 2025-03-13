@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/middleware/sharded"
 )
@@ -176,7 +175,7 @@ func TestTheRefusedMethodsAreStillThereAndStillRefuse(t *testing.T) {
 	clock := kvtest.NewClock()
 	store := sharded.New(members(clock, 3))
 	defer closeStore(t, store)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	for name, err := range map[string]error{
 		"Txn":       store.Txn(ctx, func(iqkvs.Tx) error { return nil }),

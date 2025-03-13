@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
+
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
 	"github.com/iqhive/iqkvs/memory/internal/testhook"
@@ -172,7 +172,7 @@ type watched struct {
 // look exactly like the defect being tested for.
 func subscribe(t *testing.T, s watchableStore) *watched {
 	t.Helper()
-	ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
+	ctx, cancel := context.WithCancel(t.Context())
 	w := &watched{store: s, c: newCollector(), cancel: cancel, wg: &sync.WaitGroup{}}
 	taskGroup := w.wg
 	taskGroup.Add(1)
@@ -300,7 +300,7 @@ func TestOneKeysChangesReachASubscriberInTheOrderTheyWereApplied(t *testing.T) {
 			// Anchors the revision the events carried to the one the store
 			// reports, so that a change to the version token's shape fails here
 			// rather than making the ordering check above vacuous.
-			vv, ok, err := s.GetVersioned(testutil.CleanupContext(t), "k")
+			vv, ok, err := s.GetVersioned(t.Context(), "k")
 			if err != nil || !ok {
 				t.Fatalf("the key written %d times is not there: %v", writers*each, err)
 			}
@@ -426,7 +426,7 @@ func TestAnExpiryIsNeverAnnouncedBeforeTheWrite(t *testing.T) {
 
 	w := subscribe(t, s)
 
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	var wg sync.WaitGroup
 	for g := range writers {
 		wg.Add(1)
@@ -483,7 +483,7 @@ func TestBatchedAndSingleWritesOfOneKeyAreOrderedTogether(t *testing.T) {
 
 			w := subscribe(t, s)
 
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			var wg sync.WaitGroup
 			wg.Add(3)
 			go func() {
@@ -601,7 +601,7 @@ func TestALateSubscriptionIsOrderedAndOnlyRemovesKeysItWasGiven(t *testing.T) {
 	w.c.held = held
 	w.c.mu.Unlock()
 
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	var wg sync.WaitGroup
 
 	// Contended writers of a few keys. This is what can move the backwards
@@ -788,7 +788,7 @@ func TestALoadPublishesItsResetAfterTheSilenceHasLifted(t *testing.T) {
 		}
 	}
 	var image bytes.Buffer
-	if err := source.SaveImage(testutil.CleanupContext(t), &image); err != nil {
+	if err := source.SaveImage(t.Context(), &image); err != nil {
 		t.Fatal(err)
 	}
 
@@ -807,7 +807,7 @@ func TestALoadPublishesItsResetAfterTheSilenceHasLifted(t *testing.T) {
 		}
 	}()
 
-	ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	drained := make(chan struct{})
 	go func() {
@@ -841,7 +841,7 @@ func TestALoadPublishesItsResetAfterTheSilenceHasLifted(t *testing.T) {
 	clock.mu.Lock()
 	clock.armed = true
 	clock.mu.Unlock()
-	err := s.LoadImage(testutil.CleanupContext(t), bytes.NewReader(image.Bytes()))
+	err := s.LoadImage(t.Context(), bytes.NewReader(image.Bytes()))
 	clock.mu.Lock()
 	clock.armed = false
 	fired := slices.Clone(clock.fired)
@@ -897,7 +897,7 @@ func TestAResetOvertakesWhatASlowSubscriberHasNotRead(t *testing.T) {
 		}
 	}()
 
-	ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
+	ctx, cancel := context.WithCancel(t.Context())
 	seq := s.Watch(ctx, iqkvs.WatchOptions{Buffer: watchBuffer})
 
 	// Spread over many keys on purpose: one key is one stripe, and a backlog
@@ -971,7 +971,7 @@ func TestASubscriberGetsTheBufferItAskedFor(t *testing.T) {
 		}
 	}()
 
-	ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
+	ctx, cancel := context.WithCancel(t.Context())
 	seq := s.Watch(ctx, iqkvs.WatchOptions{Buffer: want})
 
 	for range want - 1 {
@@ -1028,7 +1028,7 @@ func TestASubscribersDepthIsSharedAcrossItsQueues(t *testing.T) {
 		}
 	}()
 
-	ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
+	ctx, cancel := context.WithCancel(t.Context())
 	seq := s.Watch(ctx, iqkvs.WatchOptions{Buffer: depth})
 
 	// A key per event, so that the events are spread over every queue. Nothing
@@ -1133,7 +1133,7 @@ func BenchmarkSetWithOneSubscriber(b *testing.B) {
 		}
 	}()
 
-	ctx, cancel := context.WithCancel(testutil.CleanupContext(b))
+	ctx, cancel := context.WithCancel(b.Context())
 	defer cancel()
 	drained := make(chan struct{})
 	go func() {
@@ -1263,7 +1263,7 @@ func keysInOneQueue(t *testing.T, s *memory.Balanced) (string, string) {
 	// than from the moment somebody reads it, and a probe that started writing
 	// before the goroutine had been scheduled would publish to nobody and wait
 	// for a publisher that never came.
-	ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
+	ctx, cancel := context.WithCancel(t.Context())
 	seq := s.Watch(ctx, iqkvs.WatchOptions{Buffer: watchBuffer})
 	drained := make(chan struct{})
 	go func() {
@@ -1375,7 +1375,7 @@ func TestTwoPublishersOnOneQueueCannotOverfillIt(t *testing.T) {
 
 	first, second := keysInOneQueue(t, s)
 
-	ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
+	ctx, cancel := context.WithCancel(t.Context())
 	seq := s.Watch(ctx, iqkvs.WatchOptions{Buffer: 2, WithValues: true})
 
 	// One event in the queue, so that the next admission is the last one the
@@ -1471,7 +1471,7 @@ func TestNoSubscriberIsHandedAnEventNoWriterPublished(t *testing.T) {
 
 	for range trials {
 		s := memory.NewBalanced(memory.Config{})
-		ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
+		ctx, cancel := context.WithCancel(t.Context())
 
 		var (
 			mu         sync.Mutex
@@ -1582,7 +1582,7 @@ func TestASubscriberJoiningIsNeverHandedAPutWithNoValue(t *testing.T) {
 	// publisher decide there is no value worth copying. It is the default
 	// [iqkvs.WatchOptions], so this is the ordinary subscription rather than an
 	// unusual one.
-	quietCtx, quietCancel := context.WithCancel(testutil.CleanupContext(t))
+	quietCtx, quietCancel := context.WithCancel(t.Context())
 	quietSeq := s.Watch(quietCtx, iqkvs.WatchOptions{Buffer: watchBuffer})
 	quiet := make(chan struct{})
 	go func() {
@@ -1603,7 +1603,7 @@ func TestASubscriberJoiningIsNeverHandedAPutWithNoValue(t *testing.T) {
 	parked := writeInBackground(t, s, "k", "first")
 	built.Wait(1)
 
-	joinCtx, joinCancel := context.WithCancel(testutil.CleanupContext(t))
+	joinCtx, joinCancel := context.WithCancel(t.Context())
 	defer joinCancel()
 	seq := s.Watch(joinCtx, iqkvs.WatchOptions{Buffer: watchBuffer, WithValues: true})
 
@@ -1677,7 +1677,7 @@ func TestSubscribersJoiningUnderWritesAlwaysGetTheValuesTheyAskedFor(t *testing.
 	// carries when it is delivered, and a subscriber that is told it lagged has
 	// still been told the truth. A subscription a thousand deep also stops each
 	// join from ending with a backlog of a million events to count.
-	ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
+	ctx, cancel := context.WithCancel(t.Context())
 	quietSeq := s.Watch(ctx, iqkvs.WatchOptions{})
 	quiet := make(chan struct{})
 	go func() {

@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // The cases a revision buys.
@@ -314,7 +313,7 @@ func (s *suite) watchResumesIntoDiscardedHistory(t *testing.T) {
 func (s *suite) collectFrom(t testing.TB, w iqkvs.Watcher, opts iqkvs.WatchOptions, want int) []iqkvs.Event {
 	t.Helper()
 
-	ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
 	sub := subscribe(ctx, w, opts)

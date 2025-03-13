@@ -7,7 +7,6 @@ import (
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/codec"
 	"github.com/iqhive/iqkvs/emulate"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
 	"github.com/iqhive/iqkvs/namespace"
@@ -85,7 +84,7 @@ func TestNamespacesAreIsolated(t *testing.T) {
 
 	a := namespace.Prefix(inner, "a")
 	b := namespace.Prefix(inner, "b")
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	if err := a.Set(ctx, "key", []byte("from a")); err != nil {
 		t.Fatal(err)
@@ -121,7 +120,7 @@ func TestAdjacentNamespacesDoNotOverlap(t *testing.T) {
 
 	user := namespace.Prefix(inner, "user")
 	users := namespace.Prefix(inner, "users")
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	if err := users.Set(ctx, "1", []byte("plural")); err != nil {
 		t.Fatal(err)
@@ -149,7 +148,7 @@ func TestNamespaceStripsItsPrefixFromResults(t *testing.T) {
 	t.Cleanup(func() { _ = inner.Close() })
 
 	ns := namespace.Prefix(inner, "app")
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	for _, k := range []string{"one", "two"} {
 		if err := ns.Set(ctx, k, []byte(k)); err != nil {
 			t.Fatal(err)
@@ -182,7 +181,7 @@ func TestNamespaceStripsItsPrefixFromResults(t *testing.T) {
 func TestNamespaceCountsItselfOrNotAtAll(t *testing.T) {
 	inner := memory.NewBalanced(memory.Config{})
 	t.Cleanup(func() { _ = inner.Close() })
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	other := namespace.Prefix(inner, "other")
 	for i := range 5 {
@@ -249,7 +248,7 @@ func TestEmulationRefusesToComposeAtomicOperations(t *testing.T) {
 
 	wrapped := emulate.Wrap(inner)
 	d := iqkvs.Inspect(wrapped)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	for _, c := range []iqkvs.Capability{
 		iqkvs.CapCounter, iqkvs.CapConditional, iqkvs.CapValueCAS,

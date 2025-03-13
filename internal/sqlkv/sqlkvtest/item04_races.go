@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // item04Races is item 4: races on absent and lapsed keys at N = 8 and 64:
@@ -35,7 +34,7 @@ func item04Races(t *testing.T, s Subject) {
 // race runs the three races on one store.
 func race(t *testing.T, s Subject, n int, lapsed bool) {
 	st, clock := s.open(t)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	f := iqkvs.FeaturesOf(st)
 	cond, _ := f.ConditionalWriter()
 	sw, _ := f.Swapper()

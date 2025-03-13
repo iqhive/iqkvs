@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"runtime/debug"
 	"slices"
 	"testing"
@@ -42,7 +41,7 @@ func item23Scan(t *testing.T, s Subject) {
 	// No value of the limit is kept beside the store's: what a walk yields
 	// is compared with the value it should be without building that value
 	// again, and let go before the next walk; see release.
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	sizes := []int{1, limit, limit, 1}
 	keys := make([]string, 0, len(sizes))
 	fills := map[string]byte{}
@@ -135,7 +134,7 @@ func item23Versions(t *testing.T, s Subject) {
 	// after it, and what comes back is compared with the value it should be
 	// without building that value again, so that a step holds two values of
 	// the limit at most; see release.
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	if prev, found, err := sw.Swap(ctx, "k", limitValue(limit, 'a'), iqkvs.WriteOptions{}); err != nil || found || prev != nil {
 		t.Fatalf("Swap of a value of the limit, %d bytes, onto an absent key: %v, %v", limit, found, err)
 	}
@@ -210,7 +209,7 @@ func item23Batch(t *testing.T, s Subject) {
 	// The batch's values of the limit are let go once it is written, and
 	// what GetMany returns is compared with the value each should be without
 	// building it again; see release.
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	items := make([]iqkvs.SetItem, 0, big+2)
 	keys := make([]string, 0, big+3)
 	keys = append(keys, "item23-small-a")
@@ -289,7 +288,7 @@ func item23Limit(t *testing.T, s Subject) {
 	if limit <= 0 {
 		t.Skip("item 23: the store publishes no value limit")
 	}
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	if err := st.Set(ctx, "item23", limitValue(limit, 0x5a)); err != nil {
 		t.Fatalf("writing a value of exactly the limit, %d bytes: %v", limit, err)
 	}

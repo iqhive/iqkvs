@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 )
 
@@ -68,7 +67,7 @@ func TestTheSlowSubscriberCheckTellsABlockedWriterFromASlowOne(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			cmd := exec.CommandContext(testutil.CleanupContext(t), os.Args[0], args...)
+			cmd := exec.CommandContext(t.Context(), os.Args[0], args...)
 			cmd.Env = append(os.Environ(), watchTeethEnv+"="+c.name)
 			out, err := cmd.CombinedOutput()
 			switch {

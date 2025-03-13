@@ -12,8 +12,8 @@ import (
 	"unicode"
 
 	"github.com/iqhive/iqkvs"
+
 	"github.com/iqhive/iqkvs/internal/sqlkv"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // item22Holders is item 22: rolled-back and lock-only holders: the
@@ -142,7 +142,7 @@ type heldWrite struct {
 // NoteDeadlineWindow and the second to its NoteInsertDeadlineWindow.
 func holdersDeadline(t *testing.T, s Subject, how Holder) {
 	st := s.Open(t, nil)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	f := iqkvs.FeaturesOf(st)
 	ttl := holdTTL
 	value := []byte("rewritten")
@@ -159,9 +159,7 @@ func holdersDeadline(t *testing.T, s Subject, how Holder) {
 		}
 	}
 	ttlw, ok := f.TTLWriter()
-	add("SetTTL", ok, true, func(ctx context.Context, k string) (string, error) {
-		return "done", ttlw.SetTTL(ctx, k, value, ttl)
-	})
+	add("SetTTL", ok, true, func(ctx context.Context, k string) (string, error) { return "done", ttlw.SetTTL(ctx, k, value, ttl) })
 	tc, ok := f.Toucher()
 	add("Touch", ok, false, func(ctx context.Context, k string) (string, error) {
 		found, err := tc.Touch(ctx, k, ttl)
@@ -307,7 +305,7 @@ func innoDBGapDeadlock(s Subject, how Holder, err error) bool {
 // holdersLapse is item 22's lapse half.
 func holdersLapse(t *testing.T, s Subject, how Holder) {
 	st := s.Open(t, nil)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	f := iqkvs.FeaturesOf(st)
 	window := windowNote(st, NoteLapseWindow)
 	value := []byte("rewritten")
@@ -375,18 +373,12 @@ func holdersLapse(t *testing.T, s Subject, how Holder) {
 	overwrite := func(name string, ok bool, write func(ctx context.Context, k string) error) {
 		if ok && okVR {
 			overwrites[name] = true
-			add(name, true, "kept", func(ctx context.Context, k string) (string, error) {
-				return "written", write(ctx, k)
-			})
+			add(name, true, "kept", func(ctx context.Context, k string) (string, error) { return "written", write(ctx, k) })
 		}
 	}
-	overwrite("Set", true, func(ctx context.Context, k string) error {
-		return st.Set(ctx, k, value)
-	})
+	overwrite("Set", true, func(ctx context.Context, k string) error { return st.Set(ctx, k, value) })
 	ttlw, ok := f.TTLWriter()
-	overwrite("SetTTL", ok, func(ctx context.Context, k string) error {
-		return ttlw.SetTTL(ctx, k, value, time.Hour)
-	})
+	overwrite("SetTTL", ok, func(ctx context.Context, k string) error { return ttlw.SetTTL(ctx, k, value, time.Hour) })
 	bw, okBW := f.BatchWriter()
 	overwrite("SetMany", okBW, func(ctx context.Context, k string) error {
 		return bw.SetMany(ctx, []iqkvs.SetItem{{Key: k, Value: value}})
@@ -468,7 +460,7 @@ func holdersLapse(t *testing.T, s Subject, how Holder) {
 // way the Increment returns the delta.
 func holdersFallback(t *testing.T, s Subject) {
 	st := s.Open(t, nil)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	f := iqkvs.FeaturesOf(st)
 	co, okC := f.Counter()
 	ttlw, okT := f.TTLWriter()
@@ -516,7 +508,7 @@ func overwritten(t *testing.T, vr iqkvs.VersionedReader, keys []string, versions
 		if !overwrites[w.name] || results[i].err != nil {
 			continue
 		}
-		vv, found, err := vr.GetVersioned(testutil.CleanupContext(t), keys[i])
+		vv, found, err := vr.GetVersioned(t.Context(), keys[i])
 		if err != nil || !found {
 			t.Fatalf("item 22: reading back the key %s stored: found %v, %v", w.name, found, err)
 		}
@@ -556,7 +548,7 @@ type heldResult struct {
 // holders go after holdFor and returns what each write returned.
 func runHeld(t *testing.T, s Subject, st iqkvs.Store, keys []string, writes []heldWrite, how Holder) []heldResult {
 	t.Helper()
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	releases := make([]func(), len(keys))
 	for i, k := range keys {
 		releases[i] = s.Hooks.Lock(t, st, k, how)

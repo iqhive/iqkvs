@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/driverutil"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"math"
 	"math/rand/v2"
 	"slices"
@@ -36,7 +35,7 @@ func HazardKeys() []string {
 // for one of them is the other's.
 func item01Keys(t *testing.T, s Subject) {
 	st, _ := s.open(t)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	keys := HazardKeys()
 	value := func(i int) []byte { return fmt.Appendf(nil, "%dv", i) }
 	for i, k := range keys {
@@ -164,7 +163,7 @@ func item01Order(t *testing.T, s Subject) {
 	if !ok {
 		t.Skip("item 1b: the store offers no scan")
 	}
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	all := append(HazardKeys(), "\xff\xff", "\xff\x00", "a\xff", "a\xff\xff", "b", "a\x01", "A\x00")
 	index := map[string]byte{}
 	for i, k := range all {
@@ -273,7 +272,7 @@ func item01Order(t *testing.T, s Subject) {
 // an empty column as nil hands back what a caller cannot tell from a miss.
 func item02Values(t *testing.T, s Subject) {
 	st, _ := s.open(t)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	f := iqkvs.FeaturesOf(st)
 	empties := map[string][]byte{"nil": nil, "empty": {}}
 
@@ -467,7 +466,7 @@ func item02Values(t *testing.T, s Subject) {
 // in the one statement rather than through the composed path.
 func item03bCounterGuard(t *testing.T, s Subject) {
 	st, _ := s.open(t)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	ctr, ok := iqkvs.FeaturesOf(st).Counter()
 	if !ok {
 		t.Fatal("the store offers no Counter")
@@ -548,7 +547,7 @@ func item03bCounterGuard(t *testing.T, s Subject) {
 // key written again after a delete to a token its old one does not match.
 func item03Versions(t *testing.T, s Subject) {
 	st, _ := s.open(t)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	f := iqkvs.FeaturesOf(st)
 	vr, _ := f.VersionedReader()
 	cas, _ := f.CompareAndSwapper()

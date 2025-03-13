@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
 )
@@ -21,7 +20,7 @@ func TestASwapThatPreservesTheExpiryKeepsTheDeadline(t *testing.T) {
 		Expiration: memory.ExpirationConfig{ClockResolution: -1},
 	})
 	t.Cleanup(func() { _ = s.Close() })
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	if err := s.SetTTL(ctx, "kept", []byte("one"), time.Minute); err != nil {
 		t.Fatal(err)
@@ -67,7 +66,7 @@ func TestASwapThatPreservesTheExpiryKeepsTheDeadline(t *testing.T) {
 // compare-and-delete given one is refused as invalid rather than treated as a
 // mismatch, and the key is left where it is.
 func TestCompareAndDeleteRefusesAVersionFromAnotherStore(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	other := memory.NewBalanced(memory.Config{})
 	t.Cleanup(func() { _ = other.Close() })
 	if err := other.Set(ctx, "k", []byte("v")); err != nil {
@@ -107,7 +106,7 @@ func TestCompareAndDeleteRefusesAVersionFromAnotherStore(t *testing.T) {
 func TestIncrementRefusesANumberThatIsNotInCanonicalForm(t *testing.T) {
 	s := memory.NewBalanced(memory.Config{})
 	t.Cleanup(func() { _ = s.Close() })
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	for form, v := range map[string]string{"leading zeros": "007", "a plus sign": "+7", "negative zero": "-0"} {
 		t.Run(form, func(t *testing.T) {
@@ -130,7 +129,7 @@ func TestIncrementRefusesANumberThatIsNotInCanonicalForm(t *testing.T) {
 func TestKeysStopsWhenTheCallerDoes(t *testing.T) {
 	s := memory.NewBalanced(memory.Config{})
 	t.Cleanup(func() { _ = s.Close() })
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	for _, k := range []string{"a", "b", "c", "d"} {
 		if err := s.Set(ctx, k, []byte("v")); err != nil {
 			t.Fatal(err)

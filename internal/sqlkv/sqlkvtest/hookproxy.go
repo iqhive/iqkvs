@@ -5,8 +5,6 @@ import (
 	"net"
 	"sync"
 	"testing"
-
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // HookProxy is a TCP proxy on loopback that hands every chunk it forwards
@@ -31,7 +29,7 @@ type HookProxy struct {
 // sends to toClient before forwarding it. Either hook may be nil.
 func NewHookProxy(tb testing.TB, backend string, toServer, toClient func(chunk []byte)) *HookProxy {
 	tb.Helper()
-	ln, err := new(net.ListenConfig).Listen(testutil.CleanupContext(tb), "tcp", "127.0.0.1:0")
+	ln, err := new(net.ListenConfig).Listen(tb.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		tb.Fatal(err)
 	}

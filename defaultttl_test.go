@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
 )
@@ -143,7 +142,7 @@ func TestDefaultTTLDropsImages(t *testing.T) {
 func TestDefaultTTLRefusesWhatTheStoreUnderneathLacks(t *testing.T) {
 	withheld := ttlForwarded &^ iqkvs.CapTTL
 	s := mustDefaultTTL(t, kvtest.NewFake(kvtest.FakeOptions{Withhold: withheld}))
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	if err := iqkvs.CheckDescriptorConsistency(s); err != nil {
 		t.Error(err)
@@ -430,7 +429,7 @@ func runTTLWritePaths(t *testing.T, prior time.Duration, filter func(ttlWritePat
 				clock := kvtest.NewClock()
 				inner := in.build(clock)
 				t.Cleanup(func() { _ = iqkvs.Close(inner) })
-				c := ttlWriteCase{ctx: testutil.CleanupContext(t), clock: clock, inner: inner, s: mustDefaultTTL(t, inner)}
+				c := ttlWriteCase{ctx: t.Context(), clock: clock, inner: inner, s: mustDefaultTTL(t, inner)}
 
 				if p.name == "TxnSet" {
 					if _, ok := iqkvs.FeaturesOf(inner).Transactor(); !ok {
@@ -517,7 +516,7 @@ func TestDefaultTTLGivesATransactionsWritesTheDefault(t *testing.T) {
 	clock := kvtest.NewClock()
 	inner := kvtest.NewFake(kvtest.FakeOptions{Clock: clock})
 	s := mustDefaultTTL(t, inner)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	err := s.Txn(ctx, func(tx iqkvs.Tx) error {
 		for _, k := range []string{"a", "b", "gone"} {
@@ -557,7 +556,7 @@ func TestDefaultTTLBatchLeavesTheCallersItemsAlone(t *testing.T) {
 	const explicit = 10 * time.Minute
 	inner := kvtest.NewFake(kvtest.FakeOptions{Clock: kvtest.NewClock()})
 	s := mustDefaultTTL(t, inner)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	items := []iqkvs.SetItem{
 		{Key: "named", Value: []byte("v"), TTL: explicit},
@@ -669,7 +668,7 @@ func TestDefaultTTLGivesTheDefaultToAPreservingWriteThatCreates(t *testing.T) {
 				clock := kvtest.NewClock()
 				inner := in.build(clock)
 				t.Cleanup(func() { _ = iqkvs.Close(inner) })
-				c := ttlWriteCase{ctx: testutil.CleanupContext(t), clock: clock, inner: inner, s: mustDefaultTTL(t, inner)}
+				c := ttlWriteCase{ctx: t.Context(), clock: clock, inner: inner, s: mustDefaultTTL(t, inner)}
 
 				if p.name == "TxnSet" {
 					if _, ok := iqkvs.FeaturesOf(inner).Transactor(); !ok {
@@ -700,7 +699,7 @@ func TestDefaultTTLGivesTheDefaultToAPreservingWriteThatCreates(t *testing.T) {
 func TestDefaultTTLRefusesAPreservingSwapWithoutVersions(t *testing.T) {
 	inner := kvtest.NewFake(kvtest.FakeOptions{Withhold: iqkvs.CapVersion})
 	s := mustDefaultTTL(t, inner)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	_, _, err := s.Swap(ctx, "k", []byte("new"), iqkvs.WriteOptions{PreserveTTL: true})
 	if !errors.Is(err, iqkvs.ErrUnsupported) {

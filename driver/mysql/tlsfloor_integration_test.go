@@ -12,7 +12,6 @@ import (
 	"github.com/iqhive/iqkvs/driver/mysql"
 	"github.com/iqhive/iqkvs/internal/driverutil"
 	"github.com/iqhive/iqkvs/internal/sqlkv/sqlkvtest"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // TestTheTLSFloorHoldsUnderALivePool, on MySQL 8.4: its self-signed server
@@ -65,7 +64,7 @@ func TestTheTLSFloorHoldsUnderALivePool(t *testing.T) {
 			cfg := config(proxy.Addr(), mysql.FlavourMySQL, table)
 			cfg.SSLMode = c.sslmode
 			cfg.TLS = driverutil.TLS{RootCAFile: caRoot}
-			s, err := mysql.Open(testutil.CleanupContext(t), cfg)
+			s, err := mysql.Open(t.Context(), cfg)
 			if err != nil {
 				t.Fatalf("Open: %v", err)
 			}
@@ -80,7 +79,7 @@ func TestTheTLSFloorHoldsUnderALivePool(t *testing.T) {
 				// closed; every later one dials.
 				ok, last := 0, error(nil)
 				for i := range 6 {
-					switch err := s.Set(testutil.CleanupContext(t), "k", []byte{byte(i)}); {
+					switch err := s.Set(t.Context(), "k", []byte{byte(i)}); {
 					case err != nil:
 						last = err
 					default:
@@ -128,7 +127,7 @@ func TestAServerThatStopsOfferingTLSIsRefusedForGood(t *testing.T) {
 		}
 		table := provision(t, addr, sv.flavour)
 		proxy := sqlkvtest.NewSwitchProxy(t, addr)
-		s, err := mysql.Open(testutil.CleanupContext(t), config(proxy.Addr(), sv.flavour, table))
+		s, err := mysql.Open(t.Context(), config(proxy.Addr(), sv.flavour, table))
 		if err != nil {
 			t.Fatalf("Open: %v", err)
 		}
@@ -143,8 +142,8 @@ func TestAServerThatStopsOfferingTLSIsRefusedForGood(t *testing.T) {
 			name string
 			run  func() error
 		}{
-			{"Get", func() error { _, _, err := s.Get(testutil.CleanupContext(t), "k"); return err }},
-			{"Set", func() error { return s.Set(testutil.CleanupContext(t), "k", []byte("v")) }},
+			{"Get", func() error { _, _, err := s.Get(t.Context(), "k"); return err }},
+			{"Set", func() error { return s.Set(t.Context(), "k", []byte("v")) }},
 		} {
 			// The first attempts may meet a connection the switch closed;
 			// every later one dials.
@@ -163,7 +162,7 @@ func TestAServerThatStopsOfferingTLSIsRefusedForGood(t *testing.T) {
 		proxy.Switch(addr)
 		var last error
 		for i := range 6 {
-			if last = s.Set(testutil.CleanupContext(t), "k", []byte{byte(i)}); last == nil {
+			if last = s.Set(t.Context(), "k", []byte{byte(i)}); last == nil {
 				return
 			}
 		}

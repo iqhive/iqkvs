@@ -12,7 +12,6 @@ import (
 	"github.com/iqhive/iqkvs/driver/postgres"
 	"github.com/iqhive/iqkvs/internal/sqlkv"
 	"github.com/iqhive/iqkvs/internal/sqlkv/sqlkvtest"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 )
 
@@ -68,7 +67,7 @@ func TestBehindPgBouncerInTransactionMode(t *testing.T) {
 		if clock != nil {
 			cfg.Clock = clock
 		}
-		s, err := postgres.Open(testutil.CleanupContext(tb), cfg)
+		s, err := postgres.Open(tb.Context(), cfg)
 		if err != nil {
 			tb.Fatalf("opening a store through the pooler: %v", err)
 		}
@@ -83,7 +82,7 @@ func TestBehindPgBouncerInTransactionMode(t *testing.T) {
 		if clock != nil {
 			cfg.Clock = clock
 		}
-		s, err := postgres.New(testutil.CleanupContext(tb), db, cfg)
+		s, err := postgres.New(tb.Context(), db, cfg)
 		if err != nil {
 			tb.Fatalf("opening a store over a borrowed pool through the pooler: %v", err)
 		}

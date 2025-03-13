@@ -18,7 +18,6 @@ import (
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/sqlkv"
 	"github.com/iqhive/iqkvs/internal/sqlkv/sqlkvtest/fakedb"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // pki is a test certificate authority and the server certificates the
@@ -135,7 +134,7 @@ func dialTLS(t *testing.T, cfg *tls.Config, server tls.Certificate) error {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	ctx, cancel := context.WithTimeout(testutil.CleanupContext(t), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	return tls.Client(client, cfg).HandshakeContext(ctx)
 }
@@ -263,7 +262,7 @@ func TestTheLadder(t *testing.T) {
 					// what would connect.
 					spec := connectSpec()
 					for _, refusal := range []error{err, &connectError{err}} {
-						werr := sqlkv.OpenError(testutil.CleanupContext(t), &spec, refusal)
+						werr := sqlkv.OpenError(t.Context(), &spec, refusal)
 						var oe *iqkvs.OpError
 						isOp := errors.As(werr, &oe)
 						if !isOp || oe.Kind != iqkvs.KindInvalid || oe.Retry != iqkvs.RetryNever {
@@ -474,7 +473,7 @@ func TestThePoolNeverFallsBelowItsFloor(t *testing.T) {
 			}
 			spec := connectSpec()
 			for _, refusal := range []error{err, &connectError{err}} {
-				werr := sqlkv.WrapErrorForTest(&spec, testutil.CleanupContext(t), iqkvs.OpSet, true, refusal)
+				werr := sqlkv.WrapErrorForTest(&spec, t.Context(), iqkvs.OpSet, true, refusal)
 				var oe *iqkvs.OpError
 				ok := errors.As(werr, &oe)
 				if !ok || oe.Kind != iqkvs.KindInvalid || oe.Retry != iqkvs.RetryNever || oe.Ambiguous {
@@ -528,7 +527,7 @@ func TestARefusalsTextHoldsNothingButTheCores(t *testing.T) {
 		Err: errors.New("server said: password=hunter2"),
 	}
 	spec := connectSpec()
-	werr := sqlkv.OpenError(testutil.CleanupContext(t), &spec, &connectError{refusal})
+	werr := sqlkv.OpenError(t.Context(), &spec, &connectError{refusal})
 	if strings.Contains(werr.Error(), "hunter2") || !strings.Contains(werr.Error(), refusal.Error()) {
 		t.Errorf("the caller's error: %v", werr)
 	}

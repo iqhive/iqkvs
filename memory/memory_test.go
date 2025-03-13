@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
+
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
 )
@@ -136,7 +136,7 @@ func TestNoGoroutineUntilExpiryIsUsed(t *testing.T) {
 	before := runtime.NumGoroutine()
 
 	s := memory.NewReadMostly(memory.Config{})
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	for i := range 100 {
 		if err := s.Set(ctx, "k"+strconv.Itoa(i), []byte("v")); err != nil {
 			t.Fatal(err)
@@ -180,7 +180,7 @@ func TestZeroAllocationReads(t *testing.T) {
 	s := memory.NewReadMostly(memory.Config{})
 	t.Cleanup(func() { _ = s.Close() })
 
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	if err := s.Set(ctx, "present", []byte("a value of moderate length")); err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +220,7 @@ func TestReadsDoNotWriteWhenStatisticsAreOff(t *testing.T) {
 	s := memory.NewReadMostly(memory.Config{})
 	t.Cleanup(func() { _ = s.Close() })
 
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	if err := s.Set(ctx, "k", []byte("v")); err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +251,7 @@ func TestStatisticsWhenSwitchedOn(t *testing.T) {
 	s := memory.NewBalanced(memory.Config{Stats: memory.StatsExact})
 	t.Cleanup(func() { _ = s.Close() })
 
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	if err := s.Set(ctx, "k", []byte("v")); err != nil {
 		t.Fatal(err)
 	}
@@ -281,7 +281,7 @@ func TestStatisticsWhenSwitchedOn(t *testing.T) {
 func TestSnapshotIsAMoment(t *testing.T) {
 	s := memory.NewReadMostly(memory.Config{})
 	t.Cleanup(func() { _ = s.Close() })
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	if err := s.Set(ctx, "k", []byte("original")); err != nil {
 		t.Fatal(err)
@@ -326,7 +326,7 @@ func TestBalancedDoesNotClaimSnapshots(t *testing.T) {
 func TestCapacityRejectsRatherThanEvicting(t *testing.T) {
 	s := memory.NewBalanced(memory.Config{MaxEntries: 3})
 	t.Cleanup(func() { _ = s.Close() })
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	for i := range 3 {
 		if err := s.Set(ctx, "k"+strconv.Itoa(i), []byte("v")); err != nil {
@@ -389,7 +389,7 @@ func TestSweepReclaimsAndNotifies(t *testing.T) {
 		Expiration: memory.ExpirationConfig{ClockResolution: -1},
 	})
 	t.Cleanup(func() { _ = s.Close() })
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	if err := s.SetTTL(ctx, "expiring", []byte("v"), time.Minute); err != nil {
 		t.Fatal(err)
@@ -458,7 +458,7 @@ func TestABatchCannotWriteMoreEntriesThanTheStoreWillHold(t *testing.T) {
 	t.Run("SetMany keeps what fits and refuses the rest", func(t *testing.T) {
 		s := memory.NewBalanced(memory.Config{MaxEntries: limit})
 		t.Cleanup(func() { _ = s.Close() })
-		ctx := testutil.CleanupContext(t)
+		ctx := t.Context()
 
 		err := s.SetMany(ctx, items(0, batch))
 		if !errors.Is(err, iqkvs.ErrCapacity) {
@@ -505,7 +505,7 @@ func TestABatchCannotWriteMoreEntriesThanTheStoreWillHold(t *testing.T) {
 	t.Run("AtomicSetMany refuses the whole batch", func(t *testing.T) {
 		s := memory.NewBalanced(memory.Config{MaxEntries: limit})
 		t.Cleanup(func() { _ = s.Close() })
-		ctx := testutil.CleanupContext(t)
+		ctx := t.Context()
 
 		err := s.AtomicSetMany(ctx, items(0, batch))
 		if !errors.Is(err, iqkvs.ErrCapacity) {
@@ -537,7 +537,7 @@ func TestABatchCannotWriteMoreEntriesThanTheStoreWillHold(t *testing.T) {
 	t.Run("a batch that fits is not refused", func(t *testing.T) {
 		s := memory.NewBalanced(memory.Config{MaxEntries: limit})
 		t.Cleanup(func() { _ = s.Close() })
-		ctx := testutil.CleanupContext(t)
+		ctx := t.Context()
 
 		if err := s.SetMany(ctx, items(0, limit)); err != nil {
 			t.Fatalf("a batch of exactly the bound returned %v", err)
@@ -585,7 +585,7 @@ func TestTwoBatchesCannotBothTakeTheLastPlace(t *testing.T) {
 		each    = 200
 		rounds  = 64
 	)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	for round := range rounds {
 		s := memory.NewBalanced(memory.Config{MaxEntries: limit})
@@ -736,7 +736,7 @@ func TestEveryEngineKeepsTheConfiguredEntryBound(t *testing.T) {
 		limit = 100
 		batch = 5000
 	)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	// Both the configurations that reach a table: one that names no policy, and
 	// one that names the first policy [memory.EvictionPolicies] offers. Which
@@ -907,7 +907,7 @@ func assertEvictsAtTheBound(t *testing.T, ctx context.Context, s boundedStore, l
 func TestAPolicyIsRefusedUnlessTheTableWillRunIt(t *testing.T) {
 	const limit = 100
 	policy := memory.EvictionPolicies()[0]
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	accepted := 0
 
 	for _, kind := range memory.EngineKinds() {
@@ -1015,7 +1015,7 @@ func TestTheEntryBoundHoldsWhenWritersRace(t *testing.T) {
 		each    = 4
 		rounds  = 16
 	)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	// The store is filled to a few places short of its bound and the writers
 	// are then released together, each with a few keys of its own. That puts
@@ -1203,7 +1203,7 @@ func TestABatchAndTheWritersBesideItCannotCrossTheBound(t *testing.T) {
 		each   = 400
 		rounds = 32
 	)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	for _, singles := range []int{1, 2, 4, 8} {
 		t.Run(strconv.Itoa(singles)+" single-key writers and a batch", func(t *testing.T) {
@@ -1267,7 +1267,7 @@ func TestAnImageLargerThanTheBoundIsRefused(t *testing.T) {
 		limit  = 100
 		stored = 200
 	)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	for _, kind := range memory.EngineKinds() {
 		t.Run(kind.String(), func(t *testing.T) {
@@ -1419,7 +1419,7 @@ type replaceableStore interface {
 // write an image larger than one, are served too.
 func imageOfSize(t *testing.T, n int) []byte {
 	t.Helper()
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	donor := memory.NewBalanced(memory.Config{})
 	defer func() { _ = donor.Close() }()
 	for i := range n {
@@ -1497,7 +1497,7 @@ func imageOfSize(t *testing.T, n int) []byte {
 // end's gate standing in front of a policy with victims to offer.
 func TestABoundedStoreKeepsItsBoundAcrossEveryWholeStoreOperation(t *testing.T) {
 	const bound = 256
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	full := imageOfSize(t, bound)
 	half := imageOfSize(t, bound/2)
@@ -1765,7 +1765,7 @@ func TestALoadWaitsForTheWritesInsideTheTableBeforeItWalks(t *testing.T) {
 		rounds  = 24
 		writers = 64
 	)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	full := imageOfSize(t, bound)
 
 	for _, kind := range memory.EngineKinds() {

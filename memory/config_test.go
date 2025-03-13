@@ -13,7 +13,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/hash"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/memory/internal/bounded"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 	"github.com/iqhive/iqkvs/memory/internal/evict"
@@ -311,6 +310,7 @@ func TestTheItemLimitRuleIsAskedThroughOnePredicate(t *testing.T) {
 
 // Splitting the validation in two left every field still checked, and left the
 // shared half saying nothing about a store of bytes.
+//
 func TestSplittingTheValidationLeftEveryFieldChecked(t *testing.T) {
 	on := true
 	for _, c := range []struct {
@@ -1011,7 +1011,7 @@ func TestEveryPublicConstructorReachesAnAdmissionFilter(t *testing.T) {
 			// A resident set that is asked for, then a flood of keys that are
 			// not: with a filter running, most of the flood is turned away, and
 			// the refusal is the filter's rather than the bound's.
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			for i := range 1 << 10 {
 				_ = st.Set(ctx, "w"+strconv.Itoa(i), []byte("v"))
 			}
@@ -1052,7 +1052,7 @@ func TestEveryPublicConstructorReachesAnAdmissionFilter(t *testing.T) {
 // difference in the message and never match it; and [iqkvs.Stats] counted both
 // under a Rejected documented as capacity alone.
 func TestAnAdmissionRefusalIsNameableAndCountedApartFromACapacityRefusal(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	filtered := NewBalancedCache(Config{
 		Eviction: "lru", Admission: "tinylfu", MaxEntries: 64, Shards: 1,

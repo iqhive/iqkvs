@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/middleware/loader"
 )
@@ -49,7 +48,7 @@ func value(key string) ([]byte, bool, error) { return []byte("loaded:" + key), t
 
 // TestAMissIsLoadedAndKept is the plain case the rest of this file is about.
 func TestAMissIsLoadedAndKept(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	inner := kvtest.NewFake(kvtest.FakeOptions{})
 	load := newCounted(value)
 	store := loader.Wrap(inner, load.load)
@@ -104,7 +103,7 @@ func TestConcurrentMissesOnOneKeyLoadOnce(t *testing.T) {
 			defer done.Done()
 			ready.Done()
 			<-release
-			values[i], _, errs[i] = store.Get(testutil.CleanupContext(t), "k")
+			values[i], _, errs[i] = store.Get(t.Context(), "k")
 		}()
 	}
 	ready.Wait()
@@ -148,7 +147,7 @@ func TestConcurrentMissesOnDistinctKeysLoadOncePerKey(t *testing.T) {
 				defer done.Done()
 				ready.Done()
 				<-release
-				if _, _, err := store.Get(testutil.CleanupContext(t), key); err != nil {
+				if _, _, err := store.Get(t.Context(), key); err != nil {
 					t.Error(err)
 				}
 			}()
@@ -185,14 +184,14 @@ func TestAWaiterThatGivesUpDoesNotStopTheLoad(t *testing.T) {
 	defer closeStore(t, store)
 
 	// The reader that starts the load and then gives up on it.
-	leaving, cancel := context.WithCancel(testutil.CleanupContext(t))
+	leaving, cancel := context.WithCancel(t.Context())
 	left := make(chan error, 1)
 	go func() { _, _, err := store.Get(leaving, "k"); left <- err }()
 	<-loading
 
 	// The reader that stays.
 	staying := make(chan []byte, 1)
-	go func() { v, _, _ := store.Get(testutil.CleanupContext(t), "k"); staying <- v }()
+	go func() { v, _, _ := store.Get(t.Context(), "k"); staying <- v }()
 	time.Sleep(20 * time.Millisecond)
 
 	cancel()
@@ -235,7 +234,7 @@ func TestALoadOutlivesEveryWaiter(t *testing.T) {
 	store := loader.Wrap(inner, load.load)
 	defer closeStore(t, store)
 
-	ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
+	ctx, cancel := context.WithCancel(t.Context())
 	gone := make(chan error, 1)
 	go func() { _, _, err := store.Get(ctx, "k"); gone <- err }()
 	<-loading
@@ -250,7 +249,7 @@ func TestALoadOutlivesEveryWaiter(t *testing.T) {
 	// there for whoever asks next.
 	deadline := time.Now().Add(2 * time.Second)
 	for {
-		kept, found, err := inner.Get(testutil.CleanupContext(t), "k")
+		kept, found, err := inner.Get(t.Context(), "k")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -288,7 +287,7 @@ func TestEveryWaiterSeesTheSameFailure(t *testing.T) {
 			defer done.Done()
 			ready.Done()
 			<-release
-			_, _, errs[i] = store.Get(testutil.CleanupContext(t), "k")
+			_, _, errs[i] = store.Get(t.Context(), "k")
 		}()
 	}
 	ready.Wait()
@@ -305,7 +304,7 @@ func TestEveryWaiterSeesTheSameFailure(t *testing.T) {
 	}
 
 	// A failure is not cached, so the reader after the outage loads again.
-	if _, _, err := store.Get(testutil.CleanupContext(t), "k"); !errors.Is(err, want) {
+	if _, _, err := store.Get(t.Context(), "k"); !errors.Is(err, want) {
 		t.Errorf("the read after the failure returned %v", err)
 	}
 	if n := load.count("k"); n != 2 {
@@ -327,14 +326,14 @@ func TestAFailureIsRememberedOnlyWhenAskedFor(t *testing.T) {
 		loader.WithClock(clock))
 	defer closeStore(t, store)
 
-	if _, _, err := store.Get(testutil.CleanupContext(t), "k"); !errors.Is(err, want) {
+	if _, _, err := store.Get(t.Context(), "k"); !errors.Is(err, want) {
 		t.Fatalf("the first read returned %v", err)
 	}
 
 	// Inside the window the miss is remembered, and a remembered failure is a
 	// miss rather than the error: the caller is told there is no value, which
 	// is the thing the package documentation warns about.
-	_, found, err := store.Get(testutil.CleanupContext(t), "k")
+	_, found, err := store.Get(t.Context(), "k")
 	if err != nil || found {
 		t.Errorf("inside the window the read returned found=%v err=%v", found, err)
 	}
@@ -343,7 +342,7 @@ func TestAFailureIsRememberedOnlyWhenAskedFor(t *testing.T) {
 	}
 
 	clock.Advance(time.Minute + time.Second)
-	if _, _, err := store.Get(testutil.CleanupContext(t), "k"); !errors.Is(err, want) {
+	if _, _, err := store.Get(t.Context(), "k"); !errors.Is(err, want) {
 		t.Errorf("past the window the read returned %v", err)
 	}
 	if n := load.count("k"); n != 2 {
@@ -362,13 +361,13 @@ func TestACachedMissIsServedWithoutAskingTheStore(t *testing.T) {
 		loader.WithNegativeCache(time.Minute), loader.WithClock(clock))
 	defer closeStore(t, store)
 
-	if _, found, err := store.Get(testutil.CleanupContext(t), "absent"); err != nil || found {
+	if _, found, err := store.Get(t.Context(), "absent"); err != nil || found {
 		t.Fatalf("found=%v err=%v", found, err)
 	}
 	before, _ := faulty.Counts()
 
 	for range 5 {
-		if _, found, err := store.Get(testutil.CleanupContext(t), "absent"); err != nil || found {
+		if _, found, err := store.Get(t.Context(), "absent"); err != nil || found {
 			t.Fatalf("found=%v err=%v", found, err)
 		}
 	}
@@ -382,7 +381,7 @@ func TestACachedMissIsServedWithoutAskingTheStore(t *testing.T) {
 	}
 
 	clock.Advance(time.Minute + time.Second)
-	if _, found, err := store.Get(testutil.CleanupContext(t), "absent"); err != nil || found {
+	if _, found, err := store.Get(t.Context(), "absent"); err != nil || found {
 		t.Fatalf("found=%v err=%v", found, err)
 	}
 	if n := load.count("absent"); n != 2 {
@@ -400,14 +399,14 @@ func TestAWriteForgetsARememberedMiss(t *testing.T) {
 		loader.WithNegativeCache(time.Hour), loader.WithClock(clock))
 	defer closeStore(t, store)
 
-	if _, found, _ := store.Get(testutil.CleanupContext(t), "k"); found {
+	if _, found, _ := store.Get(t.Context(), "k"); found {
 		t.Fatal("a key that is not there was found")
 	}
-	if err := store.Set(testutil.CleanupContext(t), "k", []byte("written")); err != nil {
+	if err := store.Set(t.Context(), "k", []byte("written")); err != nil {
 		t.Fatal(err)
 	}
 
-	got, found, err := store.Get(testutil.CleanupContext(t), "k")
+	got, found, err := store.Get(t.Context(), "k")
 	if err != nil || !found || string(got) != "written" {
 		t.Errorf("after writing the key, the read gave value=%q found=%v err=%v", got, found, err)
 	}

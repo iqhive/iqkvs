@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/middleware/failover"
 )
@@ -38,7 +37,7 @@ func TestConformanceOverAMixedPair(t *testing.T) {
 // which has more to leak than the breaker: it composes a failure out of two
 // stores' errors when neither answers.
 func TestNoErrorNamesACredential(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	const password = "hunter2-and-then-some"
 	const primaryAddress = "redis://app:" + password + "@primary.internal:6379/0"
 	const secondaryAddress = "redis://app:" + password + "@secondary.internal:6379/0"

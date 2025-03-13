@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 )
 
@@ -32,7 +31,7 @@ func (s setFails) Set(context.Context, string, []byte) error { return s.err }
 // fallback returned beside a failed read would be a cache that silently stops
 // caching.
 func TestTheHelpersReturnTheStoresFailure(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	boom := errors.New("the backend refused")
 	bad := failing{err: boom}
 
@@ -84,7 +83,7 @@ func (partialBatch) GetMany(_ context.Context, keys []string, dst []iqkvs.GetRes
 // batch error naming the positions that failed, marked partial because some
 // succeeded. The whole call failing returns nothing.
 func TestGetMapReportsAPartialBatch(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	got, err := iqkvs.GetMap(ctx, partialBatch{}, []string{"a", "b", "c"})
 	if len(got) != 1 || string(got["a"]) != "v" {
 		t.Errorf("GetMap returned %v", got)
@@ -130,7 +129,7 @@ func (v versionFails) GetVersioned(context.Context, string) (iqkvs.VersionedValu
 // Update stops at the first failure, whichever of its three steps it comes
 // from, and returns it: the read, the caller's function or the swap.
 func TestUpdateReturnsTheFailureOfEachStep(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	boom := errors.New("refused")
 	model := kvtest.NewModel(kvtest.NewClock())
 	t.Cleanup(func() { _ = model.Close() })
@@ -270,7 +269,7 @@ func (d *deadlines) Ping(ctx context.Context) error {
 // The allocation-aware reads, the string write and the ping get the timeout
 // like every other call, and reach the store underneath.
 func TestTheTimeoutReachesEveryForwardedCall(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	inner := &deadlines{Model: kvtest.NewModel(kvtest.NewClock()), saw: map[string]bool{}}
 	t.Cleanup(func() { _ = inner.Close() })
 	s := iqkvs.WithTimeout(inner, time.Minute)

@@ -6,8 +6,6 @@ import (
 	"net"
 	"sync"
 	"testing"
-
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // SwitchProxy is a TCP proxy on loopback whose backend a test replaces
@@ -27,7 +25,7 @@ type SwitchProxy struct {
 // test ends.
 func NewSwitchProxy(tb testing.TB, backend string) *SwitchProxy {
 	tb.Helper()
-	ln, err := new(net.ListenConfig).Listen(testutil.CleanupContext(tb), "tcp", "127.0.0.1:0")
+	ln, err := new(net.ListenConfig).Listen(tb.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		tb.Fatal(err)
 	}

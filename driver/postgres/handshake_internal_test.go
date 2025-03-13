@@ -17,7 +17,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/sqlkv"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // TestARefusedHandshakeIsNeverRetried: a TLS handshake the server refuses on
@@ -43,7 +42,7 @@ func TestARefusedHandshakeIsNeverRetried(t *testing.T) {
 		{"lib/pq", connectWithLibpq},
 	} {
 		t.Run(client.name, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(testutil.CleanupContext(t), 10*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
 
 			refused := client.connect(ctx, refuseTheVersion)
@@ -83,7 +82,7 @@ func TestARefusedHandshakeIsNeverRetried(t *testing.T) {
 // store's core is handed is what pgx and the executor hand it.
 func TestAServerThatOffersNoTLSIsRefusedAtTheFloor(t *testing.T) {
 	sp := spec(Config{}.normalise(), 150000)
-	ctx, cancel := context.WithTimeout(testutil.CleanupContext(t), 10*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	refusedForGood := func(what string, err error) {
 		t.Helper()

@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // The runtime opens the two descriptors its poller uses, an epoll instance and
@@ -38,7 +36,7 @@ func TestTheLeakCheckCountsNothingTheRuntimeOpensForItself(t *testing.T) {
 	args := append(teethChildArgs(os.Args[1:]),
 		"-test.run=^TestDriverReportOverTheFake$/^Item03$/^CloseWithOperationsInFlight$",
 		"-test.timeout=0", "-test.v=true")
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	if deadline, ok := t.Deadline(); ok {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithDeadline(ctx, deadline.Add(-min(5*time.Second, time.Until(deadline)/10)))

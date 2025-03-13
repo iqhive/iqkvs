@@ -12,7 +12,6 @@ import (
 	"github.com/iqhive/iqkvs/driver/postgres"
 	"github.com/iqhive/iqkvs/internal/driverutil"
 	"github.com/iqhive/iqkvs/internal/sqlkv/sqlkvtest"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // TestTheTLSFloorHoldsUnderALivePool opens a store through a proxy in front
@@ -64,7 +63,7 @@ func TestTheTLSFloorHoldsUnderALivePool(t *testing.T) {
 			cfg := config(proxy.Addr(), table)
 			cfg.SSLMode = c.sslmode
 			cfg.TLS = driverutil.TLS{RootCAFile: caRoot}
-			s, err := postgres.Open(testutil.CleanupContext(t), cfg)
+			s, err := postgres.Open(t.Context(), cfg)
 			if err != nil {
 				t.Fatalf("Open: %v", err)
 			}
@@ -79,7 +78,7 @@ func TestTheTLSFloorHoldsUnderALivePool(t *testing.T) {
 				// closed; every later one dials.
 				ok, last := 0, error(nil)
 				for i := range 6 {
-					switch err := s.Set(testutil.CleanupContext(t), "k", []byte{byte(i)}); {
+					switch err := s.Set(t.Context(), "k", []byte{byte(i)}); {
 					case err != nil:
 						last = err
 					default:

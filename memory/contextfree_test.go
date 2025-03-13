@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/memory"
 )
 
@@ -20,7 +19,7 @@ import (
 // would leave a caller who matches on the kind handling a closed store twice.
 func TestTheContextFreeFormsAnswerAClosedStore(t *testing.T) {
 	s := memory.NewReadMostly(memory.Config{})
-	if err := s.Set(testutil.CleanupContext(t), "k", []byte("v")); err != nil {
+	if err := s.Set(t.Context(), "k", []byte("v")); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Close(); err != nil {
@@ -60,7 +59,7 @@ func TestTheContextFreeFormsAnswerAClosedStore(t *testing.T) {
 func TestRemoveDeletesTheKeyItNames(t *testing.T) {
 	s := memory.NewBalanced(memory.Config{})
 	t.Cleanup(func() { _ = s.Close() })
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	for _, k := range []string{"gone", "kept"} {
 		if err := s.Set(ctx, k, []byte("v")); err != nil {
 			t.Fatal(err)

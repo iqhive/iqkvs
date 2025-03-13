@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
 )
@@ -40,7 +39,7 @@ func TestExpiryDisabledRefusesEveryExpiryAndOffersNone(t *testing.T) {
 		t.Run(st.name, func(t *testing.T) {
 			s := st.build()
 			t.Cleanup(func() { _ = iqkvs.Close(s) })
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 
 			if iqkvs.Inspect(s).Capabilities.Has(iqkvs.CapTTL) {
 				t.Fatal("this store advertises expiry, so the test would prove nothing")

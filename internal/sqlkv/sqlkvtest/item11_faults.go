@@ -8,7 +8,6 @@ import (
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/sqlkv"
 	"github.com/iqhive/iqkvs/internal/sqlkv/sqlkvtest/fakedb"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"math"
 	"runtime"
 	"slices"
@@ -295,7 +294,7 @@ func networkFaults(t *testing.T, s Subject) {
 		t.Skip("item 11: the subject supplies no Kill or Hold hook")
 	}
 	st, _ := s.open(t)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	f := iqkvs.FeaturesOf(st)
 	cases := []struct {
 		name  string
@@ -389,7 +388,7 @@ func commitFaults(t *testing.T, s Subject) {
 		t.Skip("item 11: the subject supplies no CommitFault hook")
 	}
 	st, fail := s.Hooks.CommitFault(t)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	f := iqkvs.FeaturesOf(st)
 	type commitCase struct {
 		name  string
@@ -469,7 +468,7 @@ func item12CloseScan(t *testing.T, s Subject) {
 			if c.consistent && !iqkvs.Inspect(st).Capabilities.Has(iqkvs.CapConsistentScan) {
 				t.Skip("item 12: the store does not publish consistent_scan")
 			}
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			const n = 8
 			key := func(i int) string { return fmt.Sprintf("item12-%02d", i) }
 			for i := range n {
@@ -587,7 +586,7 @@ func item12CloseTxn(t *testing.T, s Subject) {
 	if !ok {
 		t.Skip("item 12: the store cannot be closed")
 	}
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	if err := st.Set(ctx, "item12-k", []byte("before")); err != nil {
 		t.Fatal(err)
 	}
@@ -662,7 +661,7 @@ func viewer(t *testing.T, s Subject, value []byte) (iqkvs.Store, iqkvs.Viewer) {
 	if !ok {
 		t.Skip("the store does not offer View at its default configuration")
 	}
-	if err := st.Set(testutil.CleanupContext(t), "k", value); err != nil {
+	if err := st.Set(t.Context(), "k", value); err != nil {
 		t.Fatal(err)
 	}
 	return st, v
@@ -671,7 +670,7 @@ func viewer(t *testing.T, s Subject, value []byte) (iqkvs.Store, iqkvs.Viewer) {
 func closeInsideView(t *testing.T, s Subject) {
 	want := bytes.Repeat([]byte("v"), 4096)
 	st, v := viewer(t, s, want)
-	ctx, cancel := context.WithTimeout(testutil.CleanupContext(t), 30*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	done := make(chan struct{})
 	var (
@@ -709,7 +708,7 @@ func closeInsideView(t *testing.T, s Subject) {
 
 func panicInsideView(t *testing.T, s Subject) {
 	st, v := viewer(t, s, []byte("v"))
-	ctx, cancel := context.WithTimeout(testutil.CleanupContext(t), 30*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	for range 64 {
 		func() {
@@ -732,7 +731,7 @@ func panicInsideView(t *testing.T, s Subject) {
 func viewLends(t *testing.T, s Subject) {
 	const size = 1 << 20
 	st, v := viewer(t, s, bytes.Repeat([]byte{0xA5}, size))
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	// The least of several rounds: a round can also pay for allocation that
 	// has nothing to do with the read, such as a fresh receive buffer after a
 	// collection emptied the client's pools, and failed the full suite once

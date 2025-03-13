@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/middleware/mirror"
 )
@@ -162,7 +161,7 @@ func hasValueCAS(s *mirror.Store) bool      { _, ok := s.Features().ValueCompare
 func TestTheRefusedMethodsAreStillThereAndStillRefuse(t *testing.T) {
 	store := mirror.New(kvtest.NewFake(kvtest.FakeOptions{}), kvtest.NewFake(kvtest.FakeOptions{}))
 	defer closeStore(t, store)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	refusals := map[string]error{
 		"Txn":              store.Txn(ctx, func(iqkvs.Tx) error { return nil }),

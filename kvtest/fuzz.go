@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // Fuzz runs a decoded program against a store and against the reference model,
@@ -101,7 +100,7 @@ const (
 func runProgram(t *testing.T, program []byte, store iqkvs.Store, model *Model, clock *Clock) {
 	t.Helper()
 
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	f := iqkvs.FeaturesOf(store)
 
 	// A tiny keyspace, so that collisions, overwrites and deletions of the same

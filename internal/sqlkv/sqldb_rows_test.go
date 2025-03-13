@@ -12,9 +12,9 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
+
 	"github.com/iqhive/iqkvs/internal/sqlkv"
 	"github.com/iqhive/iqkvs/internal/sqlkv/sqlkvtest/fakedb"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // pgTable renders the PostgreSQL fake spec's statements.
@@ -37,7 +37,7 @@ func TestColumnBlobCopiesAndColumnRawLends(t *testing.T) {
 		return fakedb.Result{Rows: [][]driver.Value{{[]byte("first")}, {[]byte("second")}}}
 	}})
 	x := newExecutor(t, fake, true)
-	c, err := x.Acquire(testutil.CleanupContext(t), sqlkv.RoleRead)
+	c, err := x.Acquire(t.Context(), sqlkv.RoleRead)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ func TestPositionalAndPerRowBinding(t *testing.T) {
 	}
 	fake := fakedb.New(fakedb.Options{ReplaySafe: true})
 	x := newExecutor(t, fake, true)
-	c, err := x.Acquire(testutil.CleanupContext(t), sqlkv.RoleWrite)
+	c, err := x.Acquire(t.Context(), sqlkv.RoleWrite)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,13 +264,13 @@ func TestAHotStatementIsPreparedOnceAndReused(t *testing.T) {
 	x := newHotExecutor(t, fake, true, true)
 	table := pgTable(t)
 	for range 3 {
-		if err := runOnce(t, testutil.CleanupContext(t), x, table.Lookup(sqlkv.StmtGet), sqlkv.RoleRead, false); err != nil {
+		if err := runOnce(t, t.Context(), x, table.Lookup(sqlkv.StmtGet), sqlkv.RoleRead, false); err != nil {
 			t.Fatal(err)
 		}
-		if err := runOnce(t, testutil.CleanupContext(t), x, table.Lookup(sqlkv.StmtSet), sqlkv.RoleWrite, false); err != nil {
+		if err := runOnce(t, t.Context(), x, table.Lookup(sqlkv.StmtSet), sqlkv.RoleWrite, false); err != nil {
 			t.Fatal(err)
 		}
-		if err := runOnce(t, testutil.CleanupContext(t), x, table.Lookup(sqlkv.StmtDelete), sqlkv.RoleWrite, false); err != nil {
+		if err := runOnce(t, t.Context(), x, table.Lookup(sqlkv.StmtDelete), sqlkv.RoleWrite, false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -298,10 +298,10 @@ func TestAHotStatementRunsPreparedInsideATransaction(t *testing.T) {
 		fake := fakedb.New(fakedb.Options{ReplaySafe: replaySafe})
 		x := newHotExecutor(t, fake, replaySafe, true)
 		get := pgTable(t).Lookup(sqlkv.StmtGet)
-		if err := runOnce(t, testutil.CleanupContext(t), x, get, sqlkv.RoleRead, false); err != nil {
+		if err := runOnce(t, t.Context(), x, get, sqlkv.RoleRead, false); err != nil {
 			t.Fatal(err)
 		}
-		if err := runOnce(t, testutil.CleanupContext(t), x, get, sqlkv.RoleWrite, true); err != nil {
+		if err := runOnce(t, t.Context(), x, get, sqlkv.RoleWrite, true); err != nil {
 			t.Fatal(err)
 		}
 		begins, queries := callsOf(fake, fakedb.KindBegin), callsOf(fake, fakedb.KindQuery)
@@ -326,10 +326,10 @@ func TestAHotWriteRunsUnpreparedOnAPinnedConnection(t *testing.T) {
 	fake := fakedb.New(fakedb.Options{})
 	x := newHotExecutor(t, fake, false, true)
 	table := pgTable(t)
-	if err := runOnce(t, testutil.CleanupContext(t), x, table.Lookup(sqlkv.StmtSet), sqlkv.RoleWrite, false); err != nil {
+	if err := runOnce(t, t.Context(), x, table.Lookup(sqlkv.StmtSet), sqlkv.RoleWrite, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := runOnce(t, testutil.CleanupContext(t), x, table.Lookup(sqlkv.StmtGet), sqlkv.RoleRead, false); err != nil {
+	if err := runOnce(t, t.Context(), x, table.Lookup(sqlkv.StmtGet), sqlkv.RoleRead, false); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range statementCalls(fake) {
@@ -356,7 +356,7 @@ func TestARefusedPreparationRunsTheStatementOnce(t *testing.T) {
 	x := newHotExecutor(t, fake, true, true)
 	set := pgTable(t).Lookup(sqlkv.StmtSet)
 	for i := range 3 {
-		if err := runOnce(t, testutil.CleanupContext(t), x, set, sqlkv.RoleWrite, i == 2); err != nil {
+		if err := runOnce(t, t.Context(), x, set, sqlkv.RoleWrite, i == 2); err != nil {
 			t.Fatalf("run %d: %v", i, err)
 		}
 	}
@@ -395,17 +395,17 @@ func TestARefusalOnAnotherConnectionIsNotARetry(t *testing.T) {
 	}})
 	x := newHotExecutor(t, fake, true, true)
 	set := pgTable(t).Lookup(sqlkv.StmtSet)
-	if err := runOnce(t, testutil.CleanupContext(t), x, set, sqlkv.RoleWrite, false); err != nil {
+	if err := runOnce(t, t.Context(), x, set, sqlkv.RoleWrite, false); err != nil {
 		t.Fatal(err)
 	}
 	// Hold the connection the statement was prepared on, so that the next
 	// run needs a second one, where the preparation is refused.
-	held, err := fake.DB().Conn(testutil.CleanupContext(t))
+	held, err := fake.DB().Conn(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer held.Close()
-	if err := runOnce(t, testutil.CleanupContext(t), x, set, sqlkv.RoleWrite, false); err != nil {
+	if err := runOnce(t, t.Context(), x, set, sqlkv.RoleWrite, false); err != nil {
 		t.Fatal(err)
 	}
 	execs := callsOf(fake, fakedb.KindExec)
@@ -429,13 +429,13 @@ func TestAFailedPreparationIsTheStatementsDefiniteFailure(t *testing.T) {
 	}})
 	x := newHotExecutor(t, fake, true, true)
 	spec := fakedb.FakeSpec(sqlkv.EnginePostgres)
-	err := runOnce(t, testutil.CleanupContext(t), x, pgTable(t).Lookup(sqlkv.StmtSet), sqlkv.RoleWrite, false)
+	err := runOnce(t, t.Context(), x, pgTable(t).Lookup(sqlkv.StmtSet), sqlkv.RoleWrite, false)
 	var xe *sqlkv.ExecError
 	ok := errors.As(err, &xe)
 	if !ok || !xe.NotSent {
 		t.Fatalf("a failed preparation: %v", err)
 	}
-	werr := sqlkv.WrapErrorForTest(&spec, testutil.CleanupContext(t), iqkvs.OpSet, true, err)
+	werr := sqlkv.WrapErrorForTest(&spec, t.Context(), iqkvs.OpSet, true, err)
 	if iqkvs.IsAmbiguous(werr) || len(callsOf(fake, fakedb.KindExec)) != 0 {
 		t.Errorf("a write whose preparation failed: %v, %d executions", werr, len(callsOf(fake, fakedb.KindExec)))
 	}
@@ -460,7 +460,7 @@ func TestCloseClosesEveryPreparedStatementWithoutWaiting(t *testing.T) {
 	}})
 	x := newHotExecutor(t, fake, true, false)
 	table := pgTable(t)
-	if err := runOnce(t, testutil.CleanupContext(t), x, table.Lookup(sqlkv.StmtSet), sqlkv.RoleWrite, false); err != nil {
+	if err := runOnce(t, t.Context(), x, table.Lookup(sqlkv.StmtSet), sqlkv.RoleWrite, false); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
@@ -491,7 +491,7 @@ func TestCloseClosesEveryPreparedStatementWithoutWaiting(t *testing.T) {
 	if n := fake.OpenStatements(); n != 0 {
 		t.Errorf("%d statements open after the last run, want 0", n)
 	}
-	if err := fake.DB().PingContext(testutil.CleanupContext(t)); err != nil {
+	if err := fake.DB().PingContext(t.Context()); err != nil {
 		t.Errorf("Close closed a pool it does not own: %v", err)
 	}
 }
@@ -521,7 +521,7 @@ func TestAGetCopiesItsValueOnceAndALentReadNotAtAll(t *testing.T) {
 		return fakedb.Result{Rows: [][]driver.Value{{value}}}
 	}}, nil)
 	get := func() {
-		v, ok, err := s.Get(testutil.CleanupContext(t), "k")
+		v, ok, err := s.Get(t.Context(), "k")
 		if err != nil || !ok || len(v) != len(value) {
 			t.Fatalf("Get: %d bytes, %v, %v", len(v), ok, err)
 		}
@@ -538,7 +538,7 @@ func TestAGetCopiesItsValueOnceAndALentReadNotAtAll(t *testing.T) {
 	}
 	r := s.table.Lookup(sqlkv.StmtGet)
 	view := func() {
-		c, err := x.Acquire(testutil.CleanupContext(t), sqlkv.RoleRead)
+		c, err := x.Acquire(t.Context(), sqlkv.RoleRead)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -569,7 +569,7 @@ func TestCloseClosesTheHotSetOfABorrowedPool(t *testing.T) {
 		if id == sqlkv.StmtSet {
 			role = sqlkv.RoleWrite
 		}
-		if err := runOnce(t, testutil.CleanupContext(t), x, table.Lookup(id), role, false); err != nil {
+		if err := runOnce(t, t.Context(), x, table.Lookup(id), role, false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -582,7 +582,7 @@ func TestCloseClosesTheHotSetOfABorrowedPool(t *testing.T) {
 	if n := fake.OpenStatements(); n != 0 {
 		t.Errorf("%d statements open after Close", n)
 	}
-	if err := fake.DB().PingContext(testutil.CleanupContext(t)); err != nil {
+	if err := fake.DB().PingContext(t.Context()); err != nil {
 		t.Errorf("Close closed a pool it does not own: %v", err)
 	}
 }
@@ -598,7 +598,7 @@ func TestAHotStatementFirstUsedInATransactionTakesNoSecondConnection(t *testing.
 	fake.DB().SetMaxOpenConns(1)
 	x := newHotExecutor(t, fake, true, true)
 	set := pgTable(t).Lookup(sqlkv.StmtSet)
-	ctx, cancel := context.WithTimeout(testutil.CleanupContext(t), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	if err := runOnce(t, ctx, x, set, sqlkv.RoleWrite, true); err != nil {
 		t.Fatalf("the first use inside a transaction on a pool of one: %v", err)
@@ -716,7 +716,7 @@ func TestARunWaitingForAPreparationHonoursItsContext(t *testing.T) {
 	go func() { first <- runOnce(t, context.Background(), x, set, sqlkv.RoleWrite, false) }()
 	<-entered
 
-	ctx, cancel := context.WithTimeout(testutil.CleanupContext(t), 200*time.Millisecond)
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancel()
 	second := make(chan error, 1)
 	go func() { second <- runOnce(t, ctx, x, set, sqlkv.RoleWrite, false) }()
@@ -737,7 +737,7 @@ func TestARunWaitingForAPreparationHonoursItsContext(t *testing.T) {
 	if err := <-first; err != nil {
 		t.Fatal(err)
 	}
-	if err := runOnce(t, testutil.CleanupContext(t), x, set, sqlkv.RoleWrite, false); err != nil {
+	if err := runOnce(t, t.Context(), x, set, sqlkv.RoleWrite, false); err != nil {
 		t.Fatal(err)
 	}
 	if p := callsOf(fake, fakedb.KindPrepare); len(p) != 1 {
@@ -774,7 +774,7 @@ func TestAWriteRefusedAtItsPreparationIsNotAmbiguous(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
-	err = s.Set(testutil.CleanupContext(t), "k", []byte("v"))
+	err = s.Set(t.Context(), "k", []byte("v"))
 	var oe *iqkvs.OpError
 	ok := errors.As(err, &oe)
 	if !ok || oe.Kind != iqkvs.KindCapacity || oe.Retry != iqkvs.RetryBackoff || oe.Ambiguous || !errors.Is(err, iqkvs.ErrCapacity) {
@@ -824,7 +824,7 @@ func TestARefusedPreparationIsNotSentAgainWhereTheTextPrepares(t *testing.T) {
 	prepares := func() int { return len(callsOf(fake, fakedb.KindPrepare)) }
 	definite := func(what string, err error, wantPrepares int) {
 		t.Helper()
-		werr := sqlkv.WrapErrorForTest(&spec, testutil.CleanupContext(t), iqkvs.OpSet, true, err)
+		werr := sqlkv.WrapErrorForTest(&spec, t.Context(), iqkvs.OpSet, true, err)
 		if !errors.Is(werr, iqkvs.ErrCapacity) || iqkvs.IsAmbiguous(werr) {
 			t.Errorf("%s: %v", what, werr)
 		}
@@ -835,11 +835,11 @@ func TestARefusedPreparationIsNotSentAgainWhereTheTextPrepares(t *testing.T) {
 
 	// Through the pool: refused once, and nothing after it.
 	setRefuse(func(int) bool { return true })
-	definite("refused through the pool", runOnce(t, testutil.CleanupContext(t), x, set, sqlkv.RoleWrite, false), 1)
+	definite("refused through the pool", runOnce(t, t.Context(), x, set, sqlkv.RoleWrite, false), 1)
 
 	// The server has room again: the statement is prepared, not given up.
 	setRefuse(func(int) bool { return false })
-	if err := runOnce(t, testutil.CleanupContext(t), x, set, sqlkv.RoleWrite, false); err != nil {
+	if err := runOnce(t, t.Context(), x, set, sqlkv.RoleWrite, false); err != nil {
 		t.Fatal(err)
 	}
 	execs := callsOf(fake, fakedb.KindExec)
@@ -851,16 +851,16 @@ func TestARefusedPreparationIsNotSentAgainWhereTheTextPrepares(t *testing.T) {
 
 	// Hold the connection it is prepared on, so the next runs take another,
 	// where database/sql prepares it again and the server refuses.
-	held, err := fake.DB().Conn(testutil.CleanupContext(t))
+	held, err := fake.DB().Conn(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	setRefuse(func(conn int) bool { return conn != home })
-	definite("refused on another connection", runOnce(t, testutil.CleanupContext(t), x, set, sqlkv.RoleWrite, false), 3)
-	definite("refused inside a transaction", runOnce(t, testutil.CleanupContext(t), x, set, sqlkv.RoleWrite, true), 4)
+	definite("refused on another connection", runOnce(t, t.Context(), x, set, sqlkv.RoleWrite, false), 3)
+	definite("refused inside a transaction", runOnce(t, t.Context(), x, set, sqlkv.RoleWrite, true), 4)
 	_ = held.Close()
 
-	if err := runOnce(t, testutil.CleanupContext(t), x, set, sqlkv.RoleWrite, false); err != nil {
+	if err := runOnce(t, t.Context(), x, set, sqlkv.RoleWrite, false); err != nil {
 		t.Fatal(err)
 	}
 	if fake.Applied("set") != 2 || len(callsOf(fake, fakedb.KindExec)) != 2 {
@@ -889,10 +889,10 @@ func TestAStoreOverABorrowedPoolClosesItsHotSetAndNotThePool(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := s.Get(testutil.CleanupContext(t), "k"); err != nil {
+		if _, _, err := s.Get(t.Context(), "k"); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.Set(testutil.CleanupContext(t), "k", []byte("v")); err != nil {
+		if err := s.Set(t.Context(), "k", []byte("v")); err != nil {
 			t.Fatal(err)
 		}
 		if n := fake.OpenStatements(); n != 2 {
@@ -904,7 +904,7 @@ func TestAStoreOverABorrowedPoolClosesItsHotSetAndNotThePool(t *testing.T) {
 		if n := fake.OpenStatements(); n != 0 {
 			t.Errorf("round %d: %d prepared statements left open on the borrowed pool after Close", round, n)
 		}
-		if err := fake.DB().PingContext(testutil.CleanupContext(t)); err != nil {
+		if err := fake.DB().PingContext(t.Context()); err != nil {
 			t.Fatalf("round %d: the store closed a pool it was lent: %v", round, err)
 		}
 	}

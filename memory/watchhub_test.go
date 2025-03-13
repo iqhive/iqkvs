@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // A subscription that reaches a hub after the hub has been closed, which is a
@@ -21,7 +20,7 @@ func TestAWatchThatReachesAClosedHubIsToldItIsClosed(t *testing.T) {
 	h.close()
 
 	n := 0
-	for _, err := range h.watch(testutil.CleanupContext(t), iqkvs.WatchOptions{}, nil) {
+	for _, err := range h.watch(t.Context(), iqkvs.WatchOptions{}, nil) {
 		n++
 		var oe *iqkvs.OpError
 		if !errors.As(err, &oe) || oe.Kind != iqkvs.KindClosed || oe.Operation != iqkvs.OpWatch ||

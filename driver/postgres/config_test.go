@@ -11,7 +11,6 @@ import (
 	"github.com/iqhive/iqkvs/internal/driverutil"
 	"github.com/iqhive/iqkvs/internal/sqlkv"
 	"github.com/iqhive/iqkvs/internal/sqlkv/sqlkvtest"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"log/slog"
 	"math/rand/v2"
 	"strconv"
@@ -269,11 +268,11 @@ func suiteHooks() sqlkvtest.Hooks {
 		Hold: func(tb testing.TB, st iqkvs.Store, key string, value []byte) func() error {
 			tb.Helper()
 			db, table := reachOf(tb, st)
-			tx, err := db.BeginTx(testutil.CleanupContext(tb), nil)
+			tx, err := db.BeginTx(tb.Context(), nil)
 			if err != nil {
 				tb.Fatal(err)
 			}
-			if _, err := tx.ExecContext(testutil.CleanupContext(tb), `UPDATE "`+table+`" SET v = $1, ver = ver + 1, exp = NULL WHERE k = $2`, value, []byte(key)); err != nil {
+			if _, err := tx.ExecContext(tb.Context(), `UPDATE "`+table+`" SET v = $1, ver = ver + 1, exp = NULL WHERE k = $2`, value, []byte(key)); err != nil {
 				_ = tx.Rollback()
 				tb.Fatal(err)
 			}
@@ -282,7 +281,7 @@ func suiteHooks() sqlkvtest.Hooks {
 		Lock: func(tb testing.TB, st iqkvs.Store, key string, how sqlkvtest.Holder) func() {
 			tb.Helper()
 			db, table := reachOf(tb, st)
-			tx, err := db.BeginTx(testutil.CleanupContext(tb), nil)
+			tx, err := db.BeginTx(tb.Context(), nil)
 			if err != nil {
 				tb.Fatal(err)
 			}
@@ -298,7 +297,7 @@ func suiteHooks() sqlkvtest.Hooks {
 			case sqlkvtest.HoldKeyShare:
 				q = `SELECT k FROM "` + table + `" WHERE k = $1 FOR KEY SHARE`
 			}
-			res, err := tx.ExecContext(testutil.CleanupContext(tb), q, args...)
+			res, err := tx.ExecContext(tb.Context(), q, args...)
 			var n int64
 			if err == nil {
 				n, err = res.RowsAffected()
@@ -319,7 +318,7 @@ func suiteHooks() sqlkvtest.Hooks {
 		Kill: func(tb testing.TB, st iqkvs.Store) int {
 			tb.Helper()
 			db, table := reachOf(tb, st)
-			rows, err := db.QueryContext(testutil.CleanupContext(tb), `SELECT pg_terminate_backend(pid) FROM pg_stat_activity `+
+			rows, err := db.QueryContext(tb.Context(), `SELECT pg_terminate_backend(pid) FROM pg_stat_activity `+
 				`WHERE pid <> pg_backend_pid() AND wait_event_type = 'Lock' AND query LIKE $1`, `%"`+table+`"%`)
 			if err != nil {
 				tb.Fatal(err)
@@ -363,7 +362,7 @@ func commitFaultFor(mk func(tb testing.TB) iqkvs.Store) func(tb testing.TB) (iqk
 		tb.Helper()
 		st := mk(tb)
 		db, table := reachOf(tb, st)
-		ctx := testutil.CleanupContext(tb)
+		ctx := tb.Context()
 		key := strconv.Itoa(int(rand.Int32N(1<<30)) + 1)
 		fn := table + "_commit_fault"
 		for _, q := range []string{

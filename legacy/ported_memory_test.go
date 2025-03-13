@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/legacy"
 	"github.com/iqhive/iqkvs/memory"
 )
@@ -73,7 +72,7 @@ func TestStorageExpire(t *testing.T) {
 	if !ok {
 		t.Fatal("this store cannot report an expiry, so the ported assertion has nothing to read")
 	}
-	info, err := reader.Expiration(testutil.CleanupContext(t), dummyKey)
+	info, err := reader.Expiration(t.Context(), dummyKey)
 	if err != nil {
 		t.Errorf("StorageLoad failed: %v", err)
 	}

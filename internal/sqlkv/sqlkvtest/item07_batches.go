@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // item07Batches holds the batches to their order rules: a key named twice in
@@ -18,7 +17,7 @@ import (
 // orders never deadlock, because every batch sends its keys sorted.
 func item07Batches(t *testing.T, s Subject) {
 	st, _ := s.open(t)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	f := iqkvs.FeaturesOf(st)
 	br, _ := f.BatchReader()
 	bw, _ := f.BatchWriter()

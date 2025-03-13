@@ -16,7 +16,6 @@ import (
 	"github.com/iqhive/iqkvs/driver/postgres"
 	"github.com/iqhive/iqkvs/internal/sqlkv"
 	"github.com/iqhive/iqkvs/internal/sqlkv/sqlkvtest"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 )
 
@@ -113,7 +112,7 @@ func open(tb testing.TB, addr string, clock kvtest.ClockControl) *postgres.Store
 	if clock != nil {
 		cfg.Clock = clock
 	}
-	s, err := postgres.Open(testutil.CleanupContext(tb), cfg)
+	s, err := postgres.Open(tb.Context(), cfg)
 	if err != nil {
 		tb.Fatalf("opening a store: %v", err)
 	}
@@ -129,7 +128,7 @@ func borrow(tb testing.TB, addr string, clock kvtest.ClockControl) *postgres.Sto
 	if clock != nil {
 		cfg.Clock = clock
 	}
-	s, err := postgres.New(testutil.CleanupContext(tb), rawPool(tb, addr), cfg)
+	s, err := postgres.New(tb.Context(), rawPool(tb, addr), cfg)
 	if err != nil {
 		tb.Fatalf("opening a store over a borrowed pool: %v", err)
 	}

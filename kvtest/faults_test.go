@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 )
 
@@ -205,7 +204,7 @@ func TestFaultyClassifyHookReplacesTheWrappersOwnAnswer(t *testing.T) {
 	})
 	t.Cleanup(func() { _ = f.Close() })
 
-	err := f.Set(testutil.CleanupContext(t), "k", []byte("v"))
+	err := f.Set(t.Context(), "k", []byte("v"))
 	var op *iqkvs.OpError
 	if !errors.As(err, &op) {
 		t.Fatalf("the injected failure did not arrive as an *iqkvs.OpError: %v", err)

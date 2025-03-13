@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
 )
@@ -21,7 +20,7 @@ func TestAllocationsPerBalancedWrite(t *testing.T) {
 	s := memory.NewBalanced(memory.Config{})
 	t.Cleanup(func() { _ = s.Close() })
 
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	value := []byte("a value of moderate length")
 	if err := s.Set(ctx, "present", value); err != nil {
 		t.Fatal(err)
@@ -72,7 +71,7 @@ func TestAllocationsPerBalancedRead(t *testing.T) {
 	s := memory.NewBalanced(memory.Config{})
 	t.Cleanup(func() { _ = s.Close() })
 
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	if err := s.Set(ctx, "present", []byte("a value of moderate length")); err != nil {
 		t.Fatal(err)
 	}

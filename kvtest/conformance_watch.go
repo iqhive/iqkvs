@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 func (s *suite) testWatch(t *testing.T) {
@@ -20,7 +19,7 @@ func (s *suite) testWatch(t *testing.T) {
 		st := s.store(t)
 		w, _ := iqkvs.FeaturesOf(st).Watcher()
 
-		ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
+		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 
 		sub := subscribe(ctx, w, iqkvs.WatchOptions{WithValues: true})
@@ -63,7 +62,7 @@ func (s *suite) testWatch(t *testing.T) {
 		st := s.store(t)
 		w, _ := iqkvs.FeaturesOf(st).Watcher()
 
-		ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
+		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 
 		sub := subscribe(ctx, w, iqkvs.WatchOptions{WithValues: true, PrevValue: true})
@@ -99,7 +98,7 @@ func (s *suite) testWatch(t *testing.T) {
 		st := s.store(t)
 		w, _ := iqkvs.FeaturesOf(st).Watcher()
 
-		ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
+		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 
 		if err := st.Set(ctx, "k", []byte("v")); err != nil {
@@ -136,7 +135,7 @@ func (s *suite) testWatch(t *testing.T) {
 		st := s.store(t)
 		w, _ := iqkvs.FeaturesOf(st).Watcher()
 
-		ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
+		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 
 		sub := subscribe(ctx, w, iqkvs.WatchOptions{Prefix: "wanted:"})
@@ -180,7 +179,7 @@ func (s *suite) testWatch(t *testing.T) {
 		st := s.store(t)
 		w, _ := iqkvs.FeaturesOf(st).Watcher()
 
-		ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
+		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 
 		var unwatchedDone atomic.Int64

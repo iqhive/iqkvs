@@ -11,7 +11,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/emulate"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 )
 
@@ -61,7 +60,7 @@ func filled(t *testing.T, failAfter int) scanOnly {
 	m := kvtest.NewModel(kvtest.NewClock())
 	t.Cleanup(func() { _ = m.Close() })
 	for _, k := range []string{"a", "b", "c"} {
-		if err := m.Set(testutil.CleanupContext(t), k, []byte("value-"+k)); err != nil {
+		if err := m.Set(t.Context(), k, []byte("value-"+k)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -72,7 +71,7 @@ func filled(t *testing.T, failAfter int) scanOnly {
 // does, in its order, with each entry's value and version, and a closed
 // iterator yields nothing more however often it is closed.
 func TestTheIteratorIsBuiltOverASequence(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	s := emulate.Wrap(filled(t, 0))
 
 	it, err := s.NewIterator(ctx, iqkvs.ScanOptions{Unbounded: true, Values: true})
@@ -109,7 +108,7 @@ func TestTheIteratorIsBuiltOverASequence(t *testing.T) {
 // An iterator closed before the end yields nothing more, which is what
 // releases the goroutine the pull holds.
 func TestAnIteratorClosedEarlyYieldsNothingMore(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	it, err := emulate.Wrap(filled(t, 0)).NewIterator(ctx, iqkvs.ScanOptions{Unbounded: true})
 	if err != nil {
 		t.Fatal(err)
@@ -129,7 +128,7 @@ func TestAnIteratorClosedEarlyYieldsNothingMore(t *testing.T) {
 // caller choosing an iterator over a sequence chose it for, and a sequence
 // that fails part of the way stops the iterator with that failure.
 func TestTheIteratorReportsInvalidOptionsAtOnceAndFailuresAsItGoes(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	if _, err := emulate.Wrap(filled(t, 0)).NewIterator(ctx, iqkvs.ScanOptions{}); !errors.Is(err, iqkvs.ErrInvalidArgument) {
 		t.Errorf("an iterator with no limit was made: %v", err)
 	}
@@ -172,7 +171,7 @@ func (f *failsOn) Set(ctx context.Context, key string, v []byte) error {
 // A composed batch write that fails for some items reports those items by
 // position, marks the batch partial, and has written the rest.
 func TestAComposedBatchWriteReportsWhatFailedByPosition(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	inner := &failsOn{scanOnly: filled(t, 0), key: "y"}
 	err := emulate.Wrap(inner).SetMany(ctx, []iqkvs.SetItem{
 		{Key: "x", Value: []byte("1")}, {Key: "y", Value: []byte("2")}, {Key: "z", Value: []byte("3")},
@@ -202,7 +201,7 @@ func TestAComposedBatchWriteReportsWhatFailedByPosition(t *testing.T) {
 // A store with nothing to ask answers a ping, and has no counters.
 func TestPingAndStatsOverAStoreWithoutThem(t *testing.T) {
 	s := emulate.Wrap(filled(t, 0))
-	if err := s.Ping(testutil.CleanupContext(t)); err != nil {
+	if err := s.Ping(t.Context()); err != nil {
 		t.Errorf("Ping: %v", err)
 	}
 	if st := s.Stats(); st != (iqkvs.Stats{}) {

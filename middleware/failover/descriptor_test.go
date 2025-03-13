@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/middleware/failover"
 )
@@ -135,7 +134,7 @@ func TestTheCapabilitiesAreTheIntersectionLessWhatCannotSurviveASwitch(t *testin
 // wrapper directly: a capability that is gone is gone from the descriptor and
 // from the feature set, and the method behind it refuses.
 func TestADroppedCapabilityIsAbsentFromBothViews(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	store := failover.Wrap(
 		kvtest.NewFake(kvtest.FakeOptions{}),
 		kvtest.NewFake(kvtest.FakeOptions{}),
@@ -325,10 +324,10 @@ func TestAPairThatPromisesNothingIsWrappedAndPromisesNothing(t *testing.T) {
 	if d.Consistency != iqkvs.ConsistencyUnknown {
 		t.Errorf("a failover over two stores that promise nothing publishes %v", d.Consistency)
 	}
-	if err := s.Set(testutil.CleanupContext(t), "k", []byte("v")); err != nil {
+	if err := s.Set(t.Context(), "k", []byte("v")); err != nil {
 		t.Fatal(err)
 	}
-	if v, found, err := s.Get(testutil.CleanupContext(t), "k"); err != nil || !found || string(v) != "v" {
+	if v, found, err := s.Get(t.Context(), "k"); err != nil || !found || string(v) != "v" {
 		t.Errorf("a read through it = %q, %v, %v", v, found, err)
 	}
 }

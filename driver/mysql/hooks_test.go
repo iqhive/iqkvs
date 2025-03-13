@@ -13,7 +13,6 @@ import (
 	"github.com/iqhive/iqkvs/driver/mysql"
 	"github.com/iqhive/iqkvs/internal/sqlkv"
 	"github.com/iqhive/iqkvs/internal/sqlkv/sqlkvtest"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // suiteHooks are the shared suite's hooks for a tracked store: Sweep; Hold,
@@ -30,11 +29,11 @@ func suiteHooks() sqlkvtest.Hooks {
 		Hold: func(tb testing.TB, st iqkvs.Store, key string, value []byte) func() error {
 			tb.Helper()
 			db, table := reachOf(tb, st)
-			tx, err := db.BeginTx(testutil.CleanupContext(tb), nil)
+			tx, err := db.BeginTx(tb.Context(), nil)
 			if err != nil {
 				tb.Fatal(err)
 			}
-			if _, err := tx.ExecContext(testutil.CleanupContext(tb), "UPDATE `"+table+"` SET v = ?, ver = ver + 1, exp = NULL WHERE k = ?", value, []byte(key)); err != nil {
+			if _, err := tx.ExecContext(tb.Context(), "UPDATE `"+table+"` SET v = ?, ver = ver + 1, exp = NULL WHERE k = ?", value, []byte(key)); err != nil {
 				_ = tx.Rollback()
 				tb.Fatal(err)
 			}
@@ -43,7 +42,7 @@ func suiteHooks() sqlkvtest.Hooks {
 		Lock: func(tb testing.TB, st iqkvs.Store, key string, how sqlkvtest.Holder) func() {
 			tb.Helper()
 			db, table := reachOf(tb, st)
-			tx, err := db.BeginTx(testutil.CleanupContext(tb), nil)
+			tx, err := db.BeginTx(tb.Context(), nil)
 			if err != nil {
 				tb.Fatal(err)
 			}
@@ -54,7 +53,7 @@ func suiteHooks() sqlkvtest.Hooks {
 				if how == sqlkvtest.HoldKeyShare {
 					q = "SELECT k FROM `" + table + "` WHERE k = ? LOCK IN SHARE MODE"
 				}
-				rows, err := tx.QueryContext(testutil.CleanupContext(tb), q, []byte(key))
+				rows, err := tx.QueryContext(tb.Context(), q, []byte(key))
 				if err != nil {
 					_ = tx.Rollback()
 					tb.Fatal(err)
@@ -74,7 +73,7 @@ func suiteHooks() sqlkvtest.Hooks {
 				default:
 					q, args = "UPDATE `"+table+"` SET v = ?, ver = ver + 1, exp = NULL WHERE k = ?", []any{[]byte("held"), []byte(key)}
 				}
-				res, err := tx.ExecContext(testutil.CleanupContext(tb), q, args...)
+				res, err := tx.ExecContext(tb.Context(), q, args...)
 				if err == nil {
 					n, err = res.RowsAffected()
 				}
@@ -99,7 +98,7 @@ func suiteHooks() sqlkvtest.Hooks {
 		Kill: func(tb testing.TB, st iqkvs.Store) int {
 			tb.Helper()
 			db, table := reachOf(tb, st)
-			rows, err := db.QueryContext(testutil.CleanupContext(tb), "SELECT id FROM information_schema.processlist "+
+			rows, err := db.QueryContext(tb.Context(), "SELECT id FROM information_schema.processlist "+
 				"WHERE id <> CONNECTION_ID() AND command <> 'Sleep' AND info LIKE ?", "%`"+table+"`%")
 			if err != nil {
 				tb.Fatal(err)
@@ -114,7 +113,7 @@ func suiteHooks() sqlkvtest.Hooks {
 			}
 			_ = rows.Close()
 			for _, id := range ids {
-				if _, err := db.ExecContext(testutil.CleanupContext(tb), "KILL CONNECTION "+strconv.FormatInt(id, 10)); err != nil {
+				if _, err := db.ExecContext(tb.Context(), "KILL CONNECTION "+strconv.FormatInt(id, 10)); err != nil {
 					tb.Fatal(err)
 				}
 			}
@@ -143,7 +142,7 @@ func explain(tb testing.TB, st iqkvs.Store) map[string]string {
 	out := map[string]string{}
 	one := func(name string, r *sqlkv.Rendered) {
 		args := sqlkvtest.ExplainArgs(r, func(p sqlkv.Param) any { return sqlkvtest.ExplainSample(p, nil) })
-		rows, err := db.QueryContext(testutil.CleanupContext(tb), "EXPLAIN FORMAT=TRADITIONAL "+r.Text, args...)
+		rows, err := db.QueryContext(tb.Context(), "EXPLAIN FORMAT=TRADITIONAL "+r.Text, args...)
 		if err != nil {
 			tb.Fatalf("explaining %s: %v", name, err)
 		}

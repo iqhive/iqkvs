@@ -3,14 +3,12 @@ package memory_test
 import (
 	"context"
 	"errors"
+	"github.com/iqhive/iqkvs"
+	"github.com/iqhive/iqkvs/memory"
 	"slices"
 	"strconv"
 	"sync"
 	"testing"
-
-	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
-	"github.com/iqhive/iqkvs/memory"
 )
 
 // errTargetRefused is what the target returns for the key a test wants to fail,
@@ -87,7 +85,7 @@ func (g *gatedTarget) applied() []string {
 
 func (g *gatedTarget) value(t *testing.T, key string) (string, bool) {
 	t.Helper()
-	v, ok, err := g.store.Get(testutil.CleanupContext(t), key)
+	v, ok, err := g.store.Get(t.Context(), key)
 	if err != nil {
 		t.Fatalf("reading %q back: %v", key, err)
 	}
@@ -148,7 +146,7 @@ func TestEveryPublicConstructorReachesACoalescingWriter(t *testing.T) {
 	// want of room.
 	rejected := func(t *testing.T, w *memory.Writer) int {
 		t.Helper()
-		ctx := testutil.CleanupContext(t)
+		ctx := t.Context()
 		full := 0
 		for i := range burst {
 			err := w.SetString(ctx, "hot", strconv.Itoa(i))

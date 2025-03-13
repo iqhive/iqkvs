@@ -22,7 +22,7 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/emulate"
-	"github.com/iqhive/iqkvs/internal/testutil"
+
 	"github.com/iqhive/iqkvs/namespace"
 )
 
@@ -556,7 +556,7 @@ func item1Usable(t *testing.T, s Subject) {
 
 	// A store that cannot serve a read is not a usable store, whatever the
 	// constructor returned.
-	if _, _, err := store.Get(testutil.CleanupContext(t), "driver-report-item-1"); err != nil {
+	if _, _, err := store.Get(t.Context(), "driver-report-item-1"); err != nil {
 		t.Errorf("the store the constructor returned cannot serve a read: %v", err)
 	}
 }
@@ -1444,7 +1444,7 @@ func item2Cancellation(t *testing.T, s Subject) {
 
 	for _, op := range blockingOperations(st) {
 		t.Run(op.name, func(t *testing.T) {
-			ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
+			ctx, cancel := context.WithCancel(t.Context())
 			cancel()
 
 			err := op.call(ctx)
@@ -1478,7 +1478,7 @@ func item2Deadline(t *testing.T, s Subject) {
 
 	for _, op := range blockingOperations(st) {
 		t.Run(op.name, func(t *testing.T) {
-			ctx, cancel := context.WithDeadline(testutil.CleanupContext(t), time.Now().Add(-time.Second))
+			ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
 			defer cancel()
 
 			err := op.call(ctx)
@@ -1508,7 +1508,7 @@ func item2SendsNothing(t *testing.T, s Subject) {
 	st := s.Factory(t)
 	defer closeStore(t, st)
 
-	live := testutil.CleanupContext(t)
+	live := t.Context()
 	if err := st.Set(live, "driver-report/kept", []byte("kept")); err != nil {
 		t.Fatalf("preparing the store: %v", err)
 	}
@@ -1777,7 +1777,7 @@ func item5ErrorText(t *testing.T, s Subject) {
 	value := []byte("driver-report-value-that-must-not-be-logged")
 
 	st := s.Factory(t)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	desc := iqkvs.Inspect(st)
 
 	var errs []error
@@ -1866,7 +1866,7 @@ func item5MissIsNotAnError(t *testing.T, s Subject) {
 	st := s.Factory(t)
 	defer closeStore(t, st)
 
-	value, found, err := st.Get(testutil.CleanupContext(t), "driver-report/absent")
+	value, found, err := st.Get(t.Context(), "driver-report/absent")
 	if err != nil {
 		t.Fatalf("reading an absent key failed with %v; a miss is not an error", err)
 	}
@@ -1878,7 +1878,7 @@ func item5MissIsNotAnError(t *testing.T, s Subject) {
 	}
 
 	if e, ok := iqkvs.FeaturesOf(st).Exister(); ok {
-		present, err := e.Exists(testutil.CleanupContext(t), "driver-report/absent")
+		present, err := e.Exists(t.Context(), "driver-report/absent")
 		if err != nil {
 			t.Errorf("Exists on an absent key failed with %v; a miss is not an error", err)
 		}
@@ -1899,7 +1899,7 @@ func item5MissIsNotAnError(t *testing.T, s Subject) {
 func item5CounterEncoding(t *testing.T, s Subject) {
 	st := s.Factory(t)
 	defer closeStore(t, st)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	d := iqkvs.Inspect(st)
 
 	counter, ok := iqkvs.FeaturesOf(st).Counter()
@@ -2146,7 +2146,7 @@ func item6Constant(t *testing.T, s Subject) {
 
 	// Writing changes the store and must not change its description.
 	steady()
-	if err := st.Set(testutil.CleanupContext(t), "driver-report/descriptor", []byte("v")); err != nil {
+	if err := st.Set(t.Context(), "driver-report/descriptor", []byte("v")); err != nil {
 		t.Fatalf("writing: %v", err)
 	}
 	if diff := reread(); diff != "" {
@@ -2157,7 +2157,7 @@ func item6Constant(t *testing.T, s Subject) {
 		// A Pinger may re-probe, and the descriptor contract forbids it from writing what
 		// it learns into the descriptor.
 		steady()
-		_ = p.Ping(testutil.CleanupContext(t))
+		_ = p.Ping(t.Context())
 		if diff := reread(); diff != "" {
 			t.Errorf("Ping changed the descriptor, which section 4 forbids: %s", diff)
 		}
@@ -2195,7 +2195,7 @@ func item7Limits(t *testing.T, s Subject) {
 	st := s.Factory(t)
 	defer closeStore(t, st)
 	d := iqkvs.Inspect(st)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	if limit := d.Limits.MaxKeyBytes; limit > 0 {
 		err := st.Set(ctx, strings.Repeat("k", limit+1), []byte("v"))

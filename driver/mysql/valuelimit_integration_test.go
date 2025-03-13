@@ -9,7 +9,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/driver/mysql"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // TestTheValueLimitIsTheServersPacket is the shared suite's item 23, a value
@@ -25,7 +24,7 @@ import (
 func TestTheValueLimitIsTheServersPacket(t *testing.T) {
 	each(t, func(t *testing.T, sv server, addr string) {
 		var packet int64
-		if err := rawPool(t, addr, nil).QueryRowContext(testutil.CleanupContext(t), "SELECT @@max_allowed_packet").Scan(&packet); err != nil {
+		if err := rawPool(t, addr, nil).QueryRowContext(t.Context(), "SELECT @@max_allowed_packet").Scan(&packet); err != nil {
 			t.Fatal(err)
 		}
 		configured := min(2*packet, 1<<30)
@@ -33,7 +32,7 @@ func TestTheValueLimitIsTheServersPacket(t *testing.T) {
 			t.Run(fmt.Sprintf("probe=%v", probe), func(t *testing.T) {
 				cfg := config(addr, sv.flavour, provision(t, addr, sv.flavour))
 				cfg.MaxValueBytes, cfg.ProbeServer = configured, &probe
-				s, err := mysql.Open(testutil.CleanupContext(t), cfg)
+				s, err := mysql.Open(t.Context(), cfg)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -53,23 +52,23 @@ func TestTheValueLimitIsTheServersPacket(t *testing.T) {
 				// 64 MiB packet, every value and driver copy held at once
 				// raised the peak of the race build's memory, as item 23's
 				// release says.
-				if err := s.Set(testutil.CleanupContext(t), "limit", sixteen(limit)); err != nil {
+				if err := s.Set(t.Context(), "limit", sixteen(limit)); err != nil {
 					t.Fatalf("Set of a value of exactly the published limit, %d bytes: %v", limit, err)
 				}
 				debug.FreeOSMemory()
-				got, found, err := s.Get(testutil.CleanupContext(t), "limit")
+				got, found, err := s.Get(t.Context(), "limit")
 				if err != nil || !found || !isSixteen(got, limit) {
 					t.Fatalf("Get of the value of the limit: %d bytes, found=%v, %v", len(got), found, err)
 				}
 				debug.FreeOSMemory()
-				err = s.Set(testutil.CleanupContext(t), "over", sixteen(limit+1))
+				err = s.Set(t.Context(), "over", sixteen(limit+1))
 				switch {
 				case !errors.Is(err, iqkvs.ErrValueTooLarge):
 					t.Errorf("Set of a value a byte past the published limit: %v, not ErrValueTooLarge", err)
 				case iqkvs.IsAmbiguous(err):
 					t.Errorf("Set of a value a byte past the published limit is ambiguous: %v", err)
 				}
-				if _, found, err := s.Get(testutil.CleanupContext(t), "over"); err != nil || found {
+				if _, found, err := s.Get(t.Context(), "over"); err != nil || found {
 					t.Errorf("the value refused for its size: found=%v, %v", found, err)
 				}
 			})

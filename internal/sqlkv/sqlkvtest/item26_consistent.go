@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // item26ConsistentScan is the consistent walk: a scan with Consistent
@@ -29,7 +28,7 @@ func item26ConsistentScan(t *testing.T, s Subject) {
 	if !ok {
 		t.Skip("item 26: the store offers no scan")
 	}
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	if !iqkvs.Inspect(st).Capabilities.Has(iqkvs.CapConsistentScan) {
 		for _, err := range sc.Scan(ctx, iqkvs.ScanOptions{Consistent: true, Limit: 10}) {
 			if err == nil {

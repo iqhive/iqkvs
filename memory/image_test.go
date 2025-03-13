@@ -20,7 +20,7 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
+
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
 	"github.com/iqhive/iqkvs/memory/internal/arena"
@@ -74,7 +74,7 @@ type imageStore interface {
 func contentsOf(tb testing.TB, st imageStore) map[string]string {
 	tb.Helper()
 	out := map[string]string{}
-	for e, err := range st.Scan(testutil.CleanupContext(tb), iqkvs.ScanOptions{Values: true, Unbounded: true}) {
+	for e, err := range st.Scan(tb.Context(), iqkvs.ScanOptions{Values: true, Unbounded: true}) {
 		if err != nil {
 			tb.Fatalf("scanning the store: %v", err)
 		}
@@ -86,7 +86,7 @@ func contentsOf(tb testing.TB, st imageStore) map[string]string {
 func saveImage(tb testing.TB, st imageStore) []byte {
 	tb.Helper()
 	var buf bytes.Buffer
-	if err := st.SaveImage(testutil.CleanupContext(tb), &buf); err != nil {
+	if err := st.SaveImage(tb.Context(), &buf); err != nil {
 		tb.Fatalf("saving an image: %v", err)
 	}
 	return buf.Bytes()
@@ -98,7 +98,7 @@ func saveImage(tb testing.TB, st imageStore) []byte {
 // would be worse than no warm restart at all, because nothing would report it.
 func TestImageRoundTripCarriesEveryEntryAndNothingElse(t *testing.T) {
 	clock := kvtest.NewClock()
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	source := newImageStore(t, imageConfig(clock))
 
 	want := map[string]string{
@@ -167,7 +167,7 @@ func TestImageRoundTripCarriesEveryEntryAndNothingElse(t *testing.T) {
 // the answer matters least and is easiest to get wrong.
 func TestAnEmptyStoreImagesAndEmptiesItsTarget(t *testing.T) {
 	clock := kvtest.NewClock()
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	image := saveImage(t, newImageStore(t, imageConfig(clock)))
 
@@ -197,7 +197,7 @@ func TestAnEmptyStoreImagesAndEmptiesItsTarget(t *testing.T) {
 // notice afterwards.
 func TestACorruptImageLeavesTheStoreExactlyAsItWas(t *testing.T) {
 	clock := kvtest.NewClock()
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	source := newImageStore(t, imageConfig(clock))
 	for i := range 50 {
@@ -282,7 +282,7 @@ func TestACorruptImageLeavesTheStoreExactlyAsItWas(t *testing.T) {
 // out.
 func TestAnImageBiggerThanTheStoreIsRefusedWhole(t *testing.T) {
 	clock := kvtest.NewClock()
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	source := newImageStore(t, imageConfig(clock))
 	for i := range 5 {
@@ -329,7 +329,7 @@ func TestAnImageBiggerThanTheStoreIsRefusedWhole(t *testing.T) {
 // way to know it was looking at a different store.
 func TestALoadTellsWatchersTheirViewWasReplaced(t *testing.T) {
 	clock := kvtest.NewClock()
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	source := newImageStore(t, imageConfig(clock))
 	for i := range 5 {
@@ -428,7 +428,7 @@ func TestALoadIsOneStepForAReader(t *testing.T) {
 		t.Skip("this table publishes a batch a partition at a time, so a reader may see part of a load")
 	}
 
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	images := make([][]byte, 0, 2)
 	for _, value := range []string{"alpha", "beta"} {
 		source := newImageStore(t, memory.Config{Engine: memory.EngineCOWSingle})
@@ -510,7 +510,7 @@ func TestALoadIsOneStepForAReader(t *testing.T) {
 // two questions have different answers and this test asks both.
 func TestAnImageHoldsWhatAnOperationCanSeeAndALoadRemovesWhatIsThere(t *testing.T) {
 	clock := kvtest.NewClock()
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	source := newImageStore(t, imageConfig(clock))
 	if err := source.SetString(ctx, "lasting", "value"); err != nil {
@@ -560,7 +560,7 @@ func TestAnImageHoldsWhatAnOperationCanSeeAndALoadRemovesWhatIsThere(t *testing.
 // that produced them.
 func TestAnImageIsBigEndianOnTheWire(t *testing.T) {
 	clock := kvtest.NewClock()
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	source := newImageStore(t, imageConfig(clock))
 	if err := source.SetString(ctx, "key", "value"); err != nil {
@@ -634,7 +634,7 @@ func TestAnImageBuiltByHandLoads(t *testing.T) {
 	payload = append(payload, imageRecord(11, 4, 15, 6, 9, expiry)...)
 
 	target := newImageStore(t, imageConfig(clock))
-	if err := target.LoadImage(testutil.CleanupContext(t), bytes.NewReader(imageWithHeader(t, payload, 2))); err != nil {
+	if err := target.LoadImage(t.Context(), bytes.NewReader(imageWithHeader(t, payload, 2))); err != nil {
 		t.Fatalf("a hand-built image was refused: %v", err)
 	}
 
@@ -642,7 +642,7 @@ func TestAnImageBuiltByHandLoads(t *testing.T) {
 	if got := contentsOf(t, target); !maps.Equal(got, want) {
 		t.Errorf("the hand-built image loaded as %v", got)
 	}
-	info, err := target.Expiration(testutil.CleanupContext(t), "beta")
+	info, err := target.Expiration(t.Context(), "beta")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -714,7 +714,7 @@ func FuzzLoadImage(f *testing.F) {
 		})
 		defer func() { _ = st.Close() }()
 
-		ctx := testutil.CleanupContext(t)
+		ctx := t.Context()
 		for i := range 4 {
 			if err := st.SetString(ctx, "kept"+strconv.Itoa(i), "value"); err != nil {
 				t.Fatal(err)
@@ -791,7 +791,7 @@ func FuzzLoadImagePayload(f *testing.F) {
 		})
 		defer func() { _ = st.Close() }()
 
-		ctx := testutil.CleanupContext(t)
+		ctx := t.Context()
 		if err := st.SetString(ctx, "kept", "value"); err != nil {
 			t.Fatal(err)
 		}
@@ -855,7 +855,7 @@ func TestALoadTooLargeForACacheLeavesTheCacheAsItWas(t *testing.T) {
 		own   = 904
 	)
 	clock := kvtest.NewClock()
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	// From a tenth of the bound up to the whole of it. The small sizes are here
 	// so that a run in which the refusal has become too eager fails too: a cache
@@ -974,7 +974,7 @@ func TestALoadCountsWhatItChangedRatherThanWhatItCarried(t *testing.T) {
 	)
 
 	clock := kvtest.NewClock()
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	cfg := imageConfig(clock)
 	cfg.Engine = memory.EngineStriped
 
@@ -1063,7 +1063,7 @@ func TestALoadCountsWhatItChangedRatherThanWhatItCarried(t *testing.T) {
 // TestTheImageBuilderRefusesAnItemNoReferenceCanName exercises it directly.
 func TestAnImageRefusesTheKeysAndValuesItsReferencesCannotName(t *testing.T) {
 	clock := kvtest.NewClock()
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	// Counted from the reference's shape rather than restated: an offset and a
 	// length share sixty-four bits, and the length has twenty-four of them.
@@ -1160,7 +1160,7 @@ func TestAnImageRefusesTheKeysAndValuesItsReferencesCannotName(t *testing.T) {
 func TestTwoLoadsAtOnceLeaveTheStoreHoldingOneWholeImage(t *testing.T) {
 	const rounds = 400
 
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	clock := kvtest.NewClock()
 
 	image := func(prefix string) []byte {
@@ -1245,7 +1245,7 @@ func TestALoadReclaimsTheCountOfAnExpiredEntryItRemoved(t *testing.T) {
 		}
 
 		t.Run(kind.String(), func(t *testing.T) {
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			clock := kvtest.NewClock()
 
 			cfg := imageConfig(clock)
@@ -1347,7 +1347,7 @@ func TestRejectedCountsEveryRefusalExactlyOnce(t *testing.T) {
 		bound   = 2
 		offered = 4
 	)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	for _, kind := range memory.EngineKinds() {
 		if kind == memory.EngineBounded {
@@ -1470,7 +1470,7 @@ func TestRepeatedLoadsOfOneImageDoNotDriftTheBound(t *testing.T) {
 		}
 
 		t.Run(kind.String(), func(t *testing.T) {
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			clock := epochClock()
 
 			cfg := imageConfig(clock)
@@ -1540,7 +1540,7 @@ func TestRepeatedLoadsOfOneImageDoNotDriftTheBound(t *testing.T) {
 func TestALoadRemovesAKeyWhoseDeadlineIsBeforeTheEpoch(t *testing.T) {
 	for _, kind := range memory.EngineKinds() {
 		t.Run(kind.String(), func(t *testing.T) {
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			clock := epochClock()
 
 			cfg := imageConfig(clock)
@@ -1632,7 +1632,7 @@ func TestALoadCountsTheSlotOfAnEntryNoInstantCanSee(t *testing.T) {
 		bound = 8
 		loads = 2
 	)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	clock := kvtest.NewClock()
 
 	// One entry, laid out the way TestAnImageBuiltByHandLoads lays one out,

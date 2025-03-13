@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/middleware/tiered"
 )
@@ -35,7 +34,7 @@ func TestOverStoresThatPromiseNothingItPromisesNothing(t *testing.T) {
 			if err := iqkvs.Require(s, need); !errors.Is(err, iqkvs.ErrRequirementsNotMet) {
 				t.Errorf("a caller requiring eventual consistency was accepted: %v", err)
 			}
-			if err := s.Set(testutil.CleanupContext(t), "k", []byte("v")); err != nil {
+			if err := s.Set(t.Context(), "k", []byte("v")); err != nil {
 				t.Fatal(err)
 			}
 			wantValue(t, "a read through it", s, "k", "v")

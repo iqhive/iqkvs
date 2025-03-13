@@ -16,7 +16,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/sqlkv"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // TestARefusedHandshakeIsNeverRetried: a TLS handshake the server refuses on
@@ -33,7 +32,7 @@ import (
 // whatever it had.
 func TestARefusedHandshakeIsNeverRetried(t *testing.T) {
 	sp := spec(Config{}.normalise(), flavourMySQL)
-	ctx, cancel := context.WithTimeout(testutil.CleanupContext(t), 10*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 
 	refused := connectWithGoSQLDriver(ctx, refuseTheVersion)
@@ -72,7 +71,7 @@ func TestARefusedHandshakeIsNeverRetried(t *testing.T) {
 // library hands the driver.
 func TestAServerThatOffersNoTLSIsRefusedAtTheFloor(t *testing.T) {
 	sp := spec(Config{}.normalise(), flavourMySQL)
-	ctx, cancel := context.WithTimeout(testutil.CleanupContext(t), 10*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 
 	err := connectOver(ctx, greetWithoutTLS)

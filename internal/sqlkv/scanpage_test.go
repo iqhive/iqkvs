@@ -12,7 +12,6 @@ import (
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/sqlkv"
 	"github.com/iqhive/iqkvs/internal/sqlkv/sqlkvtest/fakedb"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // pagedRow is one row of the table TestAScanPageHoldsAtMostItsBytes serves.
@@ -92,7 +91,7 @@ func TestAScanPageHoldsAtMostItsBytes(t *testing.T) {
 				// pages groups the entries by the query that read them: a
 				// page is read whole before any of it is yielded.
 				var pages [][]iqkvs.ScanEntry
-				for entry, err := range fs.Scan(testutil.CleanupContext(t), iqkvs.ScanOptions{Unbounded: true, Values: true, Direction: dir}) {
+				for entry, err := range fs.Scan(t.Context(), iqkvs.ScanOptions{Unbounded: true, Values: true, Direction: dir}) {
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -165,7 +164,7 @@ func TestAWalkOfKeysIsNotBoundByBytes(t *testing.T) {
 		return fakedb.Result{Rows: out}
 	}}, func(o *sqlkv.Options) { o.Tuning.ScanPageBytes = 1 })
 	n := 0
-	for _, err := range fs.Keys(testutil.CleanupContext(t), iqkvs.ScanOptions{Unbounded: true}) {
+	for _, err := range fs.Keys(t.Context(), iqkvs.ScanOptions{Unbounded: true}) {
 		if err != nil {
 			t.Fatal(err)
 		}

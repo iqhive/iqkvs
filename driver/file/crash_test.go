@@ -14,7 +14,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/driver/file"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // The environment variables the child process is driven by. A test binary
@@ -85,19 +84,19 @@ func TestCrashAndReopen(t *testing.T) {
 			// followed by an open, and what that open finds is the point.
 			cfg := file.Config{Dir: dir}
 			if !theKernelReleasesTheLock {
-				_, err := file.Open(testutil.CleanupContext(t), cfg)
+				_, err := file.Open(t.Context(), cfg)
 				if !errors.Is(err, iqkvs.ErrConflict) {
 					t.Fatalf("reopening after a kill without breaking the stale lock gave %v, want a conflict", err)
 				}
 				cfg.BreakStaleLock = true
 			}
-			s, err := file.Open(testutil.CleanupContext(t), cfg)
+			s, err := file.Open(t.Context(), cfg)
 			if err != nil {
 				t.Fatalf("reopening after a kill: %v", err)
 			}
 			defer s.Close()
 
-			value, found, err := s.Get(testutil.CleanupContext(t), "stable")
+			value, found, err := s.Get(t.Context(), "stable")
 			if err != nil {
 				t.Fatalf("the key written before the kill is unreadable: %v", err)
 			}
@@ -108,7 +107,7 @@ func TestCrashAndReopen(t *testing.T) {
 			// The interrupted key is either wholly there or wholly absent, and
 			// if it is there it decodes: a half-written value would fail the
 			// checksum.
-			churning, found, err := s.Get(testutil.CleanupContext(t), "churning")
+			churning, found, err := s.Get(t.Context(), "churning")
 			if err != nil {
 				t.Errorf("the interrupted key is neither absent nor complete: %v", err)
 			}
@@ -119,7 +118,7 @@ func TestCrashAndReopen(t *testing.T) {
 			// Nothing in the directory is unreadable, which is the same claim
 			// made over the whole store rather than two keys.
 			n := 0
-			for _, err := range s.Scan(testutil.CleanupContext(t), iqkvs.ScanOptions{Unbounded: true, Values: true}) {
+			for _, err := range s.Scan(t.Context(), iqkvs.ScanOptions{Unbounded: true, Values: true}) {
 				if err != nil {
 					t.Fatalf("a file left by the kill does not decode: %v", err)
 				}

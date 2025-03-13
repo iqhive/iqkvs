@@ -10,7 +10,6 @@ import (
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/driver/mysql"
 	"github.com/iqhive/iqkvs/internal/sqlkv/sqlkvtest"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // openThrough opens a store at the default configuration, on the server's
@@ -27,7 +26,7 @@ func openTable(t *testing.T, addr, flavour, table, sslmode string) *mysql.Store 
 	t.Helper()
 	cfg := config(addr, flavour, table)
 	cfg.SSLMode = sslmode
-	s, err := mysql.Open(testutil.CleanupContext(t), cfg)
+	s, err := mysql.Open(t.Context(), cfg)
 	if err != nil {
 		t.Fatalf("opening a store: %v", err)
 	}
@@ -45,7 +44,7 @@ func TestGetAndTouchFindsTheKeyItTouchedOverASlowLink(t *testing.T) {
 	each(t, func(t *testing.T, sv server, addr string) {
 		p := sqlkvtest.NewHookProxy(t, addr, func([]byte) { time.Sleep(10 * time.Millisecond) }, nil)
 		s := openThrough(t, addr, p.Addr(), sv.flavour)
-		ctx := testutil.CleanupContext(t)
+		ctx := t.Context()
 		for i := range 5 {
 			if err := s.SetTTL(ctx, "k", []byte("v"), time.Hour); err != nil {
 				t.Fatal(err)
@@ -97,7 +96,7 @@ func TestAConsistentWalkJudgesLivenessAtItsSnapshot(t *testing.T) {
 			}
 		})
 		s := openTable(t, p.Addr(), sv.flavour, table, "disable")
-		ctx := testutil.CleanupContext(t)
+		ctx := t.Context()
 		if err := w.SetTTL(ctx, "a", []byte("1"), time.Second); err != nil {
 			t.Fatal(err)
 		}

@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/memory"
 	"github.com/iqhive/iqkvs/namespace"
 )
@@ -113,7 +112,7 @@ func TestAWrapperSaysItIsClosedBeforeItRefusesAWalk(t *testing.T) {
 				// Refused on an open store with a live context, or the cases
 				// below would prove nothing about a refusal.
 				open := w.build(t)
-				for via, err := range refusalOf(testutil.CleanupContext(t), open, walk.o) {
+				for via, err := range refusalOf(t.Context(), open, walk.o) {
 					if !errors.Is(err, iqkvs.ErrUnsupported) {
 						t.Fatalf("%s through %s returned %v on an open store, want it refused as unsupported",
 							walk.name, via, err)
@@ -136,7 +135,7 @@ func TestAWrapperSaysItIsClosedBeforeItRefusesAWalk(t *testing.T) {
 					t.Fatal(err)
 				}
 
-				for via, err := range refusalOf(testutil.CleanupContext(t), open, walk.o) {
+				for via, err := range refusalOf(t.Context(), open, walk.o) {
 					if !errors.Is(err, iqkvs.ErrClosed) {
 						t.Errorf("%s through %s after Close returned %v, want ErrClosed", walk.name, via, err)
 					}
@@ -181,7 +180,7 @@ func TestAWrapperSaysItIsClosedBeforeItRefusesInvalidOptions(t *testing.T) {
 	for _, w := range refusingWrappers() {
 		t.Run(w.name, func(t *testing.T) {
 			open := w.build(t)
-			for via, err := range refusalOf(testutil.CleanupContext(t), open, invalid) {
+			for via, err := range refusalOf(t.Context(), open, invalid) {
 				if !errors.Is(err, iqkvs.ErrInvalidArgument) {
 					t.Fatalf("invalid options through %s returned %v on an open store, want ErrInvalidArgument",
 						via, err)
@@ -196,7 +195,7 @@ func TestAWrapperSaysItIsClosedBeforeItRefusesInvalidOptions(t *testing.T) {
 			if err := open.Close(); err != nil {
 				t.Fatal(err)
 			}
-			for via, err := range refusalOf(testutil.CleanupContext(t), open, invalid) {
+			for via, err := range refusalOf(t.Context(), open, invalid) {
 				if !errors.Is(err, iqkvs.ErrClosed) {
 					t.Errorf("invalid options through %s after Close returned %v, want ErrClosed", via, err)
 				}
@@ -229,7 +228,7 @@ func TestAWrapperSaysOptionsAreInvalidBeforeItRefusesAWalk(t *testing.T) {
 					t.Fatalf("%s with no limit is valid, so this case proves nothing", walk.name)
 				}
 				open := w.build(t)
-				for via, err := range refusalOf(testutil.CleanupContext(t), open, o) {
+				for via, err := range refusalOf(t.Context(), open, o) {
 					if !errors.Is(err, iqkvs.ErrInvalidArgument) || errors.Is(err, iqkvs.ErrUnsupported) {
 						t.Errorf("%s with no limit through %s returned %v, want ErrInvalidArgument",
 							walk.name, via, err)

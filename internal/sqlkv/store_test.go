@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
+
 	"github.com/iqhive/iqkvs/internal/sqlkv"
 	"github.com/iqhive/iqkvs/internal/sqlkv/sqlkvtest/fakedb"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // fixedClock is a clock that reports one instant, and counts its reads.
@@ -87,7 +87,7 @@ func TestThePointOperationsBindWhatTheEngineExpects(t *testing.T) {
 		t.Run(e.String(), func(t *testing.T) {
 			clk := &fixedClock{t: when}
 			s := newFakeStore(t, e, fakedb.Options{}, func(o *sqlkv.Options) { o.Clock = clk })
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			if err := s.Set(ctx, "key\x00k", []byte("value")); err != nil {
 				t.Fatal(err)
 			}
@@ -178,7 +178,7 @@ func TestTheClockIsReadAfterTheWriteLock(t *testing.T) {
 		beginsAtRead = append(beginsAtRead, n)
 	}
 	s = newFakeStore(t, sqlkv.EngineSQLite, fakedb.Options{}, func(o *sqlkv.Options) { o.Clock = clk })
-	if err := s.Set(testutil.CleanupContext(t), "k", []byte("v")); err != nil {
+	if err := s.Set(t.Context(), "k", []byte("v")); err != nil {
 		t.Fatal(err)
 	}
 	if len(beginsAtRead) != 1 || beginsAtRead[0] != 1 {
@@ -191,7 +191,7 @@ func TestAFoundEmptyValueIsEmptyNotNil(t *testing.T) {
 		s := newFakeStore(t, sqlkv.EnginePostgres, fakedb.Options{Script: func(c *fakedb.Call) fakedb.Result {
 			return fakedb.Result{Columns: []string{"v"}, Rows: [][]driver.Value{{stored}}}
 		}}, nil)
-		v, found, err := s.Get(testutil.CleanupContext(t), "k")
+		v, found, err := s.Get(t.Context(), "k")
 		if err != nil || !found {
 			t.Fatalf("found=%v err=%v", found, err)
 		}
@@ -200,7 +200,7 @@ func TestAFoundEmptyValueIsEmptyNotNil(t *testing.T) {
 		}
 	}
 	s := newFakeStore(t, sqlkv.EnginePostgres, fakedb.Options{}, nil)
-	v, found, err := s.Get(testutil.CleanupContext(t), "absent")
+	v, found, err := s.Get(t.Context(), "absent")
 	if err != nil || found || v != nil {
 		t.Errorf("a miss returned %#v, %v, %v", v, found, err)
 	}
@@ -219,7 +219,7 @@ func TestNotFoundIsDecidedAfterTheRowsSayTheyEnded(t *testing.T) {
 			}
 			return fakedb.Result{}
 		}}, nil)
-		_, found, err := s.Get(testutil.CleanupContext(t), "k")
+		_, found, err := s.Get(t.Context(), "k")
 		if err == nil || found || !errors.Is(err, iqkvs.ErrUnavailable) || iqkvs.IsAmbiguous(err) {
 			t.Errorf("%+v: a failed read returned found=%v err=%v", answer, found, err)
 		}
@@ -228,7 +228,7 @@ func TestNotFoundIsDecidedAfterTheRowsSayTheyEnded(t *testing.T) {
 
 func TestTheGuardRefusesBeforeAnythingIsSent(t *testing.T) {
 	s := newFakeStore(t, sqlkv.EnginePostgres, fakedb.Options{}, nil)
-	cancelled, cancel := context.WithCancel(testutil.CleanupContext(t))
+	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
 	big := bytes.Repeat([]byte("v"), (1<<20)+1)
 	cases := []struct {
@@ -239,8 +239,8 @@ func TestTheGuardRefusesBeforeAnythingIsSent(t *testing.T) {
 		{"nil context", s.Set(nil, "k", nil), iqkvs.ErrInvalidArgument}, //nolint:staticcheck // a nil context is the point
 		{"cancelled context, write", s.Set(cancelled, "k", nil), context.Canceled},
 		{"cancelled context, read", func() error { _, _, err := s.Get(cancelled, "k"); return err }(), context.Canceled},
-		{"key too large", s.Delete(testutil.CleanupContext(t), string(make([]byte, 1025))), iqkvs.ErrKeyTooLarge},
-		{"value too large", s.Set(testutil.CleanupContext(t), "k", big), iqkvs.ErrValueTooLarge},
+		{"key too large", s.Delete(t.Context(), string(make([]byte, 1025))), iqkvs.ErrKeyTooLarge},
+		{"value too large", s.Set(t.Context(), "k", big), iqkvs.ErrValueTooLarge},
 	}
 	for _, c := range cases {
 		if !errors.Is(c.err, c.want) {
@@ -253,7 +253,7 @@ func TestTheGuardRefusesBeforeAnythingIsSent(t *testing.T) {
 	if n := len(s.fake.Calls()); n != 0 {
 		t.Errorf("refused operations sent %d calls", n)
 	}
-	if err := s.Set(testutil.CleanupContext(t), "", []byte("empty key")); err != nil {
+	if err := s.Set(t.Context(), "", []byte("empty key")); err != nil {
 		t.Errorf("the empty key was refused: %v", err)
 	}
 }
@@ -263,7 +263,7 @@ func TestAClosedStoreRefusesEverything(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	_, _, getErr := s.Get(ctx, "k")
 	for name, err := range map[string]error{
 		"get": getErr, "set": s.Set(ctx, "k", nil), "delete": s.Delete(ctx, "k"), "ping": s.Ping(ctx),
@@ -382,7 +382,7 @@ func TestOnClosedWaitsForTheLastOperation(t *testing.T) {
 
 func TestPingAndAccessors(t *testing.T) {
 	s := newFakeStore(t, sqlkv.EngineSQLite, fakedb.Options{}, nil)
-	if err := s.Ping(testutil.CleanupContext(t)); err != nil {
+	if err := s.Ping(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if calls := statementCalls(s.fake); len(calls) != 1 || calls[0].Name != "ping" {
@@ -451,7 +451,7 @@ func TestReadMeta(t *testing.T) {
 	}})
 	x, _ := sqlkv.NewSQLDB(sqlkv.SQLDBOptions{DB: fake.DB(), Owned: true})
 	defer x.Close()
-	m, err := sqlkv.ReadMeta(testutil.CleanupContext(t), fakedb.FakeSpec(sqlkv.EnginePostgres), x)
+	m, err := sqlkv.ReadMeta(t.Context(), fakedb.FakeSpec(sqlkv.EnginePostgres), x)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -465,7 +465,7 @@ func TestReadMeta(t *testing.T) {
 	empty := fakedb.New(fakedb.Options{})
 	xe, _ := sqlkv.NewSQLDB(sqlkv.SQLDBOptions{DB: empty.DB(), Owned: true})
 	defer xe.Close()
-	if _, err := sqlkv.ReadMeta(testutil.CleanupContext(t), fakedb.FakeSpec(sqlkv.EnginePostgres), xe); !errors.Is(err, iqkvs.ErrInvalidArgument) {
+	if _, err := sqlkv.ReadMeta(t.Context(), fakedb.FakeSpec(sqlkv.EnginePostgres), xe); !errors.Is(err, iqkvs.ErrInvalidArgument) {
 		t.Errorf("a meta table with no row: %v", err)
 	}
 }
@@ -477,7 +477,7 @@ func TestOnTheSystemClockTheServerJudges(t *testing.T) {
 	for _, e := range []sqlkv.Engine{sqlkv.EngineSQLite, sqlkv.EnginePostgres, sqlkv.EngineMySQL} {
 		t.Run(e.String(), func(t *testing.T) {
 			s := newFakeStore(t, e, fakedb.Options{}, nil)
-			if _, _, err := s.Get(testutil.CleanupContext(t), "k"); err != nil {
+			if _, _, err := s.Get(t.Context(), "k"); err != nil {
 				t.Fatal(err)
 			}
 			calls := statementCalls(s.fake)

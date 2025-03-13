@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 )
 
@@ -116,7 +115,7 @@ func TestARefusedCreationGivesItsPlaceBack(t *testing.T) {
 	s, _ := newRefusingStore(t, 1, func(key string, action engine.Action) bool {
 		return key == "refused" && action == engine.ActionSet
 	})
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	cases := []struct {
 		name  string
@@ -172,7 +171,7 @@ func TestARefusedDeletionKeepsItsPlace(t *testing.T) {
 	s, _ := newRefusingStore(t, 1, func(key string, action engine.Action) bool {
 		return key == "kept" && action == engine.ActionDelete
 	})
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	if err := s.Set(ctx, "kept", []byte("v")); err != nil {
 		t.Fatal(err)
@@ -199,7 +198,7 @@ func TestARefusalAfterAClearLeavesTheClearsCount(t *testing.T) {
 	s, table := newRefusingStore(t, 2, func(key string, action engine.Action) bool {
 		return key == "refused" && action == engine.ActionSet
 	})
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	table.between = func() {
 		if err := s.Clear(context.Background()); err != nil {
 			t.Errorf("the clear between the decision and the refusal failed: %v", err)
@@ -248,7 +247,7 @@ func TestARefusalAfterAClearLeavesTheClearsCount(t *testing.T) {
 // not an integer before the table has anything to fail.
 func TestATableFailureReachesEveryWriterAsTheStoresError(t *testing.T) {
 	s, table := newRefusingStore(t, 0, func(string, engine.Action) bool { return false })
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	// Written before the table starts refusing them, through the table itself.
 	if err := s.Set(ctx, "k", []byte("before")); err != nil {
@@ -352,7 +351,7 @@ func TestATableFailureReachesEveryWriterAsTheStoresError(t *testing.T) {
 // Neither changes the value.
 func TestIncrementsOwnRefusalsAreTheCallers(t *testing.T) {
 	s, table := newRefusingStore(t, 0, func(string, engine.Action) bool { return false })
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	for key, value := range map[string]string{"text": "not a number", "edge": strconv.FormatInt(math.MaxInt64, 10)} {
 		if err := s.Set(ctx, key, []byte(value)); err != nil {
 			t.Fatal(err)
@@ -387,7 +386,7 @@ func TestIncrementsOwnRefusalsAreTheCallers(t *testing.T) {
 // of it: bounded at two entries and holding one, it takes one more key after
 // the failed load, and then no more.
 func TestATableFailureOfALoadIsTheStoresError(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	src, _ := newRefusingStore(t, 0, func(string, engine.Action) bool { return false })
 	if err := src.Set(ctx, "loaded", []byte("v")); err != nil {
 		t.Fatal(err)

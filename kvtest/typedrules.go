@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // TypedCapabilityRules runs the rules the codec contract states about a value
@@ -48,7 +47,7 @@ func TypedCapabilityRules(t *testing.T, factory Factory) {
 			// caller who ignores the descriptor and calls the method, which for
 			// a dropped capability must be a refusal rather than an operation
 			// on bytes the backend can no longer read.
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			err := rule.call(ctx, transforming)
 			switch {
 			case rule.survives && errors.Is(err, iqkvs.ErrUnsupported):

@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
 )
@@ -230,7 +229,7 @@ func TestMapKeysDropsWhatAsksAboutTheWholeStore(t *testing.T) {
 // rather than consulted the feature set was told the store was empty. Every
 // enumeration and the watch refuse now, as the descriptor says they should.
 func TestMapKeysWithAnIrreversibleMapperRefusesToEnumerateOrWatch(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	st := iqkvs.MapKeys(kvtest.NewFake(kvtest.FakeOptions{}), mapKeysHashing{})
 	if err := st.Set(ctx, "k", []byte("v")); err != nil {
 		t.Fatal(err)
@@ -280,7 +279,7 @@ func TestMapKeysWithAnIrreversibleMapperRefusesToEnumerateOrWatch(t *testing.T) 
 func TestMapKeysBatchResultsCarryTheCallersKeys(t *testing.T) {
 	for _, mapper := range mapKeysMappers() {
 		t.Run(mapper.Name(), func(t *testing.T) {
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			st := iqkvs.MapKeys(kvtest.NewFake(kvtest.FakeOptions{}), mapper)
 			for _, k := range []string{"a", "b"} {
 				if err := st.Set(ctx, k, []byte("value of "+k)); err != nil {
@@ -329,7 +328,7 @@ func TestMapKeysBatchResultsCarryTheCallersKeys(t *testing.T) {
 // with an item it can reject from the items alone, and in an atomic batch that
 // is the only answer there is.
 func TestMapKeysBatchRefusals(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	st := iqkvs.MapKeys(kvtest.NewFake(kvtest.FakeOptions{}), mapKeysReversing{refuse: "bad"})
 	if err := st.Set(ctx, "a", []byte("1")); err != nil {
 		t.Fatal(err)
@@ -405,7 +404,7 @@ func TestMapKeysAFailedBatchReadReturnsTheCallersSlice(t *testing.T) {
 	})}
 	st := iqkvs.MapKeys(inner, mapKeysReversing{})
 
-	got, err := st.GetMany(testutil.CleanupContext(t), []string{"a"}, []iqkvs.GetResult{{Key: "earlier"}})
+	got, err := st.GetMany(t.Context(), []string{"a"}, []iqkvs.GetResult{{Key: "earlier"}})
 	if err == nil {
 		t.Fatal("a failed batch read reported no error")
 	}
@@ -450,7 +449,7 @@ func mapKeysFirstEvent(t *testing.T, cancel context.CancelFunc, events func(func
 // passing it through unmapped would hand the caller a key it never wrote.
 func TestMapKeysWatchYieldsTheCallersKeysAndSkipsForeignOnes(t *testing.T) {
 	t.Run("Prefix", func(t *testing.T) {
-		ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
+		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		fake := kvtest.NewFake(kvtest.FakeOptions{})
 		st := iqkvs.MapKeys(fake, mapKeysReversing{})
@@ -479,7 +478,7 @@ func TestMapKeysWatchYieldsTheCallersKeysAndSkipsForeignOnes(t *testing.T) {
 	})
 
 	t.Run("Keys", func(t *testing.T) {
-		ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
+		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		fake := kvtest.NewFake(kvtest.FakeOptions{})
 		st := iqkvs.MapKeys(fake, mapKeysReversing{})
@@ -512,7 +511,7 @@ func TestMapKeysWatchYieldsTheCallersKeysAndSkipsForeignOnes(t *testing.T) {
 // keyspace: its writes invisible to this store's reads, and its reads blind to
 // this store's writes.
 func TestMapKeysTransactionWritesLandUnderMappedKeys(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	fake := kvtest.NewFake(kvtest.FakeOptions{})
 	mapper := mapKeysReversing{refuse: "bad"}
 	st := iqkvs.MapKeys(fake, mapper)
@@ -581,7 +580,7 @@ func TestMapKeysTransactionWritesLandUnderMappedKeys(t *testing.T) {
 // for one entry yielded nothing, and a range yielded only foreign keys, which
 // were then skipped.
 func TestMapKeysForeignKeysAreInvisible(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	fake := kvtest.NewFake(kvtest.FakeOptions{})
 	// Every one of these sorts before every key the mapper produces.
 	foreign := []string{"", "a", "b:1", "k"}
@@ -715,7 +714,7 @@ func TestMapKeysForeignKeysAreInvisible(t *testing.T) {
 // order, which the caller never sees. The direction is refused, as the scan
 // options say a store without an order must refuse it.
 func TestMapKeysRefusesAReverseEnumeration(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	st := iqkvs.MapKeys(kvtest.NewFake(kvtest.FakeOptions{}), mapKeysReversing{})
 	for _, err := range st.Keys(ctx, iqkvs.ScanOptions{Limit: 10, Direction: iqkvs.Reverse}) {
 		if !errors.Is(err, iqkvs.ErrUnsupported) {
@@ -753,7 +752,7 @@ func TestMapKeysOffersOnlyTheGroupMembersTheStoreUnderneathHas(t *testing.T) {
 
 	// The method is still there for a type assertion to find, so it has to
 	// refuse rather than pretend.
-	if _, err := st.Touch(testutil.CleanupContext(t), "k", time.Minute); !errors.Is(err, iqkvs.ErrUnsupported) {
+	if _, err := st.Touch(t.Context(), "k", time.Minute); !errors.Is(err, iqkvs.ErrUnsupported) {
 		t.Errorf("Touch over a store without it returned %v, want an unsupported error", err)
 	}
 }
@@ -774,7 +773,7 @@ func TestMapKeysAsksTheStoreUnderneathForNoMoreThanItNeeds(t *testing.T) {
 	const keys = 1000
 	counted := &countingScanner{inner: kvtest.NewFake(kvtest.FakeOptions{})}
 	m := iqkvs.MapKeys(counted, mapKeysReversing{})
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	for i := range keys {
 		if err := m.Set(ctx, fmt.Sprintf("k%04d", i), []byte("v")); err != nil {
 			t.Fatal(err)
@@ -813,7 +812,7 @@ func TestMapKeysAsksTheStoreUnderneathForNoMoreThanItNeeds(t *testing.T) {
 func TestMapKeysStillFillsALimitPastForeignKeys(t *testing.T) {
 	inner := kvtest.NewFake(kvtest.FakeOptions{})
 	m := iqkvs.MapKeys(inner, mapKeysReversing{})
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	// Foreign keys first in the store's order, more of them than the limit, so
 	// a page of the caller's limit holds none of the caller's own keys.
@@ -904,7 +903,7 @@ func (c *countingScanner) Keys(ctx context.Context, o iqkvs.ScanOptions) iter.Se
 func TestMapKeysYieldsOnlyKeysItsOwnMapperWouldProduce(t *testing.T) {
 	inner := kvtest.NewFake(kvtest.FakeOptions{})
 	m := iqkvs.MapKeys(inner, caseFoldingMapper{})
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	if err := m.Set(ctx, "k", []byte("mine")); err != nil {
 		t.Fatal(err)
@@ -998,7 +997,7 @@ func TestMapKeysPublishesNoLimitItCannotKnow(t *testing.T) {
 // stays reachable for errors.Is and errors.As.
 func TestMapKeysDoesNotPrintTheKeyItsMapperRefused(t *testing.T) {
 	m := iqkvs.MapKeys(kvtest.NewFake(kvtest.FakeOptions{}), quotingMapper{})
-	err := m.Set(testutil.CleanupContext(t), "secret-looking-key", []byte("v"))
+	err := m.Set(t.Context(), "secret-looking-key", []byte("v"))
 	if err == nil {
 		t.Fatal("the mapper's refusal did not reach the caller")
 	}

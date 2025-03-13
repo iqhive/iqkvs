@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/middleware/tiered"
 )
@@ -199,7 +198,7 @@ func TestConsistencyIsNeverBetterThanEventual(t *testing.T) {
 // the argument the namespace wrapper already makes about a prefix over a shared
 // backend.
 func TestCountingAndSizingAreDroppedRatherThanSummed(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	store := tiered.Wrap(kvtest.NewFake(kvtest.FakeOptions{}), kvtest.NewFake(kvtest.FakeOptions{}))
 	defer closeStore(t, store)
 
@@ -309,7 +308,7 @@ func TestOverAnL1ThatCannotRemoveWhatTheyRemoveClearAndDeletePrefixAreDropped(t 
 	for _, c := range cases {
 		for _, p := range policies {
 			t.Run(c.name+"/"+p.name, func(t *testing.T) {
-				ctx := testutil.CleanupContext(t)
+				ctx := t.Context()
 				l1 := keeping
 				l1.Withhold = c.withhold
 				store := tiered.Wrap(kvtest.NewFake(l1), kvtest.NewFake(keeping), p.opts...)
@@ -374,7 +373,7 @@ func TestOverAnL1ThatCannotRemoveWhatTheyRemoveClearAndDeletePrefixAreDropped(t 
 // so rather than leaving a caller to believe what the package documentation
 // says a feed does.
 func TestAFeedOverAnL1ThatCannotBeEmptiedSaysWhatAResetLeaves(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	withoutClear := keeping
 	withoutClear.Withhold = iqkvs.CapClear
 	l2 := kvtest.NewFake(keeping)
@@ -553,7 +552,7 @@ func TestTheNotesSayWhenAReadFillsL1(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			l1 := c.l1()
 			l2, expires := c.l2()
 			if err := l2.Set(ctx, "k", []byte("v")); err != nil {

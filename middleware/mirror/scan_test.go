@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
 	"github.com/iqhive/iqkvs/middleware/mirror"
@@ -180,7 +179,7 @@ func TestACursorNeedsBothMembersToResume(t *testing.T) {
 		if !store.Descriptor().Scan.Resumable {
 			t.Error("over two members that resume the pair publishes no resumable enumeration")
 		}
-		ctx := testutil.CleanupContext(t)
+		ctx := t.Context()
 		for _, k := range []string{"a", "b", "c", "d"} {
 			if err := store.Set(ctx, k, []byte(k)); err != nil {
 				t.Fatal(err)
@@ -208,7 +207,7 @@ func refusedByThePair(t *testing.T, primary *kvtest.Faulty, store *mirror.Store,
 	refused, answered map[string]iqkvs.ScanOptions,
 ) {
 	t.Helper()
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	answered = maps.Clone(answered)
 	if answered == nil {
 		answered = map[string]iqkvs.ScanOptions{}
@@ -247,7 +246,7 @@ func refusedByThePair(t *testing.T, primary *kvtest.Faulty, store *mirror.Store,
 // returns the first error each of them gave, or nil.
 func enumerations(t *testing.T, store *mirror.Store, o iqkvs.ScanOptions) map[string]error {
 	t.Helper()
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	out := map[string]error{}
 
 	var err error
@@ -339,7 +338,7 @@ func TestAPairSaysItsContextIsNilOrDoneBeforeItRefusesAWalk(t *testing.T) {
 	for name, w := range refused {
 		// Refused with a live context, or the cases after it would prove
 		// nothing about a refusal.
-		wantEach(t, "on an open pair with a live context", name, refusalOf(testutil.CleanupContext(t), store, w.o), w.want)
+		wantEach(t, "on an open pair with a live context", name, refusalOf(t.Context(), store, w.o), w.want)
 		wantEach(t, "on an open pair with a cancelled context", name, refusalOf(cancelled, store, w.o), context.Canceled)
 		wantEach(t, "on an open pair with a nil context", name, refusalOf(nilCtx, store, w.o), iqkvs.ErrInvalidArgument)
 	}
@@ -348,7 +347,7 @@ func TestAPairSaysItsContextIsNilOrDoneBeforeItRefusesAWalk(t *testing.T) {
 		t.Fatalf("closing: %v", err)
 	}
 	for name, w := range refused {
-		wantEach(t, "after Close with a live context", name, refusalOf(testutil.CleanupContext(t), store, w.o), iqkvs.ErrClosed)
+		wantEach(t, "after Close with a live context", name, refusalOf(t.Context(), store, w.o), iqkvs.ErrClosed)
 		wantEach(t, "after Close with a cancelled context", name, refusalOf(cancelled, store, w.o), iqkvs.ErrClosed)
 		wantEach(t, "after Close with a nil context", name, refusalOf(nilCtx, store, w.o), iqkvs.ErrClosed)
 	}

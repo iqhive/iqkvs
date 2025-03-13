@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // item24BatchTTL is item 24: a batch item with an expiry reads
@@ -40,7 +39,7 @@ func item24BatchTTL(t *testing.T, s Subject) {
 	if len(writers) == 0 {
 		t.Skip("item 24: the store offers no batch write")
 	}
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	const ttl = time.Minute
 	for _, w := range writers {
 		lapsing, kept := "item24-"+w.name+"-lapsing", "item24-"+w.name+"-kept"

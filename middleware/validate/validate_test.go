@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/middleware/validate"
 )
@@ -50,7 +49,7 @@ func TestConformanceWithABatchLimit(t *testing.T) {
 func TestLimitsAreEnforcedBeforeTheStoreSeesThem(t *testing.T) {
 	inner := kvtest.NewFake(kvtest.FakeOptions{})
 	s := validate.Wrap(inner, validate.MaxKeyBytes(10), validate.MaxValueBytes(20))
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	if err := s.Set(ctx, strings.Repeat("k", 11), []byte("v")); !errors.Is(err, iqkvs.ErrKeyTooLarge) {
 		t.Errorf("an oversized key gave %v", err)
@@ -73,7 +72,7 @@ func TestLimitsAreEnforcedBeforeTheStoreSeesThem(t *testing.T) {
 func TestErrorsNameTheLimit(t *testing.T) {
 	s := validate.Wrap(kvtest.NewFake(kvtest.FakeOptions{}), validate.MaxKeyBytes(10))
 
-	err := s.Set(testutil.CleanupContext(t), strings.Repeat("k", 40), []byte("v"))
+	err := s.Set(t.Context(), strings.Repeat("k", 40), []byte("v"))
 	if err == nil {
 		t.Fatal("expected an error")
 	}
@@ -90,7 +89,7 @@ func TestErrorsNameTheLimit(t *testing.T) {
 
 func TestPortableRules(t *testing.T) {
 	s := validate.Wrap(kvtest.NewFake(kvtest.FakeOptions{}), validate.Portable())
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	for _, key := range []string{"with space", "with\ttab", "with\nnewline", "", strings.Repeat("k", 251)} {
 		if err := s.Set(ctx, key, []byte("v")); !errors.Is(err, iqkvs.ErrInvalidArgument) {
@@ -128,7 +127,7 @@ func TestLooserLimitsArePanics(t *testing.T) {
 func TestBatchesAreCheckedWhole(t *testing.T) {
 	inner := kvtest.NewFake(kvtest.FakeOptions{})
 	s := validate.Wrap(inner, validate.MaxKeyBytes(10))
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	err := s.SetMany(ctx, []iqkvs.SetItem{
 		{Key: "fine", Value: []byte("v")},
@@ -157,7 +156,7 @@ func TestBatchesAreCheckedWhole(t *testing.T) {
 
 func TestBatchSizeLimit(t *testing.T) {
 	s := validate.Wrap(kvtest.NewFake(kvtest.FakeOptions{}), validate.MaxBatchOps(2))
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	if err := s.DeleteMany(ctx, []string{"a", "b", "c"}); !errors.Is(err, iqkvs.ErrBatchTooLarge) {
 		t.Errorf("an oversized batch gave %v", err)
@@ -172,7 +171,7 @@ func TestBatchSizeLimit(t *testing.T) {
 func TestTransactionsAreChecked(t *testing.T) {
 	inner := kvtest.NewFake(kvtest.FakeOptions{})
 	s := validate.Wrap(inner, validate.MaxKeyBytes(10))
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	tr, ok := iqkvs.FeaturesOf(s).Transactor()
 	if !ok {
@@ -188,7 +187,7 @@ func TestTransactionsAreChecked(t *testing.T) {
 
 func TestExpiryIsChecked(t *testing.T) {
 	s := validate.Wrap(kvtest.NewFake(kvtest.FakeOptions{}))
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	if err := s.SetTTL(ctx, "k", []byte("v"), 0); !errors.Is(err, iqkvs.ErrInvalidTTL) {
 		t.Errorf("SetTTL with a zero expiry gave %v", err)
@@ -209,7 +208,7 @@ func allocsOf(fn func()) float64 { return testing.AllocsPerRun(200, fn) }
 
 func TestPassingRequestsAllocateNothing(t *testing.T) {
 	s := validate.Wrap(kvtest.NewFake(kvtest.FakeOptions{}), validate.MaxKeyBytes(100))
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	if err := s.Set(ctx, "k", []byte("v")); err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +255,7 @@ func FuzzValidateLimits(f *testing.F) {
 		})
 		s := validate.Wrap(inner, validate.MaxKeyBytes(maxKey), validate.MaxValueBytes(maxValue))
 
-		err := s.Set(testutil.CleanupContext(t), key, make([]byte, valueLen))
+		err := s.Set(t.Context(), key, make([]byte, valueLen))
 
 		keyTooLong := len(key) > maxKey
 		valueTooLong := valueLen > maxValue

@@ -8,7 +8,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/sqlkv"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // item08MySQL is item 8: a MySQL or MariaDB pool borrowed through New with
@@ -65,7 +64,7 @@ func item08MySQL(t *testing.T, s Subject) {
 func tableSummary(t *testing.T, s Subject, st iqkvs.Store) string {
 	t.Helper()
 	raw := s.Raw(t, st)
-	rows, err := raw.Rows(testutil.CleanupContext(t))
+	rows, err := raw.Rows(t.Context())
 	_ = raw.Close()
 	if err != nil {
 		t.Fatal(err)
@@ -98,37 +97,37 @@ func foundRowsScript() []foundRowsStep {
 	none := iqkvs.WriteOptions{}
 
 	step("Set a new key", func(t *testing.T, _ iqkvs.FeatureSet, st iqkvs.Store) (string, error) {
-		return "", st.Set(testutil.CleanupContext(t), "a", []byte("1"))
+		return "", st.Set(t.Context(), "a", []byte("1"))
 	})
 	step("Set the value it holds", func(t *testing.T, _ iqkvs.FeatureSet, st iqkvs.Store) (string, error) {
-		return "", st.Set(testutil.CleanupContext(t), "a", []byte("1"))
+		return "", st.Set(t.Context(), "a", []byte("1"))
 	})
 	step("Delete an absent key", func(t *testing.T, _ iqkvs.FeatureSet, st iqkvs.Store) (string, error) {
-		return "", st.Delete(testutil.CleanupContext(t), "absent")
+		return "", st.Delete(t.Context(), "absent")
 	})
 	step("Create over a live key", func(t *testing.T, f iqkvs.FeatureSet, _ iqkvs.Store) (string, error) {
 		cw, _ := f.ConditionalWriter()
-		ok, err := cw.Create(testutil.CleanupContext(t), "a", []byte("2"), none)
+		ok, err := cw.Create(t.Context(), "a", []byte("2"), none)
 		return say(ok), err
 	})
 	step("Create an absent key with a deadline", func(t *testing.T, f iqkvs.FeatureSet, _ iqkvs.Store) (string, error) {
 		cw, _ := f.ConditionalWriter()
-		ok, err := cw.Create(testutil.CleanupContext(t), "b", []byte("1"), iqkvs.WriteOptions{TTL: ttl})
+		ok, err := cw.Create(t.Context(), "b", []byte("1"), iqkvs.WriteOptions{TTL: ttl})
 		return say(ok), err
 	})
 	step("Replace with the value it holds", func(t *testing.T, f iqkvs.FeatureSet, _ iqkvs.Store) (string, error) {
 		cw, _ := f.ConditionalWriter()
-		ok, err := cw.Replace(testutil.CleanupContext(t), "a", []byte("1"), none)
+		ok, err := cw.Replace(t.Context(), "a", []byte("1"), none)
 		return say(ok), err
 	})
 	step("Replace an absent key", func(t *testing.T, f iqkvs.FeatureSet, _ iqkvs.Store) (string, error) {
 		cw, _ := f.ConditionalWriter()
-		ok, err := cw.Replace(testutil.CleanupContext(t), "absent", []byte("1"), none)
+		ok, err := cw.Replace(t.Context(), "absent", []byte("1"), none)
 		return say(ok), err
 	})
 	step("Replace with the value and deadline it holds", func(t *testing.T, f iqkvs.FeatureSet, _ iqkvs.Store) (string, error) {
 		cw, _ := f.ConditionalWriter()
-		ok, err := cw.Replace(testutil.CleanupContext(t), "b", []byte("1"), keep)
+		ok, err := cw.Replace(t.Context(), "b", []byte("1"), keep)
 		return say(ok), err
 	})
 	step("Touch to the deadline it holds", func(t *testing.T, f iqkvs.FeatureSet, _ iqkvs.Store) (string, error) {
@@ -136,7 +135,7 @@ func foundRowsScript() []foundRowsStep {
 		if !ok {
 			return "no Touch", nil
 		}
-		found, err := tc.Touch(testutil.CleanupContext(t), "b", ttl)
+		found, err := tc.Touch(t.Context(), "b", ttl)
 		return say(found), err
 	})
 	step("Touch again, to the same deadline", func(t *testing.T, f iqkvs.FeatureSet, _ iqkvs.Store) (string, error) {
@@ -144,7 +143,7 @@ func foundRowsScript() []foundRowsStep {
 		if !ok {
 			return "no Touch", nil
 		}
-		found, err := tc.Touch(testutil.CleanupContext(t), "b", ttl)
+		found, err := tc.Touch(t.Context(), "b", ttl)
 		return say(found), err
 	})
 	step("Touch an absent key", func(t *testing.T, f iqkvs.FeatureSet, _ iqkvs.Store) (string, error) {
@@ -152,7 +151,7 @@ func foundRowsScript() []foundRowsStep {
 		if !ok {
 			return "no Touch", nil
 		}
-		found, err := tc.Touch(testutil.CleanupContext(t), "absent", ttl)
+		found, err := tc.Touch(t.Context(), "absent", ttl)
 		return say(found), err
 	})
 	step("Persist a key with no deadline", func(t *testing.T, f iqkvs.FeatureSet, _ iqkvs.Store) (string, error) {
@@ -160,7 +159,7 @@ func foundRowsScript() []foundRowsStep {
 		if !ok {
 			return "no Persist", nil
 		}
-		found, err := pe.Persist(testutil.CleanupContext(t), "a")
+		found, err := pe.Persist(t.Context(), "a")
 		return say(found), err
 	})
 	step("GetAndTouch to the deadline it holds", func(t *testing.T, f iqkvs.FeatureSet, _ iqkvs.Store) (string, error) {
@@ -168,7 +167,7 @@ func foundRowsScript() []foundRowsStep {
 		if !ok {
 			return "no GetAndTouch", nil
 		}
-		v, found, err := gt.GetAndTouch(testutil.CleanupContext(t), "b", ttl)
+		v, found, err := gt.GetAndTouch(t.Context(), "b", ttl)
 		return say(string(v), found), err
 	})
 	step("CompareAndSwapValue to the value it holds", func(t *testing.T, f iqkvs.FeatureSet, _ iqkvs.Store) (string, error) {
@@ -176,7 +175,7 @@ func foundRowsScript() []foundRowsStep {
 		if !ok {
 			return "no CompareAndSwapValue", nil
 		}
-		swapped, err := vc.CompareAndSwapValue(testutil.CleanupContext(t), "a", []byte("1"), []byte("1"), none)
+		swapped, err := vc.CompareAndSwapValue(t.Context(), "a", []byte("1"), []byte("1"), none)
 		return say(swapped), err
 	})
 	step("CompareAndSwapValue expecting another value", func(t *testing.T, f iqkvs.FeatureSet, _ iqkvs.Store) (string, error) {
@@ -184,7 +183,7 @@ func foundRowsScript() []foundRowsStep {
 		if !ok {
 			return "no CompareAndSwapValue", nil
 		}
-		swapped, err := vc.CompareAndSwapValue(testutil.CleanupContext(t), "a", []byte("9"), []byte("1"), none)
+		swapped, err := vc.CompareAndSwapValue(t.Context(), "a", []byte("9"), []byte("1"), none)
 		return say(swapped), err
 	})
 	step("CompareAndSwap to the value it holds, then with the same version", func(t *testing.T, f iqkvs.FeatureSet, _ iqkvs.Store) (string, error) {
@@ -193,15 +192,15 @@ func foundRowsScript() []foundRowsStep {
 		if !ok || !ok2 {
 			return "no CompareAndSwap", nil
 		}
-		vv, _, err := vr.GetVersioned(testutil.CleanupContext(t), "a")
+		vv, _, err := vr.GetVersioned(t.Context(), "a")
 		if err != nil {
 			return "", err
 		}
-		first, _, err := cas.CompareAndSwap(testutil.CleanupContext(t), "a", vv.Version, []byte("1"), none)
+		first, _, err := cas.CompareAndSwap(t.Context(), "a", vv.Version, []byte("1"), none)
 		if err != nil {
 			return "", err
 		}
-		again, _, err := cas.CompareAndSwap(testutil.CleanupContext(t), "a", vv.Version, []byte("1"), none)
+		again, _, err := cas.CompareAndSwap(t.Context(), "a", vv.Version, []byte("1"), none)
 		return say(first, again), err
 	})
 	step("CompareAndDelete with a version a write moved on", func(t *testing.T, f iqkvs.FeatureSet, st iqkvs.Store) (string, error) {
@@ -210,14 +209,14 @@ func foundRowsScript() []foundRowsStep {
 		if !ok || !ok2 {
 			return "no CompareAndDelete", nil
 		}
-		vv, _, err := vr.GetVersioned(testutil.CleanupContext(t), "a")
+		vv, _, err := vr.GetVersioned(t.Context(), "a")
 		if err != nil {
 			return "", err
 		}
-		if err := st.Set(testutil.CleanupContext(t), "a", []byte("1")); err != nil {
+		if err := st.Set(t.Context(), "a", []byte("1")); err != nil {
 			return "", err
 		}
-		deleted, err := cas.CompareAndDelete(testutil.CleanupContext(t), "a", vv.Version)
+		deleted, err := cas.CompareAndDelete(t.Context(), "a", vv.Version)
 		return say(deleted), err
 	})
 	step("Increment an absent key", func(t *testing.T, f iqkvs.FeatureSet, _ iqkvs.Store) (string, error) {
@@ -225,7 +224,7 @@ func foundRowsScript() []foundRowsStep {
 		if !ok {
 			return "no Increment", nil
 		}
-		n, err := co.Increment(testutil.CleanupContext(t), "n", 1, 0)
+		n, err := co.Increment(t.Context(), "n", 1, 0)
 		return say(n), err
 	})
 	step("Increment by zero", func(t *testing.T, f iqkvs.FeatureSet, _ iqkvs.Store) (string, error) {
@@ -233,7 +232,7 @@ func foundRowsScript() []foundRowsStep {
 		if !ok {
 			return "no Increment", nil
 		}
-		n, err := co.Increment(testutil.CleanupContext(t), "n", 0, 0)
+		n, err := co.Increment(t.Context(), "n", 0, 0)
 		return say(n), err
 	})
 	step("Swap in the value it holds", func(t *testing.T, f iqkvs.FeatureSet, _ iqkvs.Store) (string, error) {
@@ -241,7 +240,7 @@ func foundRowsScript() []foundRowsStep {
 		if !ok {
 			return "no Swap", nil
 		}
-		prev, found, err := sw.Swap(testutil.CleanupContext(t), "a", []byte("1"), none)
+		prev, found, err := sw.Swap(t.Context(), "a", []byte("1"), none)
 		return say(string(prev), found), err
 	})
 	step("SetTTL keys to lapse", func(t *testing.T, f iqkvs.FeatureSet, _ iqkvs.Store) (string, error) {
@@ -250,7 +249,7 @@ func foundRowsScript() []foundRowsStep {
 			return "no SetTTL", nil
 		}
 		for _, k := range []string{"c", "m", "p", "q", "r", "s"} {
-			if err := tw.SetTTL(testutil.CleanupContext(t), k, []byte("5"), ttl); err != nil {
+			if err := tw.SetTTL(t.Context(), k, []byte("5"), ttl); err != nil {
 				return "", err
 			}
 		}
@@ -259,12 +258,12 @@ func foundRowsScript() []foundRowsStep {
 	steps = append(steps, foundRowsStep{name: "both clocks past every deadline", advance: 2 * ttl})
 	step("Create over a lapsed key", func(t *testing.T, f iqkvs.FeatureSet, _ iqkvs.Store) (string, error) {
 		cw, _ := f.ConditionalWriter()
-		ok, err := cw.Create(testutil.CleanupContext(t), "c", []byte("1"), none)
+		ok, err := cw.Create(t.Context(), "c", []byte("1"), none)
 		return say(ok), err
 	})
 	step("Replace a lapsed key", func(t *testing.T, f iqkvs.FeatureSet, _ iqkvs.Store) (string, error) {
 		cw, _ := f.ConditionalWriter()
-		ok, err := cw.Replace(testutil.CleanupContext(t), "b", []byte("1"), keep)
+		ok, err := cw.Replace(t.Context(), "b", []byte("1"), keep)
 		return say(ok), err
 	})
 	step("Touch a lapsed key", func(t *testing.T, f iqkvs.FeatureSet, _ iqkvs.Store) (string, error) {
@@ -272,7 +271,7 @@ func foundRowsScript() []foundRowsStep {
 		if !ok {
 			return "no Touch", nil
 		}
-		found, err := tc.Touch(testutil.CleanupContext(t), "p", ttl)
+		found, err := tc.Touch(t.Context(), "p", ttl)
 		return say(found), err
 	})
 	step("Persist a lapsed key", func(t *testing.T, f iqkvs.FeatureSet, _ iqkvs.Store) (string, error) {
@@ -280,7 +279,7 @@ func foundRowsScript() []foundRowsStep {
 		if !ok {
 			return "no Persist", nil
 		}
-		found, err := pe.Persist(testutil.CleanupContext(t), "q")
+		found, err := pe.Persist(t.Context(), "q")
 		return say(found), err
 	})
 	step("CompareAndSwapValue over a lapsed key", func(t *testing.T, f iqkvs.FeatureSet, _ iqkvs.Store) (string, error) {
@@ -288,7 +287,7 @@ func foundRowsScript() []foundRowsStep {
 		if !ok {
 			return "no CompareAndSwapValue", nil
 		}
-		swapped, err := vc.CompareAndSwapValue(testutil.CleanupContext(t), "r", []byte("5"), []byte("5"), none)
+		swapped, err := vc.CompareAndSwapValue(t.Context(), "r", []byte("5"), []byte("5"), none)
 		return say(swapped), err
 	})
 	step("Increment a lapsed counter", func(t *testing.T, f iqkvs.FeatureSet, _ iqkvs.Store) (string, error) {
@@ -296,7 +295,7 @@ func foundRowsScript() []foundRowsStep {
 		if !ok {
 			return "no Increment", nil
 		}
-		n, err := co.Increment(testutil.CleanupContext(t), "m", 1, 0)
+		n, err := co.Increment(t.Context(), "m", 1, 0)
 		return say(n), err
 	})
 	step("Swap over a lapsed key", func(t *testing.T, f iqkvs.FeatureSet, _ iqkvs.Store) (string, error) {
@@ -304,25 +303,25 @@ func foundRowsScript() []foundRowsStep {
 		if !ok {
 			return "no Swap", nil
 		}
-		prev, found, err := sw.Swap(testutil.CleanupContext(t), "s", []byte("5"), none)
+		prev, found, err := sw.Swap(t.Context(), "s", []byte("5"), none)
 		return say(string(prev), found), err
 	})
 	step("the batches over kept, absent and lapsed keys", func(t *testing.T, f iqkvs.FeatureSet, _ iqkvs.Store) (string, error) {
 		var out []string
 		if bw, ok := f.BatchWriter(); ok {
-			if err := bw.SetMany(testutil.CleanupContext(t), []iqkvs.SetItem{{Key: "a", Value: []byte("1")}, {Key: "d", Value: []byte("2")}}); err != nil {
+			if err := bw.SetMany(t.Context(), []iqkvs.SetItem{{Key: "a", Value: []byte("1")}, {Key: "d", Value: []byte("2")}}); err != nil {
 				return "", err
 			}
-			if err := bw.DeleteMany(testutil.CleanupContext(t), []string{"d", "absent", "p"}); err != nil {
+			if err := bw.DeleteMany(t.Context(), []string{"d", "absent", "p"}); err != nil {
 				return "", err
 			}
 			out = append(out, "batch")
 		}
 		if ab, ok := f.AtomicBatcher(); ok {
-			if err := ab.AtomicSetMany(testutil.CleanupContext(t), []iqkvs.SetItem{{Key: "a", Value: []byte("1")}, {Key: "e", Value: []byte("1"), TTL: ttl}}); err != nil {
+			if err := ab.AtomicSetMany(t.Context(), []iqkvs.SetItem{{Key: "a", Value: []byte("1")}, {Key: "e", Value: []byte("1"), TTL: ttl}}); err != nil {
 				return "", err
 			}
-			if err := ab.AtomicDeleteMany(testutil.CleanupContext(t), []string{"e", "absent", "q"}); err != nil {
+			if err := ab.AtomicDeleteMany(t.Context(), []string{"e", "absent", "q"}); err != nil {
 				return "", err
 			}
 			out = append(out, "atomic")
@@ -335,7 +334,7 @@ func foundRowsScript() []foundRowsStep {
 			return "no Txn", nil
 		}
 		var read string
-		err := tx.Txn(testutil.CleanupContext(t), func(tx iqkvs.Tx) error {
+		err := tx.Txn(t.Context(), func(tx iqkvs.Tx) error {
 			v, found, err := tx.Get("a")
 			if err != nil {
 				return err
@@ -358,7 +357,7 @@ func foundRowsScript() []foundRowsStep {
 	step("Get every key", func(t *testing.T, _ iqkvs.FeatureSet, st iqkvs.Store) (string, error) {
 		var b strings.Builder
 		for _, k := range []string{"a", "b", "c", "d", "e", "m", "n", "p", "q", "r", "s", "absent"} {
-			v, found, err := st.Get(testutil.CleanupContext(t), k)
+			v, found, err := st.Get(t.Context(), k)
 			if err != nil {
 				return "", err
 			}

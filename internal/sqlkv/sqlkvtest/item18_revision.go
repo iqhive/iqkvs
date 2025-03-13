@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // item18Revision is item 18: revision 1 after a lapse through Set, Create,
@@ -18,7 +17,7 @@ import (
 // The swept half runs when the subject supplies a Sweep hook.
 func item18Revision(t *testing.T, s Subject) {
 	st, clock := s.open(t)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	f := iqkvs.FeaturesOf(st)
 	rev, _ := f.NumericVersion()
 	ttlw, _ := f.TTLWriter()

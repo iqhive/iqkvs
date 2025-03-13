@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/namespace"
 )
@@ -28,7 +27,7 @@ func TestClearIsComposedOverAStoreThatCannotClear(t *testing.T) {
 		t.Fatal("the descriptor claims Clear and the feature set does not offer it")
 	}
 
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	for _, k := range []string{"a", "b"} {
 		if err := s.Set(ctx, k, []byte("v")); err != nil {
 			t.Fatal(err)

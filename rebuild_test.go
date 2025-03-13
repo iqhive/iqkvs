@@ -8,7 +8,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/driver/file"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/memory"
 )
 
@@ -300,7 +299,7 @@ func liveMemory(t *testing.T, cfg memory.Config) iqkvs.Descriptor {
 
 func liveFile(t *testing.T) iqkvs.Descriptor {
 	t.Helper()
-	s, err := file.Open(testutil.CleanupContext(t), file.Config{Dir: t.TempDir()})
+	s, err := file.Open(t.Context(), file.Config{Dir: t.TempDir()})
 	if err != nil {
 		t.Fatalf("opening a file store: %v", err)
 	}

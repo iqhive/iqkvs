@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // FaultShape names one way a store behind a connection fails, and states what
@@ -372,7 +371,7 @@ func runFaultShape(t *testing.T, factory Factory, shape FaultShape) {
 	f := NewFaulty(factory(t), cfg)
 	t.Cleanup(func() { _ = f.Close() })
 
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	key := UniquePrefix(t) + "subject"
 	value := []byte("value-" + shape.Name)
 
@@ -442,7 +441,7 @@ func faultMissIsNotAFailure(t *testing.T, factory Factory) {
 	})
 	t.Cleanup(func() { _ = f.Close() })
 
-	value, found, err := f.Get(testutil.CleanupContext(t), UniquePrefix(t)+"absent")
+	value, found, err := f.Get(t.Context(), UniquePrefix(t)+"absent")
 	if err != nil {
 		// Named before the run is ended, because the two shapes a miss is most
 		// likely to be mistaken for are worth telling apart in the report: a

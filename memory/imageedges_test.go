@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
 )
@@ -47,12 +46,12 @@ func TestAnImageNamingOneKeyTwiceIsRefused(t *testing.T) {
 	payload = append(payload, imageRecord(1, 5, 11, 6, 8, 0)...)
 
 	target := newImageStore(t, imageConfig(clock))
-	if err := target.SetString(testutil.CleanupContext(t), "kept", "value"); err != nil {
+	if err := target.SetString(t.Context(), "kept", "value"); err != nil {
 		t.Fatal(err)
 	}
 	before := contentsOf(t, target)
 
-	err := target.LoadImage(testutil.CleanupContext(t), bytes.NewReader(imageWithHeader(t, payload, 2)))
+	err := target.LoadImage(t.Context(), bytes.NewReader(imageWithHeader(t, payload, 2)))
 	var oe *iqkvs.OpError
 	if !errors.As(err, &oe) || oe.Kind != iqkvs.KindCorrupt || !errors.Is(err, iqkvs.ErrCorrupt) {
 		t.Errorf("an image naming one key twice loaded with %v, want a corrupt-image error", err)
@@ -83,13 +82,13 @@ func (w *failingWriter) Write(p []byte) (int, error) {
 // two parts of the image it failed on, rather than dressing it up as damage.
 func TestASaveReportsItsWritersFailure(t *testing.T) {
 	src := newImageStore(t, imageConfig(kvtest.NewClock()))
-	if err := src.SetString(testutil.CleanupContext(t), "k", "v"); err != nil {
+	if err := src.SetString(t.Context(), "k", "v"); err != nil {
 		t.Fatal(err)
 	}
 	for part, okWrites := range map[string]int{"header": 0, "payload": 1} {
 		t.Run(part, func(t *testing.T) {
 			w := &failingWriter{okWrites: okWrites}
-			err := src.SaveImage(testutil.CleanupContext(t), w)
+			err := src.SaveImage(t.Context(), w)
 			if !errors.Is(err, errWriteFailed) {
 				t.Errorf("a save whose writer failed on the %s returned %v, want the writer's error", part, err)
 			}
@@ -122,7 +121,7 @@ func (c *cancelledAfter) Err() error {
 func TestASaveCancelledWhileItWalksWritesNothing(t *testing.T) {
 	src := newImageStore(t, imageConfig(kvtest.NewClock()))
 	for _, k := range []string{"a", "b", "c"} {
-		if err := src.SetString(testutil.CleanupContext(t), k, "v"); err != nil {
+		if err := src.SetString(t.Context(), k, "v"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -150,12 +149,12 @@ func TestLoadImageFileRefusesWhatItCannotRead(t *testing.T) {
 	path, _ := imageFile(t, clock)
 
 	st := newImageStore(t, imageConfig(clock))
-	if err := st.SetString(testutil.CleanupContext(t), "kept", "value"); err != nil {
+	if err := st.SetString(t.Context(), "kept", "value"); err != nil {
 		t.Fatal(err)
 	}
 	before := contentsOf(t, st)
 
-	source, err := st.LoadImageFile(testutil.CleanupContext(t), t.TempDir())
+	source, err := st.LoadImageFile(t.Context(), t.TempDir())
 	if err == nil || errors.Is(err, iqkvs.ErrCorrupt) {
 		t.Errorf("loading a directory returned %v, want the file system's error", err)
 	}
@@ -169,7 +168,7 @@ func TestLoadImageFileRefusesWhatItCannotRead(t *testing.T) {
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	source, err = st.LoadImageFile(testutil.CleanupContext(t), path)
+	source, err = st.LoadImageFile(t.Context(), path)
 	if !errors.Is(err, iqkvs.ErrClosed) {
 		t.Errorf("loading an image into a closed store returned %v, want ErrClosed", err)
 	}

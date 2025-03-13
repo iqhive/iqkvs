@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // A differential that cannot report a difference is four independent model
@@ -16,7 +15,7 @@ import (
 // the compared keyspace: nothing in the per-key comparison can see it, and the
 // count is what catches it, which is why the count is there.
 func TestTheDifferentialComparisonFindsADifference(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	first := NewFake(FakeOptions{Clock: NewClock()})
 	second := NewFake(FakeOptions{Clock: NewClock()})
 	defer func() { _ = iqkvs.Close(first) }()

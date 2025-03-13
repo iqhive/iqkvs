@@ -11,7 +11,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/driverutil"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // The distinction this makes is the reason it exists: a write that may have
@@ -307,7 +306,7 @@ func TestBatchErrorsNamePositions(t *testing.T) {
 
 // Open returns a usable store or an error, never a store that fails later.
 func TestHealthCheck(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	if err := driverutil.HealthCheck(ctx, "d", driverutil.HealthConfig{}, func(context.Context) error { return nil }); err != nil {
 		t.Errorf("a healthy backend gave %v", err)

@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
+
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 )
 
@@ -103,7 +103,7 @@ func TestOrderedScanIsRefusedByBothCacheConstructors(t *testing.T) {
 func TestAnOrderedStoreEnumeratesInBytewiseOrder(t *testing.T) {
 	for _, c := range orderedStores(t) {
 		t.Run(c.name, func(t *testing.T) {
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			keys := writeScrambled(t, c.store, 1000)
 			sorted := slices.Sorted(slices.Values(keys))
 
@@ -246,7 +246,7 @@ func TestAnOrderedSnapshotWalksInBytewiseOrder(t *testing.T) {
 	// store has already moved past.
 	for i, k := range keys {
 		if i%4 == 0 {
-			if err := rm.Delete(testutil.CleanupContext(t), k); err != nil {
+			if err := rm.Delete(t.Context(), k); err != nil {
 				t.Fatalf("deleting %q: %v", k, err)
 			}
 		}
@@ -269,7 +269,7 @@ func TestAnOrderedSnapshotWalksInBytewiseOrder(t *testing.T) {
 	// sortedness, because a walk that returns nothing is sorted and this test
 	// is here to say the walk happened.
 	var consistent []string
-	for key, err := range rm.Keys(testutil.CleanupContext(t), iqkvs.ScanOptions{Unbounded: true, Consistent: true}) {
+	for key, err := range rm.Keys(t.Context(), iqkvs.ScanOptions{Unbounded: true, Consistent: true}) {
 		if err != nil {
 			t.Fatalf("scanning consistently: %v", err)
 		}
@@ -333,9 +333,9 @@ func TestAnOrderedScanIsBytewiseWhileWritesAreInFlight(t *testing.T) {
 				var err error
 				switch i % 2 {
 				case 0:
-					err = bal.SetString(testutil.CleanupContext(t), k, "v")
+					err = bal.SetString(t.Context(), k, "v")
 				default:
-					err = bal.Delete(testutil.CleanupContext(t), k)
+					err = bal.Delete(t.Context(), k)
 				}
 				if err != nil {
 					failed.Add(1)
@@ -351,7 +351,7 @@ func TestAnOrderedScanIsBytewiseWhileWritesAreInFlight(t *testing.T) {
 		first := true
 		untouched := 0
 		out := false
-		for key, err := range bal.Keys(testutil.CleanupContext(t), iqkvs.ScanOptions{Unbounded: true}) {
+		for key, err := range bal.Keys(t.Context(), iqkvs.ScanOptions{Unbounded: true}) {
 			if err != nil {
 				t.Errorf("scanning: %v", err)
 				break
@@ -460,7 +460,7 @@ func TestTheSameEngineWithoutTheOptionPromisesNothingAboutOrder(t *testing.T) {
 		t.Errorf("a store that was not asked to order carries notes about one: %v", d.Notes)
 	}
 
-	for _, err := range rm.Scan(testutil.CleanupContext(t), iqkvs.ScanOptions{Unbounded: true, Direction: iqkvs.Reverse}) {
+	for _, err := range rm.Scan(t.Context(), iqkvs.ScanOptions{Unbounded: true, Direction: iqkvs.Reverse}) {
 		if !errors.Is(err, iqkvs.ErrUnsupported) {
 			t.Errorf("a reverse scan of an unordered store returned %v, want ErrUnsupported", err)
 		}
@@ -500,7 +500,7 @@ func TestAStoreDoesNotServeAnOrderItsDescriptorDoesNotClaim(t *testing.T) {
 	}
 
 	var served bool
-	for _, err := range st.Scan(testutil.CleanupContext(t), iqkvs.ScanOptions{Unbounded: true, Direction: iqkvs.Reverse}) {
+	for _, err := range st.Scan(t.Context(), iqkvs.ScanOptions{Unbounded: true, Direction: iqkvs.Reverse}) {
 		switch {
 		case err != nil:
 			if !errors.Is(err, iqkvs.ErrUnsupported) {
@@ -547,7 +547,7 @@ func TestABoundedScanOfAnOrderedStoreStopsAtTheLimit(t *testing.T) {
 	// than about the store and this table disagreeing on what it holds.
 	seen.delivered = 0
 	var all []string
-	for key, err := range st.Keys(testutil.CleanupContext(t), iqkvs.ScanOptions{Unbounded: true}) {
+	for key, err := range st.Keys(t.Context(), iqkvs.ScanOptions{Unbounded: true}) {
 		if err != nil {
 			t.Fatalf("listing keys: %v", err)
 		}
@@ -560,7 +560,7 @@ func TestABoundedScanOfAnOrderedStoreStopsAtTheLimit(t *testing.T) {
 
 	seen.delivered = 0
 	var first []string
-	for key, err := range st.Keys(testutil.CleanupContext(t), iqkvs.ScanOptions{Limit: 10}) {
+	for key, err := range st.Keys(t.Context(), iqkvs.ScanOptions{Limit: 10}) {
 		if err != nil {
 			t.Fatalf("listing the first keys: %v", err)
 		}
@@ -591,13 +591,13 @@ func TestABoundedScanOfTheOrderedTableDoesNotMaterialiseIt(t *testing.T) {
 	rm := NewReadMostly(orderedConfig())
 	t.Cleanup(func() { _ = rm.Close() })
 	for i := range entries {
-		if err := rm.SetString(testutil.CleanupContext(t), "key-"+strconv.Itoa((i*7919)%entries), "v"); err != nil {
+		if err := rm.SetString(t.Context(), "key-"+strconv.Itoa((i*7919)%entries), "v"); err != nil {
 			t.Fatalf("writing: %v", err)
 		}
 	}
 
 	allocs := testing.AllocsPerRun(3, func() {
-		for range rm.Keys(testutil.CleanupContext(t), iqkvs.ScanOptions{Limit: 20}) {
+		for range rm.Keys(t.Context(), iqkvs.ScanOptions{Limit: 20}) {
 		}
 	})
 	if allocs > entries/10 {
@@ -638,7 +638,7 @@ func TestAConsistentScanTakesTheSnapshotsWalk(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			seen.snapshots = 0
 			n := 0
-			for _, err := range st.Keys(testutil.CleanupContext(t), iqkvs.ScanOptions{Unbounded: true, Consistent: c.consistent}) {
+			for _, err := range st.Keys(t.Context(), iqkvs.ScanOptions{Unbounded: true, Consistent: c.consistent}) {
 				if err != nil {
 					t.Fatalf("listing keys: %v", err)
 				}
@@ -676,7 +676,7 @@ func TestBothEnumerationsRefuseAnOrderTheStoreDoesNotKeep(t *testing.T) {
 
 	reverse := iqkvs.ScanOptions{Unbounded: true, Direction: iqkvs.Reverse}
 	var scanErr error
-	for _, err := range rm.Scan(testutil.CleanupContext(t), reverse) {
+	for _, err := range rm.Scan(t.Context(), reverse) {
 		scanErr = err
 		break
 	}
@@ -686,7 +686,7 @@ func TestBothEnumerationsRefuseAnOrderTheStoreDoesNotKeep(t *testing.T) {
 
 	var keysErr error
 	served := 0
-	for _, err := range rm.Keys(testutil.CleanupContext(t), reverse) {
+	for _, err := range rm.Keys(t.Context(), reverse) {
 		if err != nil {
 			keysErr = err
 			break
@@ -741,7 +741,7 @@ func TestBothEnumerationsRefuseAConsistentScanTheStoreCannotServe(t *testing.T) 
 
 			var scanErr error
 			served := 0
-			for _, err := range c.store.Scan(testutil.CleanupContext(t), consistent) {
+			for _, err := range c.store.Scan(t.Context(), consistent) {
 				if err != nil {
 					scanErr = err
 					break
@@ -754,7 +754,7 @@ func TestBothEnumerationsRefuseAConsistentScanTheStoreCannotServe(t *testing.T) 
 
 			var keysErr error
 			served = 0
-			for _, err := range c.store.Keys(testutil.CleanupContext(t), consistent) {
+			for _, err := range c.store.Keys(t.Context(), consistent) {
 				if err != nil {
 					keysErr = err
 					break
@@ -777,12 +777,12 @@ func TestBothEnumerationsRefuseAConsistentScanTheStoreCannotServe(t *testing.T) 
 		if d := rm.Descriptor(); d.Capabilities&iqkvs.CapConsistentScan == 0 {
 			t.Fatal("this store does not claim a consistent scan, so refusing one proves nothing")
 		}
-		for _, err := range rm.Scan(testutil.CleanupContext(t), iqkvs.ScanOptions{Unbounded: true, Consistent: true}) {
+		for _, err := range rm.Scan(t.Context(), iqkvs.ScanOptions{Unbounded: true, Consistent: true}) {
 			if err != nil {
 				t.Fatalf("Scan refused a consistent enumeration this store claims: %v", err)
 			}
 		}
-		for _, err := range rm.Keys(testutil.CleanupContext(t), iqkvs.ScanOptions{Unbounded: true, Consistent: true}) {
+		for _, err := range rm.Keys(t.Context(), iqkvs.ScanOptions{Unbounded: true, Consistent: true}) {
 			if err != nil {
 				t.Fatalf("Keys refused a consistent enumeration this store claims: %v", err)
 			}
@@ -945,7 +945,7 @@ func writeScrambled(t *testing.T, st *store, n int) []string {
 		keys = append(keys, "key-"+strconv.Itoa((i*7919)%n)+"-suffix")
 	}
 	for _, k := range keys {
-		if err := st.SetString(testutil.CleanupContext(t), k, "v-"+k); err != nil {
+		if err := st.SetString(t.Context(), k, "v-"+k); err != nil {
 			t.Fatalf("writing %q: %v", k, err)
 		}
 	}

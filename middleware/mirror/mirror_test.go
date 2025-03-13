@@ -12,7 +12,7 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/dsn"
-	"github.com/iqhive/iqkvs/internal/testutil"
+
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
 	"github.com/iqhive/iqkvs/middleware/mirror"
@@ -65,7 +65,7 @@ func failing(sentinel error, op iqkvs.Operation, ambiguous bool) *kvtest.Faulty 
 // TestAWriteThatMayHaveCommittedOnTheFailingMemberIsAmbiguous is the sentence
 // this shape exists to get right.
 func TestAWriteThatMayHaveCommittedOnTheFailingMemberIsAmbiguous(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	for name, tc := range map[string]struct {
 		primary, secondary *kvtest.Faulty
@@ -120,7 +120,7 @@ func TestAWriteThatMayHaveCommittedOnTheFailingMemberIsAmbiguous(t *testing.T) {
 // ambiguous makes IsAmbiguous useless, because the flag then says only that a
 // write failed.
 func TestAWriteThatCertainlyDidNotCommitIsNotAmbiguous(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	primary := kvtest.NewFaulty(kvtest.NewFake(kvtest.FakeOptions{}), kvtest.FaultConfig{Seed: 2})
 	secondary := failing(errSecondary, iqkvs.OpSet, false)
 	store := mirror.New(primary, secondary)
@@ -146,7 +146,7 @@ func TestAWriteThatCertainlyDidNotCommitIsNotAmbiguous(t *testing.T) {
 // TestBothMembersFailingKeepsBothFailures, because which of them a reader needs
 // is not knowable from inside this wrapper.
 func TestBothMembersFailingKeepsBothFailures(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	primary := failing(errPrimary, iqkvs.OpSet, false)
 	secondary := failing(errSecondary, iqkvs.OpSet, false)
 	store := mirror.New(primary, secondary)
@@ -161,7 +161,7 @@ func TestBothMembersFailingKeepsBothFailures(t *testing.T) {
 // TestAcknowledgingThePrimaryCountsWhatItDoesNotReport, which is the size of
 // the gap between the two members.
 func TestAcknowledgingThePrimaryCountsWhatItDoesNotReport(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	primary := kvtest.NewFaulty(kvtest.NewFake(kvtest.FakeOptions{}), kvtest.FaultConfig{Seed: 2})
 	secondary := failing(errSecondary, iqkvs.OpSet, false)
 	store := mirror.New(primary, secondary, mirror.WithAcknowledgement(mirror.AckPrimary))
@@ -180,7 +180,7 @@ func TestAcknowledgingThePrimaryCountsWhatItDoesNotReport(t *testing.T) {
 // TestAReadFallsBackToTheSecondary is what makes this a migration rather than a
 // copy: the primary starts empty and fills as the application runs.
 func TestAReadFallsBackToTheSecondary(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	primary := kvtest.NewFake(kvtest.FakeOptions{})
 	secondary := kvtest.NewFake(kvtest.FakeOptions{})
 	if err := secondary.Set(ctx, "old", []byte("from-before")); err != nil {
@@ -211,7 +211,7 @@ func TestAReadFallsBackToTheSecondary(t *testing.T) {
 // refused because the request was wrong will be refused just as firmly by the
 // secondary, and asking twice turns one error into two round trips.
 func TestAReadDoesNotFallBackOnTheCallersOwnMistake(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	primary := kvtest.NewFaulty(kvtest.NewFake(kvtest.FakeOptions{}), kvtest.FaultConfig{
 		Seed:      3,
 		ErrorRate: map[iqkvs.Operation]float64{iqkvs.OpGet: 1},
@@ -279,7 +279,7 @@ func TestANilContextIsTheCallersMistake(t *testing.T) {
 	}
 	seeded := func(t *testing.T, s iqkvs.Store) iqkvs.Store {
 		t.Helper()
-		if err := s.Set(testutil.CleanupContext(t), "k", []byte("v")); err != nil {
+		if err := s.Set(t.Context(), "k", []byte("v")); err != nil {
 			t.Fatalf("seeding the secondary: %v", err)
 		}
 		return s
@@ -325,7 +325,7 @@ func TestANilContextIsTheCallersMistake(t *testing.T) {
 
 // TestEveryWriteReachesBothMembers, which is the whole of what a mirror is.
 func TestEveryWriteReachesBothMembers(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	primary := kvtest.NewFake(kvtest.FakeOptions{})
 	secondary := kvtest.NewFake(kvtest.FakeOptions{})
 	store := mirror.New(primary, secondary)
@@ -351,7 +351,7 @@ func TestEveryWriteReachesBothMembers(t *testing.T) {
 
 // TestClosingLeavesBorrowedMembersOpen is the portable API contract item 7 on a composite.
 func TestClosingLeavesBorrowedMembersOpen(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	primary := kvtest.NewFake(kvtest.FakeOptions{})
 	secondary := kvtest.NewFake(kvtest.FakeOptions{})
 	store := mirror.New(primary, secondary)
@@ -416,7 +416,7 @@ func TestClosingWithOperationsInFlightIsSafe(t *testing.T) {
 
 // TestOpenOwnsWhatItBuilt is the other half of the portable API contract item 7.
 func TestOpenOwnsWhatItBuilt(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	scheme := register(t, "mirror-test-owned", func(context.Context, dsn.URL) (iqkvs.Store, error) {
 		return kvtest.NewFake(kvtest.FakeOptions{}), nil
 	})
@@ -442,7 +442,7 @@ func TestOpenOwnsWhatItBuilt(t *testing.T) {
 // TestOpenClosesThePrimaryWhenTheSecondaryFails, because a constructor that
 // returns an error and leaves a backend open has leaked it.
 func TestOpenClosesThePrimaryWhenTheSecondaryFails(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	var opened []iqkvs.Store
 	var mu sync.Mutex
 	good := register(t, "mirror-test-good", func(context.Context, dsn.URL) (iqkvs.Store, error) {
@@ -495,7 +495,7 @@ func (e *memberRefusal) Error() string { return "the member refused: code " + st
 // TestOpenKeepsAMembersFailureReachable pins that Open wraps a member's
 // failure rather than flattening it into a message, as sharded.Open did.
 func TestOpenKeepsAMembersFailureReachable(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	good := register(t, "mirror-test-reachable-good", func(context.Context, dsn.URL) (iqkvs.Store, error) {
 		return kvtest.NewFake(kvtest.FakeOptions{}), nil
 	})
@@ -564,7 +564,7 @@ func TestOpenRefusesWhatNewPanicsOnAndClosesWhatItBuilt(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			mu.Lock()
 			built, shared = nil, nil
 			mu.Unlock()

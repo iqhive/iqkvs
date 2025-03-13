@@ -8,7 +8,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/clock"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/middleware/failover"
 )
@@ -37,7 +36,7 @@ func pair(t *testing.T, opts ...failover.Option) (*failover.Store, *kvtest.Fault
 // TestWithThePrimaryHealthyNothingReachesTheSecondary is the ordinary case, and
 // it is asserted through both stores' counts rather than through one.
 func TestWithThePrimaryHealthyNothingReachesTheSecondary(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	store, primary, secondary, _ := pair(t)
 
 	for range 5 {
@@ -69,7 +68,7 @@ func TestWithThePrimaryHealthyNothingReachesTheSecondary(t *testing.T) {
 
 // TestAPartitionedPrimaryMovesReadsToTheSecondary is the switch-over.
 func TestAPartitionedPrimaryMovesReadsToTheSecondary(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	store, primary, secondary, _ := pair(t)
 
 	// A value only the secondary has, so that a read answered from it is
@@ -110,7 +109,7 @@ func TestAPartitionedPrimaryMovesReadsToTheSecondary(t *testing.T) {
 // TestAWriteFailsOverWhenTheFailureSaysItDidNotHappen is the permitted half of
 // the write rule.
 func TestAWriteFailsOverWhenTheFailureSaysItDidNotHappen(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	store, primary, secondary, _ := pair(t)
 
 	// Partition is the wrapper's own unambiguous failure: unavailable, backoff,
@@ -135,7 +134,7 @@ func TestAWriteFailsOverWhenTheFailureSaysItDidNotHappen(t *testing.T) {
 // TestAnAmbiguousWriteIsNotReissued is the error and retry model seen from the other side, and
 // it is the assertion this whole package is arranged around.
 func TestAnAmbiguousWriteIsNotReissued(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	fake := clock.NewFake(time.Now())
 
 	// The primary applies the write and then reports an ambiguous failure,
@@ -176,7 +175,7 @@ func TestAnAmbiguousWriteIsNotReissued(t *testing.T) {
 // TestACallersOwnMistakeDoesNotFailOver is the same judgement the breaker
 // makes: a request the store refused is not a store that stopped answering.
 func TestACallersOwnMistakeDoesNotFailOver(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	store, _, secondary, _ := pair(t)
 
 	for range 10 {
@@ -203,7 +202,7 @@ func TestACallersOwnMistakeDoesNotFailOver(t *testing.T) {
 func TestANilContextIsTheCallersMistake(t *testing.T) {
 	var nilCtx context.Context
 	store, primary, _, _ := pair(t)
-	if err := store.Set(testutil.CleanupContext(t), "k", []byte("v")); err != nil {
+	if err := store.Set(t.Context(), "k", []byte("v")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -254,7 +253,7 @@ func TestANilContextIsTheCallersMistake(t *testing.T) {
 	check("primary", false)
 
 	primary.Partition()
-	if _, _, err := store.Get(testutil.CleanupContext(t), "k"); err != nil {
+	if _, _, err := store.Get(t.Context(), "k"); err != nil {
 		t.Fatalf("the read that should switch over failed: %v", err)
 	}
 	if !store.OnSecondary() {
@@ -268,7 +267,7 @@ func TestANilContextIsTheCallersMistake(t *testing.T) {
 // through the same gate every other operation does, so it fails while the store
 // is partitioned.
 func TestHealingAndAPingReturnServiceToThePrimary(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	store, primary, secondary, fake := pair(t)
 
 	primary.Partition()
@@ -318,7 +317,7 @@ func TestHealingAndAPingReturnServiceToThePrimary(t *testing.T) {
 // TestOnePingPerIntervalHoweverManyCallersAsk is what stops a fleet of callers
 // from pinging a recovering primary once each.
 func TestOnePingPerIntervalHoweverManyCallersAsk(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	store, primary, _, fake := pair(t)
 
 	primary.Partition()
@@ -354,7 +353,7 @@ func TestACallTheCallerSpoiltSpendsNoRecoveryPing(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			store, primary, _, fake := pair(t)
 			primary.Partition()
-			if _, _, err := store.Get(testutil.CleanupContext(t), "k"); err != nil {
+			if _, _, err := store.Get(t.Context(), "k"); err != nil {
 				t.Fatal(err)
 			}
 			if !store.OnSecondary() {
@@ -368,7 +367,7 @@ func TestACallTheCallerSpoiltSpendsNoRecoveryPing(t *testing.T) {
 			if after, _ := primary.Counts(); after[iqkvs.OpPing] != before[iqkvs.OpPing] {
 				t.Errorf("a call with a %s context pinged the primary", name)
 			}
-			if _, _, err := store.Get(testutil.CleanupContext(t), "k"); err != nil {
+			if _, _, err := store.Get(t.Context(), "k"); err != nil {
 				t.Fatal(err)
 			}
 			if store.OnSecondary() {
@@ -399,7 +398,7 @@ func TestAPingWhoseContextEndsWhileItIsMadeIsSpent(t *testing.T) {
 	})
 
 	faulty.Partition()
-	if _, _, err := store.Get(testutil.CleanupContext(t), "k"); err != nil {
+	if _, _, err := store.Get(t.Context(), "k"); err != nil {
 		t.Fatal(err)
 	}
 	if !store.OnSecondary() {
@@ -419,7 +418,7 @@ func TestAPingWhoseContextEndsWhileItIsMadeIsSpent(t *testing.T) {
 		t.Fatalf("the call past the interval pinged the primary %d times, want once", pinged[iqkvs.OpPing])
 	}
 
-	if _, _, err := store.Get(testutil.CleanupContext(t), "k"); err != nil {
+	if _, _, err := store.Get(t.Context(), "k"); err != nil {
 		t.Fatal(err)
 	}
 	if pinged, _ := faulty.Counts(); pinged[iqkvs.OpPing] != 1 || !store.OnSecondary() {
@@ -452,7 +451,7 @@ func (p *endsItsPing) Features() iqkvs.FeatureSet { return iqkvs.FeatureSetOf(p)
 // the whole pair is down: which of the two failed is not knowable from here, so
 // both are kept.
 func TestWhenNeitherStoreAnswersBothFailuresSurvive(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	store, primary, secondary, _ := pair(t)
 
 	primary.Partition()
@@ -475,7 +474,7 @@ func TestWhenNeitherStoreAnswersBothFailuresSurvive(t *testing.T) {
 // TestASecondaryThatFailsIsNotRetriedAgainstItself checks the end of the line:
 // there is nowhere further to go, and the wrapper does not loop looking.
 func TestASecondaryThatFailsIsNotRetriedAgainstItself(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	store, primary, secondary, _ := pair(t)
 
 	primary.Partition()

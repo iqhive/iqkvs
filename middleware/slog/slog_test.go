@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	kvslog "github.com/iqhive/iqkvs/middleware/slog"
 )
@@ -66,7 +65,7 @@ func (c *capturing) count() int {
 
 // TestEveryOperationIsLogged, with the attributes this package documents.
 func TestEveryOperationIsLogged(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	h := &capturing{level: stdslog.LevelDebug}
 	store := kvslog.Wrap(kvtest.NewFake(kvtest.FakeOptions{}), stdslog.New(h))
 
@@ -94,7 +93,7 @@ func TestEveryOperationIsLogged(t *testing.T) {
 // TestNothingIsLoggedBelowTheLevel, which is what makes the default cost of
 // this wrapper a level comparison rather than an attribute list.
 func TestNothingIsLoggedBelowTheLevel(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	h := &capturing{level: stdslog.LevelInfo}
 	store := kvslog.Wrap(kvtest.NewFake(kvtest.FakeOptions{}), stdslog.New(h))
 
@@ -108,7 +107,7 @@ func TestNothingIsLoggedBelowTheLevel(t *testing.T) {
 
 // TestNoKeyIsLoggedWithoutASanitizer is the telemetry contract's rule made structural.
 func TestNoKeyIsLoggedWithoutASanitizer(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	const key = "a-key-that-must-not-be-logged"
 
 	h := &capturing{level: stdslog.LevelDebug}
@@ -138,7 +137,7 @@ func TestNoKeyIsLoggedWithoutASanitizer(t *testing.T) {
 
 // TestNoValueIsEverLogged, whatever is configured.
 func TestNoValueIsEverLogged(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	const value = "a-value-that-must-not-be-logged"
 
 	h := &capturing{level: stdslog.LevelDebug}
@@ -161,7 +160,7 @@ func TestNoValueIsEverLogged(t *testing.T) {
 // pointed at this wrapper, which is one of the two places the design
 // names as creating the threat rather than defending against it.
 func TestAConnectionStringInAnErrorDoesNotReachARecord(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	const password = "hunter2-and-then-some"
 	const address = "redis://app:" + password + "@cache.internal:6379/0"
 
@@ -199,7 +198,7 @@ func TestAConnectionStringInAnErrorDoesNotReachARecord(t *testing.T) {
 // decision: a caller who has read the option's documentation and turned it on
 // gets the text, and this is what they get.
 func TestTheErrorTextIsOptInAndThenPrinted(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	sentinel := "the-backend-said-this"
 	faulty := kvtest.NewFaulty(kvtest.NewFake(kvtest.FakeOptions{}), kvtest.FaultConfig{
 		Seed:             2,

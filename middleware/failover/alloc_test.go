@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/middleware/failover"
 )
@@ -31,7 +30,7 @@ func TestAllocationWithAHealthyPrimaryIsNone(t *testing.T) {
 			"go test runs this in a plain build")
 	}
 
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	primary := kvtest.NewFake(kvtest.FakeOptions{})
 	plain := iqkvs.Store(forwarding{primary})
 	store := failover.Wrap(primary, kvtest.NewFake(kvtest.FakeOptions{}))

@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs/dev/apilab"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 const (
@@ -273,7 +272,7 @@ func BenchmarkIteration(b *testing.B) {
 // The registry arm is what a program pays once at startup. The resolve arm is
 // what every construction after it pays, which is a parse and a map lookup.
 func BenchmarkConstruction(b *testing.B) {
-	ctx := testutil.CleanupContext(b)
+	ctx := b.Context()
 
 	b.Run("shape=register", func(b *testing.B) {
 		b.ReportAllocs()

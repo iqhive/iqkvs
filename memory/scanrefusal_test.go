@@ -9,7 +9,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/codec"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
 )
@@ -142,6 +141,7 @@ func walkSeq[T any](seq iter.Seq2[T, error]) (int, error, bool) {
 	return served, nil, false
 }
 
+//
 // NewIterator is held to more than the others, because reporting a bad option
 // when the iterator is created is what it offers over a sequence: a refusal has
 // to be its error, and not an iterator whose Next returns false at once and
@@ -155,7 +155,7 @@ func walkSeq[T any](seq iter.Seq2[T, error]) (int, error, bool) {
 // resuming got the first page again, with no error, where the drivers that
 // cannot resume refuse.
 func TestTheScanDescriptorAgreesWithWhatEveryEnumerationRefuses(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	for name, build := range scanRefusalStores(t) {
 		t.Run(name, func(t *testing.T) {
 			st := build()

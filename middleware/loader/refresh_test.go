@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
+
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/middleware/loader"
 )
@@ -54,7 +54,7 @@ func (g *generation) await(t *testing.T) {
 // TestAStaleValueIsServedAtOnceAndRefreshedBehindTheCaller is
 // stale-while-revalidate, driven by the clock rather than by sleeping.
 func TestAStaleValueIsServedAtOnceAndRefreshedBehindTheCaller(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	clock := kvtest.NewClock()
 	inner := kvtest.NewFake(kvtest.FakeOptions{Clock: clock})
 	g := newGeneration()
@@ -118,7 +118,7 @@ func TestAStaleValueIsServedAtOnceAndRefreshedBehindTheCaller(t *testing.T) {
 // expiry written covers both windows, so a value nobody read during the stale
 // window is simply not there.
 func TestPastTheStaleWindowTheValueIsGone(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	clock := kvtest.NewClock()
 	inner := kvtest.NewFake(kvtest.FakeOptions{Clock: clock})
 	g := newGeneration()
@@ -146,7 +146,7 @@ func TestPastTheStaleWindowTheValueIsGone(t *testing.T) {
 // TestAnEarlyRefreshHappensBeforeTheValueIsStale is the same mechanism through
 // the store, with a beta large enough that the property is not a coin toss.
 func TestAnEarlyRefreshHappensBeforeTheValueIsStale(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	clock := kvtest.NewClock()
 	inner := kvtest.NewFake(kvtest.FakeOptions{Clock: clock})
 	g := newGeneration()
@@ -188,7 +188,7 @@ func TestAnEarlyRefreshHappensBeforeTheValueIsStale(t *testing.T) {
 // TestNothingIsRefreshedWithoutBeingAskedFor is the default: a wrapper with
 // neither window does no background work at all.
 func TestNothingIsRefreshedWithoutBeingAskedFor(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	clock := kvtest.NewClock()
 	faulty := kvtest.NewFaulty(kvtest.NewFake(kvtest.FakeOptions{Clock: clock}), kvtest.FaultConfig{})
 	g := newGeneration()
@@ -225,7 +225,7 @@ func TestNothingIsRefreshedWithoutBeingAskedFor(t *testing.T) {
 // TestCloseLeavesNoGoroutineBehind is the driver report's third item pointed at a
 // wrapper instead of a driver: a store that has been closed is running nothing.
 func TestCloseLeavesNoGoroutineBehind(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	clock := kvtest.NewClock()
 
 	before := goroutinesSettled()
@@ -276,7 +276,7 @@ func TestCloseLeavesNoGoroutineBehind(t *testing.T) {
 // cover such a load, the count of refreshes and the flight group the refresh
 // loads through, and this fails when neither holds it.
 func TestCloseWaitsForTheRefreshesInFlight(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	clock := kvtest.NewClock()
 	inner := kvtest.NewFake(kvtest.FakeOptions{Clock: clock})
 

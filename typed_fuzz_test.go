@@ -7,7 +7,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/codec"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 )
 
@@ -38,7 +37,7 @@ func FuzzTyped(f *testing.F) {
 		if err := iqkvs.ValidatePortableKey(key); err != nil {
 			t.Skip("the key is not one every store accepts, which is a different test's subject")
 		}
-		ctx := testutil.CleanupContext(t)
+		ctx := t.Context()
 
 		// The round trip, through a codec that changes nothing and one that
 		// changes every byte. Neither may alter what a caller stored.

@@ -13,7 +13,6 @@ import (
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/sqlkv"
 	"github.com/iqhive/iqkvs/internal/sqlkv/sqlkvtest/fakedb"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // fakeSet runs one autocommit write of the set statement the way the core's
@@ -81,7 +80,7 @@ func TestAWriteCutAfterItWasAppliedIsAppliedOnceAndAmbiguous(t *testing.T) {
 		t.Run(map[bool]string{false: "pinned", true: "replay-safe"}[replaySafe], func(t *testing.T) {
 			fake := fakedb.New(fakedb.Options{ReplaySafe: replaySafe, Script: faultOnce("set", fakedb.FaultBadConnAfterApply)})
 			x := newExecutor(t, fake, replaySafe)
-			err := fakeSet(t, testutil.CleanupContext(t), x, fakedb.FakeSpec(sqlkv.EnginePostgres), []byte("v"))
+			err := fakeSet(t, t.Context(), x, fakedb.FakeSpec(sqlkv.EnginePostgres), []byte("v"))
 			if err == nil {
 				t.Fatal("the cut write reported success")
 			}
@@ -107,7 +106,7 @@ func TestAWriteCutAfterItWasAppliedIsAppliedOnceAndAmbiguous(t *testing.T) {
 func TestReplaySafeIsAPromiseAboutTheDriver(t *testing.T) {
 	fake := fakedb.New(fakedb.Options{ReplaySafe: false, Script: faultOnce("set", fakedb.FaultBadConnAfterApply)})
 	x := newExecutor(t, fake, true)
-	err := fakeSet(t, testutil.CleanupContext(t), x, fakedb.FakeSpec(sqlkv.EnginePostgres), []byte("v"))
+	err := fakeSet(t, t.Context(), x, fakedb.FakeSpec(sqlkv.EnginePostgres), []byte("v"))
 	if err != nil {
 		t.Fatalf("database/sql did not replay the write: %v", err)
 	}
@@ -125,7 +124,7 @@ func TestAFailureBeforeSendingIsDefinite(t *testing.T) {
 			return fakedb.Result{Affected: 1}
 		}})
 		x := newExecutor(t, fake, replaySafe)
-		err := fakeSet(t, testutil.CleanupContext(t), x, fakedb.FakeSpec(sqlkv.EnginePostgres), []byte("v"))
+		err := fakeSet(t, t.Context(), x, fakedb.FakeSpec(sqlkv.EnginePostgres), []byte("v"))
 		if err == nil {
 			t.Fatal("a write that failed before sending succeeded")
 		}
@@ -139,7 +138,7 @@ func TestAFailureBeforeSendingIsDefinite(t *testing.T) {
 }
 
 func TestAnAcquireErrorIsDefinite(t *testing.T) {
-	ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	fake := fakedb.New(fakedb.Options{})
 	x := newExecutor(t, fake, false)
@@ -153,14 +152,14 @@ func TestAnAcquireErrorIsDefinite(t *testing.T) {
 	// A pool that cannot give a connection: nothing was sent.
 	closed := fakedb.New(fakedb.Options{})
 	_ = closed.DB().Close()
-	err = fakeSet(t, testutil.CleanupContext(t), newExecutor(t, closed, false), spec, []byte("v"))
+	err = fakeSet(t, t.Context(), newExecutor(t, closed, false), spec, []byte("v"))
 	if err == nil || iqkvs.IsAmbiguous(err) {
 		t.Errorf("an acquire from a closed pool: %v", err)
 	}
 
 	// A closed executor refuses at once.
 	_ = x.Close()
-	err = fakeSet(t, testutil.CleanupContext(t), x, spec, []byte("v"))
+	err = fakeSet(t, t.Context(), x, spec, []byte("v"))
 	if !errors.Is(err, iqkvs.ErrClosed) || iqkvs.IsAmbiguous(err) {
 		t.Errorf("an acquire from a closed executor: %v", err)
 	}
@@ -176,7 +175,7 @@ func TestNilBindsEmptyNotNull(t *testing.T) {
 	fake := fakedb.New(fakedb.Options{})
 	x := newExecutor(t, fake, false)
 	spec := fakedb.FakeSpec(sqlkv.EnginePostgres)
-	if err := fakeSet(t, testutil.CleanupContext(t), x, spec, nil); err != nil {
+	if err := fakeSet(t, t.Context(), x, spec, nil); err != nil {
 		t.Fatal(err)
 	}
 	got = fake.Calls()
@@ -209,7 +208,7 @@ func TestATransactionPinsAConnectionAndAppliesAtCommit(t *testing.T) {
 	for _, replaySafe := range []bool{false, true} {
 		fake := fakedb.New(fakedb.Options{ReplaySafe: replaySafe, Script: faultOnce("delete", fakedb.FaultAfterApply)})
 		x := newExecutor(t, fake, replaySafe)
-		ctx := testutil.CleanupContext(t)
+		ctx := t.Context()
 
 		c, err := x.Acquire(ctx, sqlkv.RoleWrite)
 		if err != nil {
@@ -290,7 +289,7 @@ func TestRowsAreCopiedAndAnEmptyValueIsFound(t *testing.T) {
 	x := newExecutor(t, fake, true)
 	spec := fakedb.FakeSpec(sqlkv.EnginePostgres)
 	table, _ := sqlkv.Render(spec.Dialect(), spec.Names, spec.SQL)
-	c, err := x.Acquire(testutil.CleanupContext(t), sqlkv.RoleRead)
+	c, err := x.Acquire(t.Context(), sqlkv.RoleRead)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -341,7 +340,7 @@ func TestArraysFollowTheExecutorsBinding(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		c, _ := x.Acquire(testutil.CleanupContext(t), sqlkv.RoleRead)
+		c, _ := x.Acquire(t.Context(), sqlkv.RoleRead)
 		st, _ := c.Stmt(get)
 		st.BindBlobs(sqlkv.ParamKeys, [][]byte{[]byte("a"), nil})
 		st.BindInt64s(sqlkv.ParamTTLs, []int64{0, 5})
@@ -400,7 +399,7 @@ func TestAMalformedIntegerFailsTheRow(t *testing.T) {
 			return fakedb.Result{Columns: []string{"n"}, Rows: [][]driver.Value{{bad}, {int64(1)}}}
 		}})
 		x := newExecutor(t, fake, true)
-		c, err := x.Acquire(testutil.CleanupContext(t), sqlkv.RoleRead)
+		c, err := x.Acquire(t.Context(), sqlkv.RoleRead)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -430,7 +429,7 @@ func TestAMalformedIntegerFailsTheRow(t *testing.T) {
 		if s, ok := bad.([]byte); ok && len(s) > 1 && strings.Contains(rerr.Error(), string(s)) {
 			t.Errorf("the failure prints the column's content: %v", rerr)
 		}
-		werr := sqlkv.WrapErrorForTest(&spec, testutil.CleanupContext(t), iqkvs.OpGet, false, rerr)
+		werr := sqlkv.WrapErrorForTest(&spec, t.Context(), iqkvs.OpGet, false, rerr)
 		var oe *iqkvs.OpError
 		if !errors.As(werr, &oe) || oe.Kind != iqkvs.KindCorrupt || !errors.Is(werr, iqkvs.ErrCorrupt) {
 			t.Errorf("%#v: the caller is told %v", bad, werr)
@@ -444,7 +443,7 @@ func TestAMalformedIntegerFailsTheRow(t *testing.T) {
 		}}}
 	}})
 	x := newExecutor(t, fake, true)
-	c, _ := x.Acquire(testutil.CleanupContext(t), sqlkv.RoleRead)
+	c, _ := x.Acquire(t.Context(), sqlkv.RoleRead)
 	defer c.Release(nil)
 	st, _ := c.Stmt(table.Lookup(sqlkv.StmtGet))
 	if err := st.Query(); err != nil || !st.Next() {
@@ -469,7 +468,7 @@ func TestReadMetaRefusesAMalformedSchemaVersion(t *testing.T) {
 		return fakedb.Result{Rows: [][]driver.Value{{[]byte("1x"), make([]byte, 16), []byte("row-per-key")}}}
 	}})
 	x := newExecutor(t, fake, true)
-	_, err := sqlkv.ReadMeta(testutil.CleanupContext(t), fakedb.FakeSpec(sqlkv.EnginePostgres), x)
+	_, err := sqlkv.ReadMeta(t.Context(), fakedb.FakeSpec(sqlkv.EnginePostgres), x)
 	if !errors.Is(err, iqkvs.ErrCorrupt) {
 		t.Fatalf("a schema_version of 1x was read: %v", err)
 	}
@@ -491,7 +490,7 @@ func TestTheTransactionModesMapToIsolationLevels(t *testing.T) {
 		if x.Traits() != (sqlkv.Traits{}) {
 			t.Errorf("the database/sql executor declares %+v", x.Traits())
 		}
-		c, err := x.Acquire(testutil.CleanupContext(t), sqlkv.RoleWrite)
+		c, err := x.Acquire(t.Context(), sqlkv.RoleWrite)
 		if err != nil {
 			t.Fatal(err)
 		}

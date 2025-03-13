@@ -10,8 +10,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // knownArch is every GOARCH value the go command recognises, as go/build's own
@@ -82,7 +80,7 @@ func TestEveryPortIsJudged(t *testing.T) {
 	if err != nil {
 		t.Skip("no go command to list the ports with")
 	}
-	out, err := exec.CommandContext(testutil.CleanupContext(t), gobin, "tool", "dist", "list").Output()
+	out, err := exec.CommandContext(t.Context(), gobin, "tool", "dist", "list").Output()
 	if err != nil {
 		t.Fatalf("go tool dist list: %v", err)
 	}

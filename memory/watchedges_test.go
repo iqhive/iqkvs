@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/memory"
 )
 
@@ -16,7 +15,7 @@ func TestAWatchOfNamedKeysSeesOnlyThoseKeys(t *testing.T) {
 	s := memory.NewBalanced(memory.Config{})
 	t.Cleanup(func() { _ = s.Close() })
 
-	ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
+	ctx, cancel := context.WithCancel(t.Context())
 	seq := s.Watch(ctx, iqkvs.WatchOptions{Keys: []string{"wanted"}})
 	for _, k := range []string{"unwanted", "wanted", "also unwanted"} {
 		if err := s.StoreString(k, "v"); err != nil {
@@ -48,7 +47,7 @@ func TestAWatcherCanStopAtTheNoticeOfWhatItLost(t *testing.T) {
 	t.Cleanup(func() { _ = s.Close() })
 
 	const buffer = 4
-	seq := s.Watch(testutil.CleanupContext(t), iqkvs.WatchOptions{Buffer: buffer})
+	seq := s.Watch(t.Context(), iqkvs.WatchOptions{Buffer: buffer})
 	for i := range 4 * buffer {
 		if err := s.StoreString("k", strconv.Itoa(i)); err != nil {
 			t.Fatal(err)
@@ -77,7 +76,7 @@ func TestAWatcherCanStopAtTheNoticeOfWhatItLost(t *testing.T) {
 // Closing the store ends a subscription that is waiting for its next event.
 func TestClosingTheStoreEndsAWaitingWatch(t *testing.T) {
 	s := memory.NewBalanced(memory.Config{})
-	seq := s.Watch(testutil.CleanupContext(t), iqkvs.WatchOptions{})
+	seq := s.Watch(t.Context(), iqkvs.WatchOptions{})
 
 	ended := make(chan int, 1)
 	go func() {

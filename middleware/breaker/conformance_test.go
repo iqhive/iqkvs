@@ -7,7 +7,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/emulate"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/middleware/breaker"
 	"github.com/iqhive/iqkvs/namespace"
@@ -135,7 +134,7 @@ func TestTheDescriptorGainsANoteAndNothingElse(t *testing.T) {
 // the failures it passes through are the store's, redacted where that store
 // redacts. Both are checked here against a password nothing should ever print.
 func TestNoErrorNamesACredential(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	const password = "hunter2-and-then-some"
 	const address = "redis://app:" + password + "@cache.internal:6379/0"
 

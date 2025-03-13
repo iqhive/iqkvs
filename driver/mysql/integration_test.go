@@ -15,7 +15,6 @@ import (
 	"github.com/iqhive/iqkvs/driver/mysql"
 	"github.com/iqhive/iqkvs/internal/sqlkv"
 	"github.com/iqhive/iqkvs/internal/sqlkv/sqlkvtest"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 )
 
@@ -130,7 +129,7 @@ func open(tb testing.TB, addr, flavour string, clock kvtest.ClockControl) *mysql
 	if clock != nil {
 		cfg.Clock = clock
 	}
-	s, err := mysql.Open(testutil.CleanupContext(tb), cfg)
+	s, err := mysql.Open(tb.Context(), cfg)
 	if err != nil {
 		tb.Fatalf("opening a store: %v", err)
 	}
@@ -146,7 +145,7 @@ func borrow(tb testing.TB, addr, flavour string, clock kvtest.ClockControl) *mys
 	if clock != nil {
 		cfg.Clock = clock
 	}
-	s, err := mysql.New(testutil.CleanupContext(tb), rawPool(tb, addr, nil), cfg)
+	s, err := mysql.New(tb.Context(), rawPool(tb, addr, nil), cfg)
 	if err != nil {
 		tb.Fatalf("opening a store over a borrowed pool: %v", err)
 	}
@@ -165,7 +164,7 @@ func borrowFoundRows(tb testing.TB, addr, flavour string, clock kvtest.ClockCont
 		cfg.Clock = clock
 	}
 	found := func(mc *gomysql.Config) { mc.ClientFoundRows = true }
-	s, err := mysql.New(testutil.CleanupContext(tb), rawPool(tb, addr, found), cfg)
+	s, err := mysql.New(tb.Context(), rawPool(tb, addr, found), cfg)
 	if err != nil {
 		tb.Fatalf("opening a store over a found-rows pool: %v", err)
 	}
@@ -244,9 +243,9 @@ func openBudget(tb testing.TB, addr, flavour string, room int64, conns int) *mys
 	)
 	switch {
 	case room < 0:
-		s, err = mysql.Open(testutil.CleanupContext(tb), cfg)
+		s, err = mysql.Open(tb.Context(), cfg)
 	default:
-		s, err = mysql.OpenWithPreparedRoom(testutil.CleanupContext(tb), cfg, room)
+		s, err = mysql.OpenWithPreparedRoom(tb.Context(), cfg, room)
 	}
 	if err != nil {
 		tb.Fatalf("opening a store sized against room for %d statements: %v", room, err)
@@ -265,10 +264,10 @@ func serverRoom(tb testing.TB, addr string) int64 {
 		limit, used int64
 		name        string
 	)
-	if err := db.QueryRowContext(testutil.CleanupContext(tb), "SELECT @@global.max_prepared_stmt_count").Scan(&limit); err != nil {
+	if err := db.QueryRowContext(tb.Context(), "SELECT @@global.max_prepared_stmt_count").Scan(&limit); err != nil {
 		tb.Fatal(err)
 	}
-	if err := db.QueryRowContext(testutil.CleanupContext(tb), "SHOW GLOBAL STATUS LIKE 'Prepared_stmt_count'").Scan(&name, &used); err != nil {
+	if err := db.QueryRowContext(tb.Context(), "SHOW GLOBAL STATUS LIKE 'Prepared_stmt_count'").Scan(&name, &used); err != nil {
 		tb.Fatal(err)
 	}
 	return limit - used
@@ -281,14 +280,14 @@ func prepared(tb testing.TB, st iqkvs.Store) int {
 	tb.Helper()
 	db, table := reachOf(tb, st)
 	var on int
-	if err := db.QueryRowContext(testutil.CleanupContext(tb), "SELECT @@performance_schema").Scan(&on); err != nil {
+	if err := db.QueryRowContext(tb.Context(), "SELECT @@performance_schema").Scan(&on); err != nil {
 		tb.Fatal(err)
 	}
 	if on == 0 {
 		return -1
 	}
 	var n int
-	if err := db.QueryRowContext(testutil.CleanupContext(tb), "SELECT COUNT(*) FROM performance_schema.prepared_statements_instances WHERE SQL_TEXT LIKE ?",
+	if err := db.QueryRowContext(tb.Context(), "SELECT COUNT(*) FROM performance_schema.prepared_statements_instances WHERE SQL_TEXT LIKE ?",
 		"%`"+table+"`%").Scan(&n); err != nil {
 		tb.Fatal(err)
 	}
@@ -306,11 +305,11 @@ func TestCreateIsRightWhateverClientFoundRowsSays(t *testing.T) {
 			db := rawPool(t, addr, func(mc *gomysql.Config) { mc.ClientFoundRows = found })
 			clock := kvtest.NewClock()
 			cfg := mysql.Config{Database: "iqkvs", Table: table, Clock: clock}
-			s, err := mysql.New(testutil.CleanupContext(t), db, cfg)
+			s, err := mysql.New(t.Context(), db, cfg)
 			if err != nil {
 				t.Fatal(err)
 			}
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			if ok, err := s.Create(ctx, "absent", []byte("1"), iqkvs.WriteOptions{}); !ok || err != nil {
 				t.Errorf("clientFoundRows=%v: Create of an absent key: %v, %v", found, ok, err)
 			}

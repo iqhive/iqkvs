@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // CheckInvariants rejects raw metadata that no legal store write could
@@ -18,7 +17,7 @@ func CheckInvariants(tb testing.TB, s Subject, st iqkvs.Store) {
 	}
 	raw := s.Raw(tb, st)
 	defer func() { _ = raw.Close() }()
-	rows, err := raw.Rows(testutil.CleanupContext(tb))
+	rows, err := raw.Rows(tb.Context())
 	if err != nil {
 		tb.Fatalf("sqlkvtest: reading the table: %v", err)
 	}

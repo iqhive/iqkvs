@@ -11,7 +11,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/driver/file"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // valueDiff describes a value read back against the one expected by their
@@ -189,7 +188,7 @@ func TestEveryOperationOfAClosedStoreIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, op := range append(append(operations(), storeWide()...), ping) {
-		err := op.run(testutil.CleanupContext(t), s, "k")
+		err := op.run(t.Context(), s, "k")
 		var oe *iqkvs.OpError
 		if !errors.Is(err, iqkvs.ErrClosed) || !errors.As(err, &oe) || oe.Kind != iqkvs.KindClosed || oe.Retry != iqkvs.RetryNever {
 			t.Errorf("%s after Close returned %v", op.name, err)
@@ -201,17 +200,17 @@ func TestEveryOperationOfAClosedStoreIsRefused(t *testing.T) {
 // cancellation, before it touches a file.
 func TestEveryOperationHonoursACancelledContext(t *testing.T) {
 	s := open(t)
-	if err := s.Set(testutil.CleanupContext(t), "k", []byte("v")); err != nil {
+	if err := s.Set(t.Context(), "k", []byte("v")); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	for _, op := range append(append(operations(), storeWide()...), ping) {
 		if err := op.run(ctx, s, "k"); !errors.Is(err, context.Canceled) {
 			t.Errorf("%s with a cancelled context returned %v", op.name, err)
 		}
 	}
-	if v, found, err := s.Get(testutil.CleanupContext(t), "k"); err != nil || !found || string(v) != "v" {
+	if v, found, err := s.Get(t.Context(), "k"); err != nil || !found || string(v) != "v" {
 		t.Errorf("after the cancelled operations Get returned %s, found %v, %v", valueDiff(v, []byte("v")), found, err)
 	}
 }
@@ -222,11 +221,11 @@ func TestALongKeyIsRefusedByEveryOperation(t *testing.T) {
 	s := open(t, func(c *file.Config) { c.MaxKeyBytes = 8 })
 	ops := append(operations(), batches()...)
 	for _, op := range ops {
-		if err := op.run(testutil.CleanupContext(t), s, "nine-byte"); !errors.Is(err, iqkvs.ErrKeyTooLarge) {
+		if err := op.run(t.Context(), s, "nine-byte"); !errors.Is(err, iqkvs.ErrKeyTooLarge) {
 			t.Errorf("%s of a nine-byte key returned %v, want ErrKeyTooLarge", op.name, err)
 		}
 	}
-	if n, err := s.Len(testutil.CleanupContext(t)); err != nil || n != 0 {
+	if n, err := s.Len(t.Context()); err != nil || n != 0 {
 		t.Errorf("the refused operations left %d keys, %v", n, err)
 	}
 }
@@ -236,7 +235,7 @@ func TestALongKeyIsRefusedByEveryOperation(t *testing.T) {
 func TestADamagedFileIsCorruptToEveryReader(t *testing.T) {
 	dir := t.TempDir()
 	s := open(t, func(c *file.Config) { c.Dir = dir })
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	if err := s.Set(ctx, "k", []byte("value")); err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +274,7 @@ func TestADamagedFileIsCorruptToEveryReader(t *testing.T) {
 func TestAReadOnlyStoreRefusesEveryWrite(t *testing.T) {
 	dir := t.TempDir()
 	rw := open(t, func(c *file.Config) { c.Dir = dir })
-	if err := rw.Set(testutil.CleanupContext(t), "k", []byte("v")); err != nil {
+	if err := rw.Set(t.Context(), "k", []byte("v")); err != nil {
 		t.Fatal(err)
 	}
 	if err := rw.Close(); err != nil {
@@ -283,7 +282,7 @@ func TestAReadOnlyStoreRefusesEveryWrite(t *testing.T) {
 	}
 	ro := open(t, func(c *file.Config) { c.Dir, c.ReadOnly, c.Sync = dir, true, nil })
 	for _, op := range append(operations(), storeWide()...) {
-		err := op.run(testutil.CleanupContext(t), ro, "k")
+		err := op.run(t.Context(), ro, "k")
 		switch {
 		case op.writes && !errors.Is(err, iqkvs.ErrUnsupported):
 			t.Errorf("%s on a read-only store returned %v, want ErrUnsupported", op.name, err)
@@ -291,7 +290,7 @@ func TestAReadOnlyStoreRefusesEveryWrite(t *testing.T) {
 			t.Errorf("%s on a read-only store returned %v", op.name, err)
 		}
 	}
-	if v, found, err := ro.Get(testutil.CleanupContext(t), "k"); err != nil || !found || string(v) != "v" {
+	if v, found, err := ro.Get(t.Context(), "k"); err != nil || !found || string(v) != "v" {
 		t.Errorf("after the refused writes Get returned %s, found %v, %v", valueDiff(v, []byte("v")), found, err)
 	}
 }
@@ -300,7 +299,7 @@ func TestAReadOnlyStoreRefusesEveryWrite(t *testing.T) {
 // an expiry carries it, and a miss is a miss.
 func TestConvenienceReadsAndExpiry(t *testing.T) {
 	s := open(t)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	if err := s.SetTTL(ctx, "k", []byte("v"), time.Hour); err != nil {
 		t.Fatal(err)
 	}

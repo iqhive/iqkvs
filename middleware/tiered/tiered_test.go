@@ -14,7 +14,7 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/dsn"
-	"github.com/iqhive/iqkvs/internal/testutil"
+
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/middleware/tiered"
 )
@@ -68,7 +68,7 @@ func closeStore(t *testing.T, s *tiered.Store) {
 // N different moments, and the last of them to land is the one L1 keeps, which
 // is not necessarily the newest.
 func TestConcurrentMissesOnOneKeyMakeOneL2Read(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	l1 := kvtest.NewFake(kvtest.FakeOptions{})
 	l2 := &countingL2{Fake: kvtest.NewFake(kvtest.FakeOptions{}), delay: 100 * time.Millisecond}
 	store := tiered.Wrap(l1, l2)
@@ -115,7 +115,7 @@ func TestConcurrentMissesOnOneKeyMakeOneL2Read(t *testing.T) {
 // publishing MayEvict tells kvtest.ContractOf that a value which disappeared
 // without being deleted is not necessarily a defect.
 func TestAValueEvictedFromL1IsServedAgainFromL2(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	l1 := kvtest.NewFake(kvtest.FakeOptions{})
 	l2 := kvtest.NewFake(kvtest.FakeOptions{})
 	store := tiered.Wrap(l1, l2)
@@ -144,7 +144,7 @@ func TestAValueEvictedFromL1IsServedAgainFromL2(t *testing.T) {
 // never claims it. What a caller may rely on is that their own writes are
 // visible to their own reads through the same store, under every policy.
 func TestReadYourWritesThroughTheSameHandle(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	for name, opts := range map[string][]tiered.Option{
 		"through": nil,
 		"around":  {tiered.WithWritePolicy(tiered.WriteAround)},
@@ -182,7 +182,7 @@ func TestReadYourWritesThroughTheSameHandle(t *testing.T) {
 
 // TestWriteAroundDoesNotFillL1, which is the whole of what the policy is for.
 func TestWriteAroundDoesNotFillL1(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	l1 := kvtest.NewFake(kvtest.FakeOptions{})
 	l2 := kvtest.NewFake(kvtest.FakeOptions{})
 	store := tiered.Wrap(l1, l2, tiered.WithWritePolicy(tiered.WriteAround))
@@ -209,7 +209,7 @@ func TestWriteAroundDoesNotFillL1(t *testing.T) {
 // TestWriteBackHoldsTheWriteUntilSomethingFlushesIt, which is what the policy
 // costs and what its descriptor publishes.
 func TestWriteBackHoldsTheWriteUntilSomethingFlushesIt(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	l1 := kvtest.NewFake(kvtest.FakeOptions{})
 	l2 := kvtest.NewFake(kvtest.FakeOptions{})
 	store := tiered.Wrap(l1, l2, tiered.WithWriteBack(4))
@@ -250,7 +250,7 @@ func TestWriteBackHoldsTheWriteUntilSomethingFlushesIt(t *testing.T) {
 // acknowledged write and dropping it on Close would be the loss this policy
 // warns about happening for no reason at all.
 func TestClosingFlushesWhatWriteBackIsHolding(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	l2 := kvtest.NewFake(kvtest.FakeOptions{})
 	store := tiered.Wrap(kvtest.NewFake(kvtest.FakeOptions{}), l2, tiered.WithWriteBack(1000))
 
@@ -267,7 +267,7 @@ func TestClosingFlushesWhatWriteBackIsHolding(t *testing.T) {
 
 // TestInvalidateRemovesFromL1AndNotFromL2, which is what the word means.
 func TestInvalidateRemovesFromL1AndNotFromL2(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	l1 := kvtest.NewFake(kvtest.FakeOptions{})
 	l2 := kvtest.NewFake(kvtest.FakeOptions{})
 	store := tiered.Wrap(l1, l2)
@@ -296,7 +296,7 @@ func TestInvalidateRemovesFromL1AndNotFromL2(t *testing.T) {
 // TestAFeedInvalidatesWhatItNames is the push-based mechanism, which is how an
 // L2 watch and a backend's own invalidation both arrive.
 func TestAFeedInvalidatesWhatItNames(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	l1 := kvtest.NewFake(kvtest.FakeOptions{})
 	l2 := kvtest.NewFake(kvtest.FakeOptions{})
 
@@ -346,7 +346,7 @@ func TestAFeedInvalidatesWhatItNames(t *testing.T) {
 // TestAWatchingTierInvalidatesFromL2sOwnFeed is the same mechanism with the
 // feed this wrapper can build for itself.
 func TestAWatchingTierInvalidatesFromL2sOwnFeed(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	l1 := kvtest.NewFake(kvtest.FakeOptions{})
 	l2 := kvtest.NewFake(kvtest.FakeOptions{})
 	store := tiered.Wrap(l1, l2, tiered.WithWatchInvalidation())
@@ -383,7 +383,7 @@ func TestAWatchingTierInvalidatesFromL2sOwnFeed(t *testing.T) {
 // TestClosingLeavesBorrowedTiersOpen is the portable API contract item 7 on a composite, and
 // the goroutine count is the driver report item 3.
 func TestClosingLeavesBorrowedTiersOpen(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	before := runtime.NumGoroutine()
 
 	l1 := kvtest.NewFake(kvtest.FakeOptions{})
@@ -463,7 +463,7 @@ func assertNoGoroutinesLeft(t *testing.T, before int) {
 // is not already there. Only this test registers it, and the opener is the
 // same each time, so a registration left by an earlier run serves as well.
 func TestOpenOwnsWhatItBuilt(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	scheme := "tiered-test-owned"
 	if !slices.Contains(dsn.Default().Schemes(), scheme) {
 		dsn.Default().MustRegister(scheme, func(context.Context, dsn.URL) (iqkvs.Store, error) {
@@ -560,7 +560,7 @@ func TestOpenRefusesWhatWrapPanicsOnAndClosesWhatItBuilt(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			mu.Lock()
 			built, shared = nil, nil
 			mu.Unlock()
@@ -664,7 +664,7 @@ func TestAnL1ThatCouldNotBeEmptiedIsReported(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			l1 := &heldStore{Fake: kvtest.NewFake(keeping), without: iqkvs.CapPrefixDelete}
 			store := tiered.Wrap(l1, kvtest.NewFake(keeping), c.opts...)
 			defer closeStore(t, store)

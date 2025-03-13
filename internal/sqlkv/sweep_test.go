@@ -13,7 +13,6 @@ import (
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/sqlkv"
 	"github.com/iqhive/iqkvs/internal/sqlkv/sqlkvtest/fakedb"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // driverLevelReadCommitted is READ COMMITTED as BeginTx hands it to a driver.
@@ -51,11 +50,11 @@ func TestSweepRunsBatchesUntilOneComesBackShort(t *testing.T) {
 				o.Tuning.SweepBatch = 10
 				o.Tuning.SweepGrace = 1500 * time.Millisecond
 			})
-			n, err := fs.Sweep(testutil.CleanupContext(t), 15)
+			n, err := fs.Sweep(t.Context(), 15)
 			if err != nil || n != 15 {
 				t.Fatalf("Sweep(15) = %d, %v; want 15", n, err)
 			}
-			n, err = fs.Sweep(testutil.CleanupContext(t), 0)
+			n, err = fs.Sweep(t.Context(), 0)
 			if err != nil || n != 8 {
 				t.Fatalf("Sweep(0) = %d, %v; want the 8 left", n, err)
 			}
@@ -69,7 +68,7 @@ func TestSweepRunsBatchesUntilOneComesBackShort(t *testing.T) {
 			if got, want := limits, []int64{10, 5, 10}; !equalInts(got, want) {
 				t.Errorf("the sweep asked for %v rows; want %v", got, want)
 			}
-			if _, err := fs.Sweep(testutil.CleanupContext(t), -1); !errors.Is(err, iqkvs.ErrInvalidArgument) {
+			if _, err := fs.Sweep(t.Context(), -1); !errors.Is(err, iqkvs.ErrInvalidArgument) {
 				t.Errorf("Sweep(-1) = %v; want ErrInvalidArgument", err)
 			}
 		})
@@ -95,7 +94,7 @@ func TestMySQLSweepsInsideReadCommitted(t *testing.T) {
 	fs := newFakeStore(t, sqlkv.EngineMySQL, fakedb.Options{}, func(o *sqlkv.Options) {
 		o.Spec.TTL.Sweep = sqlkv.SweepOrderLimit
 	})
-	if _, err := fs.Sweep(testutil.CleanupContext(t), 1); err != nil {
+	if _, err := fs.Sweep(t.Context(), 1); err != nil {
 		t.Fatal(err)
 	}
 	var begun bool

@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/legacy"
 	"github.com/iqhive/iqkvs/memory"
@@ -77,7 +76,7 @@ func TestQ03SaveAndExpireWereTwoCalls(t *testing.T) {
 		if err := g.StorageSave("k", []byte("v")); err != nil {
 			t.Fatal(err)
 		}
-		if _, found, err := store.Get(testutil.CleanupContext(t), "k"); err != nil || !found {
+		if _, found, err := store.Get(t.Context(), "k"); err != nil || !found {
 			t.Errorf("the value was not written by StorageSave: found=%v err=%v", found, err)
 		}
 	})
@@ -88,13 +87,13 @@ func TestQ03SaveAndExpireWereTwoCalls(t *testing.T) {
 		if err := g.StorageSave("k", []byte("v")); err != nil {
 			t.Fatal(err)
 		}
-		if _, found, _ := store.Get(testutil.CleanupContext(t), "k"); found {
+		if _, found, _ := store.Get(t.Context(), "k"); found {
 			t.Error("the value was written before the expiry was known, which is the window this option closes")
 		}
 		if err := g.StorageExpire("k", 60); err != nil {
 			t.Fatal(err)
 		}
-		value, found, err := store.Get(testutil.CleanupContext(t), "k")
+		value, found, err := store.Get(t.Context(), "k")
 		if err != nil || !found || string(value) != "v" {
 			t.Fatalf("after the expiry: %q found=%v err=%v", value, found, err)
 		}
@@ -102,7 +101,7 @@ func TestQ03SaveAndExpireWereTwoCalls(t *testing.T) {
 		if !ok {
 			t.Skip("this store cannot report an expiry")
 		}
-		info, err := reader.Expiration(testutil.CleanupContext(t), "k")
+		info, err := reader.Expiration(t.Context(), "k")
 		if err != nil || info.State != iqkvs.ExpirationScheduled {
 			t.Errorf("the key has no expiry after SetTTL: state %v err=%v", info.State, err)
 		}
@@ -117,7 +116,7 @@ func TestQ03SaveAndExpireWereTwoCalls(t *testing.T) {
 		if _, err := g.StorageExists("other"); err != nil {
 			t.Fatal(err)
 		}
-		if _, found, _ := store.Get(testutil.CleanupContext(t), "k"); !found {
+		if _, found, _ := store.Get(t.Context(), "k"); !found {
 			t.Error("a deferred save survived a later call, so a value could be lost for ever")
 		}
 	})
@@ -135,7 +134,7 @@ func TestQ03SaveAndExpireWereTwoCalls(t *testing.T) {
 		if err := flusher.FlushPendingSave(); err != nil {
 			t.Fatal(err)
 		}
-		if _, found, _ := store.Get(testutil.CleanupContext(t), "k"); !found {
+		if _, found, _ := store.Get(t.Context(), "k"); !found {
 			t.Error("FlushPendingSave did not write the deferred value")
 		}
 	})
@@ -329,7 +328,7 @@ func TestQ17ANonPositiveExpiry(t *testing.T) {
 		if !ok {
 			t.Skip("this store cannot report an expiry")
 		}
-		info, err := reader.Expiration(testutil.CleanupContext(t), "k")
+		info, err := reader.Expiration(t.Context(), "k")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -347,7 +346,7 @@ func TestQ17ANonPositiveExpiry(t *testing.T) {
 		if err := g.StorageExpire("k", 0); err != nil {
 			t.Fatal(err)
 		}
-		if _, found, _ := store.Get(testutil.CleanupContext(t), "k"); found {
+		if _, found, _ := store.Get(t.Context(), "k"); found {
 			t.Error("EXPIRE with zero seconds deletes the key, and this one survived")
 		}
 	})

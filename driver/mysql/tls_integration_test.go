@@ -11,7 +11,6 @@ import (
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/driver/mysql"
 	"github.com/iqhive/iqkvs/internal/driverutil"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // TestTheTransportLadder opens a store against a server with a CA-signed
@@ -44,7 +43,7 @@ func TestTheTransportLadder(t *testing.T) {
 			if c.root {
 				cfg.TLS = driverutil.TLS{RootCAFile: caRoot}
 			}
-			s, err := mysql.Open(testutil.CleanupContext(t), cfg)
+			s, err := mysql.Open(t.Context(), cfg)
 			if c.want == "" {
 				if err == nil {
 					_ = s.Close()
@@ -70,11 +69,11 @@ func TestTheTransportLadder(t *testing.T) {
 				t.Errorf("a step down to %q logged %q", c.want, log.String())
 			}
 			for i := range 8 {
-				if err := s.Set(testutil.CleanupContext(t), string(rune('a'+i)), []byte("v")); err != nil {
+				if err := s.Set(t.Context(), string(rune('a'+i)), []byte("v")); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if _, ok, err := s.Get(testutil.CleanupContext(t), "a"); !ok || err != nil {
+			if _, ok, err := s.Get(t.Context(), "a"); !ok || err != nil {
 				t.Fatalf("Get through the pool: %v %v", ok, err)
 			}
 		})

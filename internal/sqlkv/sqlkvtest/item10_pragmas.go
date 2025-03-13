@@ -6,7 +6,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/sqlkv"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // item10Pragmas is item 10: every connection's pragmas read back, file and
@@ -54,7 +53,7 @@ func checkPragmas(t *testing.T, s Subject, st iqkvs.Store, journal string) {
 	// Writes first, so that the store has used its connections before the
 	// hook opens the rest.
 	for _, k := range []string{"a", "b", "c"} {
-		if err := st.Set(testutil.CleanupContext(t), k, []byte(k)); err != nil {
+		if err := st.Set(t.Context(), k, []byte(k)); err != nil {
 			t.Fatal(err)
 		}
 	}

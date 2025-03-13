@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // NamedFactory is one store a differential run drives, with the name its
@@ -113,7 +112,7 @@ func FuzzDifferential(f *testing.F, stores ...NamedFactory) {
 			})
 		}
 
-		ctx := testutil.CleanupContext(t)
+		ctx := t.Context()
 		observed := make([]differentialObservation, len(arms))
 		for i, a := range arms {
 			o, err := observeStore(ctx, a.store, support)
@@ -289,7 +288,7 @@ func supportedByEveryStore(stores []iqkvs.Store) differentialSupport {
 func runDifferentialProgram(t *testing.T, steps []differentialStep, store iqkvs.Store, model *Model, clock *Clock, support differentialSupport) {
 	t.Helper()
 
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	f := iqkvs.FeaturesOf(store)
 	keys := differentialKeys()
 

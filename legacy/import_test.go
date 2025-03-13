@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/legacy"
 )
@@ -143,7 +142,7 @@ func TestACancelledContextReturnsWithoutTouchingTheStore(t *testing.T) {
 	counted := &countingIncumbent{incumbentMemory: newIncumbentMemory(nil)}
 	s := legacy.Import(counted)
 
-	ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
 	if _, _, err := s.Get(ctx, "k"); !errors.Is(err, context.Canceled) {
@@ -178,7 +177,7 @@ func TestACancelledContextReturnsWithoutTouchingTheStore(t *testing.T) {
 func TestAMissIsNeverAnError(t *testing.T) {
 	t.Run("A404FromTheIncumbent", func(t *testing.T) {
 		s := legacy.Import(newIncumbentMemory(nil))
-		value, found, err := s.Get(testutil.CleanupContext(t), "absent")
+		value, found, err := s.Get(t.Context(), "absent")
 		if err != nil || found || value != nil {
 			t.Errorf("got (%q, %v, %v), want (nil, false, nil)", value, found, err)
 		}
@@ -186,7 +185,7 @@ func TestAMissIsNeverAnError(t *testing.T) {
 
 	t.Run("NilNilFromTheRedisArm", func(t *testing.T) {
 		s := legacy.Import(redisStyleMiss{newIncumbentMemory(nil)})
-		value, found, err := s.Get(testutil.CleanupContext(t), "absent")
+		value, found, err := s.Get(t.Context(), "absent")
 		if err != nil || found || value != nil {
 			t.Errorf("got (%q, %v, %v), want (nil, false, nil)", value, found, err)
 		}
@@ -210,10 +209,10 @@ func (r redisStyleMiss) StorageLoad(k string) ([]byte, error) {
 // mistake away from swallowing.
 func TestAnEmptyValueSurvivesTheRoundTrip(t *testing.T) {
 	s := legacy.Import(redisStyleMiss{newIncumbentMemory(nil)})
-	if err := s.Set(testutil.CleanupContext(t), "k", []byte{}); err != nil {
+	if err := s.Set(t.Context(), "k", []byte{}); err != nil {
 		t.Fatal(err)
 	}
-	value, found, err := s.Get(testutil.CleanupContext(t), "k")
+	value, found, err := s.Get(t.Context(), "k")
 	if err != nil {
 		t.Fatal(err)
 	}

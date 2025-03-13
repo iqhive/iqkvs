@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // item18bIncarnation is item 18b: a version taken before a key lapsed never
@@ -20,7 +19,7 @@ import (
 // CompareAndDelete holding the old version act on the new key.
 func item18bIncarnation(t *testing.T, s Subject) {
 	st, clock := s.open(t)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	f := iqkvs.FeaturesOf(st)
 	ttlw, _ := f.TTLWriter()
 	cond, _ := f.ConditionalWriter()

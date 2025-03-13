@@ -14,7 +14,6 @@ import (
 	"github.com/iqhive/iqkvs/driver/postgres"
 	"github.com/iqhive/iqkvs/internal/sqlkv"
 	"github.com/iqhive/iqkvs/internal/sqlkv/sqlkvtest"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 )
 
@@ -38,7 +37,7 @@ func TestOverAUnixSocket(t *testing.T) {
 		if clock != nil {
 			cfg.Clock = clock
 		}
-		s, err := postgres.Open(testutil.CleanupContext(tb), cfg)
+		s, err := postgres.Open(tb.Context(), cfg)
 		if err != nil {
 			tb.Fatalf("opening a store over the socket: %v", err)
 		}
@@ -52,7 +51,7 @@ func TestOverAUnixSocket(t *testing.T) {
 		var log bytes.Buffer
 		cfg := config(dir, provisionOn(t, admin))
 		cfg.Logger = slog.New(slog.NewTextHandler(&log, nil))
-		s, err := postgres.Open(testutil.CleanupContext(t), cfg)
+		s, err := postgres.Open(t.Context(), cfg)
 		if err != nil {
 			t.Fatal(err)
 		}

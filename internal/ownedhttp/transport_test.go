@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs/internal/ownedhttp"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // server counts the connections it has open, so a test can see what a client
@@ -240,7 +239,7 @@ func TestACancelledRequestDoesNotKeepItsConnectionPastClose(t *testing.T) {
 			if proto := get(t, client, srv.URL); proto != tc.proto {
 				t.Fatalf("the request was answered over HTTP/%d, and this case is HTTP/%d", proto, tc.proto)
 			}
-			ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/held", http.NoBody)
 			if err != nil {

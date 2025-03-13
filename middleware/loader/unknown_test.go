@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/middleware/loader"
 )
 
@@ -41,10 +40,10 @@ func TestOverStoresThatPromiseNothingItPromisesNothing(t *testing.T) {
 	if got := s.Descriptor().Consistency; got != iqkvs.ConsistencyUnknown {
 		t.Errorf("over stores that promise nothing it publishes %v", got)
 	}
-	if err := s.Set(testutil.CleanupContext(t), "k", []byte("v")); err != nil {
+	if err := s.Set(t.Context(), "k", []byte("v")); err != nil {
 		t.Fatal(err)
 	}
-	if v, found, err := s.Get(testutil.CleanupContext(t), "k"); err != nil || !found || string(v) != "v" {
+	if v, found, err := s.Get(t.Context(), "k"); err != nil || !found || string(v) != "v" {
 		t.Errorf("a read through it = %q, %v, %v", v, found, err)
 	}
 }

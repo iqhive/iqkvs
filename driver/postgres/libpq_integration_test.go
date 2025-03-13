@@ -12,7 +12,6 @@ import (
 	"github.com/iqhive/iqkvs/driver/postgres"
 	"github.com/iqhive/iqkvs/internal/sqlkv"
 	"github.com/iqhive/iqkvs/internal/sqlkv/sqlkvtest"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 )
 
@@ -45,7 +44,7 @@ func libpq(tb testing.TB, addr string, clock kvtest.ClockControl) *postgres.Stor
 	if clock != nil {
 		cfg.Clock = clock
 	}
-	s, err := postgres.New(testutil.CleanupContext(tb), db, cfg)
+	s, err := postgres.New(tb.Context(), db, cfg)
 	if err != nil {
 		tb.Fatalf("opening a store over a lib/pq pool: %v", err)
 	}

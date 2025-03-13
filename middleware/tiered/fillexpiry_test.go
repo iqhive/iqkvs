@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/middleware/tiered"
 )
@@ -53,7 +52,7 @@ func TestAFillWhoseExpiryCannotBeEstablishedDoesNotOutliveIt(t *testing.T) {
 	} {
 		for policy, opts := range fillPolicies() {
 			t.Run(name+"/"+policy, func(t *testing.T) {
-				ctx := testutil.CleanupContext(t)
+				ctx := t.Context()
 				clock := kvtest.NewClock()
 				o := kvtest.FakeOptions{Retention: iqkvs.NoEviction, Durability: iqkvs.Replicated, Clock: clock}
 				l1 := &contextBlindL1{Fake: kvtest.NewFake(o)}
@@ -90,7 +89,7 @@ func TestAFillWhoseExpiryCannotBeEstablishedDoesNotOutliveIt(t *testing.T) {
 func TestAFillOverAnL2ThatCannotReportAnExpiry(t *testing.T) {
 	for policy, opts := range fillPolicies() {
 		t.Run("HoldsNone/"+policy, func(t *testing.T) {
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			o := kvtest.FakeOptions{Retention: iqkvs.NoEviction, Durability: iqkvs.Replicated, Withhold: iqkvs.CapTTL}
 			l1 := kvtest.NewFake(kvtest.FakeOptions{Retention: iqkvs.NoEviction, Durability: iqkvs.Replicated})
 			l2 := kvtest.NewFake(o)
@@ -104,7 +103,7 @@ func TestAFillOverAnL2ThatCannotReportAnExpiry(t *testing.T) {
 			wantValue(t, "L1 after the fill", l1, "k", "a")
 		})
 		t.Run("HoldsOne/"+policy, func(t *testing.T) {
-			ctx := testutil.CleanupContext(t)
+			ctx := t.Context()
 			clock := kvtest.NewClock()
 			o := kvtest.FakeOptions{Retention: iqkvs.NoEviction, Durability: iqkvs.Replicated, Clock: clock}
 			l1 := kvtest.NewFake(o)
@@ -137,7 +136,7 @@ func TestAFillWhoseExpiryIsEstablishedCachesItUnderIt(t *testing.T) {
 	} {
 		for policy, opts := range fillPolicies() {
 			t.Run(c.name+"/"+policy, func(t *testing.T) {
-				ctx := testutil.CleanupContext(t)
+				ctx := t.Context()
 				clock := kvtest.NewClock()
 				o := kvtest.FakeOptions{Retention: iqkvs.NoEviction, Durability: iqkvs.Replicated, Clock: clock}
 				l1 := kvtest.NewFake(o)

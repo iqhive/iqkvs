@@ -6,7 +6,6 @@ import (
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/driver/file"
 	"github.com/iqhive/iqkvs/dsn"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // TestAFailedOpenReturnsNoStore holds OpenDSN and New, which return
@@ -21,7 +20,7 @@ func TestAFailedOpenReturnsNoStore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the connection string does not parse: %v", err)
 	}
-	store, err := file.OpenDSN(testutil.CleanupContext(t), u)
+	store, err := file.OpenDSN(t.Context(), u)
 	if err == nil {
 		_ = iqkvs.Close(store)
 		t.Fatal("OpenDSN accepted a configuration Open refuses, so this decides nothing")
@@ -30,7 +29,7 @@ func TestAFailedOpenReturnsNoStore(t *testing.T) {
 		t.Errorf("OpenDSN returned a %T beside its error, which is not a nil iqkvs.Store", store)
 	}
 
-	managed, err := file.New(testutil.CleanupContext(t), file.Config{Dir: t.TempDir(), MaxKeyBytes: -1})
+	managed, err := file.New(t.Context(), file.Config{Dir: t.TempDir(), MaxKeyBytes: -1})
 	if err == nil {
 		_ = managed.Close()
 		t.Fatal("New accepted a configuration Open refuses, so this decides nothing")

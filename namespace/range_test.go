@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
 	"github.com/iqhive/iqkvs/namespace"
@@ -17,7 +16,7 @@ import (
 // store holds either side of it: the bounds are moved into the backend's
 // keyspace with the prefix, and what comes back is the caller's keys again.
 func TestARangeIsScannedWithinTheNamespace(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	// The model, because it enumerates in byte order and so answers a range
 	// in order, which is what lets the answer be compared as a list.
 	inner := kvtest.NewModel(kvtest.NewClock())
@@ -68,7 +67,7 @@ func TestARangeIsScannedWithinTheNamespace(t *testing.T) {
 // A watch for named keys inside a namespace hears about those keys, under the
 // caller's names, and not about the same names outside it.
 func TestAWatchForNamedKeysStaysInTheNamespace(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	inner := memory.NewReadMostly(memory.Config{})
 	t.Cleanup(func() { _ = inner.Close() })
 	ns := namespace.Prefix(inner, "tenant/")
@@ -117,7 +116,7 @@ func TestPingStatsAndTheRefusals(t *testing.T) {
 	inner := memory.NewReadMostly(memory.Config{})
 	t.Cleanup(func() { _ = inner.Close() })
 	ns := namespace.Prefix(inner, "tenant/")
-	if err := ns.Ping(testutil.CleanupContext(t)); err != nil {
+	if err := ns.Ping(t.Context()); err != nil {
 		t.Errorf("Ping: %v", err)
 	}
 	if ns.Stats() != inner.Stats() {

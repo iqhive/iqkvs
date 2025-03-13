@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 )
 
@@ -31,7 +30,7 @@ func TestModelConformance(t *testing.T) {
 // offer.
 func TestTheModelRefusesACursor(t *testing.T) {
 	m := kvtest.NewModel(kvtest.NewClock())
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	if m.Descriptor().Scan.Resumable {
 		t.Error("the model claims a resumable enumeration")
 	}
@@ -119,7 +118,7 @@ func TestModelExpirySweepEmitsExpiryEvents(t *testing.T) {
 	m := kvtest.NewModel(clock)
 	t.Cleanup(func() { _ = m.Close() })
 
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	if err := m.SetTTL(ctx, "temporary", []byte("v"), 60_000_000_000); err != nil { // one minute
 		t.Fatal(err)
 	}
@@ -141,7 +140,7 @@ func TestModelExpirySweepEmitsExpiryEvents(t *testing.T) {
 }
 
 func TestModelVersionTokensAreNotPortableBetweenInstances(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	a := kvtest.NewModel(nil)
 	b := kvtest.NewModel(nil)
 	t.Cleanup(func() { _ = a.Close(); _ = b.Close() })
@@ -183,7 +182,7 @@ func TestTheModelCountsExpiredEntriesInStatsAndNotInLen(t *testing.T) {
 	clock := kvtest.NewClock()
 	m := kvtest.NewModel(clock)
 	t.Cleanup(func() { _ = m.Close() })
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	if err := m.Set(ctx, "permanent", []byte("v")); err != nil {
 		t.Fatal(err)
@@ -223,7 +222,7 @@ func TestModelDumpReportsLiveEntriesOnly(t *testing.T) {
 	clock := kvtest.NewClock()
 	m := kvtest.NewModel(clock)
 	t.Cleanup(func() { _ = m.Close() })
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	if err := m.Set(ctx, "keeps", []byte("1")); err != nil {
 		t.Fatal(err)
@@ -277,7 +276,7 @@ func TestFakeWithholdsConsistently(t *testing.T) {
 	}
 
 	// The method exists, because Go interfaces are static, so it must refuse.
-	if _, err := f.Increment(testutil.CleanupContext(t), "k", 1, 0); !errors.Is(err, iqkvs.ErrUnsupported) {
+	if _, err := f.Increment(t.Context(), "k", 1, 0); !errors.Is(err, iqkvs.ErrUnsupported) {
 		t.Errorf("a withheld method returned %v, want ErrUnsupported", err)
 	}
 }
@@ -306,7 +305,7 @@ func TestFakeEnforcesItsLimits(t *testing.T) {
 		Limits: &iqkvs.Limits{MaxKeyBytes: 8, MaxValueBytes: 16},
 	})
 	t.Cleanup(func() { _ = f.Close() })
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	if err := f.Set(ctx, "short", []byte("small")); err != nil {
 		t.Fatalf("a value within the limits was rejected: %v", err)
@@ -353,7 +352,7 @@ func TestTheModelCountsAnExpiredEntrysBytesUntilItIsSwept(t *testing.T) {
 	clock := kvtest.NewClock()
 	m := kvtest.NewModel(clock)
 	t.Cleanup(func() { _ = m.Close() })
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	const (
 		permanent = "permanent"

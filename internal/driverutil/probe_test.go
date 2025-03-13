@@ -11,7 +11,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/driverutil"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // probedStore publishes a descriptor and nothing else, which is all Require
@@ -102,7 +101,7 @@ func TestAProbeThatAnswersFillsTheDescriptor(t *testing.T) {
 		Diagnostics: []driverutil.Diagnostic{answering()},
 	}
 
-	report, err := check.Run(testutil.CleanupContext(t), &d)
+	report, err := check.Run(t.Context(), &d)
 	if err != nil {
 		t.Fatalf("the check failed: %v", err)
 	}
@@ -141,7 +140,7 @@ func TestADeniedProbeLeavesTheCapabilityUnknown(t *testing.T) {
 		Diagnostics: []driverutil.Diagnostic{denying(refusal)},
 	}
 
-	report, err := check.Run(testutil.CleanupContext(t), &d)
+	report, err := check.Run(t.Context(), &d)
 	if err != nil {
 		t.Fatalf("a refused diagnostic failed the whole check: %v", err)
 	}
@@ -203,7 +202,7 @@ func TestAProbeSlowerThanTheBoundFailsInsideIt(t *testing.T) {
 	}
 
 	start := time.Now()
-	_, err := check.Run(testutil.CleanupContext(t), &d)
+	_, err := check.Run(t.Context(), &d)
 	elapsed := time.Since(start)
 
 	if err == nil {
@@ -274,7 +273,7 @@ func TestTheHealthCheckAndTheProbeShareOneBound(t *testing.T) {
 	}
 
 	start := time.Now()
-	_, err := check.Run(testutil.CleanupContext(t), &d)
+	_, err := check.Run(t.Context(), &d)
 	elapsed := time.Since(start)
 
 	if err == nil {
@@ -338,7 +337,7 @@ func TestAProbeThatDoesNotRunLeavesTheCapabilityUnknown(t *testing.T) {
 			}}
 
 			d := watchingDescriptor()
-			report, err := check.Run(testutil.CleanupContext(t), &d)
+			report, err := check.Run(t.Context(), &d)
 			if err != nil {
 				t.Fatalf("the check failed: %v", err)
 			}
@@ -373,7 +372,7 @@ func TestADisabledCheckPingsNothing(t *testing.T) {
 	}
 
 	d := watchingDescriptor()
-	if _, err := check.Run(testutil.CleanupContext(t), &d); err != nil {
+	if _, err := check.Run(t.Context(), &d); err != nil {
 		t.Fatalf("a disabled check failed: %v", err)
 	}
 	if pinged != 0 {
@@ -416,7 +415,7 @@ func TestReprobeNeverMutatesTheDescriptor(t *testing.T) {
 		Diagnostics: []driverutil.Diagnostic{answering()},
 	}
 
-	report := check.Reprobe(testutil.CleanupContext(t), d)
+	report := check.Reprobe(t.Context(), d)
 	if !report.Ran || report.Fields["notify-keyspace-events"] != "KEA" {
 		t.Errorf("the re-probe learnt nothing: %+v", report)
 	}
@@ -431,7 +430,7 @@ func TestReprobeNeverMutatesTheDescriptor(t *testing.T) {
 		Driver:      "scripted",
 		Ownership:   driverutil.Owned,
 		Diagnostics: []driverutil.Diagnostic{answering()},
-	}).Run(testutil.CleanupContext(t), &scratch); err != nil {
+	}).Run(t.Context(), &scratch); err != nil {
 		t.Fatalf("the check failed: %v", err)
 	}
 	if descriptorDifference(before, scratch) == "" {
@@ -441,7 +440,7 @@ func TestReprobeNeverMutatesTheDescriptor(t *testing.T) {
 	// A caller who turned probing off said so about the store rather than
 	// about its constructor.
 	check.Mode = driverutil.ProbeOff
-	if quiet := check.Reprobe(testutil.CleanupContext(t), d); quiet.Ran {
+	if quiet := check.Reprobe(t.Context(), d); quiet.Ran {
 		t.Error("a re-probe ran with probing turned off")
 	}
 }
@@ -470,7 +469,7 @@ func TestAPartlyRefusedProbeIsStillAProbe(t *testing.T) {
 		},
 	}
 
-	report, err := check.Run(testutil.CleanupContext(t), &d)
+	report, err := check.Run(t.Context(), &d)
 	if err != nil {
 		t.Fatalf("the check failed: %v", err)
 	}
@@ -513,7 +512,7 @@ func TestTheReportCarriesNoCredentialTheBackendSentBack(t *testing.T) {
 		}},
 	}
 
-	report, err := check.Run(testutil.CleanupContext(t), &d)
+	report, err := check.Run(t.Context(), &d)
 	if err != nil {
 		t.Fatalf("the check failed: %v", err)
 	}
@@ -622,7 +621,7 @@ func TestTheReportNamesEveryRefusedCommandItCan(t *testing.T) {
 			}
 
 			d := watchingDescriptor()
-			report, err := check.Run(testutil.CleanupContext(t), &d)
+			report, err := check.Run(t.Context(), &d)
 			if err != nil {
 				t.Fatalf("the check failed: %v", err)
 			}
@@ -656,7 +655,7 @@ func TestACheckWithNoDescriptorDoesNotPanic(t *testing.T) {
 		}},
 	}
 
-	report, err := check.Run(testutil.CleanupContext(t), nil)
+	report, err := check.Run(t.Context(), nil)
 	if err != nil {
 		t.Fatalf("the check failed: %v", err)
 	}
@@ -717,7 +716,7 @@ func TestADiagnosticMarksEveryCapabilityItNames(t *testing.T) {
 		}},
 	}
 
-	if _, err := check.Run(testutil.CleanupContext(t), &d); err != nil {
+	if _, err := check.Run(t.Context(), &d); err != nil {
 		t.Fatalf("the check failed: %v", err)
 	}
 	for _, c := range []iqkvs.Capability{iqkvs.CapWatch, iqkvs.CapWatchValues} {
@@ -748,7 +747,7 @@ func TestAFailedPingStopsTheProbe(t *testing.T) {
 	}
 
 	d := watchingDescriptor()
-	if _, err := check.Run(testutil.CleanupContext(t), &d); err == nil {
+	if _, err := check.Run(t.Context(), &d); err == nil {
 		t.Fatal("an unreachable backend produced no error")
 	}
 	if issued != 0 {
@@ -766,7 +765,7 @@ func TestProbedIsNotClaimedWithNothingToProbe(t *testing.T) {
 		Ping:      func(context.Context) error { return nil },
 	}
 
-	report, err := check.Run(testutil.CleanupContext(t), &d)
+	report, err := check.Run(t.Context(), &d)
 	if err != nil {
 		t.Fatalf("the check failed: %v", err)
 	}
@@ -789,7 +788,7 @@ func TestADiagnosticTheDriverCannotIssueLeavesTheCapabilityUnknown(t *testing.T)
 		Diagnostics: []driverutil.Diagnostic{{Name: "FUNCTION LIST", Capabilities: iqkvs.CapWatch}},
 	}
 
-	if _, err := check.Run(testutil.CleanupContext(t), &d); err != nil {
+	if _, err := check.Run(t.Context(), &d); err != nil {
 		t.Fatalf("the check failed: %v", err)
 	}
 	if got := d.SupportFor(iqkvs.CapWatch); got != iqkvs.Unknown {

@@ -16,7 +16,6 @@ import (
 	"github.com/iqhive/iqkvs/dsn"
 	"github.com/iqhive/iqkvs/emulate"
 	"github.com/iqhive/iqkvs/internal/goutil"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/namespace"
 )
@@ -29,7 +28,7 @@ func open(t testing.TB, adjust ...func(*file.Config)) *file.Store {
 	for _, fn := range adjust {
 		fn(&cfg)
 	}
-	s, err := file.Open(testutil.CleanupContext(t), cfg)
+	s, err := file.Open(t.Context(), cfg)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -81,13 +80,13 @@ func TestConformanceNested(t *testing.T) {
 func TestSecondOpenIsRefused(t *testing.T) {
 	dir := t.TempDir()
 
-	first, err := file.Open(testutil.CleanupContext(t), file.Config{Dir: dir})
+	first, err := file.Open(t.Context(), file.Config{Dir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer first.Close()
 
-	_, err = file.Open(testutil.CleanupContext(t), file.Config{Dir: dir})
+	_, err = file.Open(t.Context(), file.Config{Dir: dir})
 	if !errors.Is(err, iqkvs.ErrConflict) {
 		t.Fatalf("the second open gave %v, want a conflict", err)
 	}
@@ -96,7 +95,7 @@ func TestSecondOpenIsRefused(t *testing.T) {
 	if err := first.Close(); err != nil {
 		t.Fatal(err)
 	}
-	second, err := file.Open(testutil.CleanupContext(t), file.Config{Dir: dir})
+	second, err := file.Open(t.Context(), file.Config{Dir: dir})
 	if err != nil {
 		t.Fatalf("reopening after Close gave %v", err)
 	}
@@ -108,16 +107,16 @@ func TestSecondOpenIsRefused(t *testing.T) {
 func TestFanoutMismatchIsRefused(t *testing.T) {
 	dir := t.TempDir()
 
-	s, err := file.Open(testutil.CleanupContext(t), file.Config{Dir: dir, Fanout: 1})
+	s, err := file.Open(t.Context(), file.Config{Dir: dir, Fanout: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Set(testutil.CleanupContext(t), "k", []byte("v")); err != nil {
+	if err := s.Set(t.Context(), "k", []byte("v")); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()
 
-	_, err = file.Open(testutil.CleanupContext(t), file.Config{Dir: dir, Fanout: 3})
+	_, err = file.Open(t.Context(), file.Config{Dir: dir, Fanout: 3})
 	if err == nil {
 		t.Fatal("a directory was opened with the wrong fan-out")
 	}
@@ -133,7 +132,7 @@ func TestFanoutMismatchIsRefused(t *testing.T) {
 
 func TestDataSurvivesReopen(t *testing.T) {
 	dir := t.TempDir()
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	s, err := file.Open(ctx, file.Config{Dir: dir})
 	if err != nil {
@@ -181,7 +180,7 @@ func TestDataSurvivesReopen(t *testing.T) {
 // accepted, or a compare-and-swap succeeds against a value it never read.
 func TestVersionsDoNotRepeatAfterDeletion(t *testing.T) {
 	s := open(t)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	if err := s.Set(ctx, "k", []byte("first")); err != nil {
 		t.Fatal(err)
@@ -210,7 +209,7 @@ func TestVersionsDoNotRepeatAfterDeletion(t *testing.T) {
 // either, for the same reason.
 func TestVersionsDoNotCarryBetweenStores(t *testing.T) {
 	dir := t.TempDir()
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	first, err := file.Open(ctx, file.Config{Dir: dir})
 	if err != nil {
@@ -245,13 +244,13 @@ func TestVersionsDoNotCarryBetweenStores(t *testing.T) {
 // something a person put there keeps it.
 func TestClearLeavesForeignFiles(t *testing.T) {
 	dir := t.TempDir()
-	s, err := file.Open(testutil.CleanupContext(t), file.Config{Dir: dir})
+	s, err := file.Open(t.Context(), file.Config{Dir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
 
-	if err := s.Set(testutil.CleanupContext(t), "k", []byte("v")); err != nil {
+	if err := s.Set(t.Context(), "k", []byte("v")); err != nil {
 		t.Fatal(err)
 	}
 	foreign := filepath.Join(dir, "README")
@@ -259,10 +258,10 @@ func TestClearLeavesForeignFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := s.Clear(testutil.CleanupContext(t)); err != nil {
+	if err := s.Clear(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := s.Len(testutil.CleanupContext(t)); err != nil || n != 0 {
+	if n, err := s.Len(t.Context()); err != nil || n != 0 {
 		t.Errorf("Len after Clear = %d, %v", n, err)
 	}
 	if _, err := os.Stat(foreign); err != nil {
@@ -277,7 +276,7 @@ func TestClearLeavesForeignFiles(t *testing.T) {
 // damage is how a backup ends up missing a key nobody noticed.
 func TestCorruptionIsReported(t *testing.T) {
 	dir := t.TempDir()
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	s, err := file.Open(ctx, file.Config{Dir: dir})
 	if err != nil {
@@ -342,7 +341,7 @@ func findDataFile(t *testing.T, dir string) string {
 // or read as a value.
 func TestTemporaryFilesAreIgnored(t *testing.T) {
 	dir := t.TempDir()
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	s, err := file.Open(ctx, file.Config{Dir: dir, Fanout: file.FlatFanout})
 	if err != nil {
@@ -370,7 +369,7 @@ func TestTemporaryFilesAreIgnored(t *testing.T) {
 func TestSweepReclaimsExpiredFiles(t *testing.T) {
 	clock := kvtest.NewClock()
 	s := open(t, func(c *file.Config) { c.Clock = clock })
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	if err := s.SetTTL(ctx, "short", []byte("v"), time.Minute); err != nil {
 		t.Fatal(err)
@@ -401,7 +400,7 @@ func TestSweepReclaimsExpiredFiles(t *testing.T) {
 
 func TestReadOnlyRefusesWrites(t *testing.T) {
 	dir := t.TempDir()
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	s, err := file.Open(ctx, file.Config{Dir: dir})
 	if err != nil {
@@ -438,7 +437,7 @@ func TestReadOnlyRefusesWrites(t *testing.T) {
 // forwards returns results that look right and are not.
 func TestUnsupportedScanOptionsAreRefused(t *testing.T) {
 	s := open(t)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	for name, o := range map[string]iqkvs.ScanOptions{
 		"reverse":    {Limit: 10, Direction: iqkvs.Reverse},
@@ -468,7 +467,7 @@ func TestUnsupportedScanOptionsAreRefused(t *testing.T) {
 
 func TestKeysWithAwkwardCharacters(t *testing.T) {
 	s := open(t)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	for _, key := range []string{
 		"", "..", "../escape", "with/slash", "with\x00null",
@@ -528,7 +527,7 @@ func containsNote(notes []string, substr string) bool {
 
 func TestOrderedListingIsDeterministic(t *testing.T) {
 	dir := t.TempDir()
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	collect := func() []string {
 		s, err := file.Open(ctx, file.Config{Dir: dir, Ordered: true})
@@ -641,18 +640,18 @@ func TestOpenByRegistry(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	store, err := r.Open(testutil.CleanupContext(t), "file://"+dsnPath(dir)+"?ns=tenant-a")
+	store, err := r.Open(t.Context(), "file://"+dsnPath(dir)+"?ns=tenant-a")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer iqkvs.Close(store)
 
-	if err := store.Set(testutil.CleanupContext(t), "k", []byte("v")); err != nil {
+	if err := store.Set(t.Context(), "k", []byte("v")); err != nil {
 		t.Fatal(err)
 	}
 	// The namespace is applied by the registry, so the key on disk carries the
 	// prefix and the caller never sees it.
-	if value, found, err := store.Get(testutil.CleanupContext(t), "k"); err != nil || !found || string(value) != "v" {
+	if value, found, err := store.Get(t.Context(), "k"); err != nil || !found || string(value) != "v" {
 		t.Errorf("Get = %q, %v, %v", value, found, err)
 	}
 }
@@ -683,11 +682,11 @@ func TestLoggerNeverSeesKeysOrValues(t *testing.T) {
 	logger := newCapturingLogger(&sink)
 
 	dir := t.TempDir()
-	s, err := file.Open(testutil.CleanupContext(t), file.Config{Dir: dir, Logger: logger})
+	s, err := file.Open(t.Context(), file.Config{Dir: dir, Logger: logger})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Set(testutil.CleanupContext(t), "secret-key-name", []byte("secret-value")); err != nil {
+	if err := s.Set(t.Context(), "secret-key-name", []byte("secret-value")); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()
@@ -706,7 +705,7 @@ func TestLoggerNeverSeesKeysOrValues(t *testing.T) {
 
 func TestContextCancellationIsHonoured(t *testing.T) {
 	s := open(t)
-	ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
 	if _, _, err := s.Get(ctx, "k"); !errors.Is(err, context.Canceled) {
@@ -719,7 +718,7 @@ func TestContextCancellationIsHonoured(t *testing.T) {
 
 func TestClosedStoreRefusesEverything(t *testing.T) {
 	dir := t.TempDir()
-	s, err := file.Open(testutil.CleanupContext(t), file.Config{Dir: dir})
+	s, err := file.Open(t.Context(), file.Config{Dir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -732,10 +731,10 @@ func TestClosedStoreRefusesEverything(t *testing.T) {
 		t.Errorf("the second Close gave %v", err)
 	}
 
-	if _, _, err := s.Get(testutil.CleanupContext(t), "k"); !errors.Is(err, iqkvs.ErrClosed) {
+	if _, _, err := s.Get(t.Context(), "k"); !errors.Is(err, iqkvs.ErrClosed) {
 		t.Errorf("Get after Close gave %v", err)
 	}
-	if err := s.Set(testutil.CleanupContext(t), "k", []byte("v")); !errors.Is(err, iqkvs.ErrClosed) {
+	if err := s.Set(t.Context(), "k", []byte("v")); !errors.Is(err, iqkvs.ErrClosed) {
 		t.Errorf("Set after Close gave %v", err)
 	}
 }

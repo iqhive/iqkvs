@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"strconv"
 	"strings"
@@ -22,7 +21,7 @@ import (
 // nothing after it.
 func item05Lapsed(t *testing.T, s Subject) {
 	st, clock := s.open(t)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	f := iqkvs.FeaturesOf(st)
 	ttlw, _ := f.TTLWriter()
 	vr, _ := f.VersionedReader()
@@ -176,7 +175,7 @@ func item05Lapsed(t *testing.T, s Subject) {
 // milliseconds.
 func item05ServerClock(t *testing.T, s Subject) {
 	st := s.Open(t, nil)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	f := iqkvs.FeaturesOf(st)
 	ttlw, _ := f.TTLWriter()
 	er, _ := f.ExpirationReader()
@@ -228,7 +227,7 @@ func item05cSweep(t *testing.T, s Subject) {
 		t.Skip("item 5c: the subject supplies no Sweep hook")
 	}
 	st, clock := s.open(t)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	ttlw, ok := iqkvs.FeaturesOf(st).TTLWriter()
 	if !ok {
 		t.Fatal("the store offers no TTLWriter")
@@ -347,7 +346,7 @@ func flushOneInstant(t *testing.T, s Subject, preserve bool) {
 	if !okTTL || !okVR || !okER {
 		t.Skip("item 6: the store offers no SetTTL, GetVersioned or Expiration")
 	}
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	fillers := make([]string, 20)
 	for i := range fillers {
 		fillers[i] = fmt.Sprintf("item06-flush-a%02d", i)
@@ -538,7 +537,7 @@ func item06Txn(t *testing.T, s Subject) {
 func conflictRunsAgain(t *testing.T, s Subject) {
 	st, _ := s.open(t)
 	tr, _ := iqkvs.FeaturesOf(st).Transactor()
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	const key = "item06-conflict"
 	if err := st.Set(ctx, key, []byte("orig")); err != nil {
 		t.Fatal(err)
@@ -601,7 +600,7 @@ func lapsedReadRunsAgain(t *testing.T, s Subject) {
 	if !ok {
 		t.Skip("item 6: the store offers no SetTTL")
 	}
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	const key, out = "item06-lapsing", "item06-decided"
 	if err := ttl.SetTTL(ctx, key, []byte("live"), time.Minute); err != nil {
 		t.Fatal(err)
@@ -642,7 +641,7 @@ func txnErr(err error) bool {
 func lostUpdate(t *testing.T, s Subject, other func(ctx context.Context, st iqkvs.Store, key string) error) {
 	st, _ := s.open(t)
 	tr, _ := iqkvs.FeaturesOf(st).Transactor()
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	const workers, each, key = 8, 20, "item06-counter"
 	var (
 		wg   sync.WaitGroup
@@ -704,7 +703,7 @@ func lostUpdate(t *testing.T, s Subject, other func(ctx context.Context, st iqkv
 func removedNeverReturns(t *testing.T, s Subject, remove func(ctx context.Context, st iqkvs.Store, key string) (bool, error)) {
 	st, _ := s.open(t)
 	tr, _ := iqkvs.FeaturesOf(st).Transactor()
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	const rounds, appenders, key = 20, 6, "item06-log"
 	removals := 0
 	for round := range rounds {
@@ -771,7 +770,7 @@ func writeSkew(t *testing.T, s Subject) {
 	st, _ := s.open(t)
 	tr, _ := iqkvs.FeaturesOf(st).Transactor()
 	isolation := iqkvs.Inspect(st).TxnIsolation
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	skews := 0
 	for round := range 30 {
 		x, y := "item06-x"+strconv.Itoa(round), "item06-y"+strconv.Itoa(round)
@@ -832,7 +831,7 @@ func writeSkew(t *testing.T, s Subject) {
 func preserveAfterOwnWrite(t *testing.T, s Subject) {
 	st, clock := s.open(t)
 	model := kvtest.NewModel(clock)
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	keep := iqkvs.WriteOptions{PreserveTTL: true}
 	cases := []struct {
 		name  string

@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/middleware/tiered"
 )
@@ -149,7 +148,7 @@ func TestAWriteThroughCopyDoesNotLandAfterANewerChange(t *testing.T) {
 		for secondName, second := range seconds {
 			for policy, opts := range policies {
 				t.Run(firstName+"/"+secondName+"/"+policy, func(t *testing.T) {
-					ctx := testutil.CleanupContext(t)
+					ctx := t.Context()
 					clock := kvtest.NewClock()
 					o := keeping
 					o.Clock = clock
@@ -208,12 +207,12 @@ func TestAWriteL2TookSucceedsWhereItsChangeToL1Fails(t *testing.T) {
 			store := tiered.Wrap(l1, l2)
 			defer closeStore(t, store)
 
-			ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
+			ctx, cancel := context.WithCancel(t.Context())
 			l2.after.arm()
 			done := eventually(func() error { return store.Set(ctx, key, []byte("v1")) })
 			l2.after.reached(t)
 			if moved {
-				if err := store.Set(testutil.CleanupContext(t), inTheSameStripe(t, store, key), []byte("v2")); err != nil {
+				if err := store.Set(t.Context(), inTheSameStripe(t, store, key), []byte("v2")); err != nil {
 					t.Fatalf("the write to another key: %v", err)
 				}
 			}

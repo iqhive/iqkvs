@@ -13,7 +13,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/dsn"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/middleware/tiered"
 )
@@ -271,7 +270,7 @@ func unreachable(op iqkvs.Operation) error {
 // The value is compared and not printed.
 func wantValue(t *testing.T, what string, store iqkvs.Store, key, want string) {
 	t.Helper()
-	value, found, err := store.Get(testutil.CleanupContext(t), key)
+	value, found, err := store.Get(t.Context(), key)
 	switch {
 	case err != nil:
 		t.Errorf("%s: the read failed: %v", what, err)
@@ -285,7 +284,7 @@ func wantValue(t *testing.T, what string, store iqkvs.Store, key, want string) {
 // wantAbsent fails the test unless a read of key through store finds nothing.
 func wantAbsent(t *testing.T, what string, store iqkvs.Store, key string) {
 	t.Helper()
-	if _, found, err := store.Get(testutil.CleanupContext(t), key); err != nil || found {
+	if _, found, err := store.Get(t.Context(), key); err != nil || found {
 		t.Errorf("%s: a key that should be absent was read: found=%v err=%v", what, found, err)
 	}
 }
@@ -589,7 +588,7 @@ func (r *expiryRefusingL2) Set(ctx context.Context, key string, value []byte) er
 // "new" and writes prev to L2 in its place.
 func droppedWithItsExpiryPassed(t *testing.T, prev string) (store *tiered.Store, l1 *heldStore, l2 *expiryRefusingL2, flushing <-chan error) {
 	t.Helper()
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	clock := kvtest.NewClock()
 	o := keeping
 	o.Clock = clock
@@ -649,7 +648,7 @@ func wantNoDropNumbersKept(t *testing.T, store *tiered.Store) {
 // returns the store and L2, with L2 taking writes again.
 func failWhileTwoWritesAreMade(t *testing.T, values ...string) (*tiered.Store, *valueRefusingL2) {
 	t.Helper()
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	l2 := &valueRefusingL2{Fake: kvtest.NewFake(keeping), bad: "bad", taken: newHold()}
 	if err := l2.Fake.Set(ctx, "k", []byte("old")); err != nil {
 		t.Fatalf("seeding L2: %v", err)
@@ -804,7 +803,7 @@ func onOneClock(t *testing.T) (store *tiered.Store, l1, l2 *kvtest.Fake, clock *
 	o := keeping
 	o.Clock = clock
 	l1, l2 = kvtest.NewFake(o), kvtest.NewFake(o)
-	if err := l2.Set(testutil.CleanupContext(t), "k", []byte("old")); err != nil {
+	if err := l2.Set(t.Context(), "k", []byte("old")); err != nil {
 		t.Fatalf("seeding L2: %v", err)
 	}
 	store = tiered.Wrap(l1, l2, tiered.WithWriteBack(8), tiered.WithClock(clock))
@@ -1261,7 +1260,7 @@ func written(ok bool, err error) error {
 // does. The values are compared and not printed.
 func wantAsL2(t *testing.T, store *tiered.Store, l2 *kvtest.Fake, key string) {
 	t.Helper()
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	want, wantFound, err := l2.Get(ctx, key)
 	if err != nil {
 		t.Fatalf("reading L2: %v", err)

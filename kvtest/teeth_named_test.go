@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 )
 
@@ -104,7 +103,7 @@ func requireFailures(t *testing.T, env, name, run, who, what, prefix string, fai
 	// read from the summary a quiet run prints, where each failure's messages
 	// sit indented under its name.
 	args := append(teethChildArgs(os.Args[1:]), "-test.run="+run, "-test.v=false")
-	cmd := exec.CommandContext(testutil.CleanupContext(t), os.Args[0], args...)
+	cmd := exec.CommandContext(t.Context(), os.Args[0], args...)
 	cmd.Env = append(os.Environ(), env+"="+name)
 	out, err := cmd.CombinedOutput()
 	if err == nil {

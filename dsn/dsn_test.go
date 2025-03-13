@@ -9,7 +9,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/dsn"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/memory"
 )
 
@@ -197,7 +196,7 @@ func TestParseSize(t *testing.T) {
 
 func TestRegistry(t *testing.T) {
 	r := dsn.NewRegistry()
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 
 	opener := func(_ context.Context, u dsn.URL) (iqkvs.Store, error) {
 		if err := u.Query.CheckUnused(); err != nil {
@@ -236,7 +235,7 @@ func TestOpenUnknownSchemeNamesWhatIsAvailable(t *testing.T) {
 		return memory.NewBalanced(memory.Config{}), nil
 	})
 
-	_, err := r.Open(testutil.CleanupContext(t), "memroy://x")
+	_, err := r.Open(t.Context(), "memroy://x")
 	if !errors.Is(err, iqkvs.ErrUnsupported) {
 		t.Fatalf("err = %v", err)
 	}
@@ -245,7 +244,7 @@ func TestOpenUnknownSchemeNamesWhatIsAvailable(t *testing.T) {
 	}
 
 	empty := dsn.NewRegistry()
-	_, err = empty.Open(testutil.CleanupContext(t), "anything://x")
+	_, err = empty.Open(t.Context(), "anything://x")
 	if err == nil || !strings.Contains(err.Error(), "no drivers are registered") {
 		t.Errorf("an empty registry gave %v", err)
 	}
@@ -263,7 +262,7 @@ func TestSharedParametersAreAppliedByTheRegistry(t *testing.T) {
 		return memory.NewBalanced(memory.Config{}), nil
 	})
 
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	store, err := r.Open(ctx, "mem://local?ns=tenant-a&timeout=2s")
 	if err != nil {
 		t.Fatal(err)

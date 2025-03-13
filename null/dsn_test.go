@@ -7,7 +7,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/dsn"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/null"
 )
 
@@ -16,7 +15,7 @@ import (
 // connection string should hear about a host or a parameter it thought this
 // store would read.
 func TestOpenDSNAcceptsTheSchemeAndNothingElse(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	for _, raw := range []string{"null://", "null:///"} {
 		u, err := dsn.Parse(raw)
 		if err != nil {

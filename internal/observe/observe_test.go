@@ -10,7 +10,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/observe"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/memory"
 )
 
@@ -66,7 +65,7 @@ func (bare) Delete(context.Context, string) error              { return nil }
 // unsupported, never retried, names the driver, and records nothing, because
 // nothing was sent anywhere.
 func TestEveryOptionalOperationIsRefusedOverAStoreThatLacksIt(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	rec := &recorder{}
 	s := observe.Wrap(bare{}, rec, "test", observe.Options{})
 	scan := iqkvs.ScanOptions{Unbounded: true}
@@ -165,7 +164,7 @@ func TestEveryOptionalOperationIsRefusedOverAStoreThatLacksIt(t *testing.T) {
 // record a read of the value's bytes, found or not, and the string write
 // records the bytes written.
 func TestTheAllocationAwareReadsRecordWhatTheyRead(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	rec := &recorder{}
 	inner := memory.NewReadMostly(memory.Config{})
 	t.Cleanup(func() { _ = inner.Close() })
@@ -228,7 +227,7 @@ func TestTheAllocationAwareReadsRecordWhatTheyRead(t *testing.T) {
 // Spans are started only where they are asked for and only for operations
 // the design names one for, and a span ends with the call's error.
 func TestSpansFollowTheModeAndTheNames(t *testing.T) {
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	inner := memory.NewReadMostly(memory.Config{})
 	t.Cleanup(func() { _ = inner.Close() })
 

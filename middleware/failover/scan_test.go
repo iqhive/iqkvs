@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
 	"github.com/iqhive/iqkvs/middleware/failover"
@@ -178,7 +177,7 @@ func refusedOnEitherStore(t *testing.T, primary, secondary *kvtest.Faulty, store
 	refused, answered map[string]iqkvs.ScanOptions,
 ) {
 	t.Helper()
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	answered = maps.Clone(answered)
 	if answered == nil {
 		answered = map[string]iqkvs.ScanOptions{}
@@ -240,7 +239,7 @@ func refusedOnEitherStore(t *testing.T, primary, secondary *kvtest.Faulty, store
 // returns the first error each of them gave, or nil.
 func enumerations(t *testing.T, store *failover.Store, o iqkvs.ScanOptions) map[string]error {
 	t.Helper()
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	out := map[string]error{}
 
 	var err error
@@ -349,7 +348,7 @@ func TestAPairSaysItsContextIsNilOrDoneBeforeItRefusesAWalk(t *testing.T) {
 	for name, w := range refused {
 		// Refused with a live context, or the cases after it would prove
 		// nothing about a refusal.
-		wantEach(t, "on an open pair with a live context", name, refusalOf(testutil.CleanupContext(t), store, w.o), w.want)
+		wantEach(t, "on an open pair with a live context", name, refusalOf(t.Context(), store, w.o), w.want)
 		wantEach(t, "on an open pair with a cancelled context", name, refusalOf(cancelled, store, w.o), context.Canceled)
 		wantEach(t, "on an open pair with a nil context", name, refusalOf(nilCtx, store, w.o), iqkvs.ErrInvalidArgument)
 	}
@@ -364,7 +363,7 @@ func TestAPairSaysItsContextIsNilOrDoneBeforeItRefusesAWalk(t *testing.T) {
 		closed[name] = w.o
 	}
 	for name, o := range closed {
-		wantEach(t, "after Close with a live context", name, refusalOf(testutil.CleanupContext(t), store, o), iqkvs.ErrClosed)
+		wantEach(t, "after Close with a live context", name, refusalOf(t.Context(), store, o), iqkvs.ErrClosed)
 		wantEach(t, "after Close with a cancelled context", name, refusalOf(cancelled, store, o), iqkvs.ErrClosed)
 		wantEach(t, "after Close with a nil context", name, refusalOf(nilCtx, store, o), iqkvs.ErrInvalidArgument)
 	}

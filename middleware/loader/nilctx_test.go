@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
 	"github.com/iqhive/iqkvs/middleware/loader"
@@ -51,7 +50,7 @@ func TestANilContextIsRefusedBeforeTheNegativeCache(t *testing.T) {
 			store := loader.Wrap(inner.open(), load.load, loader.WithNegativeCache(time.Hour))
 			defer closeStore(t, store)
 
-			if _, found, err := store.Get(testutil.CleanupContext(t), "missing"); err != nil || found {
+			if _, found, err := store.Get(t.Context(), "missing"); err != nil || found {
 				t.Fatalf("the first read: found=%v err=%v", found, err)
 			}
 			var nilCtx context.Context
@@ -133,13 +132,13 @@ func TestAClosedLoaderReportsNoRememberedMiss(t *testing.T) {
 		t.Run(inner.name, func(t *testing.T) {
 			load := newCounted(absent)
 			store := loader.Wrap(inner.open(), load.load, loader.WithNegativeCache(time.Hour))
-			if _, found, err := store.Get(testutil.CleanupContext(t), "missing"); err != nil || found {
+			if _, found, err := store.Get(t.Context(), "missing"); err != nil || found {
 				t.Fatalf("the first read: found=%v err=%v", found, err)
 			}
 			if err := store.Close(); err != nil {
 				t.Fatalf("closing: %v", err)
 			}
-			for name, read := range loadingReads(testutil.CleanupContext(t), store, "missing") {
+			for name, read := range loadingReads(t.Context(), store, "missing") {
 				if err := read(); !errors.Is(err, iqkvs.ErrClosed) {
 					t.Errorf("%s of a remembered miss after Close returned %v, want ErrClosed", name, err)
 				}

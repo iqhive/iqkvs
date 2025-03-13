@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
+
 	"github.com/iqhive/iqkvs/internal/sqlkv"
 	"github.com/iqhive/iqkvs/internal/sqlkv/sqlkvtest/fakedb"
-	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // item25PreparedBudget is item 25: MySQL's prepared hot set fits the
@@ -153,7 +153,7 @@ func preparedManyStores(t *testing.T, s Subject) {
 // fails on any error: with the budget held, the server always has room.
 func exerciseAll(t *testing.T, s Subject, st iqkvs.Store) {
 	t.Helper()
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	f := iqkvs.FeaturesOf(st)
 	must := func(what string, err error) {
 		t.Helper()
@@ -287,7 +287,7 @@ func exerciseAll(t *testing.T, s Subject, st iqkvs.Store) {
 // on any error: with the budget held, the server always has room.
 func exercise(t *testing.T, st iqkvs.Store, conns int) {
 	t.Helper()
-	ctx := testutil.CleanupContext(t)
+	ctx := t.Context()
 	f := iqkvs.FeaturesOf(st)
 	var wg sync.WaitGroup
 	errs := make([]error, conns)
