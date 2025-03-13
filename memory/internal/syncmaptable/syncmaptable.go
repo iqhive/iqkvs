@@ -44,9 +44,10 @@
 // constant-time Len and Bytes. The counters are exact rather than sampled: they
 // are only ever changed under the write mutex.
 //
-// Shards reports 1. This compiler uses read-only and dirty map views;
-// existing entries can be updated independently, while new entries share
-// the internal mutex. Neither view exposes partitions this interface can name.
+// Shards reports 1. sync.Map shards internally in its own way, as a hash trie
+// with sixteen children per node and a lock per interior node, so its
+// parallelism is real but it is not a number this interface can report and it
+// is not comparable with the other tables' shard counts.
 //
 // Every key and every record is boxed into an interface, which is where the
 // garbage-collector cost comes from. See [Table.Traits] for the count.
@@ -252,9 +253,10 @@ func (t *Table) storeLocked(key string, rec engine.Record) engine.Record {
 	// Swap rather than a load followed by a store, so that the accounting and
 	// the write are one pass over sync.Map rather than two.
 	prev, loaded := t.m.Swap(key, rec)
-	if loaded {
+	switch {
+	case loaded:
 		t.w.valBytes.Add(int64(len(rec.Val)) - int64(len(prev.(engine.Record).Val)))
-	} else {
+	default:
 		t.w.keyBytes.Add(int64(len(key)))
 		t.w.valBytes.Add(int64(len(rec.Val)))
 		t.w.entries.Add(1)
@@ -422,9 +424,8 @@ func (t *Table) Clear() {
 
 // Shards returns 1.
 //
-// This compiler uses read-only and dirty views internally. Existing entries
-// can be updated independently, while new keys share the internal mutex.
-// It has no partition this interface can name,
+// sync.Map partitions itself, as a hash trie with a lock per interior node, so
+// it has real write parallelism. It has no partition this interface can name,
 // so the sweeper treats the table as one piece and this number is not
 // comparable with the sharded tables' shard counts.
 func (t *Table) Shards() int { return 1 }
@@ -566,12 +567,19 @@ func (t *Table) Traits() engine.Traits {
 		// later ones not. The batch is still indivisible against other
 		// writers; it is readers it is not isolated from.
 		BatchIsolated: false,
-		// Eight pointer words per entry in this compiler's read-only map:
-		// two in its key interface, the entry pointer, the entry's value
-		// pointer, two in that boxed interface, and the pointers in the
-		// boxed string header and record. Dirty-view duplication is
-		// structural overhead, not included in this per-entry count.
-		GCPointersPerEntry: 8,
+		// Seven pointer words per entry, counted from the layout sync.Map
+		// forces. Its entry node holds an overflow pointer to the next entry
+		// with the same hash prefix (one), the key as an interface (a type word
+		// and a data word, two) and the value as an interface (two more). The
+		// two data words point at a boxed string header, whose own pointer to
+		// the key's bytes is the sixth, and at a boxed record, whose value
+		// string is the seventh. Two of the seven point at static type
+		// metadata, so they cost a scan step but never a mark. The trie's
+		// interior nodes carry seventeen more pointers each, shared between the
+		// entries beneath them, and are excluded here because they are not per
+		// entry. The comparison is with two for the native-map tables, which is
+		// the price of holding keys and values as interfaces.
+		GCPointersPerEntry: 7,
 	}
 }
 

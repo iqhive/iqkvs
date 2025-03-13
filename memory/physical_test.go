@@ -399,12 +399,15 @@ func BenchmarkAWriteUnderABoundOverItsOwnEntry(b *testing.B) {
 					iterations := 0
 					b.ReportAllocs()
 					b.ResetTimer()
+					b.ResetTimer()
 					for i := 0; i < b.N; i++ {
 						if err := s.SetTTL(ctx, key(i%bound), []byte("v"), arm.ttl); err != nil {
 							b.Fatal(err)
 						}
 						iterations++
 					}
+					b.StopTimer()
+
 					b.StopTimer()
 
 					requireArmState(b, ctx, s, bound, arm.visible, "after the timed loop")

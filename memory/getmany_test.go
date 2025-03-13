@@ -12,6 +12,7 @@ import (
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/memory/internal/cow"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
+	"github.com/iqhive/iqkvs/memory/internal/memstats"
 )
 
 // fixedClock is a clock the test moves by hand, so that an expiry test is
@@ -144,9 +145,10 @@ func TestGetManyAlignsWithItsInputAtEveryWindowBoundary(t *testing.T) {
 		for i := range n {
 			// Every third key is absent, so a batch of any length mixes hits
 			// and misses across a window edge rather than being uniform.
-			if i%3 == 2 {
+			switch i % 3 {
+			case 2:
 				keys[i] = "absent-" + strconv.Itoa(i)
-			} else {
+			default:
 				keys[i] = present[i]
 			}
 		}
@@ -316,6 +318,7 @@ func TestGetManyWithStatisticsOffMovesNoCounterAtAll(t *testing.T) {
 	for _, path := range batchPaths() {
 		t.Run(path.name, func(t *testing.T) {
 			s, table := path.build(t, Config{Stats: StatsOff})
+			probe := probeCounters(t, s)
 			keys := append(fill(t, s, batchWindow), "absent")
 
 			// Two readings with nothing in between. If any figure in Stats moved
@@ -334,8 +337,35 @@ func TestGetManyWithStatisticsOffMovesNoCounterAtAll(t *testing.T) {
 			if after := s.Stats(); after != before {
 				t.Errorf("a read with statistics off moved a counter:\nbefore %+v\nafter  %+v", before, after)
 			}
+			if got := probe.Counted(); got != (memstats.Counted{}) {
+				t.Errorf("a read with statistics off reached the counters, which is the write to shared "+
+					"memory the gate exists to prevent: %+v", got)
+			}
 		})
 	}
+}
+
+// probeCounters puts counters this package's tests can read in place of the
+// ones a store built, and leaves the gate as the configuration set it.
+//
+// A store with statistics off holds counters that count nothing and have no
+// word to read, so a read that reached them would be invisible: it would write
+// nothing, and it would have paid an indirect call for the nothing. The probe
+// counts every call exactly and reports the raw words it wrote, so a read that
+// reaches the counters when the gate should have kept it out moves a word a
+// test can see, exactly as it moved the plain atomics the store used to keep.
+//
+// The probe reports through Stats as well, so a store with one in it says read
+// accounting is on whatever its configuration said; that is the probe's doing,
+// and it is the counters and not the report that a test using this examines.
+func probeCounters(tb testing.TB, s *store) *memstats.Exact {
+	tb.Helper()
+	if s.countsReads {
+		tb.Fatal("the store says it counts reads, so a probe in place of its counters would be counted into")
+	}
+	probe := memstats.NewExact(memstats.Config{Stripes: 1})
+	s.counters = probe
+	return probe
 }
 
 // TestWriteBatchesAreCountedWithStatisticsOff protects the other half of what
@@ -703,20 +733,26 @@ func benchmarkGetMany(b *testing.B, entries, shards, batch int) {
 		for iteration := 0; iteration < b.N; iteration++ {
 			dst, _ = s.getManyPhased(probe, 0, dst[:0])
 		}
+		b.StopTimer()
+
 	})
 	b.Run("Fused", func(b *testing.B) {
 		b.ReportAllocs()
 		b.ResetTimer()
-		for iteration2 := 0; iteration2 < b.N; iteration2++ {
+		for iteration := 0; iteration < b.N; iteration++ {
 			dst = s.getManyFused(probe, 0, dst[:0])
 		}
+		b.StopTimer()
+
 	})
 	b.Run("Loop", func(b *testing.B) {
 		b.ReportAllocs()
 		b.ResetTimer()
-		for iteration3 := 0; iteration3 < b.N; iteration3++ {
+		for iteration := 0; iteration < b.N; iteration++ {
 			dst = s.getManyLoop(probe, 0, dst[:0])
 		}
+		b.StopTimer()
+
 	})
 }
 
@@ -755,11 +791,17 @@ func BenchmarkGetManyLargeStore(b *testing.B) {
 func BenchmarkGetManyReadOnlyContention(b *testing.B) {
 	for _, batch := range []int{1, 4, batchWindow} {
 		b.Run("keys="+strconv.Itoa(batch), func(b *testing.B) {
-			for _, mode := range []StatsMode{StatsOff, StatsExact} {
+			for _, mode := range []StatsMode{StatsOff, StatsExact, StatsSampled} {
 				b.Run(mode.String(), func(b *testing.B) {
 					s := newCOWStore(b, Config{Stats: mode})
 					keys := fill(b, s, 1_000)[:batch]
 					ctx := context.Background()
+					// The arm asserts it is in the mode it is named for, by
+					// the store's own report, before anything is timed.
+					if st := s.Stats(); st.ReadAccounting != (mode != StatsOff) || st.Sampled != (mode == StatsSampled) {
+						b.Fatalf("the store reports accounting %t and sampled %t, so this is not the %s arm",
+							st.ReadAccounting, st.Sampled, mode)
+					}
 
 					b.ResetTimer()
 					b.RunParallel(func(pb *testing.PB) {
@@ -844,15 +886,19 @@ func benchmarkGetManyProbes(b *testing.B, entries, shards, batch int) {
 	var sink int
 	b.Run("Phased", func(b *testing.B) {
 		b.ResetTimer()
-		for iteration4 := 0; iteration4 < b.N; iteration4++ {
+		for iteration := 0; iteration < b.N; iteration++ {
 			sink += s.probePhased(probe, 0)
 		}
+		b.StopTimer()
+
 	})
 	b.Run("Loop", func(b *testing.B) {
 		b.ResetTimer()
-		for iteration5 := 0; iteration5 < b.N; iteration5++ {
+		for iteration := 0; iteration < b.N; iteration++ {
 			sink += s.probeLoop(probe, 0)
 		}
+		b.StopTimer()
+
 	})
 	if sink == 0 {
 		b.Fatal("the probes were optimised away")
@@ -931,13 +977,17 @@ func TestTheBatchScratchIsTheSizeTheCommentSays(t *testing.T) {
 // off shows a caller nothing at all: the first version of this test watched
 // Stats, and an ungated counter passed it. What is being protected is the
 // shared write, not the reported figure, so the shared word is what is
-// examined.
+// examined. The counters a store with statistics off holds have no word to
+// examine, so [probeCounters] puts ones that do in their place. The whole of
+// Stats is compared as well, so that a counter added to the store itself is
+// seen on the day it is added rather than on the day somebody names it here.
 func TestASingleKeyReadWithStatisticsOffMovesNoCounterAtAll(t *testing.T) {
 	s := newCOWStore(t, Config{Stats: StatsOff})
 	ctx := context.Background()
 	if err := s.SetString(ctx, "present", "v"); err != nil {
 		t.Fatal(err)
 	}
+	probe := probeCounters(t, s)
 
 	reads := []struct {
 		name string
@@ -953,25 +1003,190 @@ func TestASingleKeyReadWithStatisticsOffMovesNoCounterAtAll(t *testing.T) {
 		{"Exists", func(key string) { _, _ = s.Exists(ctx, key) }},
 	}
 
-	counters := func() [3]uint64 {
-		return [3]uint64{s.gets.Load(), s.hits.Load(), s.misses.Load()}
-	}
-
 	for _, r := range reads {
 		for _, key := range []string{"present", "absent"} {
 			t.Run(r.name+"/"+key, func(t *testing.T) {
-				before := counters()
+				before, stats := probe.Counted(), s.Stats()
 				r.read(key)
-				if after := counters(); after != before {
-					t.Errorf("a read with statistics off moved the read counters, which is a write to "+
-						"memory every reader shares:\ngets/hits/misses before %v\ngets/hits/misses after  %v",
-						before, after)
+				if after := probe.Counted(); after != before {
+					t.Errorf("a read with statistics off reached the counters, which is a write to "+
+						"memory every reader shares:\nbefore %+v\nafter  %+v", before, after)
 				}
-				if got := counters(); got != [3]uint64{} {
-					t.Errorf("the read counters are %v with statistics off, so something has been "+
+				if after := s.Stats(); after != stats {
+					t.Errorf("a read with statistics off moved a figure Stats reports:\nbefore %+v\nafter  %+v",
+						stats, after)
+				}
+				if got := probe.Counted(); got != (memstats.Counted{}) {
+					t.Errorf("the counters hold %+v with statistics off, so something has been "+
 						"counting reads since this store was built", got)
 				}
 			})
 		}
 	}
+}
+
+// TestASampledReadWritesNothingUnlessTheDrawSelectsIt holds, at the store, the
+// property the sampled mode exists for: a read the draw did not select touches
+// no shared memory, on every read-shaped entry point and on the batch. It is
+// held by what the read writes rather than by what Stats reports, as the two
+// tests above hold the off mode, because a report multiplies and a word either
+// moved or it did not.
+//
+// The plausible way to get this wrong is to draw the sample from a shared
+// counter, which writes a line on every read in order to decide whether to
+// write one on this read. The memstats package holds its own draw against that
+// in TestAnUnsampledReadWritesNoWord; this holds that the store does no drawing
+// and no counting of its own around it. So the draw is supplied and counted:
+// every read must draw exactly once from the source its counters were given,
+// and when that source says no, no word of the counters and no figure of Stats
+// moves. When it says yes, the words move by exactly what the read did, and a
+// batch moves them in full and as one, which is the other half of the mode.
+func TestASampledReadWritesNothingUnlessTheDrawSelectsIt(t *testing.T) {
+	for _, path := range batchPaths() {
+		t.Run(path.name, func(t *testing.T) {
+			s, table := path.build(t, Config{Stats: StatsSampled})
+			ctx := context.Background()
+			if err := s.SetString(ctx, "present", "v"); err != nil {
+				t.Fatal(err)
+			}
+			if !s.countsReads {
+				t.Fatal("a store with sampled statistics says it counts nothing")
+			}
+
+			draws := 0
+			// Every low bit set: the draw says no whatever the shift.
+			verdict := ^uint64(0)
+			probe := memstats.NewSampled(memstats.Config{Stripes: 1, Random: func() uint64 {
+				draws++
+				return verdict
+			}})
+			s.counters = probe
+
+			reads := []struct {
+				name string
+				read func(key string)
+			}{
+				{"Get", func(key string) { _, _, _ = s.Get(ctx, key) }},
+				{"GetString", func(key string) { _, _, _ = s.GetString(ctx, key) }},
+				{"LoadString", func(key string) { _, _ = s.LoadString(key) }},
+				{"Append", func(key string) { _, _, _ = s.Append(ctx, key, nil) }},
+				{"AppendValue", func(key string) { _, _ = s.AppendValue(key, nil) }},
+				{"View", func(key string) { _, _ = s.View(ctx, key, func([]byte) error { return nil }) }},
+				{"ViewValue", func(key string) { _, _ = s.ViewValue(key, func([]byte) error { return nil }) }},
+				{"Exists", func(key string) { _, _ = s.Exists(ctx, key) }},
+				{"GetMany", func(key string) { _, _ = s.GetMany(ctx, []string{key, key, key}, nil) }},
+			}
+
+			for _, r := range reads {
+				for _, key := range []string{"present", "absent"} {
+					t.Run(r.name+"/"+key, func(t *testing.T) {
+						draws = 0
+						before, stats := probe.Counted(), s.Stats()
+						r.read(key)
+						if draws != 1 {
+							t.Errorf("the read drew %d words from the source its counters were given, want exactly "+
+								"one: the sampling decision is being taken somewhere else", draws)
+						}
+						if after := probe.Counted(); after != before {
+							t.Errorf("a read the draw did not select moved the counters:\nbefore %+v\nafter  %+v",
+								before, after)
+						}
+						if after := s.Stats(); after != stats {
+							t.Errorf("a read the draw did not select moved a figure Stats reports:\nbefore %+v\nafter  %+v",
+								stats, after)
+						}
+					})
+				}
+			}
+			requireTaken(t, table)
+
+			// A drawn zero is selected. A hit and a miss each move one word, and
+			// a batch of two hits and a miss moves the four of one stripe, by the
+			// whole batch, as one operation.
+			verdict = 0
+			if _, err := s.Exists(ctx, "present"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.Exists(ctx, "absent"); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := probe.Counted(), (memstats.Counted{Hits: 1, Misses: 1}); got != want {
+				t.Errorf("a selected hit and a selected miss left the counters at %+v, want %+v", got, want)
+			}
+			draws = 0
+			if _, err := s.GetMany(ctx, []string{"present", "absent", "present"}, nil); err != nil {
+				t.Fatal(err)
+			}
+			if draws != 1 {
+				t.Errorf("a batch of three keys drew %d times, want one: a batch is one sampling decision", draws)
+			}
+			if got, want := probe.Counted(), (memstats.Counted{Hits: 3, Misses: 2, Batches: 1, BatchKeys: 3}); got != want {
+				t.Errorf("a selected batch of two hits and a miss left the counters at %+v, want %+v", got, want)
+			}
+
+			st := s.Stats()
+			if !st.ReadAccounting || !st.Sampled {
+				t.Errorf("a store with sampled statistics reports accounting %t and sampled %t",
+					st.ReadAccounting, st.Sampled)
+			}
+			if f := probe.Factor(); st.Hits != 3*f || st.Misses != 2*f || st.Gets != 5*f {
+				t.Errorf("Stats reports %d gets, %d hits and %d misses from three selected hits and two selected "+
+					"misses at one in %d", st.Gets, st.Hits, st.Misses, f)
+			}
+		})
+	}
+}
+
+// BenchmarkReadWithStatisticsOff measures a single-key read on a store that
+// counts nothing, which is what every caller who has not asked for statistics
+// is running. The gate that keeps the accounting off the read path is the only
+// thing between the caller and the lookup, so this is the arm that would show
+// the gate costing something. Exists is the entry point because it is the whole
+// read path and nothing else: no value is copied out, so an allocation cannot
+// hide what the gate costs.
+//
+// Serial and parallel, because a write to shared memory only shows when more
+// than one core is reading, and that is the thing the gate exists to prevent.
+// The arm asserts from the inside that the store is in the mode it is named
+// for. No figure is quoted here: what the gate costs belongs to the machine it
+// was measured on.
+func BenchmarkReadWithStatisticsOff(b *testing.B) {
+	const keys = 1 << 10
+	s := newCOWStore(b, Config{Stats: StatsOff})
+	names := fill(b, s, keys)
+	ctx := context.Background()
+	if s.Stats().ReadAccounting {
+		b.Fatal("the store reports read accounting on, so this is not the arm it is named for")
+	}
+
+	b.Run("serial", func(b *testing.B) {
+		b.ReportAllocs()
+		i := 0
+		b.ResetTimer()
+		for iteration := 0; iteration < b.N; iteration++ {
+			ok, err := s.Exists(ctx, names[i&(keys-1)])
+			if err != nil || !ok {
+				b.Fatal("a key the benchmark wrote is missing")
+			}
+			i++
+		}
+		b.StopTimer()
+
+	})
+	b.Run("parallel", func(b *testing.B) {
+		b.ReportAllocs()
+		var missing atomic.Int64
+		b.RunParallel(func(pb *testing.PB) {
+			i := 0
+			for pb.Next() {
+				if ok, err := s.Exists(ctx, names[i&(keys-1)]); err != nil || !ok {
+					missing.Add(1)
+				}
+				i++
+			}
+		})
+		if missing.Load() != 0 {
+			b.Fatal("a key the benchmark wrote is missing")
+		}
+	})
 }

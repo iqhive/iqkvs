@@ -24,13 +24,17 @@ func (s *store) descriptor(kind string) iqkvs.Descriptor {
 	if !s.cfg.Expiration.Disabled {
 		caps |= iqkvs.CapTTL
 		res := s.clock.Resolution()
-		if res == 0 {
+		switch res {
+		case 0:
 			expiration = iqkvs.NativeExact
 			ttl = iqkvs.TTLDescriptor{Resolution: time.Nanosecond}
-		} else {
+		default:
 			// The clock ticks rather than being read, so an expiry is honoured
-			// to within one tick. Rounding is up, so the imprecision can only
-			// keep a value alive slightly too long.
+			// to within one tick while the tick keeps time. A deadline is
+			// measured from a reading taken at the write and rounds up, so
+			// the imprecision can only keep a value alive too long, and the
+			// answers about a deadline take a reading of their own; see
+			// [store.Expiration].
 			expiration = iqkvs.NativeCoarse
 			ttl = iqkvs.TTLDescriptor{Min: res, Resolution: res}
 		}
@@ -84,6 +88,15 @@ func (s *store) descriptor(kind string) iqkvs.Descriptor {
 			": a write that would displace a resident entry is weighed against it and may be "+
 			"refused with ErrNotAdmitted, and a read that finds an entry pays the filter's read "+
 			"sampling; BenchmarkGetWithAndWithoutAnAdmissionFilter is what measures the read")
+	}
+	if note := s.counters.Note(); note != "" {
+		// What a caller who reads Stats gets on the read side is in no field
+		// of the descriptor, so the mode that counts says it here, in its own
+		// words: what a read paid, and whether the figures are counts or
+		// estimates. A sampled Hits read as a count is the misreading the note
+		// exists to prevent, and a store with statistics off carries no note
+		// because it reports nothing and Stats.ReadAccounting already says so.
+		notes = append(notes, note)
 	}
 	if ordered {
 		caps |= iqkvs.CapOrderedScan

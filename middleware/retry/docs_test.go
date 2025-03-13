@@ -104,7 +104,7 @@ func tableOf(t *testing.T) (retried, refused []string) {
 	if err != nil {
 		t.Fatalf("the page this wrapper publishes could not be read: %v", err)
 	}
-	for line := range compatLines(string(raw)) {
+	for line := range strings.Lines(string(raw)) {
 		line = strings.TrimSpace(line)
 		if !strings.HasPrefix(line, "| `") {
 			continue

@@ -14,8 +14,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-
-	"github.com/iqhive/iqkvs/internal/errutil"
 	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
@@ -421,6 +419,7 @@ var (
 	bytesSink  []byte
 	boolSink   bool
 	lenSink    int
+	errSink    error
 )
 
 // The bound a batch used to walk straight through.
@@ -479,7 +478,8 @@ func TestABatchCannotWriteMoreEntriesThanTheStoreWillHold(t *testing.T) {
 		if _, found, _ := s.Get(ctx, "k"+strconv.Itoa(limit)); found {
 			t.Errorf("k%d was written, so the store took one more entry than its bound", limit)
 		}
-		be, ok := errutil.AsType[*iqkvs.BatchError](err)
+		var be *iqkvs.BatchError
+		ok := errors.As(err, &be)
 		if !ok {
 			t.Fatalf("a partly applied batch returned %T, want an *iqkvs.BatchError naming the positions", err)
 		}
@@ -514,7 +514,7 @@ func TestABatchCannotWriteMoreEntriesThanTheStoreWillHold(t *testing.T) {
 		// All or nothing, so a refusal is nothing, and it is reported in the
 		// shape a single-key refusal is reported in rather than as a partial
 		// failure, because no part of it was applied.
-		if _, partial := errutil.AsType[*iqkvs.BatchError](err); partial {
+		if errors.As(err, new(*iqkvs.BatchError)) {
 			t.Errorf("an atomic refusal returned a partial-failure error: %v", err)
 		}
 		if n, _ := s.Len(ctx); n != 0 {
@@ -607,9 +607,10 @@ func TestTwoBatchesCannotBothTakeTheLastPlace(t *testing.T) {
 				// The error is not asserted on: every one of these batches is
 				// far larger than the store, so all of them are refused, and
 				// which of them got places first is not a property.
-				if w%2 == 0 {
+				switch w % 2 {
+				case 0:
 					_ = s.SetMany(ctx, items)
-				} else {
+				default:
 					_ = s.AtomicSetMany(ctx, items)
 				}
 			}()
@@ -1512,11 +1513,21 @@ func TestABoundedStoreKeepsItsBoundAcrossEveryWholeStoreOperation(t *testing.T) 
 	// window is only open while the store still has room, which is true of the
 	// first load into a fresh store and of no later one, so what finds it is
 	// many rounds of a few loads.
+	//
+	// The clears are what makes this test long on a small machine. Each one
+	// takes every shard's lock in turn while more than twenty writers want the
+	// same locks, and with two processors under the race detector the default
+	// engine's arm alone took thirteen minutes at two hundred clears a round.
+	// Short mode uses a tenth of the clears to bound the run time.
+	clears := 200
+	if testing.Short() {
+		clears = 20
+	}
 	replacements := map[string]struct {
 		rounds, runs int
 		do           func(s replaceableStore) error
 	}{
-		"Clear": {rounds: 2, runs: 200, do: func(s replaceableStore) error { return s.Clear(ctx) }},
+		"Clear": {rounds: 2, runs: clears, do: func(s replaceableStore) error { return s.Clear(ctx) }},
 		"LoadImage at the bound": {rounds: 10, runs: 3, do: func(s replaceableStore) error {
 			return s.LoadImage(ctx, bytes.NewReader(full))
 		}},

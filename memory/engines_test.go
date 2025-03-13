@@ -170,10 +170,13 @@ func TestTheNewConfigFieldsRefuseWhatCannotWork(t *testing.T) {
 	}
 	for name, cfg := range cases {
 		t.Run(name, func(t *testing.T) {
-			if err := cfg.Validate(memory.EngineStriped); err == nil {
+			switch err := cfg.Validate(memory.EngineStriped); {
+			case err != nil:
+				if !errors.Is(err, iqkvs.ErrInvalidArgument) {
+					t.Errorf("the error was %v, which does not unwrap to ErrInvalidArgument", err)
+				}
+			default:
 				t.Error("the configuration was accepted")
-			} else if !errors.Is(err, iqkvs.ErrInvalidArgument) {
-				t.Errorf("the error was %v, which does not unwrap to ErrInvalidArgument", err)
 			}
 		})
 	}

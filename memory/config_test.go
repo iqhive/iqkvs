@@ -1,8 +1,10 @@
 package memory
 
 import (
+	"context"
 	"errors"
 	"math"
+	"math/rand/v2"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,6 +12,7 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
+	"github.com/iqhive/iqkvs/internal/hash"
 	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/memory/internal/bounded"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
@@ -323,11 +326,22 @@ func TestSplittingTheValidationLeftEveryFieldChecked(t *testing.T) {
 		{"max entries", Config{MaxEntries: -1}, true},
 		{"sweep interval", Config{Expiration: ExpirationConfig{SweepInterval: -1}}, true},
 		{"sweep budget", Config{Expiration: ExpirationConfig{SweepBudget: -1}}, true},
-		// A statistics mode neither constant names. It is shared because both
-		// stores read this field by comparing it with StatsExact, so an
-		// out-of-range value is off on both, and a caller who asked for
-		// counting gets a store that counts nothing.
-		{"statistics mode out of range", Config{Stats: StatsExact + 1}, true},
+		// A statistics mode no constant names. It is shared because both
+		// stores select their counters by this field, and the only counters
+		// such a value could be given without lying are the ones that count
+		// nothing, so a caller who asked for counting would get a store that
+		// counts nothing.
+		{"statistics mode out of range", Config{Stats: StatsSampled + 1}, true},
+		// A sampling shift outside the range the criterion names, or
+		// beside a mode that never reads one. Shared because both stores build
+		// the sampled counters at the shift, and a shift on a store that
+		// counts every read, or none, is a field nothing reads whichever store
+		// it is.
+		{"sample shift below the range", Config{Stats: StatsSampled, StatsSampleShift: 6}, true},
+		{"sample shift above the range", Config{Stats: StatsSampled, StatsSampleShift: 9}, true},
+		{"sample shift negative", Config{Stats: StatsSampled, StatsSampleShift: -1}, true},
+		{"sample shift beside exact", Config{Stats: StatsExact, StatsSampleShift: 7}, true},
+		{"sample shift beside off", Config{StatsSampleShift: 8}, true},
 
 		{"max key bytes negative", Config{MaxKeyBytes: -1}, false},
 		{"max value bytes negative", Config{MaxValueBytes: -1}, false},
@@ -339,6 +353,10 @@ func TestSplittingTheValidationLeftEveryFieldChecked(t *testing.T) {
 		{"unknown eviction policy", Config{Eviction: "no such policy", MaxEntries: 1}, false},
 		{"eviction without a bound", Config{Eviction: "lru"}, false},
 		{"eviction on a table that keeps everything", Config{Eviction: "lru", MaxEntries: 1, Engine: EngineCOW}, false},
+		// A seed with nothing to seed. It is the byte store's own because the
+		// policy and the filter it seeds are the bounded byte table's, and a
+		// bound on its own does not select that table.
+		{"eviction seed without a policy", Config{EvictionSeed: 1, MaxEntries: 1}, false},
 		{
 			"a queue in front of an evicting table",
 			Config{
@@ -370,6 +388,7 @@ func TestSplittingTheValidationLeftEveryFieldChecked(t *testing.T) {
 	usable := Config{
 		ExpectedEntries: 1 << 10, Shards: 8, MaxEntries: 1 << 20,
 		Expiration: ExpirationConfig{SweepInterval: time.Second, SweepBudget: 8},
+		Stats:      StatsSampled, StatsSampleShift: 8,
 	}
 	if err := usable.ValidateShared(); err != nil {
 		t.Errorf("a configuration of nothing but honoured fields was refused by the shared half: %v", err)
@@ -378,7 +397,7 @@ func TestSplittingTheValidationLeftEveryFieldChecked(t *testing.T) {
 	// they say, because it is not the half that knows what they mean.
 	bytesOnly := Config{
 		MaxValueBytes: math.MaxInt, WatchBuffer: -1, CheckContext: &on,
-		Writer: WriterConfig{QueueDepth: -1}, Eviction: "no such policy",
+		Writer: WriterConfig{QueueDepth: -1}, Eviction: "no such policy", EvictionSeed: 1,
 	}
 	if err := bytesOnly.ValidateShared(); err != nil {
 		t.Errorf("the shared half refused a store of bytes' own fields: %v", err)
@@ -405,11 +424,11 @@ func TestAValueNoConstantNamesIsReportedAsItselfNotAsAValidOne(t *testing.T) {
 		},
 		{
 			"StatsMode",
-			map[string]string{"off": StatsOff.String(), "exact": StatsExact.String()},
+			map[string]string{"off": StatsOff.String(), "exact": StatsExact.String(), "sampled": StatsSampled.String()},
 			map[int]string{
-				int(StatsExact) + 1: StatsMode(StatsExact + 1).String(),
-				42:                  StatsMode(42).String(),
-				255:                 StatsMode(255).String(),
+				int(StatsSampled) + 1: StatsMode(StatsSampled + 1).String(),
+				42:                    StatsMode(42).String(),
+				255:                   StatsMode(255).String(),
 			},
 		},
 		{
@@ -545,7 +564,10 @@ func TestABakeOffOptionTheStoreCannotHonourIsRefusedAndSaysWhy(t *testing.T) {
 			"OrderedScan", EngineCOW, true, false,
 		},
 		{
-
+			// The queue is what holds two writes to one key at once, so with no
+			// queue there is nothing to merge. Behind a queue it is honoured on
+			// every table, which is why only this half is here and why
+			// TestEveryPublicConstructorReachesACoalescingWriter is the other.
 			"write coalescing with no queue to merge in",
 			Config{Writer: WriterConfig{Coalescing: true}},
 			"Writer.Coalescing", EngineStriped, false, false,
@@ -566,6 +588,27 @@ func TestABakeOffOptionTheStoreCannotHonourIsRefusedAndSaysWhy(t *testing.T) {
 		{
 			"an admission filter this package has not got",
 			bounded(Config{Admission: "clairvoyant"}), "Admission", EngineStriped, false, false,
+		},
+		{
+			"an eviction seed outside bounded mode",
+			Config{EvictionSeed: 1},
+			"EvictionSeed", EngineStriped, true,
+			// A cache constructor selects an evicting table, whose policy and
+			// filter are what the seed is for.
+			true,
+		},
+		{
+			"an eviction seed on a table that keeps everything",
+			Config{EvictionSeed: 1, Engine: EngineCOW},
+			"EvictionSeed", EngineCOW, true, false,
+		},
+		{
+			// A bound alone is kept by refusing, so there is still no policy
+			// and no filter, and the refusal has to say so rather than let a
+			// caller believe the bound was the half they were missing.
+			"an eviction seed beside a bound with no policy",
+			Config{EvictionSeed: 1, MaxEntries: 1 << 10},
+			"EvictionSeed", EngineStriped, true, true,
 		},
 		{
 			"a segment occupancy on a table with no directory",
@@ -1134,6 +1177,639 @@ func TestTheDescriptorSaysAFilteredStoresReadsPayForTheFilter(t *testing.T) {
 	for _, note := range plain.Descriptor().Notes {
 		if strings.Contains(note, "admission") {
 			t.Errorf("a store with no filter is described as having one: %q", note)
+		}
+	}
+}
+
+// Every statistics mode the configuration accepts is given the counters it
+// names, and no other value is accepted at all.
+//
+// [StatsMode.counters] is the one place a mode becomes something a read path
+// calls, and both front ends select through it, so this is what says a mode a
+// caller can select is a mode the store honours as named, rather than one it
+// accepts and quietly reads as off. The counters name their own mode, and the
+// names are held to the mode's own string, so a mode wired to the wrong
+// counters would be seen here before a bake-off column measured the wrong
+// thing under the right name. The values above the last constant are asked as
+// well, so that widening the refusal cannot lag adding a mode.
+func TestEveryAcceptedStatisticsModeBuildsTheCountersItNames(t *testing.T) {
+	for i := range 16 {
+		mode := StatsMode(i)
+		err := Config{Stats: mode}.ValidateShared()
+		if mode > StatsSampled {
+			if err == nil {
+				t.Errorf("statistics mode %d is accepted and no constant names it", i)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("%s is refused, and it is one of the modes a caller can select: %v", mode, err)
+		}
+		if got := (Config{Stats: mode}).counters().Mode(); got != mode.String() {
+			t.Errorf("%s builds counters that call themselves %q", mode, got)
+		}
+	}
+}
+
+// accountedStore is what the test below needs from a store built by any of the
+// four constructors: a write, a read, its counters and its description.
+type accountedStore interface {
+	Set(ctx context.Context, key string, value []byte) error
+	Get(ctx context.Context, key string) ([]byte, bool, error)
+	Stats() iqkvs.Stats
+	Descriptor() iqkvs.Descriptor
+	Close() error
+}
+
+// Each statistics mode a caller can select is honoured, through every public
+// constructor, as the mode it named: off reports nothing and says so, exact
+// counts every read, sampled reports estimates and says so, and the descriptor
+// carries a note saying what a caller reading Stats gets for the two modes
+// that count, and no such note for the one that does not.
+//
+// All four constructors, because the two cache constructors reach the
+// descriptor through an amendment of the shared one and the read path through
+// a wrapper, and an amendment or a wrapper is exactly where a field goes
+// missing. The sampled figures are held to being estimates rather than to a
+// value: multiples of the sampling factor, marked as sampled, and not nothing
+// over enough reads. The estimator's accuracy is memstats' property and is held
+// there.
+func TestEveryStatisticsModeIsHonouredThroughEveryConstructor(t *testing.T) {
+	const reads = 1 << 14
+	ctx := context.Background()
+	for _, mode := range []StatsMode{StatsOff, StatsExact, StatsSampled} {
+		cfg := Config{Stats: mode}
+		stores := []struct {
+			name  string
+			store accountedStore
+		}{
+			{"read-mostly", NewReadMostly(cfg)},
+			{"balanced", NewBalanced(cfg)},
+			{"read-mostly cache", NewReadMostlyCache(cfg)},
+			{"balanced cache", NewBalancedCache(cfg)},
+		}
+		for _, c := range stores {
+			t.Run(mode.String()+"/"+c.name, func(t *testing.T) {
+				s := c.store
+				t.Cleanup(func() { _ = s.Close() })
+				if err := s.Set(ctx, "k", []byte("v")); err != nil {
+					t.Fatal(err)
+				}
+				for range reads {
+					if _, _, err := s.Get(ctx, "k"); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if _, _, err := s.Get(ctx, "absent"); err != nil {
+					t.Fatal(err)
+				}
+
+				st := s.Stats()
+				var accountingNotes int
+				for _, note := range s.Descriptor().Notes {
+					if strings.Contains(note, "read accounting") {
+						accountingNotes++
+						if mode == StatsSampled && !strings.Contains(note, "estimate") {
+							t.Errorf("the note does not say the figures are estimates: %q", note)
+						}
+					}
+				}
+
+				switch mode {
+				case StatsOff:
+					if st.ReadAccounting || st.Sampled || st.Gets != 0 || st.Hits != 0 || st.Misses != 0 {
+						t.Errorf("a store with statistics off reports accounting %t, sampled %t and %d gets",
+							st.ReadAccounting, st.Sampled, st.Gets)
+					}
+					if accountingNotes != 0 {
+						t.Errorf("a store with statistics off describes its accounting: %v", s.Descriptor().Notes)
+					}
+				case StatsExact:
+					if !st.ReadAccounting || st.Sampled {
+						t.Errorf("a store with exact statistics reports accounting %t and sampled %t",
+							st.ReadAccounting, st.Sampled)
+					}
+					if st.Gets != reads+1 || st.Hits != reads || st.Misses != 1 {
+						t.Errorf("exact counted %d gets, %d hits and %d misses of %d reads and one miss",
+							st.Gets, st.Hits, st.Misses, reads)
+					}
+					if accountingNotes != 1 {
+						t.Errorf("a store with exact statistics is described by %v", s.Descriptor().Notes)
+					}
+				case StatsSampled:
+					if !st.ReadAccounting || !st.Sampled {
+						t.Errorf("a store with sampled statistics reports accounting %t and sampled %t",
+							st.ReadAccounting, st.Sampled)
+					}
+					if st.Gets == 0 {
+						t.Errorf("sampled counted nothing over %d reads", reads)
+					}
+					if st.Gets%128 != 0 || st.Hits%128 != 0 || st.Misses%128 != 0 {
+						t.Errorf("sampled reports %d gets, %d hits and %d misses, which one read in a power of two "+
+							"does not produce", st.Gets, st.Hits, st.Misses)
+					}
+					if ratio := st.HitRatio(); ratio < 0.9 {
+						t.Errorf("sampled reports a hit ratio of %v for a store read for one present key", ratio)
+					}
+					if accountingNotes != 1 {
+						t.Errorf("a store with sampled statistics is described by %v", s.Descriptor().Notes)
+					}
+				default:
+					t.Fatalf("mode %s is not one this test knows", mode)
+				}
+				// The write side is exact whatever the mode.
+				if st.Sets != 1 {
+					t.Errorf("Sets is %d after one write", st.Sets)
+				}
+			})
+		}
+	}
+}
+
+// A sampling shift is refused by name, with the range, when it is outside the
+// range criterion 11 names, and refused by name, with the mode, when it is
+// set beside a mode that never reads it. Both halves of the validation refuse
+// it and every constructor panics on it, so no door lets a shift through that
+// the counters would then not be built at.
+//
+// The second refusal is the one this phase keeps needing: a shift beside the
+// exact mode is a field the caller set and nothing reads, and a store that
+// accepted it would leave the caller believing their reads were sampled one in
+// what they asked for while every one of them was counted.
+func TestASampleShiftIsRefusedOutsideTheRangeAndBesideTheWrongMode(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		cfg  Config
+		want []string
+	}{
+		{
+			"below the range",
+			Config{Stats: StatsSampled, StatsSampleShift: 6},
+			[]string{"StatsSampleShift is 6", "128 to one in 256", "7 or 8"},
+		},
+		{
+			"above the range",
+			Config{Stats: StatsSampled, StatsSampleShift: 9},
+			[]string{"StatsSampleShift is 9", "7 or 8"},
+		},
+		{
+			"negative",
+			Config{Stats: StatsSampled, StatsSampleShift: -1},
+			[]string{"StatsSampleShift is -1", "7 or 8"},
+		},
+		{
+			"beside exact",
+			Config{Stats: StatsExact, StatsSampleShift: 7},
+			[]string{"StatsSampleShift is 7", "Stats is exact", "never reads it"},
+		},
+		{
+			"beside off",
+			Config{StatsSampleShift: 8},
+			[]string{"StatsSampleShift is 8", "Stats is off", "never reads it"},
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			err := c.cfg.ValidateShared()
+			if err == nil {
+				t.Fatalf("%+v was accepted by the shared half", c.cfg)
+			}
+			if !errors.Is(err, iqkvs.ErrInvalidArgument) {
+				t.Errorf("the refusal does not wrap ErrInvalidArgument: %v", err)
+			}
+			for _, want := range c.want {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("the refusal does not say %q: %v", want, err)
+				}
+			}
+			for _, role := range []EngineKind{EngineCOW, EngineStriped} {
+				if got := c.cfg.Validate(role); got == nil || got.Error() != err.Error() {
+					t.Errorf("as a %s store the refusal is %v, and the shared half said %v", role, got, err)
+				}
+			}
+			for _, build := range []struct {
+				name string
+				fn   func()
+			}{
+				{"read-mostly", func() { NewReadMostly(c.cfg) }},
+				{"balanced", func() { NewBalanced(c.cfg) }},
+				{"read-mostly cache", func() { NewReadMostlyCache(c.cfg) }},
+				{"balanced cache", func() { NewBalancedCache(c.cfg) }},
+			} {
+				func() {
+					defer func() {
+						if recover() == nil {
+							t.Errorf("%s built a store from a configuration the validation refuses", build.name)
+						}
+					}()
+					build.fn()
+				}()
+			}
+		})
+	}
+
+	// Every shift the package lists is accepted beside the mode that reads it,
+	// and the list is the range the criterion names, in order, so that
+	// the sweep which asks for it gets both ends and nothing else.
+	if got := StatsSampleShifts(); !slices.Equal(got, []int{7, 8}) {
+		t.Errorf("StatsSampleShifts is %v, and criterion 11 names one read in 128 to one in 256", got)
+	}
+	for _, shift := range StatsSampleShifts() {
+		if err := (Config{Stats: StatsSampled, StatsSampleShift: shift}).ValidateShared(); err != nil {
+			t.Errorf("a shift of %d is one the package lists and was refused: %v", shift, err)
+		}
+	}
+}
+
+// The sampling shift a caller sets is the factor the store counts at, through
+// every public constructor, and the descriptor's note names that factor rather
+// than the default; zero is the default and names the default's factor.
+//
+// The note is what makes this deterministic: it is built from the factor the
+// counters were actually given, so a store that ignored the field would
+// describe itself at the default whatever was asked. The figures are held to
+// being multiples of the factor asked for, each figure on its own, because a
+// conjunction of three such checks passed figures that were multiples of
+// nothing. The estimator's accuracy is memstats' property and is held there.
+func TestTheSampleShiftIsHonouredThroughEveryConstructor(t *testing.T) {
+	const reads = 1 << 14
+	ctx := context.Background()
+	for _, c := range []struct {
+		shift  int
+		factor uint64
+	}{
+		{0, 128},
+		{7, 128},
+		{8, 256},
+	} {
+		cfg := Config{Stats: StatsSampled, StatsSampleShift: c.shift}
+		stores := []struct {
+			name  string
+			store accountedStore
+		}{
+			{"read-mostly", NewReadMostly(cfg)},
+			{"balanced", NewBalanced(cfg)},
+			{"read-mostly cache", NewReadMostlyCache(cfg)},
+			{"balanced cache", NewBalancedCache(cfg)},
+		}
+		for _, sc := range stores {
+			t.Run("shift="+strconv.Itoa(c.shift)+"/"+sc.name, func(t *testing.T) {
+				s := sc.store
+				t.Cleanup(func() { _ = s.Close() })
+				if err := s.Set(ctx, "k", []byte("v")); err != nil {
+					t.Fatal(err)
+				}
+				for range reads {
+					if _, _, err := s.Get(ctx, "k"); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if _, _, err := s.Get(ctx, "absent"); err != nil {
+					t.Fatal(err)
+				}
+
+				st := s.Stats()
+				if !st.ReadAccounting || !st.Sampled {
+					t.Fatalf("a sampled store reports accounting %t and sampled %t", st.ReadAccounting, st.Sampled)
+				}
+				if st.Gets == 0 {
+					t.Errorf("sampled counted nothing over %d reads", reads)
+				}
+				for _, f := range []struct {
+					name string
+					got  uint64
+				}{
+					{"Gets", st.Gets}, {"Hits", st.Hits}, {"Misses", st.Misses},
+				} {
+					if f.got%c.factor != 0 {
+						t.Errorf("%s is %d, which is not a multiple of the %d that a shift of %d selects",
+							f.name, f.got, c.factor, c.shift)
+					}
+				}
+
+				want := "one read in " + strconv.FormatUint(c.factor, 10) + " is counted"
+				var noted bool
+				for _, note := range s.Descriptor().Notes {
+					if !strings.Contains(note, "read accounting is sampled") {
+						continue
+					}
+					noted = true
+					if !strings.Contains(note, want) {
+						t.Errorf("a store built at a shift of %d describes its sampling as %q, and it should say %q",
+							c.shift, note, want)
+					}
+				}
+				if !noted {
+					t.Errorf("a sampled store carries no note about its sampling: %v", s.Descriptor().Notes)
+				}
+			})
+		}
+	}
+}
+
+// ratioStore is what the test below needs: the writes the ratio is taken
+// against, a read, and the counters.
+type ratioStore interface {
+	accountedStore
+	Delete(ctx context.Context, key string) error
+}
+
+// Stats reports the read-write ratio against the writes it reports, through
+// every public constructor.
+//
+// The snapshot takes the ratio from the write counters it finds in the
+// destination, so [store.Stats] has to fill them in before it asks; see
+// [memstats.Counters.Snapshot]. That order was promised in a comment and held
+// by nothing above memstats: filling the writes in after the snapshot passed
+// every test, because no test read the ratio. Six reads over three writes is
+// two, exactly, in the mode that counts every read, and a store that counts
+// nothing reports no ratio however many writes it has made.
+func TestStatsTakesTheReadWriteRatioAgainstTheWrites(t *testing.T) {
+	ctx := context.Background()
+	cfg := Config{Stats: StatsExact}
+	for _, sc := range []struct {
+		name  string
+		store ratioStore
+	}{
+		{"read-mostly", NewReadMostly(cfg)},
+		{"balanced", NewBalanced(cfg)},
+		{"read-mostly cache", NewReadMostlyCache(cfg)},
+		{"balanced cache", NewBalancedCache(cfg)},
+	} {
+		t.Run(sc.name, func(t *testing.T) {
+			s := sc.store
+			t.Cleanup(func() { _ = s.Close() })
+			for _, key := range []string{"a", "b"} {
+				if err := s.Set(ctx, key, []byte("v")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := s.Delete(ctx, "a"); err != nil {
+				t.Fatal(err)
+			}
+			for range 3 {
+				if _, _, err := s.Get(ctx, "b"); err != nil {
+					t.Fatal(err)
+				}
+				if _, _, err := s.Get(ctx, "absent"); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			st := s.Stats()
+			if st.Sets != 2 || st.Deletes != 1 || st.Gets != 6 {
+				t.Fatalf("Stats reports %d sets, %d deletes and %d gets after two sets, one delete and six reads",
+					st.Sets, st.Deletes, st.Gets)
+			}
+			if st.ObservedReadWriteRatio != 2 {
+				t.Errorf("ObservedReadWriteRatio is %v after six reads over three writes, want 2: the snapshot "+
+					"took the ratio against writes the store had not filled in yet", st.ObservedReadWriteRatio)
+			}
+		})
+	}
+
+	off := NewReadMostly(Config{})
+	t.Cleanup(func() { _ = off.Close() })
+	if err := off.Set(ctx, "a", []byte("v")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := off.Get(ctx, "a"); err != nil {
+		t.Fatal(err)
+	}
+	if st := off.Stats(); st.ObservedReadWriteRatio != 0 || st.Sets != 1 {
+		t.Errorf("a store that counts no reads reports a ratio of %v over %d writes", st.ObservedReadWriteRatio, st.Sets)
+	}
+}
+
+// Two bounded stores built with one seed, one hasher and one bound, and given
+// one trace, make the same choices and report the same figures, on every
+// policy and with and without the admission filter, through every constructor
+// that builds a bounded store.
+//
+// The defect this closes: memory/internal/bounded's Config carried a
+// PolicySeed and [Config] exposed nothing that reached it, so every bounded
+// store was built with a seed of zero, under which the sampled policies and
+// the filter's sketch drew their seeds from the runtime's generator at
+// construction. Repeated runs of one trace at one size then gave a different
+// hit ratio each time, and a decision cannot rest on a draw; the
+// design's benchmark rules say seeds are fixed and printed.
+//
+// Which cells can fail is worth being clear about. The two sampled policies
+// and the filter are the parts of bounded mode that draw a number, so those
+// are the cells that fail when the seed does not reach the table: the two
+// stores then draw seeds of their own and part company. The policies that
+// never draw make the same choices whatever the seed holds, so their cells
+// cannot fail that way; they are here because the field has to be accepted on
+// every policy, so that a sweep can set it once across the column, and because
+// a seed routed to the policies and not to the filter would pass every
+// unfiltered cell and fail the filtered ones.
+//
+// The trace is a read-through workload, which is what a cache is measured on:
+// a skewed draw over more keys than the bound holds, with every miss written
+// back. Its generator is seeded and so is the hasher, because the property is
+// that the seed accounts for everything the store draws, and the two things it
+// does not account for have to be held still to see that. The shard count is
+// small so that each shard sees far more keys than its sketch has counters,
+// which is what makes the sketch's seed decide something: on a sketch with a
+// counter to spare for every key no two keys collide whatever the rows are
+// hashed under, and a filtered cell would then pass with the seed reaching
+// nothing.
+func TestTwoStoresBuiltWithOneSeedGiveOneHitCountOnOneTrace(t *testing.T) {
+	const (
+		keys   = 8192
+		bound  = 512
+		shards = 2
+		ops    = 20000
+		seed   = 0x5eed
+	)
+	trace := seededReadThroughTrace(keys, ops)
+
+	doors := []struct {
+		name  string
+		build func(Config) replayableStore
+	}{
+		{"NewReadMostlyCache", func(c Config) replayableStore { return NewReadMostlyCache(c) }},
+		{"NewBalancedCache", func(c Config) replayableStore { return NewBalancedCache(c) }},
+		{"NewBalanced", func(c Config) replayableStore { return NewBalanced(c) }},
+	}
+	for _, policy := range EvictionPolicies() {
+		for _, filter := range append([]string{""}, AdmissionFilters()...) {
+			if filter != "" && policy == bounded.RejectPolicy {
+				// Refused by Validate: the policy never gives a slot up, so
+				// there is no victim for a filter to weigh a candidate against.
+				continue
+			}
+			filterName := filter
+			if filterName == "" {
+				filterName = "unfiltered"
+			}
+			for _, door := range doors {
+				t.Run(policy+"/"+filterName+"/"+door.name, func(t *testing.T) {
+					cfg := Config{
+						Eviction: policy, Admission: filter, MaxEntries: bound, Shards: shards,
+						EvictionSeed: seed, Hasher: hash.NewXXH3Seeded(seed),
+					}
+					first := replayReadThrough(t, door.build(cfg), trace)
+					second := replayReadThrough(t, door.build(cfg), trace)
+					if first != second {
+						t.Errorf("two stores built from one configuration under one seed replayed one "+
+							"trace and reported %+v and %+v, so the seed does not account for what "+
+							"this store draws", first, second)
+					}
+				})
+			}
+		}
+	}
+}
+
+// replayableStore is the part of a bounded store a trace replay needs, which
+// the three constructors that build one return under three types.
+type replayableStore interface {
+	Get(ctx context.Context, key string) ([]byte, bool, error)
+	Set(ctx context.Context, key string, value []byte) error
+	Stats() iqkvs.Stats
+	Close() error
+}
+
+// traceFigures is what a replay reports. Everything a bounded store decides by
+// drawing a number moves at least one of these, so two replays that agree on
+// all four made the same choices.
+type traceFigures struct {
+	hits, evicted, rejected, notAdmitted uint64
+}
+
+// seededReadThroughTrace returns a key sequence drawn from a seeded skewed
+// distribution, so that every call returns the same sequence.
+func seededReadThroughTrace(keys, ops int) []string {
+	r := rand.New(rand.NewPCG(0x7ace, 0x7ace))
+	z := rand.NewZipf(r, 1.05, 1, uint64(keys-1))
+	names := make([]string, keys)
+	for i := range names {
+		names[i] = "key-" + strconv.Itoa(i)
+	}
+	trace := make([]string, ops)
+	for i := range trace {
+		trace[i] = names[z.Uint64()]
+	}
+	return trace
+}
+
+// replayReadThrough runs a read-through trace over a store from one goroutine,
+// writing back every miss, and reports the figures. It closes the store, so
+// that a replay is the whole of the store's life.
+func replayReadThrough(t *testing.T, s replayableStore, trace []string) traceFigures {
+	t.Helper()
+	defer func() { _ = s.Close() }()
+	ctx := context.Background()
+	value := []byte("v")
+	var hits uint64
+	for _, key := range trace {
+		_, found, err := s.Get(ctx, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if found {
+			hits++
+			continue
+		}
+		// A capacity refusal is the reject policy or the filter doing its
+		// job, and it is counted below rather than failed here.
+		if err := s.Set(ctx, key, value); err != nil && !errors.Is(err, iqkvs.ErrCapacity) {
+			t.Fatal(err)
+		}
+	}
+	st := s.Stats()
+	return traceFigures{hits: hits, evicted: st.Evicted, rejected: st.Rejected, notAdmitted: st.NotAdmitted}
+}
+
+// A seed set on a store where nothing evicts is refused by name, and one set on
+// a bounded store is accepted whatever the policy.
+//
+// The refusal is the rule every other bake-off option is under: a field a
+// caller set that the store never reads is a belief about the store nothing
+// corrects, and a store that keeps every entry builds no policy and no filter
+// for a seed to reach. A bound on its own is not bounded mode, because a bound
+// with no policy is kept by refusing writes, so that pair is refused too; and
+// an explicit engine that never discards an entry is refused whatever else is
+// set beside it. The message names the field, so the caller knows which line
+// to change, names the engine, so they can see it is the table and not the
+// value that is wrong, and names what selects bounded mode, so they know what
+// to change it to.
+//
+// The acceptance half is what stops the rule being kept by refusing the field
+// everywhere: every policy, with and without the filter, at any non-zero seed,
+// through the door that names a policy and through the two that select bounded
+// mode by being asked for.
+func TestAnEvictionSeedIsRefusedWhereNothingEvictsAndAcceptedWhereSomethingDoes(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		cfg  Config
+	}{
+		{"nothing but the seed", Config{EvictionSeed: 1}},
+		{"a bound with no policy", Config{EvictionSeed: 1, MaxEntries: 1 << 10}},
+		{"an engine that keeps everything", Config{EvictionSeed: 1, Engine: EngineCOW}},
+		{"the largest seed there is", Config{EvictionSeed: math.MaxUint64}},
+	} {
+		for _, role := range []EngineKind{EngineCOW, EngineStriped} {
+			t.Run(c.name+"/"+roleName(role), func(t *testing.T) {
+				err := c.cfg.Validate(role)
+				if err == nil {
+					t.Fatalf("%+v was accepted as a %s store, and nothing in it evicts", c.cfg, roleName(role))
+				}
+				if !errors.Is(err, iqkvs.ErrInvalidArgument) {
+					t.Errorf("the refusal does not wrap ErrInvalidArgument: %v", err)
+				}
+				for _, want := range []string{
+					"EvictionSeed", c.cfg.engineKind(role).String(), "Eviction and MaxEntries",
+				} {
+					if !strings.Contains(err.Error(), want) {
+						t.Errorf("the refusal does not say %q, so the caller is not told what to "+
+							"change: %v", want, err)
+					}
+				}
+			})
+		}
+		// The cache constructors fill in a policy and a bound before they
+		// validate, so they accept the seed unless the engine was named
+		// outright and never evicts.
+		assertTheseConstructorsPanic(t, c.cfg, c.cfg.Engine != EngineDefault)
+	}
+
+	seeded := Config{EvictionSeed: 1}
+	for _, c := range []struct {
+		name  string
+		store interface {
+			Descriptor() iqkvs.Descriptor
+			Close() error
+		}
+	}{
+		{"NewReadMostlyCache", NewReadMostlyCache(seeded)},
+		{"NewBalancedCache", NewBalancedCache(seeded)},
+	} {
+		if d := c.store.Descriptor(); d.Retention != iqkvs.MayEvict {
+			t.Errorf("%s accepted the seed alone and built a store that reports %v, which has "+
+				"nothing for it to seed", c.name, d.Retention)
+		}
+		_ = c.store.Close()
+	}
+
+	for _, policy := range EvictionPolicies() {
+		for _, filter := range append([]string{""}, AdmissionFilters()...) {
+			if filter != "" && policy == bounded.RejectPolicy {
+				continue
+			}
+			for _, seed := range []uint64{1, math.MaxUint64} {
+				cfg := Config{Eviction: policy, Admission: filter, MaxEntries: 1 << 10, EvictionSeed: seed}
+				if err := cfg.Validate(EngineStriped); err != nil {
+					t.Errorf("the seed was refused beside %q with filter %q, and that store builds "+
+						"the policy and the filter it seeds: %v", policy, filter, err)
+				}
+				explicit := cfg
+				explicit.Engine = EngineBounded
+				if err := explicit.Validate(EngineStriped); err != nil {
+					t.Errorf("the seed was refused beside %q with filter %q on the evicting engine "+
+						"named outright: %v", policy, filter, err)
+				}
+			}
 		}
 	}
 }

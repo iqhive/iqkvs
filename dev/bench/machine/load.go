@@ -268,7 +268,7 @@ func parseStat(raw string) (total, busy uint64, processors int, ok bool) {
 	if total, busy, ok = statColumns(fields[1:]); !ok {
 		return 0, 0, 0, false
 	}
-	for _, line := range strings.SplitAfter(rest, "\n") {
+	for line := range strings.Lines(rest) {
 		if len(line) > 3 && strings.HasPrefix(line, "cpu") && line[3] >= '0' && line[3] <= '9' {
 			processors++
 		}

@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-
 	"github.com/iqhive/iqkvs/internal/sqlkv"
 	"github.com/iqhive/iqkvs/internal/sqlkv/sqlkvtest/fakedb"
 	"github.com/iqhive/iqkvs/internal/testutil"

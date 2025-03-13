@@ -207,6 +207,14 @@ func (s *store) LoadImage(ctx context.Context, r io.Reader) error {
 	if err != nil {
 		return s.imageErr(iqkvs.OpLoadImage, err)
 	}
+	return s.loadPayload(payload, head)
+}
+
+// loadPayload decodes a validated image and replaces the store's contents
+// with it. Every key and value is copied out of payload, so the store holds
+// nothing of it once this returns, which is what lets LoadImageFile release a
+// memory map the payload lives in.
+func (s *store) loadPayload(payload *arena.Arena, head arena.Header) error {
 	entries, index, err := decodeImage(payload, head)
 	if err != nil {
 		return s.imageErr(iqkvs.OpLoadImage, err)
@@ -245,11 +253,12 @@ func (s *store) imageEntries(ctx context.Context) ([]imageEntry, error) {
 	}
 
 	now := s.nowIfNeeded()
-	if snapshotter, ok := s.table.(engine.Snapshotter); ok {
+	switch snapshotter, ok := s.table.(engine.Snapshotter); {
+	case ok:
 		view := snapshotter.Snapshot()
 		view.Range(now, visit)
 		view.Release()
-	} else {
+	default:
 		s.table.Range(now, visit)
 	}
 	if aborted != nil {
@@ -662,7 +671,17 @@ func (s *store) applyImage(entries []imageEntry, index map[string]struct{}) erro
 			// whole-store bound is too loose to see a shard that is over its
 			// share, which is how the caller came to be handed ErrCapacity by a
 			// store the refusal had just taken entries out of.
-			return s.imageErr(iqkvs.OpLoadImage, err)
+			//
+			// The error is the table's, not the reader's the caller supplied,
+			// so it is not handed back as it came, which is what imageErr does
+			// with anything it does not recognise. Damage and an invalid
+			// argument keep the classes imageErr gives them; everything else
+			// goes through [store.tableErr] as a failure of any other write's
+			// does, which classifies a capacity refusal as imageErr would.
+			if errors.Is(err, iqkvs.ErrCorrupt) || errors.Is(err, iqkvs.ErrInvalidArgument) {
+				return s.imageErr(iqkvs.OpLoadImage, err)
+			}
+			return s.tableErr(iqkvs.OpLoadImage, err)
 		}
 
 		// Accumulated from what the batch did rather than stored as the number

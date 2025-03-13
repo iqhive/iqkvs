@@ -28,6 +28,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -35,7 +36,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/stringutil"
 )
 
 // URL is a parsed connection string.
@@ -67,7 +67,7 @@ func (u URL) String() string { return u.Raw }
 // PathSegments splits the path on "/", discarding empty pieces.
 func (u URL) PathSegments() []string {
 	var out []string
-	for part := range stringutil.SplitSeq(u.Path, "/") {
+	for part := range slices.Values(strings.Split(u.Path, "/")) {
 		if part != "" {
 			out = append(out, part)
 		}
@@ -433,7 +433,7 @@ func Parse(raw string) (URL, error) {
 	// Several backends are addressed by a list of hosts, so the comma is part
 	// of the authority rather than a parameter.
 	if u.Host != "" {
-		for h := range stringutil.SplitSeq(u.Host, ",") {
+		for h := range slices.Values(strings.Split(u.Host, ",")) {
 			if h = strings.TrimSpace(h); h != "" {
 				out.Hosts = append(out.Hosts, h)
 			}

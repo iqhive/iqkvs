@@ -56,6 +56,7 @@ defaultttl.go: &TTLStore{...} escapes to heap
 defaultttl.go: &seqIterator{...} escapes to heap
 defaultttl.go: &wrappedError{...} escapes to heap
 defaultttl.go: func literal escapes to heap
+defaultttl.go: go.shape.[]github.com/iqhive/iqkvs.TypedItem[[]uint8]{} escapes to heap
 defaultttl.go: scansByIterator{...} escapes to heap
 defaultttl.go: ttlTx{...} escapes to heap
 descriptor.go: "atomicity(" + ~r0 + ")" escapes to heap
@@ -102,7 +103,6 @@ internal/clock/clock.go: &Coarse{...} escapes to heap
 internal/clock/clock.go: &Fake{} escapes to heap
 internal/clock/clock.go: System{} escapes to heap
 internal/clock/clock.go: func literal escapes to heap
-internal/errutil/errutil.go: moved to heap: errutil.result
 internal/hash/xxh3.go: &XXH3{...} escapes to heap
 internal/rcu/ring.go: "rcu: Publish of a slot that does not belong to this ring" escapes to heap
 internal/rcu/ring.go: "rcu: Publish of a slot that is not reserved" escapes to heap
@@ -166,26 +166,35 @@ memory/config.go: "Engine is " + EngineKind.String(kind) escapes to heap
 memory/config.go: "Eviction " + ~r0 + " is not one of EvictionPolicies()" escapes to heap
 memory/config.go: "Eviction is " + ~r0 + " but Engine is " + EngineKind.String(kind) + ", which never discards an entry, so the policy would choose nothing " + "and the bound would be kept by refusing instead" escapes to heap
 memory/config.go: "Eviction is " + ~r0 + " but MaxEntries is zero, so there is no bound for the policy to keep" escapes to heap
+memory/config.go: "EvictionSeed is " + strconv.FormatUint(c.EvictionSeed, 10) + ", but " + Config.engineIs(c, kind) + ", which never discards an entry, so it builds no eviction policy " + "and no admission filter and there is nothing for a seed to seed; a s... + "bounded mode, which Eviction and MaxEntries select" escapes to heap
 memory/config.go: "Expiration.Sweeper " + ~r0 + " is not one of SweeperStrategies()" escapes to heap
 memory/config.go: "Expiration.Sweeper is " + ~r0 + " but Expiration.Disabled is set, so nothing in this store expires an... + "nothing for a strategy to reclaim" escapes to heap
 memory/config.go: "MaxShardEntries is " + ~r0 + ", and a segment holding more than " + ~r0 + " entries is already the whole cost of a write, so this store keeps a... + "many entries in a segment" escapes to heap
 memory/config.go: "MaxShardEntries is " + ~r0 + ", which is the mean occupancy of an extendible-hashing directory's s... + Config.engineIs(c, kind) + ", which has no directory to size" escapes to heap
 memory/config.go: "OrderedScan is set, but " + Config.engineIs(c, kind) + ", whose Range visits keys in the order it holds them; " + EngineKind.String(EngineKind(10)) + " is the table that keeps its keys in bytewise order, and Engine sele... escapes to heap
-memory/config.go: "Stats must be StatsOff or StatsExact, not " + ~r0 escapes to heap
+memory/config.go: "Shards is above " + ~r0 + ", and a shard is a partition for concurrent writers rather than a un... + "more of them than a machine could ever have writers is a configurati... + "this store would try to allocate one table per shard before finding ... escapes to heap
+memory/config.go: "Stats must be StatsOff, StatsExact or StatsSampled, not " + ~r0 escapes to heap
+memory/config.go: "StatsSampleShift is " + ~r0 + " and Stats is " + StatsMode.String(c.Stats) + ": the shift is how sparse sampled counting is, and a store that " + "counts every read, or none, never reads it; set Stats to StatsSample... + "shift at zero" escapes to heap
+memory/config.go: "StatsSampleShift is " + ~r0 + ", and criterion 11 names one read in " + ~r0 + " to one in " + ~r0 + ", which is a shift of " + joinInts(shifts, " or ") + "; zero selects the default" escapes to heap
 memory/config.go: "Writer.QueueDepth is " + ~r0 + " and this configuration selects " + EngineKind.String(kind) + ", which the cache constructors build and which carries no queue; " + "put a NewWriter in front of the store instead, and close it before t... escapes to heap
 memory/config.go: "Writer.WhenFull is " + QueueFullPolicy.String(c.Writer.WhenFull) + " but Writer.QueueDepth is zero, so there is no writer and no queue t... escapes to heap
 memory/config.go: "Writer.WhenFull must be QueueBlock or QueueReject, not " + ~r0 escapes to heap
 memory/config.go: "engine(" + ~r0 + ")" escapes to heap
 memory/config.go: "memory: " + e.msg escapes to heap
+memory/config.go: "memory: statistics mode " + StatsMode.String(c.Stats) + " reached a constructor without being refused" escapes to heap
 memory/config.go: "queue-full-policy(" + ~r0 + ")" escapes to heap
 memory/config.go: "stats-mode(" + ~r0 + ")" escapes to heap
 memory/config.go: "this configuration selects " + EngineKind.String(kind) escapes to heap
 memory/config.go: &iqkvs.OpError{...} escapes to heap
+memory/config.go: &memstats.Exact{...} escapes to heap
 memory/config.go: []EngineKind{...} escapes to heap
+memory/config.go: []int{...} escapes to heap
 memory/config.go: []string{...} escapes to heap
 memory/config.go: configError{...} escapes to heap
 memory/config.go: how + ", but this store is " + ~r0 + ", and a " + ~r0 + " store promises a snapshot of itself while " + EngineKind.String(kind) + " has none" escapes to heap
 memory/config.go: make([]byte, 0, 3 * len(strconv.s) / 2) escapes to heap
+memory/config.go: make([]string, len(values)) escapes to heap
+memory/config.go: ~r0 escapes to heap
 memory/descriptor.go: "MaxKeyBytes is " + ~r0 + ", and " + why + ", so this store holds at most " + ~r0 + " bytes in a key" escapes to heap
 memory/descriptor.go: "MaxValueBytes is " + ~r0 + ", and " + why + ", so this store holds at most " + ~r0 + " bytes in a value" escapes to heap
 memory/descriptor.go: "admission filter " + ~r0 + ": a write that would displace a resident entry is weighed against it... + "refused with ErrNotAdmitted, and a read that finds an entry pays the... + "sampling; BenchmarkGetWithAndWithoutAnAdmissionFilter is what measur... escapes to heap
@@ -195,6 +204,9 @@ memory/descriptor.go: kind + " (" + traits.Name + ")" escapes to heap
 memory/descriptor.go: make([]byte, 0, 3 * len(strconv.s) / 2) escapes to heap
 memory/descriptor.go: map[iqkvs.Capability]iqkvs.SupportLevel{} escapes to heap
 memory/descriptor.go: s.cfg.Name + ": " + implementation escapes to heap
+memory/dsn.go: "balanced" escapes to heap
+memory/dsn.go: "readmostly" escapes to heap
+memory/dsn.go: cfg.Front escapes to heap
 memory/engines.go: "memory: no table is wired for " + EngineKind.String(kind) escapes to heap
 memory/engines.go: "memory: the bounded table was built without an eviction callback; an... escapes to heap
 memory/engines.go: "memory: the default engine was not resolved before construction" escapes to heap
@@ -252,6 +264,9 @@ memory/image.go: shown[:64] + "..." escapes to heap
 memory/image.go: size escapes to heap
 memory/image.go: string(bytes) escapes to heap
 memory/image.go: what escapes to heap
+memory/imagefile_mmap.go: func literal escapes to heap
+memory/imagefile_mmap.go: syscall.Errno(19) escapes to heap
+memory/imagefile_mmap.go: syscall.Errno(22) escapes to heap
 memory/internal/cow/cow.go: &Table{...} escapes to heap
 memory/internal/cow/cow.go: &snapshot{...} escapes to heap
 memory/internal/cow/cow.go: hash.NewMaphash() escapes to heap
@@ -280,6 +295,19 @@ memory/internal/swiss/swiss.go: "iqkvs: swiss: entry index past MaxEntries" esca
 memory/internal/swiss/swiss.go: "iqkvs: swiss: no free slot, so the load bound has been broken" escapes to heap
 memory/internal/swiss/swiss.go: &swiss.Table[go.shape.struct { Val string; Ver uint64; Exp int64 }]{...} escapes to heap
 memory/internal/swiss/swiss.go: make([]swiss.group, swiss.groups) escapes to heap
+memory/memory.go: &iqkvs.OpError{...} escapes to heap
+memory/memory.go: &store{...} escapes to heap
+memory/memory.go: ([]byte)(r.Val) escapes to heap
+memory/memory.go: ([]byte)(unsafeutil.s) escapes to heap
+memory/memory.go: []byte{} escapes to heap
+memory/memory.go: clock.Precise{...} escapes to heap
+memory/memory.go: clock.System{} escapes to heap
+memory/memory.go: make([]atomic.Uint64, table.Shards()) escapes to heap
+memory/memory.go: make([]byte, 16) escapes to heap
+memory/memory.go: make([]sweepSink, shards) escapes to heap
+memory/memory.go: make([]sync.Mutex, table.Shards()) escapes to heap
+memory/memory.go: s.publishChange escapes to heap
+memory/memory.go: sink.reclaimed escapes to heap
 memory/read.go: &iqkvs.BatchError{...} escapes to heap
 memory/read.go: &iqkvs.OpError{...} escapes to heap
 memory/read.go: &iqkvs.seqIterator{...} escapes to heap
@@ -299,19 +327,7 @@ memory/read.go: moved to heap: refusedAt
 memory/read.go: moved to heap: reserved
 memory/read.go: moved to heap: st
 memory/read.go: string(it.Value) escapes to heap
-memory/store.go: &iqkvs.OpError{...} escapes to heap
-memory/store.go: &store{...} escapes to heap
-memory/store.go: ([]byte)(r.Val) escapes to heap
-memory/store.go: ([]byte)(unsafeutil.s) escapes to heap
-memory/store.go: []byte{} escapes to heap
-memory/store.go: clock.Precise{...} escapes to heap
-memory/store.go: clock.System{} escapes to heap
-memory/store.go: make([]atomic.Uint64, table.Shards()) escapes to heap
-memory/store.go: make([]byte, 16) escapes to heap
-memory/store.go: make([]sweepSink, shards) escapes to heap
-memory/store.go: make([]sync.Mutex, table.Shards()) escapes to heap
-memory/store.go: s.publishChange escapes to heap
-memory/store.go: sink.reclaimed escapes to heap
+memory/semaphore.go: &semaphore{...} escapes to heap
 memory/watch.go: &iqkvs.OpError{...} escapes to heap
 memory/watch.go: &subscriber{...} escapes to heap
 memory/watch.go: &watchHub{...} escapes to heap
@@ -324,6 +340,7 @@ memory/watch.go: map[int]*subscriber{} escapes to heap
 memory/write.go: &accountant{...} escapes to heap
 memory/write.go: &iqkvs.OpError{...} escapes to heap
 memory/write.go: &iqkvs.wrappedError{...} escapes to heap
+memory/write.go: &setter{} escapes to heap
 memory/write.go: ([]byte)(r.Val) escapes to heap
 memory/write.go: ([]byte)(res.Next.Val) escapes to heap
 memory/write.go: ([]byte)(res.Prev.Val) escapes to heap
@@ -331,22 +348,26 @@ memory/write.go: a.account escapes to heap
 memory/write.go: context.backgroundCtx{} escapes to heap
 memory/write.go: func literal escapes to heap
 memory/write.go: make([]byte, 16) escapes to heap
-memory/write.go: moved to heap: errutil.result
 memory/write.go: moved to heap: result
+memory/write.go: new(*iqkvs.OpError) escapes to heap
 memory/write.go: string(old) escapes to heap
 memory/write.go: string(replacement) escapes to heap
 memory/write.go: string(value) escapes to heap
+memory/write.go: w.set escapes to heap
 memory/writer.go: "memory: NewWriter needs a store to write to" escapes to heap
 memory/writer.go: "memory: Writer.Coalescing needs a Writer.QueueDepth to merge in" escapes to heap
 memory/writer.go: "memory: Writer.QueueDepth must not be negative" escapes to heap
 memory/writer.go: "memory: Writer.WhenFull must be QueueBlock or QueueReject" escapes to heap
 memory/writer.go: &Writer{...} escapes to heap
 memory/writer.go: &iqkvs.OpError{...} escapes to heap
+memory/writer.go: &semaphore{...} escapes to heap
 memory/writer.go: ([]byte)(it.value) escapes to heap
 memory/writer.go: context.backgroundCtx{} escapes to heap
 memory/writer.go: make(map[string]queued, cfg.Writer.QueueDepth) escapes to heap
 memory/writer.go: string(value) escapes to heap
 memory/writer.go: sw.SetString escapes to heap
+memory/zz_dsn.go: []dsn.Param{...} escapes to heap
+memory/zz_dsn.go: []string{...} escapes to heap
 options.go: &OpError{...} escapes to heap
 options.go: &wrappedError{...} escapes to heap
 rebuild.go: "iqkvs: " + r.Wrapper + " adds " + Capability.String(c) + " as " + ~r0 + "; a wrapper's own implementation is emulation, never native" escapes to heap

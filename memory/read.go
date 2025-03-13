@@ -86,20 +86,40 @@ func (s *store) writeMany(ctx context.Context, op iqkvs.Operation, items []iqkvs
 		if err := s.validate(op, it.Key, it.Value); err != nil {
 			return err
 		}
+		if err := s.refuseExpiry(op, it.TTL); err != nil {
+			return err
+		}
 	}
 
+	// Every deadline in the batch is measured from one fresh reading of the
+	// clock underneath, taken for the first item that carries one, and the
+	// batch is decided at that reading, as a single write that carries a
+	// deadline is; see [store.updateMeasured]. It is a reading taken during the
+	// call, so no item has less time than it asked for from when the call was
+	// made. A reading for every item bought nothing more and cost a batch of
+	// expiring items a clock read an item.
+	// TestABatchReadsTheClockOnceForAllItsDeadlines holds it to the one.
 	keys := make([]string, len(items))
 	hashes := make([]uint64, len(items))
 	values := make([]string, len(items))
 	exps := make([]int64, len(items))
+	var now int64
+	measured := false
 	for i, it := range items {
 		keys[i] = it.Key
 		hashes[i] = s.table.Hash(it.Key)
 		values[i] = string(it.Value)
-		exps[i] = s.expiryFor(it.TTL)
-		if exps[i] != 0 {
-			s.markExpiryInUse()
+		if it.TTL <= 0 {
+			continue
 		}
+		switch {
+		case measured:
+			exps[i] = s.expiryFor(now, it.TTL)
+		default:
+			exps[i], now = s.expiryAndReading(it.TTL)
+			measured = true
+		}
+		s.markExpiryInUse()
 	}
 
 	if atomic {
@@ -174,7 +194,13 @@ func (s *store) writeMany(ctx context.Context, op iqkvs.Operation, items []iqkvs
 
 	s.reclaimBeforeBound(keys, hashes)
 
-	results, err := s.table.UpdateMany(hashes, keys, s.nowIfNeeded(),
+	// Raised to the store's clock if that has passed the reading, for the
+	// reason [store.updateAt] gives.
+	at := s.nowIfNeeded()
+	if measured {
+		at = max(at, now)
+	}
+	results, err := s.table.UpdateMany(hashes, keys, at,
 		func(i int, _ engine.Record, _, present bool) (engine.Record, engine.Action, error) {
 			if !present {
 				if !s.reserveEntry() {
@@ -456,13 +482,15 @@ func (s *store) NewIterator(ctx context.Context, o iqkvs.ScanOptions) (iqkvs.Ite
 // refuseScan reports the error owed to a caller who has asked an enumeration
 // for something this store cannot do, and nil when the options can be served.
 //
-// One function because Scan and Keys are two doors onto one walk, and a refusal
-// standing at one of them is not a refusal. Keys used to reach [store.collect]
-// with no check at all, so a reverse enumeration this same store refused
-// through Scan came back through Keys, sorted and reversed by the front end,
-// from a store whose descriptor offers no ordered scan at all. That is the
-// store serving an ordering it says it does not have, which is the one thing
-// [orderedScan] exists to stop.
+// One function because Scan, Keys and NewIterator are three doors onto one
+// walk, and a refusal standing at one of them is not a refusal. Keys used to
+// reach [store.collect] with no check at all, so a reverse enumeration this
+// same store refused through Scan came back through Keys, sorted and reversed
+// by the front end, from a store whose descriptor offers no ordered scan at
+// all. That is the store serving an ordering it says it does not have, which is
+// the one thing [orderedScan] exists to stop. NewIterator reached it through
+// Scan and so refused, but only from the iterator's Err, which a caller testing
+// the error NewIterator returned never saw.
 func (s *store) refuseScan(o iqkvs.ScanOptions) error {
 	// Once, because both questions below ask it and on an engine whose pointer
 	// count is computed rather than constant the answer is an atomic load and a
@@ -513,6 +541,10 @@ func (s *store) refuseScan(o iqkvs.ScanOptions) error {
 // ordered store for its first ten keys walked the whole table into a slice and
 // sorted it. That is the opposite of what the order was bought for: the point
 // of paying on every write is that a limited read stops early.
+//
+// An entry's ExpiresAt is its deadline, measured from a fresh reading at the
+// write, and the walk is filtered against the store's clock as every read is;
+// see [store.GetVersioned] for what that does and does not promise.
 func (s *store) collect(o iqkvs.ScanOptions) []iqkvs.ScanEntry {
 	now := s.nowIfNeeded()
 
@@ -572,11 +604,12 @@ func (s *store) collect(o iqkvs.ScanOptions) []iqkvs.ScanEntry {
 	// [store.refuseScan] has already turned away a consistent scan of a table
 	// that is not an [engine.Snapshotter]. It is written rather than asserted
 	// because a walk is better than a panic in the case that cannot happen.
-	if sn, ok := s.table.(engine.Snapshotter); o.Consistent && ok {
+	switch sn, ok := s.table.(engine.Snapshotter); {
+	case o.Consistent && ok:
 		view := sn.Snapshot()
 		view.Range(now, visit)
 		view.Release()
-	} else {
+	default:
 		s.table.Range(now, visit)
 	}
 
@@ -652,6 +685,17 @@ func (s *store) LenPrefix(ctx context.Context, prefix string) (int64, error) {
 // before subscribing and treats an unknown key in a removal as a key it did not
 // carry.
 //
+// The sequence holds the store for as long as the sequence is reachable,
+// whether or not anything is ranging over it. A subscriber is a reader of the
+// store, and on a store with expiring entries it is the sweeper that produces
+// what it reads, so a store whose last handle is dropped while one of its
+// sequences is still held is not collected under it, and the backstop that
+// stops a store nobody closed waits until the sequence is dropped too. A
+// sequence kept and never ranged over keeps the store for as long as it is
+// kept, and one turned into a pull iterator by [iter.Pull] and abandoned without
+// calling its stop function keeps it for ever, since the iterator's suspended
+// goroutine holds it. See [store.releaseOnCollection].
+//
 // [iqkvs.EventReset] means the contents were replaced wholesale, by a load or a
 // Clear, rather than edited. Everything queued behind it is discarded
 // with it, because those events describe a store that no longer exists, and the
@@ -697,7 +741,7 @@ func (s *store) Watch(ctx context.Context, o iqkvs.WatchOptions) iter.Seq2[iqkvs
 	if err := s.check(ctx, iqkvs.OpWatch); err != nil {
 		return func(yield func(iqkvs.Event, error) bool) { yield(iqkvs.Event{}, err) }
 	}
-	return s.hub.watch(ctx, o)
+	return s.hub.watch(ctx, o, s)
 }
 
 // Len returns the number of live entries.
@@ -818,12 +862,14 @@ func (s *store) Ping(ctx context.Context) error { return s.check(ctx, iqkvs.OpPi
 
 // Stats returns the store's counters.
 //
-// Batches and BatchKeys count every write batch and only those read batches the
-// caller asked to have counted, because counting a read means writing to a line
-// every other reader shares and that is the cost [StatsOff] exists to refuse. A
-// write is already writing to shared memory, so counting it costs nothing worth
-// measuring. [iqkvs.Stats.ReadAccounting] says which of the two the caller is
-// looking at.
+// The write-side figures are this store's own and are counted exactly in every
+// mode, because a write is already writing to shared memory and counting it
+// costs nothing worth measuring. The read-side figures are whatever
+// [Config.Stats] selected: nothing, and [iqkvs.Stats.ReadAccounting] says so;
+// every read, counted; or one read in a power of two, multiplied back, and
+// [iqkvs.Stats.Sampled] says so. Batches and BatchKeys are where the two meet:
+// every write batch is counted here, and the read batches are whatever the mode
+// counted, added on by the counters' snapshot.
 //
 // Entries is the physical count, expired-but-unreclaimed entries included,
 // because that is what is occupying memory and what [Config.MaxEntries] is kept
@@ -832,7 +878,6 @@ func (s *store) Ping(ctx context.Context) error { return s.check(ctx, iqkvs.OpPi
 // caller reading the field will find it.
 func (s *store) Stats() iqkvs.Stats {
 	st := iqkvs.Stats{
-		ReadAccounting: s.cfg.Stats == StatsExact,
 		Sets:           s.sets.Load(),
 		Deletes:        s.deletes.Load(),
 		Batches:        s.batches.Load(),
@@ -843,14 +888,10 @@ func (s *store) Stats() iqkvs.Stats {
 		SweepRuns:      s.sweepRuns.Load(),
 		SweepReclaimed: s.sweepReclaimed.Load(),
 	}
-	if st.ReadAccounting {
-		st.Gets = s.gets.Load()
-		st.Hits = s.hits.Load()
-		st.Misses = s.misses.Load()
-		if writes := st.Sets + st.Deletes; writes > 0 {
-			st.ObservedReadWriteRatio = float64(st.Gets) / float64(writes)
-		}
-	}
+	// After the writes and the write batches, because the snapshot takes the
+	// read-write ratio against the writes it finds and adds the read batches
+	// to the batches it finds; see [memstats.Counters.Snapshot].
+	s.counters.Snapshot(&st)
 
 	watchers, delivered, dropped := s.hub.counts()
 	st.Watchers = watchers
@@ -875,7 +916,17 @@ func (s *store) Stats() iqkvs.Stats {
 	return st
 }
 
-// Close releases the store.
+// Close releases the store: it stops the goroutines the store started, waits
+// for them, and ends every subscription. Operations after it return
+// [iqkvs.ErrClosed], and a second call does nothing.
+//
+// It is the way to release a store and should always be called. A store that
+// is never closed is not leaked for ever, because once nothing can reach it
+// the collector stops what it started and frees it; but that happens at a
+// moment the collector chooses, if the program lives long enough for it at
+// all, and a Watch sequence of the store that is still reachable keeps the
+// store reachable too, ranged over or not. It is a backstop for a forgotten
+// Close and not a substitute for one. See [store.releaseOnCollection].
 func (s *store) Close() error {
 	if s.closed.Swap(true) {
 		return nil

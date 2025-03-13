@@ -32,8 +32,8 @@ func writeTree(t *testing.T, files map[string]string) string {
 func wrapperTree(t *testing.T) string {
 	t.Helper()
 	return writeTree(t, map[string]string{
-		"go.work": "go 1.23.0\n\nuse (\n\t.\n\t./nested\n)\n",
-		"go.mod":  "module github.com/iqhive/iqkvs\n\ngo 1.23.0\n",
+		"go.work": "go 1.24.0\n\nuse (\n\t.\n\t./nested\n)\n",
+		"go.mod":  "module github.com/iqhive/iqkvs\n\ngo 1.24.0\n",
 		"store.go": `package iqkvs
 
 import "context"
@@ -147,7 +147,7 @@ func Wrap(inner iqkvs.Store) *iqkvs.Wrapped { return nil }
 
 func main() {}
 `,
-		"nested/go.mod": "module github.com/iqhive/iqkvs/nested\n\ngo 1.23.0\n",
+		"nested/go.mod": "module github.com/iqhive/iqkvs/nested\n\ngo 1.24.0\n",
 		"nested/composite.go": `package composite
 
 import (

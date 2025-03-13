@@ -10,6 +10,8 @@ import (
 	"iter"
 	"maps"
 	"math"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,8 +20,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-
-	"github.com/iqhive/iqkvs/internal/errutil"
 	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
@@ -257,7 +257,8 @@ func TestACorruptImageLeavesTheStoreExactlyAsItWas(t *testing.T) {
 			if !errors.Is(err, iqkvs.ErrCorrupt) {
 				t.Errorf("a corrupt image reported %v, which is not ErrCorrupt", err)
 			}
-			opErr, ok := errutil.AsType[*iqkvs.OpError](err)
+			var opErr *iqkvs.OpError
+			ok := errors.As(err, &opErr)
 			if !ok {
 				t.Fatalf("a corrupt image reported %T rather than an *iqkvs.OpError", err)
 			}
@@ -345,39 +346,58 @@ func TestALoadTellsWatchersTheirViewWasReplaced(t *testing.T) {
 		}
 	}
 
+	var got []iqkvs.Event
+
 	// Subscribing happens here rather than in the goroutine, because the
 	// subscription must exist before the load and a goroutine that has not
 	// been scheduled has not subscribed.
 	events := target.Watch(ctx, iqkvs.WatchOptions{})
-	received := make(chan iqkvs.Event, 64)
+	var (
+		mu       sync.Mutex
+		received []iqkvs.Event
+	)
+	arrived := make(chan struct{}, 1)
+	ended := make(chan struct{})
 	go func() {
-		defer close(received)
+		defer close(ended)
 		for e, err := range events {
 			if err != nil {
 				return
 			}
-			received <- e
+			mu.Lock()
+			received = append(received, e)
+			mu.Unlock()
+			select {
+			case arrived <- struct{}{}:
+			default:
+			}
 		}
 	}()
+	take := func() {
+		mu.Lock()
+		defer mu.Unlock()
+		got = append(got, received...)
+		received = received[:0]
+	}
 
 	if err := target.LoadImage(ctx, bytes.NewReader(image)); err != nil {
 		t.Fatal(err)
 	}
 
-	var got []iqkvs.Event
 	deadline := time.After(2 * time.Second)
 	settle := time.NewTimer(100 * time.Millisecond)
 	defer settle.Stop()
 collect:
 	for {
 		select {
-		case e, open := <-received:
-			if !open {
-				break collect
-			}
-			got = append(got, e)
+		case <-arrived:
+			take()
 			settle.Reset(100 * time.Millisecond)
+		case <-ended:
+			take()
+			break collect
 		case <-settle.C:
+			take()
 			break collect
 		case <-deadline:
 			t.Fatal("the watcher was told nothing about the load")
@@ -422,10 +442,11 @@ func TestALoadIsOneStepForAReader(t *testing.T) {
 	if err := target.LoadImage(ctx, bytes.NewReader(images[0])); err != nil {
 		t.Fatal(err)
 	}
-	if view := target.Snapshot(); view == nil {
-		t.Skip("this table cannot take a snapshot, so it cannot be asked about an instant")
-	} else {
+	switch view := target.Snapshot(); {
+	case view != nil:
 		view.Release()
+	default:
+		t.Skip("this table cannot take a snapshot, so it cannot be asked about an instant")
 	}
 
 	var (
@@ -663,14 +684,14 @@ func imageWithHeader(tb testing.TB, payload []byte, entries uint64) []byte {
 func FuzzLoadImage(f *testing.F) {
 	clock := kvtest.NewClock()
 	source := memory.NewReadMostly(imageConfig(clock))
-	if err := source.SetString(testutil.CleanupContext(f), "seed", "value"); err != nil {
+	if err := source.SetString(f.Context(), "seed", "value"); err != nil {
 		f.Fatal(err)
 	}
-	if err := source.SetTTL(testutil.CleanupContext(f), "seed-ttl", []byte("value"), time.Hour); err != nil {
+	if err := source.SetTTL(f.Context(), "seed-ttl", []byte("value"), time.Hour); err != nil {
 		f.Fatal(err)
 	}
 	var buf bytes.Buffer
-	if err := source.SaveImage(testutil.CleanupContext(f), &buf); err != nil {
+	if err := source.SaveImage(f.Context(), &buf); err != nil {
 		f.Fatal(err)
 	}
 	_ = source.Close()
@@ -701,11 +722,40 @@ func FuzzLoadImage(f *testing.F) {
 		}
 		before := contentsOf(t, st)
 
+		// The same bytes through the file path, which on most platforms reads
+		// them through a memory map and validates them in place. The two paths
+		// must agree about every input: what one refuses the other refuses,
+		// and what one loads the other loads identically.
+		path := filepath.Join(t.TempDir(), "image")
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		mapped := memory.NewReadMostly(memory.Config{Expiration: memory.ExpirationConfig{SweepInterval: time.Hour}})
+		defer func() { _ = mapped.Close() }()
+		for i := range 4 {
+			if err := mapped.SetString(ctx, "kept"+strconv.Itoa(i), "value"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, fileErr := mapped.LoadImageFile(ctx, path)
+
 		if err := st.LoadImage(ctx, bytes.NewReader(data)); err != nil {
 			if after := contentsOf(t, st); !maps.Equal(after, before) {
 				t.Fatalf("a refused image changed the store from %d entries to %d", len(before), len(after))
 			}
+			if fileErr == nil {
+				t.Fatalf("the reader refused an image the file path loaded: %v", err)
+			}
+			if after := contentsOf(t, mapped); !maps.Equal(after, before) {
+				t.Fatalf("a refused image file changed the store from %d entries to %d", len(before), len(after))
+			}
 			return
+		}
+		if fileErr != nil {
+			t.Fatalf("the file path refused an image the reader loaded: %v", fileErr)
+		}
+		if a, b := contentsOf(t, st), contentsOf(t, mapped); !maps.Equal(a, b) {
+			t.Fatalf("the reader loaded %d entries and the file path %d, or different ones", len(a), len(b))
 		}
 		// A load that succeeded is allowed to have changed everything. What it
 		// is not allowed to do is leave the store unusable afterwards.
@@ -863,11 +913,8 @@ func TestALoadTooLargeForACacheLeavesTheCacheAsItWas(t *testing.T) {
 				n, len(before), evicted)
 		}
 
-		if err == nil {
-			if len(after) != n {
-				t.Errorf("a %d entry image loaded cleanly but left the cache holding %d entries", n, len(after))
-			}
-		} else {
+		switch {
+		case err != nil:
 			refused++
 			if !errors.Is(err, iqkvs.ErrCapacity) {
 				t.Errorf("a %d entry image was refused with %v, which is not ErrCapacity", n, err)
@@ -879,6 +926,10 @@ func TestALoadTooLargeForACacheLeavesTheCacheAsItWas(t *testing.T) {
 			if entries := target.Stats().Entries; entries != int64(len(before)) {
 				t.Errorf("a refused %d entry image left %d entries in the table, not the %d that were there",
 					n, entries, len(before))
+			}
+		default:
+			if len(after) != n {
+				t.Errorf("a %d entry image loaded cleanly but left the cache holding %d entries", n, len(after))
 			}
 		}
 		_ = target.Close()
@@ -1069,7 +1120,8 @@ func TestAnImageRefusesTheKeysAndValuesItsReferencesCannotName(t *testing.T) {
 			if !errors.Is(err, tc.sentinel) {
 				t.Errorf("the refusal was %v, which is not %v", err, tc.sentinel)
 			}
-			opErr, ok := errutil.AsType[*iqkvs.OpError](err)
+			var opErr *iqkvs.OpError
+			ok := errors.As(err, &opErr)
 			if !ok {
 				t.Fatalf("the refusal was %T rather than an *iqkvs.OpError", err)
 			}
@@ -1518,20 +1570,26 @@ func TestALoadRemovesAKeyWhoseDeadlineIsBeforeTheEpoch(t *testing.T) {
 			if err := st.SetTTL(ctx, "replaced", []byte("v"), time.Hour); err != nil {
 				t.Fatal(err)
 			}
-			if _, ok, err := st.GetString(ctx, "replaced"); err != nil {
+			switch _, ok, err := st.GetString(ctx, "replaced"); {
+			case err != nil:
 				t.Fatal(err)
-			} else if !ok {
-				t.Fatal("the entry this test is about is not visible before the load, so the load is not what removes it")
+			default:
+				if !ok {
+					t.Fatal("the entry this test is about is not visible before the load, so the load is not what removes it")
+				}
 			}
 
 			if err := st.LoadImage(ctx, bytes.NewReader(img)); err != nil {
 				t.Fatal(err)
 			}
 
-			if _, ok, err := st.GetString(ctx, "replaced"); err != nil {
+			switch _, ok, err := st.GetString(ctx, "replaced"); {
+			case err != nil:
 				t.Fatal(err)
-			} else if ok {
-				t.Error("a key the image did not carry is still visible after the load")
+			default:
+				if ok {
+					t.Error("a key the image did not carry is still visible after the load")
+				}
 			}
 			if got := contentsOf(t, st); !maps.Equal(got, map[string]string{"carried": "v"}) {
 				t.Errorf("the load left the store holding %v, which is not the image", got)
@@ -1595,10 +1653,13 @@ func TestALoadCountsTheSlotOfAnEntryNoInstantCanSee(t *testing.T) {
 		if err := st.LoadImage(ctx, bytes.NewReader(img)); err != nil {
 			t.Fatalf("load %d: %v", i+1, err)
 		}
-		if held, err := st.Len(ctx); err != nil {
+		switch held, err := st.Len(ctx); {
+		case err != nil:
 			t.Fatal(err)
-		} else if held != 0 {
-			t.Fatalf("after load %d the store shows %d visible entries, and an entry expired at every instant is visible at none", i+1, held)
+		default:
+			if held != 0 {
+				t.Fatalf("after load %d the store shows %d visible entries, and an entry expired at every instant is visible at none", i+1, held)
+			}
 		}
 	}
 

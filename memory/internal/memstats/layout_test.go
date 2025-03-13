@@ -19,12 +19,12 @@ func TestStripeOccupiesWholeCacheLines(t *testing.T) {
 			size, cacheLine)
 	}
 	if size != cacheLine {
-		t.Errorf("a stripe is %d bytes; six counters fit in one %d-byte line, so growing past it should be a deliberate decision",
-			size, cacheLine)
+		t.Errorf("a stripe is %d bytes; %d counters fit in one %d-byte line, so growing past it should be a deliberate decision",
+			size, stripeWords, cacheLine)
 	}
 }
 
-// The six counters must sit in the line the padding reserves, in the order the
+// The counters must sit in the line the padding reserves, in the order the
 // padding arithmetic assumes. A field reordered or inserted here changes the
 // offsets, and this test says so before a benchmark has to.
 func TestStripeFieldOffsets(t *testing.T) {
@@ -36,10 +36,8 @@ func TestStripeFieldOffsets(t *testing.T) {
 	}{
 		{"hits", unsafe.Offsetof(s.hits), 0},
 		{"misses", unsafe.Offsetof(s.misses), 8},
-		{"writes", unsafe.Offsetof(s.writes), 16},
-		{"deletes", unsafe.Offsetof(s.deletes), 24},
-		{"expires", unsafe.Offsetof(s.expires), 32},
-		{"evicts", unsafe.Offsetof(s.evicts), 40},
+		{"batches", unsafe.Offsetof(s.batches), 16},
+		{"batchKeys", unsafe.Offsetof(s.batchKeys), 24},
 	} {
 		if c.off != c.want {
 			t.Errorf("%s is at offset %d, want %d", c.name, c.off, c.want)
@@ -47,6 +45,9 @@ func TestStripeFieldOffsets(t *testing.T) {
 		if c.off/cacheLine != 0 {
 			t.Errorf("%s at offset %d has left the stripe's first cache line", c.name, c.off)
 		}
+	}
+	if stripeWords != 4 {
+		t.Errorf("stripeWords is %d and the four offsets above are what the padding is computed from", stripeWords)
 	}
 
 	// An atomic 64-bit counter must be 8-byte aligned to be atomic at all on a

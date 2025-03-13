@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
 	"github.com/iqhive/iqkvs/memory/internal/bounded"
@@ -1315,6 +1314,42 @@ func setInBackground(t *testing.T, s cacheStore, key, value string) <-chan struc
 	return done
 }
 
+// waitUntilEvicting blocks until the store is evicting again, which is the
+// precondition every load in [TestARemovalIsSilencedWhileTheStoreIsBeingReplaced]
+// rests on: the silence a load opens is only worth measuring if there are
+// evicting writes running inside it.
+//
+// The image holds the bound, so the store is full the moment a load finishes
+// and the writer's next write evicts. This waits for the store to say so, which
+// costs nothing when it already is and is the difference between a run that
+// measures the property and one that measures a refill. The version before this
+// loaded an image of sixty-four entries into a store bounded at a thousand and
+// slept twenty milliseconds between loads: enough on an idle host, and on a
+// loaded one a run reported three and a half thousand writes that evicted
+// nothing, a hundred that evicted outside a silence and not one inside, because
+// every load had opened its silence over a store still being refilled. The test
+// caught that itself and failed rather than passing vacuously, which is the
+// behaviour to keep; what is fixed is the schedule it was left to.
+//
+// The patience is long because it bounds a machine being slow, not a property
+// being false. A store that is not evicting after it is one nothing in this test
+// can measure, and saying so is more use than a timeout that reads as a failure
+// of the code.
+func waitUntilEvicting(t *testing.T, s cacheStore, patience time.Duration) {
+	t.Helper()
+
+	start := s.Stats().Evicted
+	deadline := time.Now().Add(patience)
+	for time.Now().Before(deadline) {
+		if s.Stats().Evicted > start {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatalf("the store evicted nothing in %s, so it is still below its bound and a load's silence "+
+		"would have no evicting write in it to measure", patience)
+}
+
 // A removal must be suspended while an image replaces the store.
 // The configured hasher pauses the load on a removed key, after admission and
 // enumeration but inside publication silence. A single shard makes each full
@@ -1877,11 +1912,14 @@ func BenchmarkWriteOverAnExpiredEntry(b *testing.B) {
 
 			b.ReportAllocs()
 			b.ResetTimer()
+			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
 				if err := s.SetTTL(ctx, key(i%keys), []byte("v"), time.Nanosecond); err != nil {
 					b.Fatal(err)
 				}
 			}
+			b.StopTimer()
+
 			b.StopTimer()
 
 			if n := s.Stats().Entries; n != keys {
@@ -1909,12 +1947,15 @@ func BenchmarkWriteCreatingAnEntry(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			n := 0
+			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
 				if err := s.Set(ctx, key(i), []byte("v")); err != nil {
 					b.Fatal(err)
 				}
 				n++
 			}
+			b.StopTimer()
+
 			b.StopTimer()
 
 			if held := s.Stats().Entries; held != int64(n) {
@@ -2180,12 +2221,15 @@ func BenchmarkBoundedWrite(b *testing.B) {
 					b.ReportAllocs()
 					b.ResetTimer()
 					n := 0
+					b.ResetTimer()
 					for i := 0; i < b.N; i++ {
 						if err := s.Set(ctx, key(i), []byte("v")); err != nil {
 							b.Fatal(err)
 						}
 						n++
 					}
+					b.StopTimer()
+
 					b.StopTimer()
 
 					if held := s.Stats().Entries; held != int64(n) {
@@ -2208,11 +2252,14 @@ func BenchmarkBoundedWrite(b *testing.B) {
 
 					b.ReportAllocs()
 					b.ResetTimer()
+					b.ResetTimer()
 					for i := 0; i < b.N; i++ {
 						if err := s.Set(ctx, key(i%resident), []byte("v")); err != nil {
 							b.Fatal(err)
 						}
 					}
+					b.StopTimer()
+
 					b.StopTimer()
 
 					if held := s.Stats().Entries; held != resident {
@@ -2295,11 +2342,14 @@ func BenchmarkWriteUnderABound(b *testing.B) {
 				before := s.Stats().Rejected
 				b.ReportAllocs()
 				b.ResetTimer()
+				b.ResetTimer()
 				for i := 0; i < b.N; i++ {
 					if err := s.Set(ctx, key(i%bound), []byte("v")); err != nil {
 						b.Fatal(err)
 					}
 				}
+				b.StopTimer()
+
 				b.StopTimer()
 
 				if r := s.Stats().Rejected - before; r != 0 {
@@ -2324,12 +2374,15 @@ func BenchmarkWriteUnderABound(b *testing.B) {
 				n := 0
 				b.ReportAllocs()
 				b.ResetTimer()
+				b.ResetTimer()
 				for i := 0; i < b.N; i++ {
 					if err := s.Set(ctx, "new"+strconv.Itoa(i), []byte("v")); !errors.Is(err, iqkvs.ErrCapacity) {
 						b.Fatalf("a full store took a write: %v", err)
 					}
 					n++
 				}
+				b.StopTimer()
+
 				b.StopTimer()
 
 				if r := s.Stats().Rejected - before; r != uint64(n) {

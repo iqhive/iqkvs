@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-
 	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
@@ -123,9 +122,10 @@ func (c *collector) run(t *testing.T, seq iter.Seq2[iqkvs.Event, error]) {
 			c.puts++
 			c.announced[e.Key] = true
 			rev := revisionOf(t, e.Version)
-			if last, seen := c.lastRev[e.Key]; seen && rev < last {
+			switch last, seen := c.lastRev[e.Key]; {
+			case seen && rev < last:
 				c.backwards++
-			} else {
+			default:
 				c.lastRev[e.Key] = rev
 			}
 		case iqkvs.EventDelete, iqkvs.EventEvict, iqkvs.EventExpire:
@@ -633,7 +633,7 @@ func TestALateSubscriptionIsOrderedAndOnlyRemovesKeysItWasGiven(t *testing.T) {
 	// a key's first event. Deleted by the other goroutine rather than the one
 	// that wrote it, so that the two publications are made by different
 	// goroutines, which is the case that reorders.
-	handover := make(chan int, 64)
+	handover := make(chan int)
 	wg.Add(1)
 	go func() {
 		defer wg.Done()

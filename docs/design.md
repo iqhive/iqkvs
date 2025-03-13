@@ -55,6 +55,7 @@ establish that an implementation meets it.
 | 20 | Enumeration semantics and cost |
 | 21 | Instrumentation attachment and overhead |
 | 22 | Store construction and the cost of registry lookup and dispatch |
+| 23 | Read-mostly publication and reader synchronization |
 
 ## 1 Credential handling
 

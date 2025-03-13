@@ -2,13 +2,14 @@ package kvtest_test
 
 import (
 	"context"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"os"
 	"os/exec"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // The runtime opens the two descriptors its poller uses, an epoll instance and

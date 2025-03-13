@@ -195,9 +195,10 @@ func (t *Table) shardFor(h uint64) *shard { return &t.shards[ihash.Shard(h, len(
 // strings the record refers to.
 func (t *Table) Get(h uint64, key string, now int64) (engine.Record, bool) {
 	s := t.shardFor(h)
-	p, token := s.ring.AcquireToken()
+	var g rcu.Guard
+	p := s.ring.Acquire(&g)
 	r, ok := p.entries[key]
-	s.ring.ReleaseToken(token)
+	s.ring.Release(&g)
 	if !ok || r.Expired(now) {
 		return engine.Record{}, false
 	}

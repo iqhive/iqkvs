@@ -1029,7 +1029,20 @@ func (t *Table) Traits() engine.Traits {
 		// later ones not. The batch is still indivisible against other
 		// writers; it is readers it is not isolated from.
 		BatchIsolated: false,
-
+		// Two per entry, the key's data pointer and the stored value's, in
+		// either segment type. The per-segment term on top of that is what a
+		// directory this fine costs the collector over RM-B, and it is where
+		// the two candidates part company: the directory holds an interface
+		// value per segment, which the collector traces as two words, and on
+		// top of that a swiss segment reaches its group and entry slice
+		// headers while a map segment reaches the runtime's directory, table
+		// and group array. Reporting one word per segment for both erased that
+		// difference, and then counting nothing at all for the map inverted it,
+		// which is worse: the column named the wrong candidate as the cheaper
+		// one. TestGCPointersPerEntryIsCountedFromTheStructure counts every
+		// term of this from the types, and
+		// TestAMapSegmentCostsTheCollectorMoreThanItReported counts the map's
+		// from the runtime.
 		GCPointersPerEntry: entryPointers + float64(t.segPointers)/(meanOccupancyShare*float64(t.segSize)),
 	}
 }

@@ -2,10 +2,10 @@ package kvtest
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/stringutil"
 )
 
 // describeDescriptorDifference returns the first field on which two descriptors
@@ -46,7 +46,7 @@ func descriptorFieldExists(path string) bool {
 		return false
 	}
 	t := reflect.TypeFor[iqkvs.Descriptor]()
-	for segment := range stringutil.SplitSeq(path, ".") {
+	for segment := range slices.Values(strings.Split(path, ".")) {
 		name, key, indexed := strings.Cut(strings.TrimSpace(segment), "[")
 		if t.Kind() != reflect.Struct {
 			return false

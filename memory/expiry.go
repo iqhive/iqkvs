@@ -3,10 +3,13 @@ package memory
 import (
 	"errors"
 	"math"
+	"runtime"
 	"sync"
 	"time"
+	"weak"
 
 	"github.com/iqhive/iqkvs"
+	"github.com/iqhive/iqkvs/internal/clock"
 	ihash "github.com/iqhive/iqkvs/internal/hash"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 	"github.com/iqhive/iqkvs/memory/internal/expire"
@@ -153,6 +156,11 @@ func (s *store) startSweeper() {
 		return
 	}
 	s.sweeperOnce.Do(func() {
+		// Whatever this starts, a store nobody closes has to be able to stop.
+		// Deferred so that it covers both ways out of here, and so that it runs
+		// once everything it has to stop exists.
+		defer s.releaseOnCollection()
+
 		if s.coarse != nil {
 			// The coarse clock's ticker is started for the same reason and at
 			// the same moment: nothing needs the time until something expires.
@@ -170,7 +178,8 @@ func (s *store) startSweeper() {
 		// the first of those and
 		// TestAFirstBurstOfExpiringWritesFilesEveryDeadlineItWrote to the
 		// second.
-		if d := newSweepDriver(s.cfg.Expiration.Sweeper, s.table.Shards()); d != nil {
+		d := newSweepDriver(s.cfg.Expiration.Sweeper, s.table.Shards())
+		if d != nil {
 			s.sweeping.Store(d)
 			if !d.wakes {
 				// A strategy that never asks to be woken reclaims nothing in
@@ -185,8 +194,100 @@ func (s *store) startSweeper() {
 
 		s.sweeperStop = make(chan struct{})
 		s.sweeperDone = make(chan struct{})
-		go s.sweep(s.cfg.Expiration.SweepInterval, s.sweeperStop, s.sweeperDone)
+		go sweep(weak.Make(s), d, s.cfg.Expiration.SweepInterval, s.sweeperStop, s.sweeperDone)
 	})
+}
+
+// background is what [store.startSweeper] started, held apart from the store
+// so that the cleanup which stops it does not keep the store reachable.
+//
+// Either field may be nil: an exact clock has no ticker, and a strategy that
+// never wakes has no sweeper. The channel is the sweeper's stop channel, the one
+// Close closes, and the two never both close it: Close takes the cleanup down
+// before it closes anything, while the store is still reachable, which is the
+// one moment [runtime.Cleanup.Stop] is guaranteed to work; and the cleanup runs
+// only once the store is unreachable, when nothing can call Close any more.
+type background struct {
+	sweeper chan struct{}
+	clock   *clock.Coarse
+}
+
+// stop ends what a store nobody closed started. It is the cleanup
+// [store.releaseOnCollection] registers, and it runs on the runtime's cleanup
+// goroutine once the store has been found unreachable.
+//
+// It waits for nothing, because a cleanup must not block. It does not wait for
+// the sweeper, which has nothing left to finish: a pass holds the store for as
+// long as it runs, so a store that has been collected is one no pass was in,
+// and the sweeper leaves at its next wake, which closing its stop channel makes
+// immediate. Nor does it wait for the clock's goroutine, which is why it halts
+// the clock rather than stopping it: that goroutine may be inside
+// [Config.Clock], which is the program's code, and a cleanup that waited for it
+// would be waiting on whatever that code waits on. The goroutine leaves when it
+// comes back.
+func (bg background) stop() {
+	if bg.sweeper != nil {
+		close(bg.sweeper)
+	}
+	if bg.clock != nil {
+		bg.clock.Halt()
+	}
+}
+
+// releaseOnCollection arranges for what [store.startSweeper] started to be
+// stopped if the store becomes unreachable without having been closed.
+//
+// Close is how a store is released, and it stays the only way that says when:
+// it stops everything at the moment it is called and waits for it. This is the
+// backstop for a program that never calls it, which a caller holding the store
+// through an interface with no Close, as the legacy adapter's callers do, is
+// one mistake away from. Before it, a store that had ever set an expiry kept
+// two goroutines for the life of the process, its sweeper and a clock ticking
+// every millisecond, and because they held the store nothing it held was ever
+// freed either; a fuzz worker that opened a store per program and forgot Close
+// piled up thousands of them.
+//
+// Two things make the store collectable and one makes collection stop it. The
+// sweeper holds the store weakly and takes it only for the length of a pass
+// (see [sweep]), and the clock never held it; so once the caller's last
+// reference goes, nothing reaches the store. Collecting it then runs this
+// cleanup, which closes the sweeper's stop channel and halts the clock, waiting
+// for neither. The cleanup's argument holds the channel and the clock and not
+// the store, because an argument that reached the store would keep it
+// reachable for ever. The runtime's checker for that, GODEBUG=checkfinalizers=1,
+// does not see a store: it misreads objects of a store's size in this Go
+// release. TestAStoreNobodyClosesStopsItsGoroutinesWhenCollected is what holds
+// the argument off the store, since it fails unless every store it drops is
+// collected.
+//
+// A Watch sequence holds the store too, for as long as the sequence is
+// reachable (see [watchHub.watch]), so a store that is still being watched is
+// not collected and its subscriber goes on hearing its expiries. That includes
+// a sequence nobody ranges over, and a pull iterator abandoned without its stop
+// function, which keeps the store for ever.
+//
+// So does a [Config.Clock] that refers back to the store. The clock's goroutine
+// holds the clock, and so does this cleanup's argument, so such a store is
+// reachable until Close, and this backstop never runs for it.
+//
+// None of this touches an operation. The cleanup is registered here, once, when
+// the first expiry starts the goroutines, so a store that never sets one
+// registers nothing; beyond that the price is a weak handle made once and a
+// strong one taken once per sweep pass, and neither is on a read or a write.
+// What taking the strong one can cost the pass itself is in [sweep].
+//
+// A cleanup runs outside any synctest bubble, and a bubble's channels and timers
+// cannot be touched from outside it without a fatal error, so a store started
+// inside a bubble has to be closed inside it. The bubble demands that anyway: it
+// waits for the goroutines the store started, and they end only when the store
+// does.
+func (s *store) releaseOnCollection() {
+	bg := background{sweeper: s.sweeperStop, clock: s.coarse}
+	if bg.sweeper == nil && bg.clock == nil {
+		// An exact clock and a strategy that never wakes start nothing.
+		return
+	}
+	s.backstop = runtime.AddCleanup(s, background.stop, bg)
 }
 
 // sweep reclaims expired entries a shard at a time.
@@ -202,11 +303,24 @@ func (s *store) startSweeper() {
 // loop with a strategy that happens to behave the same way. The two loops arm
 // their timers differently, so sharing one would have moved the pass rate of
 // every existing caller by however long a pass takes.
-func (s *store) sweep(interval time.Duration, stop <-chan struct{}, done chan<- struct{}) {
+//
+// It holds the store weakly, which is what lets a store nobody closed be
+// collected at all: a goroutine that held it would keep it reachable for as
+// long as the goroutine ran, and the goroutine ran until Close. A pass takes
+// the store for as long as the pass lasts and lets go of it again, and a wake
+// that finds it gone ends the loop; [store.releaseOnCollection] is what makes
+// that wake come at once rather than at the next pass. d is the strategy
+// [ExpirationConfig.Sweeper] named, or nil for none, and holds nothing of the
+// store's.
+//
+// Garbage collection and scheduling can delay a reclamation pass. That
+// changes retention, while expiry checks determine whether a value is visible.
+// Holding the store strongly here would prevent collection of an unclosed store.
+func sweep(ref weak.Pointer[store], d *sweepDriver, interval time.Duration, stop <-chan struct{}, done chan<- struct{}) {
 	defer close(done)
 
-	if d := s.sweeping.Load(); d != nil {
-		s.sweepOnSchedule(d, interval, stop)
+	if d != nil {
+		sweepOnSchedule(ref, d, interval, stop)
 		return
 	}
 
@@ -216,11 +330,27 @@ func (s *store) sweep(interval time.Duration, stop <-chan struct{}, done chan<- 
 	for {
 		select {
 		case <-ticker.C:
-			s.sweepOnce()
+			if !sweepIfReachable(ref) {
+				return
+			}
 		case <-stop:
 			return
 		}
 	}
+}
+
+// sweepIfReachable takes one pass over every shard of the store ref names, or
+// reports that the store has been collected and does nothing.
+//
+// It is a function of its own so that the store is held for the pass and no
+// longer: the strong pointer is in this frame and goes with it.
+func sweepIfReachable(ref weak.Pointer[store]) bool {
+	s := ref.Value()
+	if s == nil {
+		return false
+	}
+	s.sweepOnce()
+	return true
 }
 
 // sweepOnSchedule drives a chosen strategy, waking when it says to.
@@ -235,19 +365,35 @@ func (s *store) sweep(interval time.Duration, stop <-chan struct{}, done chan<- 
 //
 // A timer rather than a ticker, because the wait is recomputed after every
 // step and a ticker's period is fixed when it is made.
-func (s *store) sweepOnSchedule(d *sweepDriver, interval time.Duration, stop <-chan struct{}) {
+func sweepOnSchedule(ref weak.Pointer[store], d *sweepDriver, interval time.Duration, stop <-chan struct{}) {
 	timer := time.NewTimer(interval)
 	defer timer.Stop()
 
 	for {
 		select {
 		case <-timer.C:
-			now := s.clock.NowNanos()
-			timer.Reset(s.sweepWait(s.sweepStep(d, now), now, interval))
+			wait, reachable := stepIfReachable(ref, d, interval)
+			if !reachable {
+				return
+			}
+			timer.Reset(wait)
 		case <-stop:
 			return
 		}
 	}
+}
+
+// stepIfReachable takes one scheduled pass over the store ref names and says
+// how long to sleep before the next, or reports that the store has been
+// collected and does nothing. It holds the store for the pass alone, for the
+// reason [sweepIfReachable] does.
+func stepIfReachable(ref weak.Pointer[store], d *sweepDriver, interval time.Duration) (time.Duration, bool) {
+	s := ref.Value()
+	if s == nil {
+		return 0, false
+	}
+	now := s.clock.NowNanos()
+	return s.sweepWait(s.sweepStep(d, now), now, interval), true
 }
 
 // sweepWait turns the moment a strategy named into how long to sleep for.
@@ -571,8 +717,8 @@ func (s *store) noteDeadline(key string, res engine.Result) {
 // exactly nothing: the write path reaches this only on an error it was going to
 // return anyway.
 //
-// The rejection [store.refuseCreation] counted is withdrawn with the refusal. A caller
-// that is about to be served was not rejected, and a counter that said
+// The rejection [accountant.account] counted is withdrawn with the refusal. A
+// caller that is about to be served was not rejected, and a counter that said
 // otherwise would report a bound biting on a store where it never did.
 func (s *store) reclaimForBound(h uint64, err error) bool {
 	if s.cfg.MaxEntries <= 0 || !s.usesExpiry.Load() {
@@ -580,9 +726,11 @@ func (s *store) reclaimForBound(h uint64, err error) bool {
 	}
 	// Only the store's own bound is withdrawn, never a table's. A table that
 	// runs out of room has nothing an expiry could give back, and its refusal
-	// arrives here unwrapped: [store.refuseCreation] is the only thing inside an
-	// update that answers with an [iqkvs.OpError], and it is the only thing
-	// that counted a rejection for it.
+	// arrives here unwrapped. An update function can answer with an
+	// [iqkvs.OpError] of its own, as Increment's does for a value that is not a
+	// counter or a sum that does not fit, but [accountant.account] is the only
+	// thing inside an update that answers with one of [iqkvs.KindCapacity], and
+	// it is the only thing that counted a rejection for it.
 	var oe *iqkvs.OpError
 	if !errors.As(err, &oe) || oe.Kind != iqkvs.KindCapacity {
 		return false
@@ -926,9 +1074,10 @@ func (s *store) reclaimShard(shard int, now int64) (reclaimed int, next int64) {
 
 	budget := s.cfg.Expiration.SweepBudget
 
-	if d := s.sweeping.Load(); d != nil && d.wakes {
+	switch d := s.sweeping.Load(); {
+	case d != nil && d.wakes:
 		reclaimed, next = s.reclaimNamed(d, shard, now, budget)
-	} else {
+	default:
 		// Either no strategy was named, or the one that was reclaims nothing
 		// and was therefore told nothing, so it can name nothing. The entries
 		// such a store is holding are exactly the ones this exists to give
@@ -1334,11 +1483,18 @@ func (s *store) publishExpiry(key string, r engine.Record, now int64) {
 
 // stopSweeper ends the reclamation goroutine and waits for it to finish, so
 // that a closed store leaves nothing running.
+//
+// It takes the backstop down first. The store is reachable here, since this is
+// running on it, so [runtime.Cleanup.Stop] is certain to cancel the cleanup
+// rather than race it, and a cleanup cancelled before anything is closed can
+// never close the same channel a second time. The clock the backstop would also
+// have stopped is stopped by the caller, which is Close.
 func (s *store) stopSweeper() {
 	s.sweeperOnce.Do(func() {
 		// Nothing was ever started. Consuming the Once here means a write that
 		// races with Close cannot start a sweeper after it.
 	})
+	s.backstop.Stop()
 	if s.sweeperStop == nil {
 		return
 	}

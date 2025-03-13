@@ -25,14 +25,6 @@ func benchHashers() []struct {
 	}
 }
 
-// benchKeySizes are the key lengths this benchmark reports.
-//
-// Eight and sixteen bytes are what an integer or a short identifier costs, and
-// they are the sizes at which the fixed cost of a hash function dominates.
-// Sixty-four bytes is a namespaced key of ordinary length. Two hundred and
-// fifty-six bytes is a long key, and it is past the point where XXH3 switches
-// to its accumulator loop, so it is the first size at which the algorithms are
-// doing genuinely different amounts of work per byte.
 func benchKeySizes() []int { return []int{8, 16, 64, 256} }
 
 // BenchmarkHasher measures each implementation over each key size.

@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/stringutil"
 	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
 )
@@ -136,7 +135,7 @@ func requireFailures(t *testing.T, env, name, run, who, what, prefix string, fai
 func failuresIn(out string) map[string]string {
 	said := map[string]string{}
 	current, depth := "", 0
-	for line := range stringutil.SplitSeq(out, "\n") {
+	for line := range slices.Values(strings.Split(out, "\n")) {
 		trimmed := strings.TrimLeft(line, " \t")
 		indent := len(line) - len(trimmed)
 		if rest, ok := strings.CutPrefix(trimmed, "--- FAIL: "); ok {

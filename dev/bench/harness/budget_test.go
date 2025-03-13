@@ -44,7 +44,7 @@ func TestBudgetHoldsTogether(t *testing.T) {
 // time plus the allowance, and nothing for a suite with no cells.
 func TestProjectedChargesEveryExecution(t *testing.T) {
 	const cells = 10
-	want := time.Duration(cells*Count) * (BenchTime + RampRuns*SetupAllowance)
+	want := time.Duration(cells*Count) * (BenchTime + SetupAllowance)
 	if got := Projected(cells, Count, BenchTime); got != want {
 		t.Errorf("Projected(%d, %d, %v) = %v, want %v", cells, Count, BenchTime, got, want)
 	}
@@ -87,7 +87,7 @@ func TestSetupReportsWhatItCost(t *testing.T) {
 }
 
 // TestSetupIsOutsideTheTimedRegion checks that the guard resets the timer, so
-// that a cell which loops with RunParallel with b.N does not have its
+// that a cell which loops with RunParallel rather than b.Loop does not have its
 // setup inside the measurement.
 func TestSetupIsOutsideTheTimedRegion(t *testing.T) {
 	const slept = 5 * time.Millisecond

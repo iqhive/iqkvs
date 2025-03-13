@@ -19,8 +19,9 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/clock"
-
+	"github.com/iqhive/iqkvs/internal/goutil"
 	ihash "github.com/iqhive/iqkvs/internal/hash"
+	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/memory/internal/arena"
 	"github.com/iqhive/iqkvs/memory/internal/bounded"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
@@ -90,14 +91,12 @@ func sweptStore(t *testing.T, n int) *Balanced {
 		}
 	}
 
-	// Slept past rather than stepped past with an injected clock, because the
+	// Waited past rather than stepped past with an injected clock, because the
 	// coarse clock a default store reads is what decides when an entry is
-	// expired and it advances on its own ticker. The wait is generous so that a
-	// busy machine cannot leave an entry alive.
-	deadline := time.Now().Add(20 * ttl)
-	for time.Now().Before(deadline) {
-		time.Sleep(ttl)
-	}
+	// expired and it advances on its own ticker. It is that clock the wait is
+	// for, rather than the wall clock, so that a busy machine cannot leave an
+	// entry alive.
+	waitPast(t, ttl, s.store)
 	return s
 }
 
@@ -345,10 +344,7 @@ func TestAnExpiryIsSilencedWhileTheStoreIsBeingReplaced(t *testing.T) {
 	if err := s.SetTTL(ctx, "control", []byte("v"), ttl); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(20 * ttl)
-	for time.Now().Before(deadline) {
-		time.Sleep(ttl)
-	}
+	waitPast(t, ttl, s.store)
 	s.Sweep()
 	stop()
 
@@ -533,7 +529,7 @@ func TestEveryStrategyReclaimsEntriesFromEveryWritePath(t *testing.T) {
 						}
 					}
 					path.write(t, s, items)
-					sleepPast(ttl)
+					waitPast(t, ttl, s.store)
 
 					s.Sweep()
 					if held := s.Stats().Entries; held != 0 {
@@ -572,10 +568,13 @@ func TestUnderEveryStrategyAReadEnforcesExpiryAndNeverDeletes(t *testing.T) {
 			expireEverything(t, s.store, 32)
 
 			for i := range 32 {
-				if _, ok, err := s.Get(ctx, "k"+strconv.Itoa(i)); err != nil {
+				switch _, ok, err := s.Get(ctx, "k"+strconv.Itoa(i)); {
+				case err != nil:
 					t.Fatal(err)
-				} else if ok {
-					t.Fatalf("k%d had expired and a read returned it", i)
+				default:
+					if ok {
+						t.Fatalf("k%d had expired and a read returned it", i)
+					}
 				}
 			}
 			n, err := s.Len(ctx)
@@ -623,7 +622,7 @@ func TestUnderEveryStrategyAStaleRecordNeverDeletesAReplacement(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			sleepPast(ttl)
+			waitPast(t, ttl, s.store)
 
 			// Half the keys come back as entries that do not expire at all, and
 			// half as entries whose new deadline is beyond any run of this test.
@@ -633,9 +632,10 @@ func TestUnderEveryStrategyAStaleRecordNeverDeletesAReplacement(t *testing.T) {
 			for i := range 32 {
 				key := "k" + strconv.Itoa(i)
 				var err error
-				if i%2 == 0 {
+				switch i % 2 {
+				case 0:
 					err = s.Set(ctx, key, []byte("new"))
-				} else {
+				default:
 					err = s.SetTTL(ctx, key, []byte("new"), time.Hour)
 				}
 				if err != nil {
@@ -696,9 +696,10 @@ func TestUnderEveryStrategyTheCleanupScheduleChangesReclamationAndNotAnswers(t *
 				key := "k" + strconv.Itoa(i)
 				for _, s := range []*Balanced{eager, idle} {
 					var err error
-					if i%2 == 0 {
+					switch i % 2 {
+					case 0:
 						err = s.SetTTL(ctx, key, []byte("v"), ttl)
-					} else {
+					default:
 						err = s.Set(ctx, key, []byte("v"))
 					}
 					if err != nil {
@@ -706,7 +707,24 @@ func TestUnderEveryStrategyTheCleanupScheduleChangesReclamationAndNotAnswers(t *
 					}
 				}
 			}
-			sleepPast(ttl)
+			waitPast(t, ttl, eager.store, idle.store)
+			// And the eager store has swept since, under every strategy that
+			// sweeps of its own accord. A wait on the clocks ends a tick past
+			// the deadline, which can be before the eager store's schedule has
+			// taken a pass that saw it, and two stores neither of which has
+			// reclaimed anything agree whatever a pass would have done to an
+			// answer. Two passes, because the first to finish may have begun
+			// before its clock passed the deadline.
+			if d := eager.sweeping.Load(); d == nil || d.wakes {
+				from := eager.Stats().SweepRuns
+				giveUp := time.Now().Add(10 * time.Second)
+				for eager.Stats().SweepRuns < from+2 {
+					if time.Now().After(giveUp) {
+						t.Fatal("the store that sweeps every millisecond has not finished two passes in ten seconds")
+					}
+					time.Sleep(time.Millisecond)
+				}
+			}
 
 			for i := range 64 {
 				key := "k" + strconv.Itoa(i)
@@ -1121,18 +1139,923 @@ func expireEverything(t *testing.T, s *store, n int) {
 			t.Fatal(err)
 		}
 	}
-	sleepPast(ttl)
+	waitPast(t, ttl, s)
 }
 
-// sleepPast waits well past a deadline.
+// waitPast waits until the clock of each store given is past every deadline a
+// write with this time to live has made on it so far.
 //
-// The wait is generous rather than exact because the coarse clock a default
-// store reads advances on its own ticker, and because a busy machine is the
-// ordinary case for these tests rather than an unlucky one.
-func sleepPast(ttl time.Duration) {
-	deadline := time.Now().Add(20 * ttl)
-	for time.Now().Before(deadline) {
-		time.Sleep(ttl)
+// It waits on the store's clock and not on the wall clock, because the store's
+// clock is what decides whether an entry has expired, and the two are not the
+// same clock. A default store reads a coarse clock that a goroutine of its own
+// refreshes on a ticker, so it reaches an instant only once that goroutine has
+// been given a processor, which on a busy machine can be long after the wall
+// clock did. A wait on the wall clock ends at the waiter's first turn after its
+// deadline whatever the refreshing goroutine has done, so no amount of
+// generosity makes it a wait for the store; see
+// TestWaitingForAnEntryToExpireWaitsForTheStoresClock.
+//
+// The instant waited for is worked out from the store's arithmetic rather than
+// read out of the table. A deadline already written is a fresh reading of the
+// clock underneath taken at the write, which is no later than a fresh reading
+// taken now, plus the time to live rounded up to a tick, which is less than a
+// tick more than the time to live. It is the fresh reading and not the one the
+// store compares against, because that one can lag the other by any amount; see
+// [clock.Source.Fresh]. A write path that filed a later deadline than that is
+// one whose entries the assertion after the wait finds still there, rather than
+// one the wait outlasts. So is a clock underneath that went backwards between
+// the write and the wait, which on the system clock is the wall clock being
+// stepped back, and which no wait here can allow for.
+//
+// The patience is not a window the wait is expected to need: an ordinary wait
+// ends a tick after the deadline. It turns a store clock that has stopped,
+// which no wait outlasts, into a failure that says so, rather than into a sweep
+// that reclaims nothing or a hang until the test binary times out.
+func waitPast(t *testing.T, ttl time.Duration, stores ...*store) {
+	t.Helper()
+	const patience = 10 * time.Second
+
+	until := make([]int64, len(stores))
+	for i, s := range stores {
+		until[i] = s.clock.Fresh() + int64(ttl) + int64(s.clock.Resolution())
+	}
+	giveUp := time.Now().Add(patience)
+	for i, s := range stores {
+		for s.clock.NowNanos() < until[i] {
+			if time.Now().After(giveUp) {
+				t.Fatalf("the store's clock has not passed a deadline %v away in %v of waiting", ttl, patience)
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+}
+
+// heldClock is the system clock with a hold a test can put on it: the first
+// reading taken after the hold goes on waits until it lifts, and every other
+// reading is taken at once.
+//
+// Put on once a store's clock has started, while the test's goroutine reads no
+// clock, it holds the goroutine that refreshes that clock, because that is the
+// only reader left: a store reads [Config.Clock] from that goroutine and from a
+// write that files a deadline, and the test is making none. Only that first
+// reading is held, so that the test's writes still read the clock once the
+// refreshing goroutine is the one waiting. That is the store as an
+// oversubscribed machine leaves it when the refreshing goroutine is waiting for
+// a processor and the test's goroutine is not: the wall clock goes on, and the
+// instant the store compares deadlines against stays where it was.
+type heldClock struct {
+	held    atomic.Bool
+	inside  chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func newHeldClock() *heldClock {
+	return &heldClock{inside: make(chan struct{}, 1), release: make(chan struct{})}
+}
+
+// Now returns the time, once the hold has lifted if this is the reading it was
+// put on for.
+func (c *heldClock) Now() time.Time {
+	if c.held.CompareAndSwap(true, false) {
+		c.inside <- struct{}{}
+		<-c.release
+	}
+	return time.Now()
+}
+
+// lift takes the hold off for good. It is safe to call more than once.
+func (c *heldClock) lift() { c.once.Do(func() { close(c.release) }) }
+
+// Waiting for an entry to expire waits for the store's clock.
+//
+// It holds the helper every test in this file calls when it needs entries to
+// have expired. What those tests assert next, that a sweep reclaims an entry or
+// that a read does not return one, is decided against the store's clock, so the
+// wait has to end with that clock past the deadline. A default store's clock is
+// refreshed by a goroutine of its own, and it is behind the wall clock by however
+// long that goroutine waits for a processor. The helper used to wait twenty
+// times the time to live by the wall clock instead, and on the Windows race leg
+// the wait ended first: TestEveryStrategyReclaimsEntriesFromEveryWritePath swept
+// against an instant from before the deadline and reported every entry it wrote
+// as having survived. Stopping the whole process on Linux for longer than that
+// wait, so that the test's goroutine and the refreshing one become runnable
+// together and the test's can run first, does the same, and does it under the
+// lazy strategy as well as the heap one: a sweep by hand walks every shard and
+// asks no strategy which keys are due, so which strategy failed was chance.
+//
+// Here the refreshing goroutine is held inside its reading of the clock for
+// twice as long as that wall-clock wait, which is the same state arranged on
+// purpose rather than reached by losing a race.
+func TestWaitingForAnEntryToExpireWaitsForTheStoresClock(t *testing.T) {
+	const ttl = 5 * time.Millisecond
+	ctx := context.Background()
+
+	clk := newHeldClock()
+	s := NewBalanced(Config{Clock: clk, Expiration: ExpirationConfig{SweepInterval: time.Hour}})
+	defer closeStore(t, s)
+	// Lifted before the store is closed, because Close waits for the goroutine
+	// the hold is keeping.
+	defer clk.lift()
+
+	// An entry that outlives the test starts the store's clock, and reads the
+	// clock underneath on the way. The hold goes on after it, so that it is the
+	// refreshing goroutine that waits and not this one.
+	if err := s.SetTTL(ctx, "outlives", []byte("v"), time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	clk.held.Store(true)
+	select {
+	case <-clk.inside:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the goroutine that refreshes the store's clock never read the clock")
+	}
+	// The refreshing goroutine is held, so the store goes on reading the
+	// instant it had until the hold lifts, and the deadline below is a time to
+	// live after the write, which is later.
+	if err := s.SetTTL(ctx, "expires", []byte("v"), ttl); err != nil {
+		t.Fatal(err)
+	}
+	info, err := s.Expiration(ctx, "expires")
+	if err != nil || info.State != iqkvs.ExpirationScheduled {
+		t.Fatalf("an entry just written with a time to live reports %v (%v)", info.State, err)
+	}
+	deadline := info.ExpiresAt.UnixNano()
+	time.AfterFunc(40*ttl, clk.lift)
+	waitPast(t, ttl, s.store)
+
+	if now := s.clock.NowNanos(); now < deadline {
+		t.Errorf("the wait for an entry to expire ended with the store's clock %v short of its deadline",
+			time.Duration(deadline-now))
+	}
+	s.Sweep()
+	if n := s.Stats().Entries; n != 1 {
+		t.Errorf("after the wait for one of two entries to expire, a sweep left %d of them", n)
+	}
+}
+
+// A key is not gone before its time to live, however far the store's clock lags
+// the clock underneath it when the key is written.
+//
+// The promise is the package's: an expiry rounds up, never down, so a key never
+// disappears earlier than the caller asked. A default store reads the time on
+// its read path from a coarse clock, which is a word a goroutine of its own
+// refreshes from the clock underneath once a tick, and every write used to
+// measure its deadline from that word as well. The word lags the clock
+// underneath by up to a tick while the refresh keeps time, by however long the
+// refreshing goroutine waits for a processor when it does not, and, until the
+// first write that carries a deadline starts the refresh, by however long the
+// store has existed, because every write path worked its deadline out before it
+// started the clock. A deadline measured from a lagging reading is early by the
+// lag, and once the refresh catches up the key is gone that much before its time
+// to live. Rounding the time to live up to a whole tick, which is what was meant
+// to cover the lag, adds less than a tick, so it covered none of the three. On
+// the system clock the third lost every first expiring write on a store that had
+// been idle for longer than the write's time to live: the write returned, and
+// the next read missed.
+//
+// The clock underneath is a fake, so that how far the word lags at the write is
+// set here rather than by the scheduler, and the resolution is an hour, so that
+// the refresh never runs on its ticker while a case is in progress. The only
+// refreshes are the ones the store's own Start takes and the ones taken here by
+// hand, each standing for the refresh catching up.
+func TestAKeyIsNotGoneBeforeItsTimeToLiveHoweverFarTheStoresClockLags(t *testing.T) {
+	ctx := context.Background()
+	const (
+		tick = time.Hour
+		// A whole number of ticks, so that rounding moves no deadline and the
+		// instant the key is due is exactly a time to live after the write.
+		ttl = 2 * tick
+	)
+
+	for _, lag := range []struct {
+		name string
+		// arrange leaves the store's clock lagging the clock underneath.
+		arrange func(t *testing.T, s *Balanced, under *clock.Fake)
+	}{
+		{"the first expiring write on a store that sat idle", func(t *testing.T, s *Balanced, under *clock.Fake) {
+			under.Advance(3 * tick)
+		}},
+		{"a refresh due within the tick", func(t *testing.T, s *Balanced, under *clock.Fake) {
+			startClock(t, s)
+			under.Advance(tick - time.Minute)
+		}},
+		{"a refresh several ticks late", func(t *testing.T, s *Balanced, under *clock.Fake) {
+			startClock(t, s)
+			under.Advance(5 * tick)
+		}},
+	} {
+		for _, path := range []struct {
+			name  string
+			write func(*testing.T, *Balanced)
+		}{
+			{"one key", func(t *testing.T, s *Balanced) {
+				if err := s.SetTTL(ctx, "k", []byte("v"), ttl); err != nil {
+					t.Fatal(err)
+				}
+			}},
+			{"a batch", func(t *testing.T, s *Balanced) {
+				if err := s.SetMany(ctx, []iqkvs.SetItem{{Key: "k", Value: []byte("v"), TTL: ttl}}); err != nil {
+					t.Fatal(err)
+				}
+			}},
+			{"a touch", func(t *testing.T, s *Balanced) {
+				if ok, err := s.Touch(ctx, "k", ttl); err != nil || !ok {
+					t.Fatalf("a touch of a present key reported (%v, %v)", ok, err)
+				}
+			}},
+		} {
+			t.Run(lag.name+"/"+path.name, func(t *testing.T) {
+				under := clock.NewFake(time.Unix(1_000_000_000, 0))
+				s := NewBalanced(Config{Clock: under, Expiration: ExpirationConfig{
+					ClockResolution: tick,
+					SweepInterval:   100 * tick,
+				}})
+				defer closeStore(t, s)
+				if path.name == "a touch" {
+					// Persistent, so that it starts no clock.
+					if err := s.Set(ctx, "k", []byte("v")); err != nil {
+						t.Fatal(err)
+					}
+				}
+
+				lag.arrange(t, s, under)
+				path.write(t, s)
+				s.coarse.Tick()
+
+				// No time has passed on the clock underneath since the write.
+				if _, ok, err := s.Get(ctx, "k"); err != nil || !ok {
+					t.Fatalf("read back as soon as it was written, the key was gone with all %v of its time to live to run (err %v)",
+						ttl, err)
+				}
+				under.Advance(ttl - time.Nanosecond)
+				s.coarse.Tick()
+				if _, ok, err := s.Get(ctx, "k"); err != nil || !ok {
+					t.Fatalf("the key was gone with a nanosecond of its %v time to live to run (err %v)", ttl, err)
+				}
+				// And it does expire, so that a deadline put off for ever is not
+				// what passes the two reads above.
+				under.Advance(time.Nanosecond)
+				s.coarse.Tick()
+				if _, ok, err := s.Get(ctx, "k"); err != nil || ok {
+					t.Errorf("the key was still there once its %v time to live had run (err %v)", ttl, err)
+				}
+			})
+		}
+	}
+}
+
+// startClock starts a store's clock with a write whose deadline outlives the
+// test, and leaves the clock reading what the clock underneath reads.
+func startClock(t *testing.T, s *Balanced) {
+	t.Helper()
+	if err := s.SetTTL(context.Background(), "starts the clock", []byte("v"), 1000*time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if !s.coarse.Started() {
+		t.Fatal("a write that carries a deadline did not start the store's clock")
+	}
+	s.coarse.Tick()
+}
+
+// Expiration says how long a key has left from the clock underneath, not from
+// the store's lagging clock, and says a key whose deadline that clock has
+// passed is gone.
+//
+// A deadline is measured from a fresh reading of the clock underneath, and the
+// store's own clock is a word that lags that clock; see [clock.Source.Fresh].
+// Remaining was the deadline less the word, so it was the time to live plus
+// however far the word lagged: more time than the key had, and more than the
+// bound the conformance suite holds a store to once the lag passed the
+// store's resolution. ExpiresAt, the deadline itself, was right, so the two
+// halves of one answer disagreed about when the key would go. And a key whose
+// deadline the clock underneath had passed was still reported scheduled, with
+// time left, for as long as the word had not caught up.
+//
+// The answer is now measured from one fresh reading: Remaining is the deadline
+// less that reading, so ExpiresAt less Remaining is the instant the answer was
+// taken, and a key whose deadline is behind that reading is missing. The store
+// raises its word to the reading as it says so, so that a read after the
+// answer does not contradict it.
+//
+// The clock underneath is a fake and the resolution an hour, so that how far
+// the word lags is set here; see
+// TestAKeyIsNotGoneBeforeItsTimeToLiveHoweverFarTheStoresClockLags.
+func TestExpirationMeasuresWhatIsLeftFromTheClockUnderneath(t *testing.T) {
+	ctx := context.Background()
+	const (
+		tick = time.Hour
+		ttl  = 2 * tick
+	)
+	for _, lag := range []struct {
+		name string
+		by   time.Duration
+	}{
+		{"a refresh due within the tick", tick - time.Minute},
+		{"a refresh several ticks late", 5 * tick},
+	} {
+		t.Run(lag.name, func(t *testing.T) {
+			under := clock.NewFake(time.Unix(1_000_000_000, 0))
+			s := NewBalanced(Config{Clock: under, Expiration: ExpirationConfig{
+				ClockResolution: tick,
+				SweepInterval:   100 * tick,
+			}})
+			defer closeStore(t, s)
+			startClock(t, s)
+			under.Advance(lag.by)
+
+			if err := s.SetTTL(ctx, "k", []byte("v"), ttl); err != nil {
+				t.Fatal(err)
+			}
+			written := under.Now()
+
+			for _, step := range []struct {
+				after time.Duration
+				left  time.Duration
+			}{{0, ttl}, {ttl - 30*time.Minute, 30 * time.Minute}} {
+				under.Set(written.Add(step.after))
+				info, err := s.Expiration(ctx, "k")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if info.State != iqkvs.ExpirationScheduled {
+					t.Fatalf("%v after the write, with %v of its time to live to run, the key is %v",
+						step.after, step.left, info.State)
+				}
+				if info.Remaining != step.left {
+					t.Errorf("%v after the write, Remaining = %v, and the key has %v left; the store's clock is %v behind",
+						step.after, info.Remaining, step.left, time.Duration(under.NowNanos()-s.coarse.NowNanos()))
+				}
+				if want := written.Add(ttl); !info.ExpiresAt.Equal(want) {
+					t.Errorf("ExpiresAt = %v, want the write plus its time to live, %v", info.ExpiresAt, want)
+				}
+				if at := info.ExpiresAt.Add(-info.Remaining); !at.Equal(under.Now()) {
+					t.Errorf("ExpiresAt less Remaining is %v, and the answer was given at %v", at, under.Now())
+				}
+			}
+
+			// What a read reports is the same deadline.
+			vv, ok, err := s.GetVersioned(ctx, "k")
+			if err != nil || !ok {
+				t.Fatalf("a versioned read of a key with time to run reported (%v, %v)", ok, err)
+			}
+			if want := written.Add(ttl); !vv.ExpiresAt.Equal(want) {
+				t.Errorf("a versioned read reports ExpiresAt = %v, want %v", vv.ExpiresAt, want)
+			}
+
+			// The clock underneath reaches the deadline and the word has not.
+			under.Set(written.Add(ttl))
+			if _, ok, err := s.Get(ctx, "k"); err != nil || !ok {
+				t.Fatalf("with the store's clock behind the deadline a read found nothing (err %v), so this case proves nothing", err)
+			}
+			info, err := s.Expiration(ctx, "k")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.State != iqkvs.ExpirationMissing {
+				t.Fatalf("at its deadline the key is reported %v, with %v remaining", info.State, info.Remaining)
+			}
+			if _, ok, err := s.Get(ctx, "k"); err != nil || ok {
+				t.Errorf("Expiration reported the key gone and a read after it found it (err %v)", err)
+			}
+		})
+	}
+}
+
+// Touch, GetAndTouch and Persist do not bring back a key whose deadline the
+// clock underneath has passed, however far the store's own clock lags.
+//
+// Each of them used to decide whether the key was there against the store's
+// word, which lags the clock underneath. A key past its deadline that the word
+// still showed was found, and given a new deadline or none at all: GetAndTouch
+// served its value and kept it for another time to live, and Persist kept it
+// for ever. Touch and GetAndTouch already read the clock underneath for the
+// deadline they write, and decide against that reading now; Persist reads it
+// once. A key past its deadline is not there for any of them, and the store
+// raises its word to the reading as they say so, so that a read after them does
+// not find what they did not.
+//
+// The two lags are a refresh due within the tick, where a read is still inside
+// what the store publishes, and a refresh several ticks late, where it is not.
+func TestNoTouchBringsBackAKeyPastItsDeadline(t *testing.T) {
+	ctx := context.Background()
+	const (
+		tick = time.Hour
+		ttl  = 2 * tick
+	)
+	for _, lag := range []struct {
+		name string
+		// arrange takes the clock underneath past the key's deadline, which is
+		// ttl after the instant it is called at, and leaves the word behind it.
+		arrange func(s *Balanced, under *clock.Fake)
+	}{
+		{"a refresh due within the tick", func(s *Balanced, under *clock.Fake) {
+			under.Advance(ttl - 15*time.Minute)
+			s.coarse.Tick()
+			under.Advance(45 * time.Minute)
+		}},
+		{"a refresh several ticks late", func(_ *Balanced, under *clock.Fake) {
+			under.Advance(5 * tick)
+		}},
+	} {
+		for _, op := range []struct {
+			name string
+			// touch reports whether the operation found the key.
+			touch func(*testing.T, *Balanced) bool
+		}{
+			{"Touch", func(t *testing.T, s *Balanced) bool {
+				found, err := s.Touch(ctx, "k", ttl)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return found
+			}},
+			{"GetAndTouch", func(t *testing.T, s *Balanced) bool {
+				v, found, err := s.GetAndTouch(ctx, "k", ttl)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if found && string(v) != "v" {
+					t.Errorf("GetAndTouch read back %q", v)
+				}
+				return found
+			}},
+			{"Persist", func(t *testing.T, s *Balanced) bool {
+				found, err := s.Persist(ctx, "k")
+				if err != nil {
+					t.Fatal(err)
+				}
+				return found
+			}},
+		} {
+			t.Run(lag.name+"/"+op.name, func(t *testing.T) {
+				under := clock.NewFake(time.Unix(1_000_000_000, 0))
+				s := NewBalanced(Config{Clock: under, Expiration: ExpirationConfig{
+					ClockResolution: tick,
+					SweepInterval:   100 * tick,
+				}})
+				defer closeStore(t, s)
+				startClock(t, s)
+				if err := s.SetTTL(ctx, "k", []byte("v"), ttl); err != nil {
+					t.Fatal(err)
+				}
+				deadline := under.Now().Add(ttl)
+				lag.arrange(s, under)
+				if _, ok, err := s.Get(ctx, "k"); err != nil || !ok {
+					t.Fatalf("with the store's clock behind the deadline a read found nothing (err %v), so this case proves nothing", err)
+				}
+
+				if op.touch(t, s) {
+					t.Errorf("%s found a key %v past its deadline, with the store's clock %v behind",
+						op.name, under.Now().Sub(deadline), time.Duration(under.NowNanos()-s.coarse.NowNanos()))
+				}
+				if _, ok, err := s.Get(ctx, "k"); err != nil || ok {
+					t.Errorf("after %s, a read found the key it had passed over (err %v)", op.name, err)
+				}
+				// Long after any deadline the operation could have given it.
+				under.Advance(1000 * tick)
+				s.coarse.Tick()
+				if _, ok, err := s.Get(ctx, "k"); err != nil || ok {
+					t.Errorf("after %s, the key outlived any deadline it was given (err %v)", op.name, err)
+				}
+			})
+		}
+	}
+}
+
+// No write that carries a deadline finds a key whose own deadline the clock
+// underneath has passed, however far the store's clock lags.
+//
+// Every such write reads the clock underneath for the deadline it measures,
+// and each of them used to decide whether the key was there against the store's
+// word all the same, which lags that reading. A key past its deadline that the
+// word still showed was found. Create refused a lease its holder had let lapse,
+// Replace and both compare-and-swaps renewed one for a whole new time to live,
+// Swap handed back the lapsed value, Increment counted on in a window that had
+// closed rather than starting a new one, and a plain write or a batch told a
+// watcher the lapsed value was the one it replaced. Touch had the same defect
+// and was mended first; see TestNoTouchBringsBackAKeyPastItsDeadline. Each of
+// them now decides at the reading its deadline is measured from, which costs no
+// reading it did not already take. A key past its deadline is not there for any
+// of them, and one that refuses for that reason raises the word to the reading,
+// so that a read after it does not find what it did not.
+//
+// The lags are the two TestNoTouchBringsBackAKeyPastItsDeadline uses.
+func TestNoWriteThatMeasuresADeadlineFindsAKeyPastItsOwn(t *testing.T) {
+	ctx := context.Background()
+	const (
+		tick = time.Hour
+		ttl  = 2 * tick
+	)
+	for _, lag := range []struct {
+		name string
+		// arrange takes the clock underneath past the key's deadline, which is
+		// ttl after the instant it is called at, and leaves the word behind it.
+		arrange func(s *Balanced, under *clock.Fake)
+	}{
+		{"a refresh due within the tick", func(s *Balanced, under *clock.Fake) {
+			under.Advance(ttl - 15*time.Minute)
+			s.coarse.Tick()
+			under.Advance(45 * time.Minute)
+		}},
+		{"a refresh several ticks late", func(_ *Balanced, under *clock.Fake) {
+			under.Advance(5 * tick)
+		}},
+	} {
+		for _, op := range []struct {
+			name string
+			// write makes the write, and says what it found of the key when it
+			// found it.
+			write func(t *testing.T, s *Balanced, was iqkvs.Version) (found string)
+			// after is the value a read finds once the write has returned, and
+			// empty for none.
+			after string
+		}{
+			{"Create", func(t *testing.T, s *Balanced, _ iqkvs.Version) string {
+				created, err := s.Create(ctx, "k", []byte("w"), iqkvs.WriteOptions{TTL: ttl})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !created {
+					return "Create refused, as though the key were there"
+				}
+				return ""
+			}, "w"},
+			{"Replace", func(t *testing.T, s *Balanced, _ iqkvs.Version) string {
+				replaced, err := s.Replace(ctx, "k", []byte("w"), iqkvs.WriteOptions{TTL: ttl})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if replaced {
+					return "Replace renewed it"
+				}
+				return ""
+			}, ""},
+			{"CompareAndSwap", func(t *testing.T, s *Balanced, was iqkvs.Version) string {
+				swapped, _, err := s.CompareAndSwap(ctx, "k", was, []byte("w"), iqkvs.WriteOptions{TTL: ttl})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if swapped {
+					return "CompareAndSwap renewed it"
+				}
+				return ""
+			}, ""},
+			{"CompareAndSwapValue", func(t *testing.T, s *Balanced, _ iqkvs.Version) string {
+				swapped, err := s.CompareAndSwapValue(ctx, "k", []byte("5"), []byte("w"), iqkvs.WriteOptions{TTL: ttl})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if swapped {
+					return "CompareAndSwapValue renewed it"
+				}
+				return ""
+			}, ""},
+			{"Swap", func(t *testing.T, s *Balanced, _ iqkvs.Version) string {
+				prev, found, err := s.Swap(ctx, "k", []byte("w"), iqkvs.WriteOptions{TTL: ttl})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if found {
+					return "Swap handed back its value, " + strconv.Quote(string(prev))
+				}
+				return ""
+			}, "w"},
+			{"Increment", func(t *testing.T, s *Balanced, _ iqkvs.Version) string {
+				n, err := s.Increment(ctx, "k", 1, ttl)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if n != 1 {
+					return "Increment counted on to " + strconv.FormatInt(n, 10) + " rather than starting a new window at 1"
+				}
+				return ""
+			}, "1"},
+			{"SetTTL", func(t *testing.T, s *Balanced, _ iqkvs.Version) string {
+				if prev := prevSeenByAWatcher(t, s, func() error {
+					return s.SetTTL(ctx, "k", []byte("w"), ttl)
+				}); prev != nil {
+					return "SetTTL told a watcher it replaced " + strconv.Quote(string(prev))
+				}
+				return ""
+			}, "w"},
+			{"SetMany", func(t *testing.T, s *Balanced, _ iqkvs.Version) string {
+				if prev := prevSeenByAWatcher(t, s, func() error {
+					return s.SetMany(ctx, []iqkvs.SetItem{{Key: "k", Value: []byte("w"), TTL: ttl}})
+				}); prev != nil {
+					return "SetMany told a watcher it replaced " + strconv.Quote(string(prev))
+				}
+				return ""
+			}, "w"},
+		} {
+			t.Run(lag.name+"/"+op.name, func(t *testing.T) {
+				under := clock.NewFake(time.Unix(1_000_000_000, 0))
+				s := NewBalanced(Config{Clock: under, Expiration: ExpirationConfig{
+					ClockResolution: tick,
+					SweepInterval:   100 * tick,
+				}})
+				defer closeStore(t, s)
+				startClock(t, s)
+				// A counter, so that Increment has one to count on.
+				if err := s.SetTTL(ctx, "k", []byte("5"), ttl); err != nil {
+					t.Fatal(err)
+				}
+				deadline := under.Now().Add(ttl)
+				vv, ok, err := s.GetVersioned(ctx, "k")
+				if err != nil || !ok {
+					t.Fatalf("a key just written reads back (%v, %v)", ok, err)
+				}
+				lag.arrange(s, under)
+				if _, ok, err := s.Get(ctx, "k"); err != nil || !ok {
+					t.Fatalf("with the store's clock behind the deadline a read found nothing (err %v), so this case proves nothing", err)
+				}
+
+				if found := op.write(t, s, vv.Version); found != "" {
+					t.Errorf("%s: the key was %v past its deadline, with the store's clock %v behind",
+						found, under.Now().Sub(deadline), time.Duration(under.NowNanos()-s.coarse.NowNanos()))
+				}
+				v, ok, err := s.Get(ctx, "k")
+				switch {
+				case err != nil:
+					t.Fatal(err)
+				case op.after == "" && ok:
+					t.Errorf("after %s refused a key past its deadline, a read found it, %q", op.name, v)
+				case op.after != "" && string(v) != op.after:
+					t.Errorf("after %s, a read found (%q, %v), want %q", op.name, v, ok, op.after)
+				}
+				// Long after any deadline the write could have given it.
+				under.Advance(1000 * tick)
+				s.coarse.Tick()
+				if _, ok, err := s.Get(ctx, "k"); err != nil || ok {
+					t.Errorf("after %s, the key outlived any deadline it was given (err %v)", op.name, err)
+				}
+			})
+		}
+	}
+}
+
+// prevSeenByAWatcher makes write, which writes "k", with a subscriber asking
+// for previous values, and returns the previous value the subscriber was told
+// of.
+func prevSeenByAWatcher(t *testing.T, s *Balanced, write func() error) []byte {
+	t.Helper()
+	ctx, cancel := context.WithCancel(testutil.CleanupContext(t))
+	defer cancel()
+	// The subscription is in place when Watch returns.
+	next, stop := iter.Pull2(s.Watch(ctx, iqkvs.WatchOptions{Keys: []string{"k"}, PrevValue: true}))
+	defer stop()
+	if err := write(); err != nil {
+		t.Fatal(err)
+	}
+	e, err, ok := next()
+	if !ok || err != nil || e.Type != iqkvs.EventPut {
+		t.Fatalf("the subscriber was told (%v, %v, %v) of a write", e.Type, err, ok)
+	}
+	return e.Prev
+}
+
+// readCountingClock is a fake clock that counts how often it is read.
+type readCountingClock struct {
+	under *clock.Fake
+	reads atomic.Int64
+}
+
+func (c *readCountingClock) Now() time.Time {
+	c.reads.Add(1)
+	return c.under.Now()
+}
+
+// A batch reads the clock once for all the deadlines in it, however many items
+// carry one.
+//
+// A deadline is measured from a fresh reading of the clock underneath, which on
+// the system clock costs about what the rest of a write does; see
+// [clock.Source.Fresh]. A batch took one reading for every item that carried a
+// deadline, which made a batch of expiring items cost a reading an item where
+// one for the batch does. Every item's deadline is now measured from the one
+// reading, which is a reading taken during the call, so no item has less time to
+// live than it asked for, measured from when the call was made.
+func TestABatchReadsTheClockOnceForAllItsDeadlines(t *testing.T) {
+	ctx := context.Background()
+	const tick = time.Hour
+	counted := &readCountingClock{under: clock.NewFake(time.Unix(1_000_000_000, 0))}
+	s := NewBalanced(Config{Clock: counted, Expiration: ExpirationConfig{
+		ClockResolution: tick,
+		SweepInterval:   100 * tick,
+	}})
+	defer closeStore(t, s)
+	// Started first, so that the reading the store's clock takes as it starts
+	// is not the batch's.
+	startClock(t, s)
+
+	items := make([]iqkvs.SetItem, 64)
+	for i := range items {
+		items[i] = iqkvs.SetItem{Key: "k" + strconv.Itoa(i), Value: []byte("v")}
+		if i%2 == 0 {
+			// Whole ticks, so that what each item asked for is what it gets.
+			items[i].TTL = time.Duration(1+i) * tick
+		}
+	}
+	before := counted.reads.Load()
+	at := counted.under.Now()
+	if err := s.SetMany(ctx, items); err != nil {
+		t.Fatal(err)
+	}
+	if n := counted.reads.Load() - before; n != 1 {
+		t.Errorf("a batch of %d items, half of them with a deadline, read the clock %d times", len(items), n)
+	}
+	for _, it := range items {
+		info, err := s.Expiration(ctx, it.Key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch {
+		case it.TTL == 0 && info.State != iqkvs.ExpirationPersistent:
+			t.Errorf("%s, written without an expiry, is %v", it.Key, info.State)
+		case it.TTL != 0 && !info.ExpiresAt.Equal(at.Add(it.TTL)):
+			t.Errorf("%s expires at %v, want the batch's reading plus its %v, %v",
+				it.Key, info.ExpiresAt, it.TTL, at.Add(it.TTL))
+		}
+	}
+}
+
+// readingClock is a fake clock that runs between after the next reading it is
+// asked for and before handing that reading back, so that what between does
+// happens after a reader has taken its reading and before it uses it.
+type readingClock struct {
+	base    *clock.Fake
+	armed   atomic.Bool
+	between func()
+}
+
+func (c *readingClock) Now() time.Time {
+	v := c.base.Now()
+	if c.armed.CompareAndSwap(true, false) {
+		c.between()
+	}
+	return v
+}
+
+// No operation that decides at its own reading of the clock finds a key that a
+// read made after that reading missed.
+//
+// A write that carries a deadline, Touch, GetAndTouch and Persist decide
+// whether the key is there at a fresh reading rather than at the store's lagging
+// clock, which is what keeps them from finding a key whose deadline has passed;
+// see TestNoWriteThatMeasuresADeadlineFindsAKeyPastItsOwn. The reading is
+// taken before the update reaches the table, and a read in between compares
+// against the store's clock as it then stands: on an exact clock a reading
+// later than the operation's, and on a coarse one a word that a refresh may
+// have moved past it. Decided at its reading alone, the operation found the key
+// that read had missed. Replace renewed it for a whole new time to live, Create
+// was refused, and on an exact clock that was new, since every update there
+// used to read the clock again as it reached the table. Each now decides at the
+// later of its reading and the store's clock as it reaches the table.
+//
+// On an exact clock the read is made from inside the reading; on the default
+// clock it is made while the operation is parked once its deadline exists,
+// which needs the hook build tag, because the coarse clock's reading itself
+// takes the word into account and only the hook reaches the gap after it.
+// Persist computes no deadline, so the hook does not stop it, and it is asked
+// on the exact clock only.
+func TestNoOperationFindsAKeyAReadMissedAfterItsReading(t *testing.T) {
+	ctx := context.Background()
+	const ttl = 2 * time.Hour
+	for _, op := range []struct {
+		name string
+		// do makes the operation and says what it found of the key when it
+		// found it.
+		do func(t *testing.T, s *Balanced) (found string)
+		// exactOnly is an operation the hook does not stop.
+		exactOnly bool
+	}{
+		{"Create", func(t *testing.T, s *Balanced) string {
+			created, err := s.Create(ctx, "k", []byte("w"), iqkvs.WriteOptions{TTL: ttl})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !created {
+				return "Create refused, as though the key were there"
+			}
+			return ""
+		}, false},
+		{"Replace", func(t *testing.T, s *Balanced) string {
+			replaced, err := s.Replace(ctx, "k", []byte("w"), iqkvs.WriteOptions{TTL: ttl})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if replaced {
+				return "Replace renewed it"
+			}
+			return ""
+		}, false},
+		{"Touch", func(t *testing.T, s *Balanced) string {
+			found, err := s.Touch(ctx, "k", ttl)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if found {
+				return "Touch renewed it"
+			}
+			return ""
+		}, false},
+		{"GetAndTouch", func(t *testing.T, s *Balanced) string {
+			v, found, err := s.GetAndTouch(ctx, "k", ttl)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if found {
+				return "GetAndTouch served " + strconv.Quote(string(v)) + " and renewed it"
+			}
+			return ""
+		}, false},
+		{"SetMany", func(t *testing.T, s *Balanced) string {
+			if prev := prevSeenByAWatcher(t, s, func() error {
+				return s.SetMany(ctx, []iqkvs.SetItem{{Key: "k", Value: []byte("w"), TTL: ttl}})
+			}); prev != nil {
+				return "SetMany told a watcher it replaced " + strconv.Quote(string(prev))
+			}
+			return ""
+		}, false},
+		{"Persist", func(t *testing.T, s *Balanced) string {
+			found, err := s.Persist(ctx, "k")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if found {
+				return "Persist kept it for ever"
+			}
+			return ""
+		}, true},
+	} {
+		for _, arm := range []struct {
+			name       string
+			resolution time.Duration
+		}{
+			{"clock=exact", -1},
+			{"clock=default", time.Hour},
+		} {
+			t.Run(arm.name+"/"+op.name, func(t *testing.T) {
+				exact := arm.resolution < 0
+				if !exact && (op.exactOnly || !testhook.Enabled) {
+					t.Skip("the default clock needs the hook build tag, and an operation the hook stops")
+				}
+				under := &readingClock{base: clock.NewFake(time.Unix(1_000_000_000, 0))}
+				s := NewBalanced(Config{Clock: under, Expiration: ExpirationConfig{
+					ClockResolution: arm.resolution,
+					SweepInterval:   100 * time.Hour,
+				}})
+				defer closeStore(t, s)
+				if !exact {
+					startClock(t, s)
+				}
+				if err := s.SetTTL(ctx, "k", []byte("5"), ttl); err != nil {
+					t.Fatal(err)
+				}
+				// A nanosecond before the deadline, with the store's clock there
+				// too, so that the operation's reading finds the key.
+				under.base.Advance(ttl - time.Nanosecond)
+				if !exact {
+					s.coarse.Tick()
+				}
+				missed := false
+				// Two nanoseconds pass, the store's clock with them, and a read
+				// misses the key.
+				under.between = func() {
+					under.base.Advance(2 * time.Nanosecond)
+					if !exact {
+						s.coarse.Tick()
+					}
+					_, ok, err := s.Get(ctx, "k")
+					if err != nil {
+						t.Error(err)
+					}
+					missed = !ok
+				}
+
+				var found string
+				switch {
+				case exact:
+					under.armed.Store(true)
+					found = op.do(t, s)
+				default:
+					park := testhook.NewBarrier("expiry.deadline")
+					defer park.Close()
+					var wg sync.WaitGroup
+					goutil.StartGroup(&wg, func() { found = op.do(t, s) })
+					park.Wait(1)
+					under.between()
+					park.Release()
+					wg.Wait()
+				}
+				if !missed {
+					t.Fatal("the read made after the operation's reading found the key, so this case proves nothing")
+				}
+				if found != "" {
+					t.Errorf("%s, after a read made since its reading had missed the key", found)
+				}
+			})
+		}
 	}
 }
 
@@ -1158,7 +2081,11 @@ func sleepPast(ttl time.Duration) {
 func TestTheStrategyIsToldEveryKeyThatGainsADeadline(t *testing.T) {
 	const (
 		keys = 500
-		ttl  = 50 * time.Millisecond
+		// Long enough that no deadline passes before the image is loaded,
+		// however slow the runner: a store loaded from an image whose
+		// deadlines had all passed files nothing and builds no strategy.
+		// The strategy is stepped an hour ahead below, well past it.
+		ttl = time.Minute
 	)
 
 	for _, name := range SweeperStrategies() {
@@ -1237,8 +2164,11 @@ func assertStrategyHolds(t *testing.T, what, name string, s *store, want []strin
 		t.Fatalf("the %s strategy was named and the store built none", name)
 	}
 	// Well past every deadline written above, so that everything the strategy
-	// holds is due and one step names all of it.
-	held, _ := stepNaming(t, d, s.clock.NowNanos()+int64(time.Hour))
+	// holds is due and one step names all of it. Measured from a fresh reading,
+	// as the deadlines are: the store's own reading lags it, so an hour past
+	// that one falls short of an hour's time to live written a moment ago; see
+	// [clock.Source.Fresh].
+	held, _ := stepNaming(t, d, s.clock.Fresh()+int64(time.Hour)+int64(s.clock.Resolution()))
 	named := make([]string, 0, len(held))
 	for _, h := range held {
 		named = append(named, h[strings.Index(h, "/")+1:])
@@ -1296,7 +2226,7 @@ func TestABoundedStoreTakesAWriteAfterItsEntriesExpire(t *testing.T) {
 					t.Fatalf("filling the store to its bound: %v", err)
 				}
 			}
-			sleepPast(ttl)
+			waitPast(t, ttl, s.store)
 
 			if n, err := s.Len(ctx); err != nil || n != 0 {
 				t.Fatalf("after the entries expired the store says it holds %d of them (%v)", n, err)
@@ -1343,7 +2273,7 @@ func TestABoundedStoreTakesABatchAfterItsEntriesExpire(t *testing.T) {
 					t.Fatalf("filling the store to its bound: %v", err)
 				}
 			}
-			sleepPast(ttl)
+			waitPast(t, ttl, s.store)
 
 			batch := make([]iqkvs.SetItem, 0, bound)
 			for i := range bound {
@@ -1592,7 +2522,7 @@ func TestWhatARefusalReclaimsIsCountedAsExpired(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			sleepPast(ttl)
+			waitPast(t, ttl, s.store)
 
 			if err := s.Set(ctx, "after", []byte("v")); err != nil {
 				t.Fatalf("a store holding nothing refused a write: %v", err)
@@ -1684,6 +2614,17 @@ func TestClearingTheStoreEmptiesTheStrategyToo(t *testing.T) {
 // earliest deadline it happened to see would refuse the write for the hour
 // those entries had left. That is why the gate reaches no further than a tick
 // of the clock, whatever the look saw.
+//
+// The first arm's refusal is a refusal of live entries only if it comes before
+// the first of them is due. A machine that keeps this goroutine off a processor
+// for longer than the time to live between the fill and the refusal makes it
+// come after, and then the store is right to take the write and the arm has
+// nothing to test, so the fill is taken again on a new store. What is a defect
+// whatever the machine did is a store that took the write before a time to live
+// had passed since the fill began: every deadline is measured from a reading
+// taken at its write, so every entry was still live. Stopping the race test
+// binary for 150ms of every 155ms failed that arm once in forty runs when it
+// treated every admitted write as the defect.
 func TestARefusalThatFoundNothingDoesNotStrandTheNextWrite(t *testing.T) {
 	const (
 		bound = 64
@@ -1704,19 +2645,32 @@ func TestARefusalThatFoundNothingDoesNotStrandTheNextWrite(t *testing.T) {
 				{"a deadline written after it", time.Hour, true},
 			} {
 				t.Run(arm.what, func(t *testing.T) {
-					s := NewBalanced(Config{
-						MaxEntries: bound,
-						Expiration: ExpirationConfig{Sweeper: name, SweepInterval: time.Hour},
-					})
-					defer closeStore(t, s)
+					const attempts = 10
+					var s *Balanced
+					for attempt := 1; ; attempt++ {
+						filled := NewBalanced(Config{
+							MaxEntries: bound,
+							Expiration: ExpirationConfig{Sweeper: name, SweepInterval: time.Hour},
+						})
+						t.Cleanup(func() { closeStore(t, filled) })
+						s = filled
 
-					for i := range bound {
-						if err := s.SetTTL(ctx, "k"+strconv.Itoa(i), []byte("v"), arm.fill); err != nil {
-							t.Fatal(err)
+						began := time.Now()
+						for i := range bound {
+							if err := s.SetTTL(ctx, "k"+strconv.Itoa(i), []byte("v"), arm.fill); err != nil {
+								t.Fatal(err)
+							}
 						}
-					}
-					if err := s.Set(ctx, "too soon", []byte("v")); err == nil {
-						t.Fatal("a full store whose entries are all live took another one")
+						if err := s.Set(ctx, "too soon", []byte("v")); err != nil {
+							break
+						}
+						if time.Since(began) < arm.fill {
+							t.Fatal("a full store whose entries are all live took another one")
+						}
+						if attempt == attempts {
+							t.Fatalf("in %d attempts the fill and the refusal never came within a %v time to live",
+								attempts, arm.fill)
+						}
 					}
 					if arm.shorten {
 						// An overwrite rather than a new key, because the store
@@ -1727,7 +2681,7 @@ func TestARefusalThatFoundNothingDoesNotStrandTheNextWrite(t *testing.T) {
 							t.Fatal(err)
 						}
 					}
-					sleepPast(ttl)
+					waitPast(t, ttl, s.store)
 
 					if err := s.Set(ctx, "after", []byte("v")); err != nil {
 						t.Fatalf("a store with room refused a write after an earlier refusal found "+
@@ -3248,9 +4202,10 @@ func TestEveryTableKeepsTheGateBehindTheDeadlinesItHolds(t *testing.T) {
 				}
 
 				var s *store
-				if role == EngineCOW {
+				switch role {
+				case EngineCOW:
 					s = NewReadMostly(cfg).store
-				} else {
+				default:
 					s = NewBalanced(cfg).store
 				}
 				defer closeStore(t, s)
@@ -3467,10 +4422,13 @@ func TestABatchRewritingResidentKeysReclaimsWhatTheSameWritesDoSingly(t *testing
 					// Past every deadline, with no sweep to run, so the store
 					// is at its bound and everything in it is invisible.
 					fake.Advance(2 * time.Minute)
-					if n, err := s.Len(ctx); err != nil {
+					switch n, err := s.Len(ctx); {
+					case err != nil:
 						t.Fatal(err)
-					} else if n != 0 {
-						t.Fatalf("%d entries are still visible after their deadlines passed, so this run is not about expired entries", n)
+					default:
+						if n != 0 {
+							t.Fatalf("%d entries are still visible after their deadlines passed, so this run is not about expired entries", n)
+						}
 					}
 					if n := s.Stats().Entries; n != bound {
 						t.Fatalf("the table holds %d entries and the bound is %d, so the store is not at its bound and nothing here has to make room", n, bound)
@@ -3482,10 +4440,13 @@ func TestABatchRewritingResidentKeysReclaimsWhatTheSameWritesDoSingly(t *testing
 					stop()
 					got[arm.name] = outcome{expired: s.Stats().Expired - before, events: c.count()}
 
-					if n, err := s.Len(ctx); err != nil {
+					switch n, err := s.Len(ctx); {
+					case err != nil:
 						t.Fatal(err)
-					} else if n != bound {
-						t.Errorf("%s: the store holds %d of the %d keys it was just given", arm.name, n, bound)
+					default:
+						if n != bound {
+							t.Errorf("%s: the store holds %d of the %d keys it was just given", arm.name, n, bound)
+						}
 					}
 				}
 
@@ -3763,17 +4724,23 @@ func TestADeadlineIsAnInstantUnderEveryStrategyOnEveryClock(t *testing.T) {
 									if info.Remaining <= 0 {
 										t.Errorf("a key just written has %s remaining of a time to live of %s", info.Remaining, c.ttl)
 									}
-									if _, ok, err := s.Get(ctx, "k"); err != nil {
+									switch _, ok, err := s.Get(ctx, "k"); {
+									case err != nil:
 										t.Fatal(err)
-									} else if !ok {
-										t.Fatal("the entry is invisible before its deadline")
+									default:
+										if !ok {
+											t.Fatal("the entry is invisible before its deadline")
+										}
 									}
 
 									move(exp)
-									if _, ok, err := s.Get(ctx, "k"); err != nil {
+									switch _, ok, err := s.Get(ctx, "k"); {
+									case err != nil:
 										t.Fatal(err)
-									} else if ok {
-										t.Error("the entry is still visible at its deadline")
+									default:
+										if ok {
+											t.Error("the entry is still visible at its deadline")
+										}
 									}
 
 									// The store is bounded at one and holds one
@@ -3979,18 +4946,24 @@ func TestNoEntryCarriesTheInstantThePhysicalViewAsksAt(t *testing.T) {
 	if len(held) != 1 {
 		t.Fatalf("a walk at the instant the physical view asks at found %v, and the load put one entry in", held)
 	}
-	if got := held["alpha"]; got == physicalNow {
+	switch got := held["alpha"]; got {
+	case physicalNow:
 		t.Errorf("the entry carries the instant the physical view asks at, so nothing that walks the table can see the slot it holds")
-	} else if got != physicalNow+1 {
-		t.Errorf("the entry carries the deadline %d, and the smallest one a store can hold is %d", got, physicalNow+1)
+	default:
+		if got != physicalNow+1 {
+			t.Errorf("the entry carries the deadline %d, and the smallest one a store can hold is %d", got, physicalNow+1)
+		}
 	}
 
 	// Invisible to a caller either way, which is what makes raising it by a
 	// nanosecond a change to nothing anybody can observe.
-	if _, ok, err := s.Get(ctx, "alpha"); err != nil {
+	switch _, ok, err := s.Get(ctx, "alpha"); {
+	case err != nil:
 		t.Fatal(err)
-	} else if ok {
-		t.Error("an entry whose deadline is before the epoch by the width of the range is visible")
+	default:
+		if ok {
+			t.Error("an entry whose deadline is before the epoch by the width of the range is visible")
+		}
 	}
 
 	// And the slot is reclaimable, which is the whole of what the invariant is
@@ -4033,10 +5006,13 @@ func TestTheTimeLeftOnADeadlineAtTheEndOfTheRange(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, ok, err := s.Get(ctx, "alpha"); err != nil {
+	switch _, ok, err := s.Get(ctx, "alpha"); {
+	case err != nil:
 		t.Fatal(err)
-	} else if !ok {
-		t.Fatal("the entry is invisible, and its deadline is the furthest one there is")
+	default:
+		if !ok {
+			t.Fatal("the entry is invisible, and its deadline is the furthest one there is")
+		}
 	}
 
 	info, err := s.Expiration(ctx, "alpha")

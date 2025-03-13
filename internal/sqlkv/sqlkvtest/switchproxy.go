@@ -2,11 +2,12 @@ package sqlkvtest
 
 import (
 	"context"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"io"
 	"net"
 	"sync"
 	"testing"
+
+	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // SwitchProxy is a TCP proxy on loopback whose backend a test replaces

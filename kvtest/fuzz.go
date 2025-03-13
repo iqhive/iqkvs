@@ -2,6 +2,7 @@ package kvtest
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"strconv"
@@ -365,7 +366,7 @@ func UniquePrefix(tb testing.TB) string {
 	// The clock alone repeats: two calls on Windows returned the same
 	// nanosecond. Thirteen characters of crypto/rand's text, 65 bits, make a
 	// repeat within one run as good as impossible.
-	return fmt.Sprintf("kvtest-%s-%d-%s-", name, time.Now().UnixNano(), prefixEntropy()[:13])
+	return fmt.Sprintf("kvtest-%s-%d-%s-", name, time.Now().UnixNano(), rand.Text()[:13])
 }
 
 // AssertAllocs fails when fn allocates more than max times per call.

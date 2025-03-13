@@ -61,9 +61,9 @@ type Execution struct {
 }
 
 // Guarded models the preparation invocations used by ordinary benchmark cells.
-// The b.N calibration ramp repeats preparation, so the model charges RampRuns setups.
+// Go 1.24's b.Loop calibrates inside one benchmark invocation, so its setup is charged once.
 func Guarded(benchTime time.Duration) Execution {
-	return Execution{Setups: RampRuns, Setup: SetupAllowance, Loop: benchTime}
+	return Execution{Setups: 1, Setup: SetupAllowance, Loop: benchTime}
 }
 
 // Cost includes every stated setup and wait so untimed work is not free in the projection.
@@ -109,6 +109,7 @@ func Setup(b *testing.B, prepare func()) {
 
 // SetupOnce guards preparation for a caller that performs it once per execution.
 // It must not be used when calibration repeats the preparation.
+// A b.Loop benchmark prepares once before entering its loop.
 func SetupOnce(b *testing.B, prepare func()) {
 	b.Helper()
 	setup(b, b.Name(), prepare, SetupsBudget(1))

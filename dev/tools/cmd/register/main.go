@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/iqhive/iqkvs/internal/sequtil"
-	"github.com/iqhive/iqkvs/internal/stringutil"
 )
 
 const (
@@ -166,8 +165,7 @@ func checkIdentifiers(entries []entry) error {
 func parse(front string) entry {
 	var e entry
 
-	advance, finish := sequtil.Pull(stringutil.
-		SplitSeq(front, "\n"))
+	advance, finish := sequtil.Pull(slices.Values(strings.Split(front, "\n")))
 	defer finish()
 	for {
 		line, available := advance()

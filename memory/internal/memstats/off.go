@@ -15,11 +15,6 @@ import "github.com/iqhive/iqkvs"
 // a cache that is in fact working perfectly. [iqkvs.Stats.ReadAccounting] is
 // how that distinction is carried, [Off.Snapshot] sets it false, and
 // [iqkvs.Stats.HitRatio] returns -1 rather than 0 for the same reason.
-//
-// Off counts writes no more than it counts reads. The claim that write-side
-// accounting is free holds for the modes that count at all; a store that wants
-// exact write counts and no read cost wants [Exact], whose write-side methods
-// are what it would have written by hand.
 type Off struct{}
 
 // NewOff returns counters that count nothing.
@@ -31,28 +26,26 @@ func (Off) Hit() {}
 // Miss records nothing.
 func (Off) Miss() {}
 
-// Write records nothing.
-func (Off) Write() {}
+// Batch records nothing.
+func (Off) Batch(hits, misses uint64) {}
 
-// Delete records nothing.
-func (Off) Delete() {}
-
-// Expire records nothing.
-func (Off) Expire() {}
-
-// Evict records nothing.
-func (Off) Evict() {}
-
-// Snapshot reports that nothing was counted and leaves every counter of dst
-// untouched, so a fresh [iqkvs.Stats] keeps its zeroes.
-//
-// It writes the two flags rather than leaving them alone, because a Stats value
-// reused across snapshots must not carry a stale claim that its read-side
-// figures mean something.
+// Snapshot reports that nothing was counted. It writes the read-side fields it
+// owns to their zero values rather than leaving them alone, because a Stats
+// value reused across snapshots must not carry a stale claim, or a stale
+// figure, from a mode that counted. Every other field of dst is left as the
+// store filled it, so a fresh [iqkvs.Stats] keeps its zeroes.
 func (Off) Snapshot(dst *iqkvs.Stats) {
 	dst.ReadAccounting = false
 	dst.Sampled = false
+	dst.Gets = 0
+	dst.Hits = 0
+	dst.Misses = 0
+	dst.ObservedReadWriteRatio = 0
 }
 
 // Mode returns "off".
 func (Off) Mode() string { return "off" }
+
+// Note returns nothing to say: a snapshot from this mode reports no read-side
+// figure, and says so through [iqkvs.Stats.ReadAccounting].
+func (Off) Note() string { return "" }

@@ -1,39 +1,3 @@
-// Package hash supplies the hash functions the memory engines use.
-//
-// The hash sits on the hot path of every lookup, so its cost matters. Its
-// quality matters just as much and less obviously: a weak hash lengthens probe
-// sequences, so the fastest hash function is not automatically the fastest
-// lookup. criterion 3 therefore selects on end-to-end latency with an
-// acceptable key distribution, not on the hash benchmark alone. Every candidate
-// implements Hasher, and a caller can supply its own.
-//
-// # The candidates
-//
-// Maphash is the default. XXH3 and WyHash are the two published alternatives,
-// each transcribed from its reference implementation and pinned to that
-// implementation's own test vectors, so that either can be adopted without the
-// digest becoming something only this module can reproduce. Mix64Hasher is not
-// a general string hash, and its doc comment says what it is for instead; it is
-// here so that the bake-off can measure what handling arbitrary keys costs.
-//
-// # Seeding
-//
-// Hashing is seeded per store instance. An attacker who can choose keys and
-// observe timing can otherwise drive every key into one bucket and turn a
-// constant-time lookup into a linear scan. A per-instance seed means such a set
-// of keys is not portable between processes, or even between two stores in one
-// process.
-//
-// A caller that wants reproducible hashing across runs, for a test or a
-// persisted image, passes an explicit seed. That is a deliberate trade of flood
-// resistance for reproducibility, and it is why the seeded constructors exist
-// alongside the random ones.
-//
-// # The equivalence invariant
-//
-// Every implementation must satisfy String(s) == Bytes([]byte(s)). The engines
-// rely on it: a key arrives as a string on one path and as bytes on another,
-// and the two must find the same entry. FuzzHasher checks it.
 package hash
 
 import "hash/maphash"
@@ -78,6 +42,19 @@ func (h Maphash) String(s string) uint64 { return maphash.String(h.seed, s) }
 // Bytes returns the hash of b.
 func (h Maphash) Bytes(b []byte) uint64 { return maphash.Bytes(h.seed, b) }
 
+// Comparable returns a hash function for any comparable key type, for the
+// generic in-process store.
+//
+// It is a separate constructor rather than part of Hasher because Hasher is
+// about byte-shaped keys: an integer key should be mixed, not hashed as bytes,
+// and forcing it through a byte interface would cost a conversion on the hot
+// path. It is the route that store takes by default and under a Maphash it is
+// given; Mix64Hasher.Uint64 is the other route it offers, for a key that is
+// one machine word.
+func Comparable[K comparable](seed maphash.Seed) func(K) uint64 {
+	return func(k K) uint64 { return maphash.Comparable(seed, k) }
+}
+
 // Mix64 is a bit finaliser for keys that are already integers.
 //
 // Integer keys frequently arrive dense and sequential, and a table that indexes
@@ -85,8 +62,11 @@ func (h Maphash) Bytes(b []byte) uint64 { return maphash.Bytes(h.seed, b) }
 // 64 bits for the cost of a few arithmetic instructions and no memory access.
 // It is the splitmix64 finaliser.
 //
-// It is not seeded, so it does not resist hash flooding on its own. The generic
-// store combines it with a per-instance seed.
+// It is not seeded, so it does not resist hash flooding on its own, and
+// nothing hashes a key through it directly. Mix64Hasher is the seeded form,
+// folding a per-instance seed into the word before this finalises it, and it
+// is what the generic store hashes an integer key through when a configuration
+// selects it.
 func Mix64(x uint64) uint64 {
 	x ^= x >> 30
 	x *= 0xbf58476d1ce4e5b9

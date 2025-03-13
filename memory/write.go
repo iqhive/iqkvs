@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/errutil"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 	"github.com/iqhive/iqkvs/memory/internal/testhook"
 )
@@ -53,24 +52,70 @@ func (s *store) set(ctx context.Context, key, value string, o iqkvs.WriteOptions
 	if o.TTL < 0 {
 		return iqkvs.ValidateTTL(o.TTL)
 	}
+	if err := s.refuseExpiry(op, o.TTL); err != nil {
+		return err
+	}
 
-	exp := s.expiryFor(o.TTL)
+	exp, now := s.expiryAndReading(o.TTL)
 	if exp != 0 {
 		s.markExpiryInUse()
 	}
 
-	res, err := s.update(op, key, func(cur engine.Record, found, _ bool) (engine.Record, engine.Action, error) {
-		next := engine.Record{Val: value, Exp: exp}
-		if o.TTL == 0 && o.PreserveTTL && found {
-			next.Exp = cur.Exp
-		}
-		return next, engine.ActionSet, nil
-	})
+	w := s.takeSetter(value, exp, o.TTL == 0 && o.PreserveTTL)
+	res, err := s.updateMeasured(op, key, exp, now, w.apply)
+	s.putSetter(w)
 	if err != nil {
 		return s.tableErr(op, err)
 	}
 	s.recordSet(res)
 	return nil
+}
+
+// setter is the update an unconditional write hands the table.
+//
+// It is pooled rather than written as a closure over the value because the
+// table is an interface, so the compiler cannot see that the table does not
+// keep the function, and a closure would be a second allocation on every write
+// beside the copy of the value. the acceptance requirements asks for at most one, and
+// TestAllocationsPerBalancedWrite holds it there. Every table calls the
+// function inside Update and keeps nothing of it, which is what makes handing
+// the setter back afterwards safe.
+type setter struct {
+	val      string
+	exp      int64
+	preserve bool
+
+	// apply is [setter.set] bound to this setter, made once when the setter
+	// is and handed to the table on every write that uses it.
+	apply engine.UpdateFunc
+}
+
+// set is the write itself: the value, with the expiry the write asked for or,
+// when it asked to keep the key's own, the one the key already has.
+func (w *setter) set(cur engine.Record, found, _ bool) (engine.Record, engine.Action, error) {
+	next := engine.Record{Val: w.val, Exp: w.exp}
+	if w.preserve && found {
+		next.Exp = cur.Exp
+	}
+	return next, engine.ActionSet, nil
+}
+
+// takeSetter fetches a setter for one write.
+func (s *store) takeSetter(val string, exp int64, preserve bool) *setter {
+	w, _ := s.setters.Get().(*setter)
+	if w == nil {
+		w = &setter{}
+		w.apply = w.set
+	}
+	w.val, w.exp, w.preserve = val, exp, preserve
+	return w
+}
+
+// putSetter returns a setter once its write has finished. The value is dropped
+// first, so that a pooled setter does not keep the last value it wrote alive.
+func (s *store) putSetter(w *setter) {
+	w.val = ""
+	s.setters.Put(w)
 }
 
 // validateString refuses a key or a value this store cannot keep. It is the
@@ -181,17 +226,102 @@ func (s *store) maxItemBytes(configured int) int {
 //
 // A store with no bound takes the short path: no wrapper, no claim, and the
 // count moved afterwards by [store.entriesDelta] as it always was.
+//
+// # The instant
+//
+// Whether the key is there is decided against the store's clock, as a read
+// decides it, and each attempt reads that clock as it starts. A write that
+// measures a deadline decides it at the fresh reading it measured the deadline
+// from instead, through [store.updateMeasured], and an operation whose answer
+// is about the key's deadline at one of its own, through [store.updateFresh].
 func (s *store) update(op iqkvs.Operation, key string, fn engine.UpdateFunc) (engine.Result, error) {
+	return s.updateAt(op, key, false, 0, fn)
+}
+
+// updateFresh is [store.update] decided at now, a reading of the clock
+// underneath, rather than at the store's clock, which on a coarse clock lags
+// it; see [clock.Source.Fresh]. It is decided at the store's clock instead if
+// that has passed the reading by the time the table is asked; see
+// [store.updateAt].
+//
+// It is for Touch, GetAndTouch and Persist, whose answer is whether the key is
+// there to be given a new deadline or none, and which would otherwise give one
+// to a key whose own the clock underneath had already passed and the store's
+// clock had not. None of them creates an entry, so none of them is refused for
+// room or deferred by a replacement, and the attempts after the first are not
+// reached.
+func (s *store) updateFresh(op iqkvs.Operation, key string, now int64, fn engine.UpdateFunc) (engine.Result, error) {
+	return s.updateAt(op, key, true, now, fn)
+}
+
+// updateMeasured is the update of a write that carries exp, a deadline
+// [store.expiryAndReading] measured from now: it is decided at now when exp is
+// a deadline, and at the store's clock, as [store.update] is, when the write
+// carries none and so took no reading.
+//
+// Decided at the store's clock, which lags now, a write found a key whose
+// deadline now had passed for as long as the clock lagged, and what it found
+// is what a caller of Create, Replace, the compare-and-swaps, Swap and
+// Increment is answered: a lease its holder had let lapse was refused to the
+// next holder, renewed by its old one for a whole new time to live, and a
+// counting window that had closed counted on. Deciding at now costs nothing,
+// since the write took the reading for its deadline, and it is the instant the
+// write's deadline says it was made at, unless the store's clock has passed it
+// by the time the table is asked; see [store.updateAt]. A write that creates
+// may be refused for room or deferred by a replacement and try again, and
+// every attempt is decided at the same instant as the first.
+func (s *store) updateMeasured(op iqkvs.Operation, key string, exp, now int64, fn engine.UpdateFunc) (engine.Result, error) {
+	return s.updateAt(op, key, exp != 0, now, fn)
+}
+
+// updateAt is the body of [store.update], [store.updateFresh] and
+// [store.updateMeasured]. fixed says whether every attempt is decided at the
+// instant at, a reading of the clock underneath, rather than at the store's
+// clock as the attempt starts; see [store.instant].
+//
+// A fixed instant is no earlier than the store's clock as the update reaches
+// the table. The reading was taken before the update got here, and a read made
+// between the two compares against the store's clock as it then stood, which
+// on an exact clock is a later reading and on a coarse one is a word whose
+// refresh may have run since. Decided at the reading alone, an update found a
+// key such a read had just missed, and Touch renewed it. On a coarse clock the
+// instant is raised to the word if the word has passed it, which is a load.
+// On an exact clock every reading is fresh, so the update is decided at the
+// store's clock as the attempt starts, a second reading and a later one, as
+// every update there was before any was decided at a reading of its own.
+// retryInstant is the instant a retried attempt of a fixed update is decided
+// at: no earlier than the store's clock as the retry starts. A retry follows a
+// refusal for room or a deferral by a replacement, which can last as long as
+// the replacement takes, and an attempt decided at the first attempt's instant
+// would find live a key the replacement loaded already past its deadline, or a
+// key a read made meanwhile had missed.
+func (s *store) retryInstant(fixed bool, at int64) int64 {
+	if !fixed {
+		return at
+	}
+	return max(at, s.coarse.NowNanos())
+}
+
+func (s *store) updateAt(op iqkvs.Operation, key string, fixed bool, at int64, fn engine.UpdateFunc) (engine.Result, error) {
+	if fixed {
+		switch {
+		case s.coarse != nil:
+			at = max(at, s.coarse.NowNanos())
+		default:
+			fixed = false
+		}
+	}
 	h := s.table.Hash(key)
 	if !s.gated {
 		// Read before the table is entered, because what it says is whether the
 		// store this write describes is still the store that exists by the time
 		// the count is moved; see [occupancy.mark].
 		mark := s.entries.mark()
-		res, err := s.table.Update(h, key, s.nowIfNeeded(), fn)
+		res, err := s.table.Update(h, key, s.instant(fixed, at), fn)
 		if err != nil && s.reclaimForBound(h, err) {
 			mark = s.entries.mark()
-			res, err = s.table.Update(h, key, s.nowIfNeeded(), fn)
+			at = s.retryInstant(fixed, at)
+			res, err = s.table.Update(h, key, s.instant(fixed, at), fn)
 		}
 		if err != nil {
 			return res, err
@@ -202,10 +332,13 @@ func (s *store) update(op iqkvs.Operation, key string, fn engine.UpdateFunc) (en
 
 	a := s.takeAccountant(op, fn)
 	defer s.putAccountant(a)
-	for reclaimed := false; ; {
+	for reclaimed, first := false, true; ; first = false {
+		if !first {
+			at = s.retryInstant(fixed, at)
+		}
 		mark := s.entries.mark()
 		a.by, a.deferred = 0, false
-		res, err := s.table.Update(h, key, s.nowIfNeeded(), a.apply)
+		res, err := s.table.Update(h, key, s.instant(fixed, at), a.apply)
 		if err != nil && a.by != 0 {
 			// The callback moved the count and the table then refused, which is
 			// a table meeting a ceiling of its own after the callback had
@@ -233,6 +366,22 @@ func (s *store) update(op iqkvs.Operation, key string, fn engine.UpdateFunc) (en
 		}
 		return res, err
 	}
+}
+
+// instant is the time one attempt at an update is decided at: at, when the
+// caller fixed it, and otherwise the store's clock as the attempt starts, which
+// is what every write that carries no deadline is decided at.
+//
+// It is [store.nowIfNeeded] with the fixed case folded into its first branch
+// rather than a call to it, because it is on every write and has to stay
+// within the compiler's inlining budget, which the call put it over: an
+// unfixed update passes zero, which is what nowIfNeeded answers on a store that
+// has never held a deadline.
+func (s *store) instant(fixed bool, at int64) int64 {
+	if fixed || !s.usesExpiry.Load() {
+		return at
+	}
+	return s.clock.NowNanos()
 }
 
 // accountant is one write's accounting state and the function value the table
@@ -534,7 +683,7 @@ func (s *store) Delete(ctx context.Context, key string) error {
 		return engine.Record{}, engine.ActionDelete, nil
 	})
 	if err != nil {
-		return err
+		return s.tableErr(iqkvs.OpDelete, err)
 	}
 	if res.PrevFound {
 		s.deletes.Add(1)
@@ -567,8 +716,11 @@ func (s *store) conditional(ctx context.Context, op iqkvs.Operation, key, value 
 	if o.TTL < 0 {
 		return false, iqkvs.ValidateTTL(o.TTL)
 	}
+	if err := s.refuseExpiry(op, o.TTL); err != nil {
+		return false, err
+	}
 
-	exp := s.expiryFor(o.TTL)
+	exp, now := s.expiryAndReading(o.TTL)
 	if exp != 0 {
 		s.markExpiryInUse()
 	}
@@ -592,10 +744,14 @@ func (s *store) conditional(ctx context.Context, op iqkvs.Operation, key, value 
 	// decision is taken inside the table from the slot itself rather than out
 	// here from which operation asked, which is why there is nothing to choose
 	// between here. See [accountant.account].
-	res, err := s.update(op, key, apply)
+	//
+	// With a deadline, whether the key is there is decided at the reading the
+	// deadline was measured from; see [store.updateMeasured].
+	res, err := s.updateMeasured(op, key, exp, now, apply)
 	if err != nil {
 		return false, s.tableErr(op, err)
 	}
+	s.catchUpIfShown(key, now, res)
 	s.recordSet(res)
 	return res.Action == engine.ActionSet, nil
 }
@@ -612,13 +768,16 @@ func (s *store) Swap(ctx context.Context, key string, value []byte, o iqkvs.Writ
 	if o.TTL < 0 {
 		return nil, false, iqkvs.ValidateTTL(o.TTL)
 	}
+	if err := s.refuseExpiry(iqkvs.OpSwap, o.TTL); err != nil {
+		return nil, false, err
+	}
 
-	exp := s.expiryFor(o.TTL)
+	exp, now := s.expiryAndReading(o.TTL)
 	if exp != 0 {
 		s.markExpiryInUse()
 	}
 
-	res, err := s.update(iqkvs.OpSwap, key, func(cur engine.Record, found, _ bool) (engine.Record, engine.Action, error) {
+	res, err := s.updateMeasured(iqkvs.OpSwap, key, exp, now, func(cur engine.Record, found, _ bool) (engine.Record, engine.Action, error) {
 		next := engine.Record{Val: str, Exp: exp}
 		if o.TTL == 0 && o.PreserveTTL && found {
 			next.Exp = cur.Exp
@@ -651,20 +810,26 @@ func (s *store) CompareAndSwap(ctx context.Context, key string, expected iqkvs.V
 	if o.TTL < 0 {
 		return false, iqkvs.Version{}, iqkvs.ValidateTTL(o.TTL)
 	}
+	if err := s.refuseExpiry(iqkvs.OpCompareAndSwap, o.TTL); err != nil {
+		return false, iqkvs.Version{}, err
+	}
 
-	exp := s.expiryFor(o.TTL)
+	exp, now := s.expiryAndReading(o.TTL)
 	if exp != 0 {
 		s.markExpiryInUse()
 	}
 
-	res, err := s.update(iqkvs.OpCompareAndSwap, key, func(cur engine.Record, found, _ bool) (engine.Record, engine.Action, error) {
+	res, err := s.updateMeasured(iqkvs.OpCompareAndSwap, key, exp, now, func(cur engine.Record, found, _ bool) (engine.Record, engine.Action, error) {
 		// The zero version means "I expect this key not to exist".
-		if expected.IsZero() {
+		switch {
+		case expected.IsZero():
 			if found {
 				return engine.Record{}, engine.ActionNone, nil
 			}
-		} else if !found || cur.Ver != rev {
-			return engine.Record{}, engine.ActionNone, nil
+		default:
+			if !found || cur.Ver != rev {
+				return engine.Record{}, engine.ActionNone, nil
+			}
 		}
 		next := engine.Record{Val: str, Exp: exp}
 		if o.TTL == 0 && o.PreserveTTL && found {
@@ -675,6 +840,7 @@ func (s *store) CompareAndSwap(ctx context.Context, key string, expected iqkvs.V
 	if err != nil {
 		return false, iqkvs.Version{}, s.tableErr(iqkvs.OpCompareAndSwap, err)
 	}
+	s.catchUpIfShown(key, now, res)
 	if res.Action != engine.ActionSet {
 		return false, iqkvs.Version{}, nil
 	}
@@ -699,7 +865,7 @@ func (s *store) CompareAndDelete(ctx context.Context, key string, expected iqkvs
 		return engine.Record{}, engine.ActionDelete, nil
 	})
 	if err != nil {
-		return false, err
+		return false, s.tableErr(iqkvs.OpCompareAndDelete, err)
 	}
 	if res.Action == engine.ActionDelete {
 		s.deletes.Add(1)
@@ -720,13 +886,16 @@ func (s *store) CompareAndSwapValue(ctx context.Context, key string, old, replac
 	if o.TTL < 0 {
 		return false, iqkvs.ValidateTTL(o.TTL)
 	}
+	if err := s.refuseExpiry(iqkvs.OpCompareAndSwap, o.TTL); err != nil {
+		return false, err
+	}
 
-	exp := s.expiryFor(o.TTL)
+	exp, now := s.expiryAndReading(o.TTL)
 	if exp != 0 {
 		s.markExpiryInUse()
 	}
 
-	res, err := s.update(iqkvs.OpCompareAndSwap, key, func(cur engine.Record, found, _ bool) (engine.Record, engine.Action, error) {
+	res, err := s.updateMeasured(iqkvs.OpCompareAndSwap, key, exp, now, func(cur engine.Record, found, _ bool) (engine.Record, engine.Action, error) {
 		// An absent key matches no old value, including an empty one:
 		// otherwise "replace the empty value" would silently create keys.
 		if !found || cur.Val != oldStr {
@@ -739,8 +908,9 @@ func (s *store) CompareAndSwapValue(ctx context.Context, key string, old, replac
 		return next, engine.ActionSet, nil
 	})
 	if err != nil {
-		return false, err
+		return false, s.tableErr(iqkvs.OpCompareAndSwap, err)
 	}
+	s.catchUpIfShown(key, now, res)
 	s.recordSet(res)
 	return res.Action == engine.ActionSet, nil
 }
@@ -753,19 +923,28 @@ func (s *store) Increment(ctx context.Context, key string, delta int64, ttl time
 	if ttl < 0 {
 		return 0, iqkvs.ValidateTTL(ttl)
 	}
+	if err := s.refuseExpiry(iqkvs.OpIncrement, ttl); err != nil {
+		return 0, err
+	}
 
-	exp := s.expiryFor(ttl)
+	exp, now := s.expiryAndReading(ttl)
 	if exp != 0 {
 		s.markExpiryInUse()
 	}
 
 	var result int64
-	res, err := s.update(iqkvs.OpIncrement, key, func(cur engine.Record, found, _ bool) (engine.Record, engine.Action, error) {
+	res, err := s.updateMeasured(iqkvs.OpIncrement, key, exp, now, func(cur engine.Record, found, _ bool) (engine.Record, engine.Action, error) {
+		// Both refusals here are the caller's, a value that is not a counter
+		// and a sum that does not fit, so they are classified where they are
+		// made. Anything else out of the update, the admission gate's refusal
+		// or a failure of the table's, goes through [store.tableErr] as every
+		// other write's does. Classifying everything but a capacity refusal
+		// as invalid told a caller that a table's failure was a bad argument.
 		var current int64
 		if found {
 			parsed, err := parseCounter(cur.Val)
 			if err != nil {
-				return engine.Record{}, engine.ActionNone, err
+				return engine.Record{}, engine.ActionNone, s.err(iqkvs.OpIncrement, iqkvs.KindInvalid, err)
 			}
 			current = parsed
 		}
@@ -773,7 +952,7 @@ func (s *store) Increment(ctx context.Context, key string, delta int64, ttl time
 		next, err := addChecked(current, delta)
 		if err != nil {
 			// The counter it failed to advance is left exactly as it was.
-			return engine.Record{}, engine.ActionNone, err
+			return engine.Record{}, engine.ActionNone, s.err(iqkvs.OpIncrement, iqkvs.KindInvalid, err)
 		}
 		result = next
 
@@ -791,28 +970,10 @@ func (s *store) Increment(ctx context.Context, key string, delta int64, ttl time
 		return out, engine.ActionSet, nil
 	})
 	if err != nil {
-		kind := iqkvs.KindInvalid
-		if isCapacity(err) {
-			kind = iqkvs.KindCapacity
-		}
-		return 0, s.err(iqkvs.OpIncrement, kind, err)
+		return 0, s.tableErr(iqkvs.OpIncrement, err)
 	}
 	s.recordSet(res)
 	return result, nil
-}
-
-// isCapacity reports whether an error came from the capacity limit, so that a
-// rejected write is classified as capacity rather than as a bad argument.
-//
-// Both forms count. The store's own admission gate returns a classified
-// [iqkvs.OpError]; an evicting table returns the bare sentinel, because a table
-// knows nothing about operations. Reading only the classified form is how a
-// cache whose policy refused to make room came back as a bad argument.
-func isCapacity(err error) bool {
-	if opErr, ok := errutil.AsType[*iqkvs.OpError](err); ok {
-		return opErr.Kind == iqkvs.KindCapacity
-	}
-	return errors.Is(err, iqkvs.ErrCapacity)
 }
 
 // tableErr turns an error raised inside the table into the one this package
@@ -834,7 +995,7 @@ func (s *store) tableErr(op iqkvs.Operation, err error) error {
 	if err == nil {
 		return nil
 	}
-	if _, ok := errutil.AsType[*iqkvs.OpError](err); ok {
+	if errors.As(err, new(*iqkvs.OpError)) {
 		return err
 	}
 	kind := iqkvs.KindInternal
@@ -845,6 +1006,17 @@ func (s *store) tableErr(op iqkvs.Operation, err error) error {
 }
 
 // Touch sets a new expiry on an existing key.
+//
+// The key is there if its deadline is ahead of a fresh reading of the clock
+// underneath, the same reading the new deadline is measured from, and not if it
+// is ahead of the store's own clock, which every read compares against and
+// which on a coarse clock lags that reading; see [clock.Source.Fresh]. Decided
+// against the store's clock, a touch found a key whose deadline had passed for
+// as long as the word lagged, by the published resolution or by however late
+// the refresh ran, and gave it a whole new time to live. It costs nothing more:
+// the reading is the one the deadline already needed. A key this finds past its
+// deadline while the store's clock still shows it is hidden from the reads that
+// follow; see [store.catchUp].
 func (s *store) Touch(ctx context.Context, key string, ttl time.Duration) (bool, error) {
 	if err := s.check(ctx, iqkvs.OpTouch); err != nil {
 		return false, err
@@ -852,10 +1024,13 @@ func (s *store) Touch(ctx context.Context, key string, ttl time.Duration) (bool,
 	if err := iqkvs.ValidateTTL(ttl); err != nil {
 		return false, err
 	}
-	exp := s.expiryFor(ttl)
+	if err := s.refuseExpiry(iqkvs.OpTouch, ttl); err != nil {
+		return false, err
+	}
+	exp, now := s.expiryAndReading(ttl)
 	s.markExpiryInUse()
 
-	res, err := s.update(iqkvs.OpTouch, key, func(cur engine.Record, found, _ bool) (engine.Record, engine.Action, error) {
+	res, err := s.updateFresh(iqkvs.OpTouch, key, now, func(cur engine.Record, found, _ bool) (engine.Record, engine.Action, error) {
 		if !found {
 			return engine.Record{}, engine.ActionNone, nil
 		}
@@ -863,17 +1038,26 @@ func (s *store) Touch(ctx context.Context, key string, ttl time.Duration) (bool,
 		return cur, engine.ActionSet, nil
 	})
 	if err != nil {
-		return false, err
+		return false, s.tableErr(iqkvs.OpTouch, err)
 	}
+	s.catchUpIfShown(key, now, res)
 	return res.Action == engine.ActionSet, nil
 }
 
 // Persist removes a key's expiry.
+//
+// The key is there if its deadline is ahead of a fresh reading of the clock
+// underneath, for the reason [store.Touch] gives, and here the reading is one
+// more clock read than this made before. Decided against the store's clock, it
+// made a key whose deadline had already passed permanent, for as long as the
+// clock lagged, and permanent is not a mistake anything later corrects. A store
+// that has never held a deadline has nothing to decide and reads no clock.
 func (s *store) Persist(ctx context.Context, key string) (bool, error) {
 	if err := s.check(ctx, iqkvs.OpPersist); err != nil {
 		return false, err
 	}
-	res, err := s.update(iqkvs.OpPersist, key, func(cur engine.Record, found, _ bool) (engine.Record, engine.Action, error) {
+	now := s.freshIfNeeded()
+	res, err := s.updateFresh(iqkvs.OpPersist, key, now, func(cur engine.Record, found, _ bool) (engine.Record, engine.Action, error) {
 		if !found {
 			return engine.Record{}, engine.ActionNone, nil
 		}
@@ -881,12 +1065,18 @@ func (s *store) Persist(ctx context.Context, key string) (bool, error) {
 		return cur, engine.ActionSet, nil
 	})
 	if err != nil {
-		return false, err
+		return false, s.tableErr(iqkvs.OpPersist, err)
 	}
+	s.catchUpIfShown(key, now, res)
 	return res.Action == engine.ActionSet, nil
 }
 
 // GetAndTouch reads a value and sets a new expiry.
+//
+// The key is there if its deadline is ahead of the fresh reading the new
+// deadline is measured from, for the reason [store.Touch] gives: decided
+// against the store's clock, it served the value of a key whose deadline had
+// passed and kept it for another time to live.
 func (s *store) GetAndTouch(ctx context.Context, key string, ttl time.Duration) ([]byte, bool, error) {
 	if err := s.check(ctx, iqkvs.OpGetAndTouch); err != nil {
 		return nil, false, err
@@ -894,10 +1084,13 @@ func (s *store) GetAndTouch(ctx context.Context, key string, ttl time.Duration) 
 	if err := iqkvs.ValidateTTL(ttl); err != nil {
 		return nil, false, err
 	}
-	exp := s.expiryFor(ttl)
+	if err := s.refuseExpiry(iqkvs.OpGetAndTouch, ttl); err != nil {
+		return nil, false, err
+	}
+	exp, now := s.expiryAndReading(ttl)
 	s.markExpiryInUse()
 
-	res, err := s.update(iqkvs.OpGetAndTouch, key, func(cur engine.Record, found, _ bool) (engine.Record, engine.Action, error) {
+	res, err := s.updateFresh(iqkvs.OpGetAndTouch, key, now, func(cur engine.Record, found, _ bool) (engine.Record, engine.Action, error) {
 		if !found {
 			return engine.Record{}, engine.ActionNone, nil
 		}
@@ -905,8 +1098,9 @@ func (s *store) GetAndTouch(ctx context.Context, key string, ttl time.Duration) 
 		return cur, engine.ActionSet, nil
 	})
 	if err != nil {
-		return nil, false, err
+		return nil, false, s.tableErr(iqkvs.OpGetAndTouch, err)
 	}
+	s.catchUpIfShown(key, now, res)
 	if res.Action != engine.ActionSet {
 		return nil, false, nil
 	}
@@ -914,18 +1108,49 @@ func (s *store) GetAndTouch(ctx context.Context, key string, ttl time.Duration) 
 }
 
 // Expiration returns the key's expiry state.
+//
+// The key is looked up as a read looks it up, against the store's clock, and an
+// entry with a deadline is then answered for against a fresh reading of the
+// clock underneath: Remaining is the deadline less that reading, and an entry
+// whose deadline the reading has passed is missing. On a coarse clock the
+// store's clock is a word that lags the clock underneath by up to a tick while
+// its refresh keeps time and by however late the refresh runs when it does
+// not, and the deadline was measured from a fresh reading when it was written;
+// see [clock.Source.Fresh]. Measured from the word, Remaining was the time to
+// live plus the lag, which is more than the key had, and disagreed with
+// ExpiresAt, the deadline itself, by the lag; and a key past its deadline was
+// reported scheduled for as long as the word had not reached it. The reading
+// is one clock read on an answer about a key that has a deadline, and none on
+// any other. A key this reports missing while the store's clock still shows it
+// is hidden from the reads that follow; see [store.catchUp].
 func (s *store) Expiration(ctx context.Context, key string) (iqkvs.ExpirationInfo, error) {
 	if err := s.check(ctx, iqkvs.OpExpiration); err != nil {
 		return iqkvs.ExpirationInfo{}, err
 	}
-	r, ok := s.lookup(key)
+	r, ok := s.table.Get(s.table.Hash(key), key, s.nowIfNeeded())
+	var now int64
+	if ok && r.Exp != 0 {
+		now = s.clock.Fresh()
+		if r.Expired(now) {
+			s.catchUp(now)
+			ok = false
+		}
+	}
+	// Counted as [store.lookup] counts a read, on what this answers.
+	if s.countsReads {
+		switch {
+		case ok:
+			s.counters.Hit()
+		default:
+			s.counters.Miss()
+		}
+	}
 	if !ok {
 		return iqkvs.ExpirationInfo{State: iqkvs.ExpirationMissing}, nil
 	}
 	if r.Exp == 0 {
 		return iqkvs.ExpirationInfo{State: iqkvs.ExpirationPersistent}, nil
 	}
-	now := s.clock.NowNanos()
 	return iqkvs.ExpirationInfo{
 		State:     iqkvs.ExpirationScheduled,
 		Remaining: saturatingInterval(now, r.Exp),
@@ -935,6 +1160,15 @@ func (s *store) Expiration(ctx context.Context, key string) (iqkvs.ExpirationInf
 }
 
 // GetVersioned returns the value with its version.
+//
+// It is a read, and finds the key against the store's clock as every read
+// does, so on a coarse clock it can return a key whose deadline is up to the
+// clock's lag behind it, which is the imprecision the descriptor publishes
+// while the refresh keeps time. What it reports of the expiry is the deadline
+// itself, which was measured from a fresh reading at the write, so it never
+// claims more time than the key has: a key returned past its deadline carries
+// an ExpiresAt that has already passed. It reads no clock of its own, for the
+// reason the read path reads none; [store.Expiration] is the answer that does.
 func (s *store) GetVersioned(ctx context.Context, key string) (iqkvs.VersionedValue, bool, error) {
 	if err := s.check(ctx, iqkvs.OpGet); err != nil {
 		return iqkvs.VersionedValue{}, false, err

@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs/internal/sqlkv"
-	"github.com/iqhive/iqkvs/internal/stringutil"
 )
 
 // item15Plans is item 15: every statement's plan uses the primary key or
@@ -71,7 +70,7 @@ func PlanViolations(e sqlkv.Engine, plan string) []string {
 	var out []string
 	switch e {
 	case sqlkv.EngineSQLite:
-		for line := range stringutil.SplitSeq(plan, "\n") {
+		for line := range slices.Values(strings.Split(plan, "\n")) {
 			line = strings.TrimSpace(line)
 			switch {
 			case strings.HasPrefix(line, "SCAN ") && line != "SCAN CONSTANT ROW":
@@ -106,12 +105,12 @@ func PlanViolations(e sqlkv.Engine, plan string) []string {
 			// explained.
 			return []string{"the plan is empty"}
 		}
-		for line := range stringutil.SplitSeq(plan, "\n") {
+		for line := range slices.Values(strings.Split(plan, "\n")) {
 			if strings.TrimSpace(line) == "" {
 				continue
 			}
 			f := map[string]string{}
-			for field := range stringutil.FieldsSeq(line) {
+			for field := range slices.Values(strings.Fields(line)) {
 				k, v, _ := strings.Cut(field, "=")
 				f[k] = v
 			}

@@ -24,11 +24,11 @@ package main
 
 import (
 	"fmt"
-	"github.com/iqhive/iqkvs/internal/stringutil"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -176,7 +176,7 @@ func readSource(path, region string) (string, error) {
 		inside bool
 		seen   bool
 	)
-	for line := range stringutil.SplitSeq(string(b), "\n") {
+	for line := range slices.Values(strings.Split(string(b), "\n")) {
 		switch {
 		case marks(line, "snippet:begin", region):
 			inside, seen = true, true

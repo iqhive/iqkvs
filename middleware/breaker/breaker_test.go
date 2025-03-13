@@ -975,7 +975,7 @@ func TestARefusedCallReportsItsCallersMistakeFirst(t *testing.T) {
 	for _, state := range []string{"open", "probe in flight"} {
 		for _, closed := range []bool{false, true} {
 			for _, c := range contexts {
-				if !closed && c.name == "a live context" {
+				if !closed && c.ctx == testutil.CleanupContext(t) {
 					// A live context before Close is refused as the breaker
 					// refuses, which TestWhileOpenNothingReachesTheStore and
 					// TestWhileTheProbeIsInFlightTheOtherCallsAreRefused hold.

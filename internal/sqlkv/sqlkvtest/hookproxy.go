@@ -2,10 +2,11 @@ package sqlkvtest
 
 import (
 	"context"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"net"
 	"sync"
 	"testing"
+
+	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // HookProxy is a TCP proxy on loopback that hands every chunk it forwards

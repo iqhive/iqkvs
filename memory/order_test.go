@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-
 	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 )
@@ -332,9 +331,10 @@ func TestAnOrderedScanIsBytewiseWhileWritesAreInFlight(t *testing.T) {
 				}
 				k := "key-" + strconv.Itoa((w*997+i)%2000)
 				var err error
-				if i%2 == 0 {
+				switch i % 2 {
+				case 0:
 					err = bal.SetString(testutil.CleanupContext(t), k, "v")
-				} else {
+				default:
 					err = bal.Delete(testutil.CleanupContext(t), k)
 				}
 				if err != nil {
@@ -501,10 +501,13 @@ func TestAStoreDoesNotServeAnOrderItsDescriptorDoesNotClaim(t *testing.T) {
 
 	var served bool
 	for _, err := range st.Scan(testutil.CleanupContext(t), iqkvs.ScanOptions{Unbounded: true, Direction: iqkvs.Reverse}) {
-		if err == nil {
+		switch {
+		case err != nil:
+			if !errors.Is(err, iqkvs.ErrUnsupported) {
+				t.Errorf("the reverse scan failed with %v, want ErrUnsupported", err)
+			}
+		default:
 			served = true
-		} else if !errors.Is(err, iqkvs.ErrUnsupported) {
-			t.Errorf("the reverse scan failed with %v, want ErrUnsupported", err)
 		}
 		break
 	}

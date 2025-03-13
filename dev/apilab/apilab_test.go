@@ -2,11 +2,11 @@ package apilab_test
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"testing"
 
 	"github.com/iqhive/iqkvs/dev/apilab"
+	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 const (
@@ -128,28 +128,34 @@ func BenchmarkMiss(b *testing.B) {
 				n++
 			}
 		}
+		b.StopTimer()
+
 		sink = n
 	})
 	b.Run("shape=sentinel", func(b *testing.B) {
 		b.ReportAllocs()
 		n := 0
 		b.ResetTimer()
-		for iteration2 := 0; iteration2 < b.N; iteration2++ {
+		for iteration := 0; iteration < b.N; iteration++ {
 			if _, err := f.MissSentinel(absent); err != nil {
 				n++
 			}
 		}
+		b.StopTimer()
+
 		sink = n
 	})
 	b.Run("shape=wrapped", func(b *testing.B) {
 		b.ReportAllocs()
 		n := 0
 		b.ResetTimer()
-		for iteration3 := 0; iteration3 < b.N; iteration3++ {
+		for iteration := 0; iteration < b.N; iteration++ {
 			if _, err := f.MissWrapped(absent); err != nil {
 				n++
 			}
 		}
+		b.StopTimer()
+
 		sink = n
 	})
 }
@@ -163,10 +169,12 @@ func BenchmarkRead(b *testing.B) {
 		b.ReportAllocs()
 		n := 0
 		b.ResetTimer()
-		for iteration4 := 0; iteration4 < b.N; iteration4++ {
+		for iteration := 0; iteration < b.N; iteration++ {
 			v, _ := f.ReadCopy(present)
 			n += len(v)
 		}
+		b.StopTimer()
+
 		sink = n
 	})
 	b.Run("shape=append", func(b *testing.B) {
@@ -174,29 +182,35 @@ func BenchmarkRead(b *testing.B) {
 		buf := make([]byte, 0, valueLen)
 		n := 0
 		b.ResetTimer()
-		for iteration5 := 0; iteration5 < b.N; iteration5++ {
+		for iteration := 0; iteration < b.N; iteration++ {
 			buf, _ = f.ReadAppend(present, buf[:0])
 			n += len(buf)
 		}
+		b.StopTimer()
+
 		sink = n
 	})
 	b.Run("shape=string", func(b *testing.B) {
 		b.ReportAllocs()
 		n := 0
 		b.ResetTimer()
-		for iteration6 := 0; iteration6 < b.N; iteration6++ {
+		for iteration := 0; iteration < b.N; iteration++ {
 			v, _ := f.ReadString(present)
 			n += len(v)
 		}
+		b.StopTimer()
+
 		sink = n
 	})
 	b.Run("shape=view", func(b *testing.B) {
 		b.ReportAllocs()
 		n := 0
 		b.ResetTimer()
-		for iteration7 := 0; iteration7 < b.N; iteration7++ {
+		for iteration := 0; iteration < b.N; iteration++ {
 			f.ReadView(present, func(v []byte) { n += len(v) })
 		}
+		b.StopTimer()
+
 		sink = n
 	})
 }
@@ -214,28 +228,34 @@ func BenchmarkBatch(b *testing.B) {
 		var dst []apilab.BatchResult
 		n := 0
 		b.ResetTimer()
-		for iteration8 := 0; iteration8 < b.N; iteration8++ {
+		for iteration := 0; iteration < b.N; iteration++ {
 			dst = f.BatchDst(batch, dst)
 			n += len(dst)
 		}
+		b.StopTimer()
+
 		sink = n
 	})
 	b.Run("shape=map", func(b *testing.B) {
 		b.ReportAllocs()
 		n := 0
 		b.ResetTimer()
-		for iteration9 := 0; iteration9 < b.N; iteration9++ {
+		for iteration := 0; iteration < b.N; iteration++ {
 			n += len(f.BatchMap(batch))
 		}
+		b.StopTimer()
+
 		sink = n
 	})
 	b.Run("shape=callback", func(b *testing.B) {
 		b.ReportAllocs()
 		n := 0
 		b.ResetTimer()
-		for iteration10 := 0; iteration10 < b.N; iteration10++ {
+		for iteration := 0; iteration < b.N; iteration++ {
 			f.BatchCallback(batch, func(string, []byte, bool) { n++ })
 		}
+		b.StopTimer()
+
 		sink = n
 	})
 }
@@ -249,33 +269,39 @@ func BenchmarkIteration(b *testing.B) {
 		b.ReportAllocs()
 		n := 0
 		b.ResetTimer()
-		for iteration11 := 0; iteration11 < b.N; iteration11++ {
+		for iteration := 0; iteration < b.N; iteration++ {
 			for range f.ScanSeq(limit) {
 				n++
 			}
 		}
+		b.StopTimer()
+
 		sink = n
 	})
 	b.Run("shape=iterator", func(b *testing.B) {
 		b.ReportAllocs()
 		n := 0
 		b.ResetTimer()
-		for iteration12 := 0; iteration12 < b.N; iteration12++ {
+		for iteration := 0; iteration < b.N; iteration++ {
 			it := f.NewScanIterator(limit)
 			for it.Next() {
 				n++
 			}
 			_ = it.Close()
 		}
+		b.StopTimer()
+
 		sink = n
 	})
 	b.Run("shape=callback", func(b *testing.B) {
 		b.ReportAllocs()
 		n := 0
 		b.ResetTimer()
-		for iteration13 := 0; iteration13 < b.N; iteration13++ {
+		for iteration := 0; iteration < b.N; iteration++ {
 			f.ScanCallback(limit, func(string, []byte) bool { n++; return true })
 		}
+		b.StopTimer()
+
 		sink = n
 	})
 }
@@ -286,15 +312,17 @@ func BenchmarkIteration(b *testing.B) {
 // The registry arm is what a program pays once at startup. The resolve arm is
 // what every construction after it pays, which is a parse and a map lookup.
 func BenchmarkConstruction(b *testing.B) {
-	ctx := context.Background()
+	ctx := testutil.CleanupContext(b)
 
 	b.Run("shape=register", func(b *testing.B) {
 		b.ReportAllocs()
 		n := 0
 		b.ResetTimer()
-		for iteration14 := 0; iteration14 < b.N; iteration14++ {
+		for iteration := 0; iteration < b.N; iteration++ {
 			n += len(apilab.FillRegistry().Schemes())
 		}
+		b.StopTimer()
+
 		sink = n
 	})
 	b.Run("shape=resolve", func(b *testing.B) {
@@ -302,7 +330,7 @@ func BenchmarkConstruction(b *testing.B) {
 		b.ReportAllocs()
 		n := 0
 		b.ResetTimer()
-		for iteration15 := 0; iteration15 < b.N; iteration15++ {
+		for iteration := 0; iteration < b.N; iteration++ {
 			store, err := apilab.ResolveThrough(ctx, registry, "scheme0://host:1/path?a=b")
 			if err != nil {
 				b.Fatal(err)
@@ -311,6 +339,8 @@ func BenchmarkConstruction(b *testing.B) {
 				n++
 			}
 		}
+		b.StopTimer()
+
 		sink = n
 	})
 }

@@ -12,22 +12,16 @@ type byteSource interface {
 	~string | ~[]byte
 }
 
-// readLE32 returns the little-endian 32-bit word at offset i.
-//
-// The published hash functions in this package are all defined over
-// little-endian reads, so a big-endian machine must byte-swap rather than load
-// natively, or it would produce different digests from the same key and break
-// every published test vector. Assembling the word from bytes is how that is
-// expressed portably: the compiler recognises the pattern and emits a single
-// unaligned load plus, where needed, one byte swap, so the portable spelling
-// costs nothing against a cast and keeps this package clear of unsafe.
 func readLE32[T byteSource](d T, i int) uint32 {
-	return uint32(d[i]) | uint32(d[i+1])<<8 | uint32(d[i+2])<<16 | uint32(d[i+3])<<24
+	b := d[i : i+4]
+	return uint32(b[0]) | uint32(b[1])<<8 | uint32(b[2])<<16 | uint32(b[3])<<24
 }
 
 // readLE64 returns the little-endian 64-bit word at offset i. See readLE32 for
-// why the word is assembled from bytes rather than cast.
+// why the word is assembled from bytes rather than cast, and why it is sliced
+// out before it is assembled.
 func readLE64[T byteSource](d T, i int) uint64 {
-	return uint64(d[i]) | uint64(d[i+1])<<8 | uint64(d[i+2])<<16 | uint64(d[i+3])<<24 |
-		uint64(d[i+4])<<32 | uint64(d[i+5])<<40 | uint64(d[i+6])<<48 | uint64(d[i+7])<<56
+	b := d[i : i+8]
+	return uint64(b[0]) | uint64(b[1])<<8 | uint64(b[2])<<16 | uint64(b[3])<<24 |
+		uint64(b[4])<<32 | uint64(b[5])<<40 | uint64(b[6])<<48 | uint64(b[7])<<56
 }

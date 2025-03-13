@@ -8,11 +8,11 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/stringutil"
 )
 
 // The report's whole value is that it distinguishes an item nobody checked
@@ -28,7 +28,7 @@ func TestAnUncheckedItemIsNotAPass(t *testing.T) {
 	}
 
 	rendered := report.String()
-	for line := range stringutil.SplitSeq(rendered, "\n") {
+	for line := range slices.Values(strings.Split(rendered, "\n")) {
 		if strings.Contains(line, "nobody mechanised it") && strings.Contains(line, "pass") {
 			t.Errorf("an unchecked item rendered as a pass: %q", line)
 		}

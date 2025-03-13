@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
+	"github.com/iqhive/iqkvs/codec"
 	"github.com/iqhive/iqkvs/emulate"
 	"github.com/iqhive/iqkvs/internal/testutil"
 	"github.com/iqhive/iqkvs/kvtest"
@@ -29,6 +30,32 @@ func TestEmulatedConformance(t *testing.T) {
 	kvtest.Conformance(t, func(tb testing.TB) iqkvs.Store {
 		return emulate.Wrap(newTestStore(clock))
 	}, kvtest.WithClock(clock))
+}
+
+// A typed store of bytes is a store, and it is held to the suite over both
+// engines without AllowDeclaredUnsupported. Its descriptor was forwarded from
+// the engine while its methods had other shapes, so it advertised capabilities
+// it had no method for, and only a second rebuild in the test toolkit kept the
+// suite from saying so.
+func TestTypedConformance(t *testing.T) {
+	for _, engine := range []struct {
+		name string
+		open func(memory.Config) iqkvs.Store
+	}{
+		{"read-mostly", func(c memory.Config) iqkvs.Store { return memory.NewReadMostly(c) }},
+		{"balanced", func(c memory.Config) iqkvs.Store { return memory.NewBalanced(c) }},
+	} {
+		t.Run(engine.name, func(t *testing.T) {
+			clock := kvtest.NewClock()
+			kvtest.Conformance(t, func(tb testing.TB) iqkvs.Store {
+				inner := engine.open(memory.Config{
+					Clock:      clockAdapter{clock},
+					Expiration: memory.ExpirationConfig{ClockResolution: -1},
+				})
+				return iqkvs.Typed(inner, codec.Bytes())
+			}, kvtest.WithClock(clock))
+		})
+	}
 }
 
 // The stack that matters: a namespace over an emulating wrapper over a faulty
@@ -244,5 +271,29 @@ func TestEmulationRefusesToComposeAtomicOperations(t *testing.T) {
 	// entry permanent.
 	if err := wrapped.SetTTL(ctx, "k", []byte("v"), time.Minute); err == nil {
 		t.Error("a composed expiring write succeeded")
+	}
+}
+
+// the codec contract's rules about a value transformer are rules about a backend: a
+// capability goes when the backend has to read the bytes to perform it, and
+// stays when it does not. They were decided against a map written beside the
+// wrapper, so what passed was the code agreeing with a list somebody typed. Here
+// they are decided against the two engines a caller actually uses, which have
+// counters, images, borrowed reads and value comparison to lose.
+func TestTypedCapabilityRulesOverBothEngines(t *testing.T) {
+	for _, engine := range []struct {
+		name string
+		open func() iqkvs.Store
+	}{
+		{"ReadMostly", func() iqkvs.Store { return memory.NewReadMostly(memory.Config{}) }},
+		{"Balanced", func() iqkvs.Store { return memory.NewBalanced(memory.Config{}) }},
+	} {
+		t.Run(engine.name, func(t *testing.T) {
+			kvtest.TypedCapabilityRules(t, func(tb testing.TB) iqkvs.Store {
+				st := engine.open()
+				tb.Cleanup(func() { _ = iqkvs.Close(st) })
+				return st
+			})
+		})
 	}
 }

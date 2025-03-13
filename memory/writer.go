@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"runtime"
 	"slices"
 	"sync"
 
@@ -119,19 +120,41 @@ type Writer struct {
 	// is zero, and that nil is the whole of the difference between a managed
 	// writer and a pass-through: no semaphore, no drain goroutine, nothing in
 	// the background at all.
-	slots chan struct{}
+	slots *semaphore
 
 	// wake carries a single pending nudge to the drain goroutine. One slot is
 	// enough because it means "there is work", not "there is one piece of
 	// work", and the drainer re-reads the queue under the mutex either way.
-	wake chan struct{}
+	//
+	// The nudge is the writer itself, because the drain goroutine holds nothing
+	// else of it. Between wakes the goroutine holds this channel, gone and done
+	// and no pointer to the writer, so a writer whose caller dropped it without
+	// closing it can be collected, and collecting it closes gone, which ends the
+	// goroutine; see [Writer.releaseOnCollection]. A write that is waiting is
+	// never lost to that. Whoever queued it put the writer in here before
+	// letting go of it, or found it here already, and the goroutine keeps what
+	// it took out until it has seen the queue empty; so a writer with anything
+	// still to apply is reachable from its own drain goroutine.
+	wake chan *Writer
 
-	// stop is closed by Close. It wakes the drain goroutine up and tells a
-	// write that the writer is shut, which is what both of them need to know
-	// without taking the mutex to ask. done is closed by the drain goroutine as
-	// it exits, and is what Close waits for.
+	// gone is closed by the backstop and by nothing else, once the writer has
+	// been found unreachable; see [Writer.releaseOnCollection]. It is a channel
+	// of its own rather than wake because it is the cleanup's argument, and
+	// wake cannot be: wake holds the writer while a nudge is pending, and a
+	// cleanup's argument must not reach the object it is attached to.
+	gone chan struct{}
+
+	// stop is closed by Close. It tells a write that the writer is shut, which
+	// is what a write waiting for room in a full queue needs to know without
+	// taking the mutex to ask. done is closed by the drain goroutine as it
+	// exits, and is what Close waits for.
 	stop chan struct{}
 	done chan struct{}
+
+	// backstop closes gone if the writer becomes unreachable without being
+	// closed; see [Writer.releaseOnCollection]. Close takes it down. A
+	// pass-through, which starts nothing, keeps the zero value.
+	backstop runtime.Cleanup
 
 	// coalescing is [WriterConfig.Coalescing], settled at construction because
 	// a queue that changed its mind half way would have to say what the writes
@@ -192,7 +215,11 @@ type queued struct {
 // that applies every write on the calling goroutine and starts nothing in the
 // background, so that a caller assembling a store from a configuration need not
 // branch on whether they got one. The drain goroutine exists from here until
-// [Writer.Close], and only from here: a store nobody wrapped runs nothing.
+// [Writer.Close], and only from here: a store nobody wrapped runs nothing. A
+// writer that is never closed does not keep it for ever: once nothing can reach
+// the writer the collector ends it, after it has applied everything the writer
+// accepted; see [Writer.releaseOnCollection]. That is a backstop and not a
+// substitute for Close, which says when.
 //
 // A store built by [NewReadMostly] or [NewBalanced] from a configuration with a
 // queue depth already has one of these, reached through [ReadMostly.Writer] or
@@ -246,8 +273,9 @@ func NewWriter(target Target, cfg Config) *Writer {
 		return w
 	}
 
-	w.slots = make(chan struct{}, cfg.Writer.QueueDepth)
-	w.wake = make(chan struct{}, 1)
+	w.slots = newSemaphore(cfg.Writer.QueueDepth)
+	w.wake = make(chan *Writer, 1)
+	w.gone = make(chan struct{})
 	w.stop = make(chan struct{})
 	w.done = make(chan struct{})
 	if w.coalescing {
@@ -255,9 +283,36 @@ func NewWriter(target Target, cfg Config) *Writer {
 		// depth is the most keys that can ever be waiting at once.
 		w.items = make(map[string]queued, cfg.Writer.QueueDepth)
 	}
-	go w.drain()
+	w.releaseOnCollection()
+	go drain(w.wake, w.gone, w.done)
 	return w
 }
+
+// releaseOnCollection arranges for the drain goroutine to end if the writer
+// becomes unreachable without having been closed.
+//
+// Close is how a writer is released, and it is the only way that drains the
+// queue at a moment the caller chooses. This is the backstop for a program that
+// never calls it. Before it, a writer nobody closed kept its drain goroutine for
+// the life of the process, and the goroutine kept the writer, so the writer and
+// the store behind it were never freed either; a store built with
+// [Config.Writer] and dropped without Close was one of those.
+//
+// The goroutine holds the writer only while it has work (see [Writer.wake]), so
+// once the caller's last reference goes and the queue is empty nothing reaches
+// the writer. Collecting it runs this cleanup, which closes gone; the goroutine
+// is waiting on wake and gone, finds gone closed and returns.
+//
+// A cleanup runs outside any synctest bubble, and closing a channel made inside
+// a bubble from outside it is a fatal error, so a writer started inside a bubble
+// has to be closed inside it. The bubble demands that anyway, since it waits
+// for the drain goroutine to end.
+func (w *Writer) releaseOnCollection() {
+	w.backstop = runtime.AddCleanup(w, closeGone, w.gone)
+}
+
+// closeGone is the cleanup [Writer.releaseOnCollection] registers.
+func closeGone(gone chan struct{}) { close(gone) }
 
 // Set queues a write of value under key.
 //
@@ -345,13 +400,14 @@ func (w *Writer) enqueue(ctx context.Context, op iqkvs.Operation, key, value str
 	// have taken this key from somebody else while this write was waiting for a
 	// place, and the place it then waited for is not needed after all.
 	merged := false
-	if w.coalescing {
+	switch {
+	case w.coalescing:
 		_, merged = w.items[key]
 		w.items[key] = it
 		if !merged {
 			w.keys.push(key)
 		}
-	} else {
+	default:
 		// Nothing here may merge onto anything, so there is no key to look up
 		// and no map to look it up in. The lookup used to happen on this path
 		// too, against the nil map a queue that does not coalesce keeps.
@@ -388,10 +444,8 @@ func (w *Writer) enqueue(ctx context.Context, op iqkvs.Operation, key, value str
 // cancelled. [Config.CheckContext] is what refuses those, and it does it before
 // the queue is reached at all.
 func (w *Writer) claim(ctx context.Context, op iqkvs.Operation) error {
-	select {
-	case w.slots <- struct{}{}:
+	if w.slots.tryAcquire() {
 		return nil
-	default:
 	}
 
 	select {
@@ -403,26 +457,30 @@ func (w *Writer) claim(ctx context.Context, op iqkvs.Operation) error {
 		return writerErr(op, iqkvs.KindCapacity, iqkvs.ErrCapacity)
 	}
 
-	select {
-	case w.slots <- struct{}{}:
+	if w.slots.acquire(ctx, w.stop) {
 		return nil
-	case <-w.stop:
-		// Waiting for room in a queue nobody will drain again is waiting for
-		// ever, so a close ends the wait rather than outlasting it.
-		return writerErr(op, iqkvs.KindClosed, iqkvs.ErrClosed)
-	case <-ctx.Done():
-		return ctx.Err()
 	}
+	// Waiting for room in a queue nobody will drain again is waiting for
+	// ever, so a close ends the wait rather than outlasting it.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return writerErr(op, iqkvs.KindClosed, iqkvs.ErrClosed)
 }
 
 // yield returns a claimed place that turned out not to be needed. The token it
 // takes back is the one this goroutine put in, so it cannot block.
-func (w *Writer) yield() { <-w.slots }
+func (w *Writer) yield() { w.slots.release() }
 
 // signal nudges the drain goroutine without waiting for it.
+//
+// What it sends is the writer, which is what the goroutine drains with; see
+// [Writer.wake] for why the goroutine is handed it here rather than holding it.
+// A nudge already pending holds the writer just as well, so a full channel
+// loses nothing.
 func (w *Writer) signal() {
 	select {
-	case w.wake <- struct{}{}:
+	case w.wake <- w:
 	default:
 	}
 }
@@ -490,28 +548,45 @@ func (w *Writer) pending() int {
 }
 
 // drain is the goroutine. It applies the queue in arrival order and lives from
-// [NewWriter] to [Writer.Close].
+// [NewWriter] to [Writer.Close], or, for a writer nobody closed, until the
+// writer is collected.
 //
-// There is one loop and one exit, and both come out of [Writer.take]. Stopping
-// is not something the close signal does to this goroutine; it is a state the
-// goroutine finds, which is what makes a close that discards an accepted write
-// impossible rather than merely unlikely. The close signal only wakes it up.
-func (w *Writer) drain() {
-	defer close(w.done)
+// There is one loop, and the exit Close causes comes out of [Writer.take].
+// Stopping is not something the close signal does to this goroutine; it is a
+// state the goroutine finds, which is what makes a close that discards an
+// accepted write impossible rather than merely unlikely. The close signal only
+// wakes it up.
+//
+// It is handed the writer by each wake rather than holding it, and it lets go
+// of it again once it has seen the queue empty, which is what lets a writer
+// nobody closed be collected at all; see [Writer.wake]. The other exit, gone
+// closed, is that collection: [Writer.releaseOnCollection] closes it, and only
+// once nothing can reach the writer, which a writer with a nudge pending in
+// wake still can, so the queue it leaves behind is empty.
+func drain(wake <-chan *Writer, gone <-chan struct{}, done chan<- struct{}) {
+	defer close(done)
 
 	for {
-		it, taken, finished := w.take()
-		switch {
-		case taken:
-			w.record(w.apply(context.Background(), it))
-		case finished:
-			return
-		default:
-			select {
-			case <-w.wake:
-			case <-w.stop:
+		select {
+		case w := <-wake:
+			if w.drainQueue() {
+				return
 			}
+		case <-gone:
+			return
 		}
+	}
+}
+
+// drainQueue applies waiting writes until the queue is empty, and reports
+// whether the writer is finished, meaning closed with nothing left to apply.
+func (w *Writer) drainQueue() (finished bool) {
+	for {
+		it, taken, finished := w.take()
+		if !taken {
+			return finished
+		}
+		w.record(w.apply(context.Background(), it))
 	}
 }
 
@@ -533,11 +608,12 @@ func (w *Writer) take() (it queued, taken, finished bool) {
 		w.mu.Unlock()
 		return queued{}, false, done
 	}
-	if w.coalescing {
+	switch {
+	case w.coalescing:
 		key := w.keys.pop()
 		it = w.items[key]
 		delete(w.items, key)
-	} else {
+	default:
 		it = w.writes.pop()
 	}
 	w.working = true
@@ -546,7 +622,7 @@ func (w *Writer) take() (it queued, taken, finished bool) {
 	// The place is free from the moment the write leaves the queue, not from
 	// the moment it lands in the store, so a slow store costs latency rather
 	// than queue depth.
-	<-w.slots
+	w.slots.release()
 	return it, true, false
 }
 
@@ -727,6 +803,13 @@ func (w *Writer) Close() error {
 			// then was told to wait and try again on a writer that would never
 			// take it. The two facts are now one.
 			close(w.stop)
+			// The backstop is for a writer nobody closes, and this one is being
+			// closed. It comes down while the writer is certainly reachable,
+			// since this is running on it, which is when taking it down is
+			// certain to work; left up, it would close gone under a writer
+			// started in a synctest bubble from outside the bubble, which is a
+			// fatal error, whenever the collector got round to it.
+			w.backstop.Stop()
 		}
 	}
 	w.mu.Unlock()
@@ -736,6 +819,11 @@ func (w *Writer) Close() error {
 		// nothing to wait for.
 		return nil
 	}
+	// The drain goroutine finds the writer closed the next time it sees the
+	// queue empty. It may be waiting for a wake with the queue already empty,
+	// so this is the wake; a pending one would do as well, which is why a full
+	// channel is not a problem here either.
+	w.signal()
 	<-w.done
 
 	w.mu.Lock()

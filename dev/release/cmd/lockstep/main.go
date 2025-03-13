@@ -24,12 +24,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/iqhive/iqkvs/internal/sequtil"
-	"github.com/iqhive/iqkvs/internal/stringutil"
 )
 
 // rootPath is the root module's import path, which every other module in the
@@ -499,8 +499,7 @@ func build(root string, m module, rootDir string) []string {
 func withoutRepositorySums(sum []byte) []byte {
 	var b strings.Builder
 
-	advance, finish := sequtil.Pull(stringutil.
-		SplitSeq(string(sum), "\n"))
+	advance, finish := sequtil.Pull(slices.Values(strings.Split(string(sum), "\n")))
 	defer finish()
 	for {
 		line, available := advance()
@@ -583,8 +582,7 @@ func rootTags(root string) ([]string, error) {
 	}
 	var tags []string
 
-	advance2, finish2 := sequtil.Pull(stringutil.
-		SplitSeq(strings.TrimSpace(string(out)), "\n"))
+	advance2, finish2 := sequtil.Pull(slices.Values(strings.Split(strings.TrimSpace(string(out)), "\n")))
 	defer finish2()
 	for {
 		line, available2 := advance2()

@@ -70,7 +70,7 @@ type segment interface {
 // above which it grows a table to hold them.
 //
 // It is named here because a map segment's collector cost turns on it, and it
-// is checked rather than trusted: TestBucketMapSegmentStructuralFloor
+// is checked rather than trusted: TestAMapSegmentCostsTheCollectorMoreThanItReported
 // counts the objects a segment of each size allocates, so a release that moved
 // this boundary would fail that test rather than quietly change a column the
 // bake-off ranks on.
@@ -108,17 +108,41 @@ func (m mapSeg) len() int { return len(m) }
 // compares what is knowable, not what is there.
 func (m mapSeg) indexBytes() int64 { return 0 }
 
-// gcPointers reports a lower bound for the runtime's bucket map.
-// A nonempty map reaches its bucket array. Above the runtime's B=4
-// preallocation threshold it also allocates mapextra for overflow tracking.
-// References inside buckets and repeated edges to overflow storage are not
-// included. This is a structural floor, not an exact runtime pointer count.
-// The heap-object test checks the floor against the selected SDK.
+// gcPointers returns what a map segment's own structure costs the collector,
+// which is not the zero this used to report and not the smaller of the two
+// candidates either.
+//
+// It used to return zero on the same argument indexBytes returns zero on, that
+// a Go map's shape belongs to the runtime, with the conclusion that this made
+// the gap between RM-D and RM-C a lower bound. The conclusion inverts: a term
+// missing from the number being subtracted makes the reported gap too large,
+// not too small. Worse, the omitted term is bigger than the gap. Counting the
+// heap objects a segment allocates, a map sized past a single group occupies
+// four of them, the header, the directory, one table and its group array,
+// which the collector reaches through three pointer words: the header's
+// directory pointer, the directory's one table pointer, and that table's
+// pointer to its groups. A swiss segment occupies three objects reached
+// through two words. So RM-D is the more expensive of the pair per segment,
+// where the trait was reporting RM-C as two words worse.
+//
+// A map that fits in one group holds its entries directly under the header's
+// directory pointer with no table in between, which is the one word this
+// returns for a hint that small.
+//
+// What is still uncounted is the split directory: past what one runtime table
+// holds, the map grows a directory of several tables and pays two more words
+// for each, measured at five words for a segment hinted at a thousand entries
+// and seventeen at four thousand. That makes this a floor, so the gap the
+// trait now shows in RM-C's favour is a lower bound on the real one. The
+// entries themselves are counted per entry rather than here, and the group
+// arrays hold nothing else the collector follows.
+// TestAMapSegmentCostsTheCollectorMoreThanItReported measures every figure
+// above from the runtime rather than trusting this paragraph.
 func (m mapSeg) gcPointers(hint int) int {
-	if hint <= 52 {
+	if hint <= mapGroupSlots {
 		return 1
 	}
-	return 2
+	return 3
 }
 
 func (m mapSeg) rang(fn func(string, engine.Record) bool) bool {

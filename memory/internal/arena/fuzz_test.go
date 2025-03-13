@@ -49,9 +49,10 @@ func FuzzArena(f *testing.F) {
 			)
 			// Both doors into the arena must produce the same reference for the
 			// same bytes, so the fuzzer alternates between them.
-			if len(refs)%2 == 0 {
+			switch len(refs) % 2 {
+			case 0:
 				ref, err = b.Append(v)
-			} else {
+			default:
 				ref, err = b.AppendString(string(v))
 			}
 			if err != nil {
@@ -105,11 +106,14 @@ func FuzzArena(f *testing.F) {
 			if err != nil {
 				continue
 			}
-			if got, err := a.Bytes(ref); err == nil {
+			switch got, err := a.Bytes(ref); {
+			case err != nil:
+				if !errors.Is(err, iqkvs.ErrCorrupt) {
+					t.Fatalf("out-of-range reference gave %v, want an error wrapping %v", err, iqkvs.ErrCorrupt)
+				}
+			default:
 				t.Fatalf("a reference to [%d, %d) in an arena of %d bytes resolved to %q",
 					bad.offset, bad.offset+uint64(bad.length), size, got)
-			} else if !errors.Is(err, iqkvs.ErrCorrupt) {
-				t.Fatalf("out-of-range reference gave %v, want an error wrapping %v", err, iqkvs.ErrCorrupt)
 			}
 		}
 	})

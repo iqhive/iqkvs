@@ -133,9 +133,10 @@ func (s *store) getMany(ctx context.Context, keys []string, dst []iqkvs.GetResul
 	// counted as a uint64 so that recording it needs no conversion a reader has
 	// to check the range of.
 	var hits uint64
-	if bg, ok := s.table.(batchGetter); ok {
+	switch bg, ok := s.table.(batchGetter); {
+	case ok:
 		dst, hits = s.getManyEngine(bg, keys, now, dst)
-	} else {
+	default:
 		dst, hits = s.getManyPhased(keys, now, dst)
 	}
 
@@ -147,7 +148,7 @@ func (s *store) getMany(ctx context.Context, keys []string, dst []iqkvs.GetResul
 	// and precisely what [StatsOff] exists to refuse. The write side counts its
 	// batches unconditionally because a write is already writing to shared
 	// memory and one more counter on it changes nothing, which is why Batches
-	// means every write batch and only the read batches that were asked for.
+	// means every write batch and only the read batches the mode counted.
 	//
 	// Why the gate is right is structural, and no reading is needed for it. An
 	// atomic read-modify-write is a write to a line that every reader of this
@@ -158,35 +159,33 @@ func (s *store) getMany(ctx context.Context, keys []string, dst []iqkvs.GetResul
 	// of cores reading rather than staying where one core's reading of it
 	// leaves it.
 	//
-	// It is charged once per call rather than once per key, which says which
-	// direction it moves in: divided by the batch's length, so its share of a
-	// call is largest at one key and smallest at a full window. It does not
-	// become nothing at any length, because a call still makes the two writes
-	// however many keys it read, and a caller reading a handful of keys at a
-	// time is nearer the one-key end than the window.
+	// The whole batch is one operation to the counters, whatever its length,
+	// so what a counted batch pays is charged once per call rather than once
+	// per key, which says which direction it moves in: divided by the batch's
+	// length, so its share of a call is largest at one key and smallest at a
+	// full window. It does not become nothing at any length, because a call
+	// still records itself however many keys it read, and a caller reading a
+	// handful of keys at a time is nearer the one-key end than the window.
+	// What one operation costs is the mode's to decide: [StatsExact] writes
+	// one stripe of a set padded per processor, and [StatsSampled] draws a
+	// per-thread word and writes nothing at all unless the draw selects this
+	// batch, in which case it is counted in full.
 	//
 	// The engine families differ in what this is added to, and neither of them
 	// escapes it. A copy-on-write read writes nothing to shared memory at all,
 	// so a counter outside the gate is the only shared write on that read path
 	// and the whole of it. A striped read already takes a shard lock, which is
 	// itself a read-modify-write on a shared line, so a counter there is one
-	// more of something the read was doing anyway; but the shard lock is one
-	// line per shard and a store's counters are one line for the store, so at
-	// any shard count above one the counter is the more contended of the two.
-	// The gate is unconditional because what the caller asked for is the same
-	// on both: no counting.
+	// more of something the read was doing anyway. The gate is unconditional
+	// because what the caller asked for is the same on both: no counting.
 	//
 	// BenchmarkGetManyReadOnlyContention is the arm that can see any of this,
 	// with every core on the machine reading one small store, and what it comes
 	// to belongs in batched lookup's record on a machine that can hold still: it is a
 	// property of how many cores are writing the line and of what else the
 	// machine is doing, not of this code.
-	if s.cfg.Stats == StatsExact {
-		s.batches.Add(1)
-		s.batchKeys.Add(uint64(len(keys)))
-		s.gets.Add(uint64(len(keys)))
-		s.hits.Add(hits)
-		s.misses.Add(uint64(len(keys)) - hits)
+	if s.countsReads {
+		s.counters.Batch(hits, uint64(len(keys))-hits)
 	}
 	return dst, nil
 }

@@ -16,17 +16,46 @@
 // published rather than left for people to discover. An adaptive engine that
 // switched between the two would be convenient and would introduce a pause
 // nobody asked for at a moment nobody chose, which is why there are two.
+//
+// # Lifetime
+//
+// A store runs nothing in the background until something asks it to. The first
+// write that carries an expiry, a Touch included and even on a key that is not
+// there, starts a clock that ticks at [ExpirationConfig.ClockResolution], unless
+// that is negative, and a sweeper, unless [ExpirationConfig.Sweeper] names a
+// strategy that reclaims nothing in the background, as "lazy" does. A
+// [WriterConfig.QueueDepth] starts a [Writer]'s drain goroutine. Close stops
+// them all and waits for them, and Close is how a store is released.
+//
+// A store that is never closed is not leaked for ever. None of those goroutines
+// holds the store, so once nothing else refers to it the garbage collector
+// frees it and stops what it started, and a queued writer applies every write
+// it accepted before its goroutine goes. That is a backstop for a forgotten
+// Close, not a replacement for one, and it has limits:
+//
+//   - It happens when the collector chooses, if the program lives long enough.
+//   - Anything that can still reach the store keeps it. That includes every
+//     Watch sequence of the store that is still reachable, whether or not
+//     anything is ranging over it; one turned into a pull iterator with
+//     iter.Pull and abandoned without calling its stop function keeps the
+//     store for ever. It includes the [Writer] of a store that has one, and a
+//     [Config.Clock] that refers back to the store, which the clock goroutine
+//     holds until Close.
+//   - The collector's cleanups run outside any testing/synctest bubble, so a
+//     store started inside a bubble has to be closed inside it.
 package memory
 
 import (
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/clock"
 	"github.com/iqhive/iqkvs/internal/hash"
 	"github.com/iqhive/iqkvs/memory/internal/bounded"
+	"github.com/iqhive/iqkvs/memory/internal/memstats"
 )
 
 // Clock supplies time to a store. Injecting one makes expiry tests immediate
@@ -382,15 +411,39 @@ func (e EngineKind) segments() bool {
 // Counting a read means writing to shared memory on the path that exists not
 // to, so this is off by default. When it is off the read-side figures in
 // [iqkvs.Stats] are zero and mean unknown, which [iqkvs.Stats.ReadAccounting]
-// says explicitly.
+// says explicitly. The two modes that count differ in what a read pays and in
+// what the figures are: [StatsExact] counts every read and its figures are
+// counts, [StatsSampled] counts one read in a power of two and its figures are
+// estimates, which [iqkvs.Stats.Sampled] says and the descriptor repeats. The
+// write-side figures are counted exactly whatever this is set to.
+//
+// Which of the three should be the default is criterion 11, and it is a
+// measurement rather than an opinion: the three are built in
+// memory/internal/memstats to be compared, and this field is how a caller,
+// and the bake-off, selects between them.
 type StatsMode uint8
 
 // The statistics modes.
 const (
 	// StatsOff counts nothing on the read path. The default.
 	StatsOff StatsMode = iota
-	// StatsExact counts every read, in exchange for a shared write per read.
+	// StatsExact counts every read, on one of a set of counters padded to
+	// their own cache lines, as many as there are processors, in exchange for
+	// one atomic increment per read. Which counter a read moves is drawn from
+	// a lock-free per-thread generator rather than taken from the processor
+	// the read is on, because Go offers no supported way to ask, so the
+	// counters spread the writes rather than confining each to one core:
+	// under many readers every counter's line is written by many of them.
+	// The descriptor's note says the same, in the words a caller reads.
 	StatsExact
+	// StatsSampled counts one read in a power of two, decided per read by a
+	// draw from a lock-free per-thread generator, and multiplies the count
+	// back when it is reported. A read the draw does not select touches no
+	// shared memory at all, which is the whole of what the mode buys, and the
+	// read-side figures are estimates whose error shrinks with the square root
+	// of the number of reads: [iqkvs.Stats.Sampled] says so, and the
+	// descriptor says by what factor.
+	StatsSampled
 )
 
 // String returns the mode's name, and reports a value that is neither constant
@@ -408,9 +461,45 @@ func (s StatsMode) String() string {
 		return "off"
 	case StatsExact:
 		return "exact"
+	case StatsSampled:
+		return "sampled"
 	default:
 		return "stats-mode(" + strconv.Itoa(int(s)) + ")"
 	}
+}
+
+// counters builds the read-side accounting [Config.Stats] names, as sparse as
+// [Config.StatsSampleShift] asks when the mode samples.
+func (c Config) counters() memstats.Counters {
+	switch c.Stats {
+	case StatsOff:
+		return memstats.NewOff()
+	case StatsExact:
+		return memstats.NewExact(memstats.Config{})
+	case StatsSampled:
+		// The conversion is safe because [Config.ValidateShared] has refused
+		// every value outside [StatsSampleShifts] and zero is the default on
+		// both sides; the clamp is so that this line stays safe if a caller
+		// ever reaches it without validating, rather than wrapping a negative
+		// number into a shift wider than the word.
+		return memstats.NewSampled(memstats.Config{SampleShift: uint(max(c.StatsSampleShift, 0))})
+	default:
+		panic("memory: statistics mode " + c.Stats.String() + " reached a constructor without being refused")
+	}
+}
+
+// StatsSampleShifts returns the values [Config.StatsSampleShift] accepts, in
+// ascending order: the shifts whose sampling factors are the two ends of the
+// range criterion 11 names, one read in a hundred and twenty-eight and one
+// in two hundred and fifty-six. Zero is accepted too and is not in this list,
+// because it selects the default rather than a point of its own.
+//
+// It is a function rather than a package-level slice for the reason
+// [SweeperStrategies] is: a slice is mutable global state whatever the
+// intention. It is exported so that the sweep which has to decide across the
+// range can ask for the range rather than repeat it.
+func StatsSampleShifts() []int {
+	return []int{7, 8}
 }
 
 // ExpirationConfig configures expiry.
@@ -424,8 +513,16 @@ type ExpirationConfig struct {
 	// selects one millisecond; a negative value selects an exact clock read per
 	// operation, which is more precise and considerably more expensive.
 	//
-	// Expiries round up to this, never down, so a coarse clock can only ever
-	// keep a value alive slightly too long.
+	// Expiries round up to this, never down, and are measured from a reading
+	// of the clock taken at the write, so a coarse clock can only ever keep a
+	// value alive too long, never remove it early, however late the goroutine
+	// that refreshes it runs. A read may return an entry up to this long past
+	// its deadline while that goroutine keeps time, and longer by however late
+	// it runs. The operations whose answer is about a deadline, Expiration,
+	// Touch, GetAndTouch and Persist, take a reading of the clock as well, and
+	// a write that carries a deadline decides whether the key is there at the
+	// reading it measured it from, so none of them reports more time left than
+	// a key has, or finds, renews or replaces a key past its deadline.
 	ClockResolution time.Duration
 
 	// SweepInterval is how often the store looks for expired entries to
@@ -634,15 +731,56 @@ type WriterConfig struct {
 // TestEveryOccupancyThisPackageAcceptsIsOneTheDirectoryKeeps.
 const maxShardEntries = 1 << 16
 
+// MaxShards is the largest shard count [Config.Validate] accepts.
+//
+// A shard is a partition for concurrent writers, not a unit of capacity: the
+// useful range is around the number of goroutines that write at once, and
+// sixty-five thousand is already far past any machine. What is on the other
+// side of the bound is not a slow store but an allocation of one table per
+// shard made before anything could notice, which is what a connection string
+// asking for a trillion of them used to do.
+//
+// It is a bound rather than a clamp because a configuration that asked for
+// something impossible should be told, not quietly given something else: a
+// caller who wrote shards=999999999999 meant something, and it was not sixty-four.
+const MaxShards = 1 << 16
+
 // Config configures a store.
 //
 // The zero value is usable. Every field that affects behaviour rather than
 // performance is reported in the descriptor, so that a caller can see what they
 // configured without reading the configuration back.
+//
+// A few of its fields also carry a connection string, and the parser for that
+// is generated from the tags below rather than written beside them. What the
+// generator can reach is what a connection string can set, which is why the
+// expiry switch is not among them: it lives inside [ExpirationConfig], the
+// generator reads the tags of one struct, and a second top-level field meaning
+// the same thing would be the mapping written twice that the generator exists
+// to prevent. the wrapper contract's reference grammar is illustrative and names a ttl
+// parameter; expiry is on by default and turning it off changes what the
+// descriptor advertises, which is a decision worth making in Go.
+//
+//dsn:generate scheme=memory
 type Config struct {
+	// Front names which of this package's two stores a configuration is for,
+	// and is the selector a connection string puts where a host would go:
+	// memory://readmostly or memory://balanced.
+	//
+	// It exists for the connection string and the four constructors ignore it.
+	// A caller writing Go calls [NewReadMostly] or [NewBalanced] and never sets
+	// this; what a connection string cannot do is call a function, so the
+	// selector has to be a value somewhere, and beside the rest of the
+	// configuration is where a reader of the grammar will look for it.
+	//
+	// Whether the store is bounded follows from [Config.Eviction] rather than
+	// from a third and fourth selector, which is the shape the wrapper contract's
+	// reference grammar has.
+	Front string `dsn:"@host,enum=readmostly|balanced"`
+
 	// ExpectedEntries sizes the store's initial tables, so that filling it does
 	// not repeatedly grow and rehash them.
-	ExpectedEntries int
+	ExpectedEntries int `dsn:"entries"`
 
 	// Shards is the number of independently written partitions. Zero selects a
 	// default.
@@ -650,7 +788,7 @@ type Config struct {
 	// More shards mean cheaper writes for the copy-on-write engine and less
 	// contention for the striped one, at the cost of memory and of spreading
 	// each scan over more places.
-	Shards int
+	Shards int `dsn:"shards"`
 
 	// MaxShardEntries is the mean number of entries a segment holds before the
 	// extendible-hashing directory that indexes it doubles. It is what
@@ -733,7 +871,7 @@ type Config struct {
 	// next caller rather than turning them away until a sweep gets round to it.
 	// [store.reclaimForWrite] is that escape, and it is reached only on a
 	// refusal the write was going to be given anyway.
-	MaxEntries int64
+	MaxEntries int64 `dsn:"maxentries"`
 
 	// Eviction names the policy that chooses what to discard once MaxEntries is
 	// reached, from [EvictionPolicies].
@@ -752,7 +890,7 @@ type Config struct {
 	// refused by [Config.Validate] rather than ignored, because the store's
 	// descriptor is built from this field and would otherwise tell a caller
 	// that their keys might be discarded by a store that keeps every one.
-	Eviction string
+	Eviction string `dsn:"evict,enum=s3fifo|fifo|clock|lru|approxlru|sampledlfu|reject"`
 
 	// Admission names the filter that decides whether a new entry is worth the
 	// entry it would displace, from [AdmissionFilters]. The empty name is the
@@ -800,7 +938,57 @@ type Config struct {
 	// refused by [Config.Validate] rather than ignored.
 	Admission string
 
+	// EvictionSeed seeds the eviction policy and the admission filter of the
+	// bounded table, so that a run of a bounded store can be repeated.
+	//
+	// What it decides is every choice bounded mode makes by drawing a number.
+	// The "approxlru" and "sampledlfu" policies choose a victim among a
+	// handful of entries drawn at random, and the seed is what their draws
+	// come from; the "tinylfu" filter counts keys in a sketch whose rows are
+	// hashed under the seed, so it decides which keys collide in the sketch's
+	// counters and so which candidates the filter over-estimates. Two stores
+	// built with one seed, one Hasher and one bound, and given one sequence of
+	// operations from one goroutine, therefore make the same choice at every
+	// step and report the same hits, evictions and refusals. That is what the
+	// design's benchmark rules ask of a seed, fixed and printed beside
+	// the figure it produced, so that a hit ratio in a decision is a
+	// number somebody else can get again rather than a draw.
+	//
+	// What it does not decide matters as much. It does not seed the hash: a
+	// nil Hasher is seeded afresh for every store, and the hash is what puts a
+	// key in a shard and what a policy knows an entry by, so two stores that
+	// are to behave alike need the same Hasher as well as the same seed. It
+	// does not decide the order in which concurrent callers reach the store,
+	// so a trace replayed from several goroutines repeats only as far as their
+	// interleaving does. And it changes nothing on a policy that never draws a
+	// number: the default policy, the plain queue, the clock and the list
+	// choose the same victims whatever this holds, given the same hasher, and
+	// they accept the field so that a sweep across every policy can set it
+	// once and print it beside every column.
+	//
+	// Every shard's policy and filter are given this one number. Zero is the
+	// default and means each of them draws a seed of its own when the store is
+	// built, which is what bounded mode did before this field existed: two
+	// stores built alike then do not sample in lockstep, and no run of either
+	// can be repeated.
+	//
+	// It is refused by [Config.Validate] outside bounded mode rather than
+	// ignored, because a store that never discards an entry builds no policy
+	// and no filter for a seed to reach, and a field a caller set that the
+	// store never reads is a belief about the store that nothing corrects.
+	// Bounded mode is what Eviction and MaxEntries select, and what the two
+	// cache constructors select by being asked for.
+	EvictionSeed uint64
+
 	// Clock supplies time. A nil clock means the system clock.
+	//
+	// Unless [ExpirationConfig.ClockResolution] is negative, a store that has
+	// used an expiry reads this clock from a goroutine of its own, which holds
+	// the clock until the store is closed. A clock that refers back to the
+	// store it was given to therefore keeps that store reachable, and a store
+	// that is reachable is never collected, so the backstop that stops a store
+	// nobody closed never runs for it: close such a store. See the package
+	// documentation's section on lifetime.
 	Clock Clock
 
 	// Hasher supplies the hash. A nil hasher means a randomly seeded one, which
@@ -810,8 +998,29 @@ type Config struct {
 	// Expiration configures expiry.
 	Expiration ExpirationConfig
 
-	// Stats selects how much read-side accounting to do.
+	// Stats selects how much read-side accounting to do, and so what a read
+	// pays and what the read-side figures of [iqkvs.Stats] are; see
+	// [StatsMode]. Off by default, because the read path exists not to write.
 	Stats StatsMode
+
+	// StatsSampleShift is how sparse sampled counting is: one read in two to
+	// the power of it is counted, and the count is multiplied back when it is
+	// reported. Zero selects the package's default, which is the low end of
+	// the range below. Any other value has to be one [StatsSampleShifts]
+	// lists, and is refused otherwise; and a value set beside a Stats that is
+	// not [StatsSampled] is refused as well, whatever the value, because a
+	// shift on a store that counts every read, or none, is a field nothing
+	// reads.
+	//
+	// criterion 11 names the sampled candidate as a range rather than a
+	// point, one read in a hundred and twenty-eight to one in two hundred and
+	// fifty-six, and this is how a caller, and the bake-off, run both ends of
+	// it. The sparser the sample, the fewer reads pay the atomic increment and
+	// the more reads it takes for the figures to settle, and which end is the
+	// right trade is what the record has to decide. The descriptor's note
+	// names the factor a store was actually built with, so two stores that
+	// differ only here do not describe their figures in the same words.
+	StatsSampleShift int
 
 	// CheckContext makes every operation reject an already-cancelled context
 	// before doing any work. A nil pointer, the zero value, means on.
@@ -934,25 +1143,62 @@ func (c Config) ValidateShared() error {
 		return configErr("ExpectedEntries must not be negative")
 	case c.Shards < 0:
 		return configErr("Shards must not be negative")
+	case c.Shards > MaxShards:
+		return configErr("Shards is above " + strconv.Itoa(MaxShards) +
+			", and a shard is a partition for concurrent writers rather than a unit of capacity: " +
+			"more of them than a machine could ever have writers is a configuration mistake, and " +
+			"this store would try to allocate one table per shard before finding out")
 	case c.MaxEntries < 0:
 		return configErr("MaxEntries must not be negative")
 	case c.Expiration.SweepInterval < 0:
 		return configErr("Expiration.SweepInterval must not be negative")
 	case c.Expiration.SweepBudget < 0:
 		return configErr("Expiration.SweepBudget must not be negative")
-	case c.Stats > StatsExact:
+	case c.Stats > StatsSampled:
 		// The one enumerated field both stores honour, and the check belongs
-		// here for the same reason the numbers above do: a mode neither
-		// constant names means the same nothing to either store. Refused rather
-		// than treated as [StatsOff], because every read path in both packages
-		// asks whether the mode equals [StatsExact], so an out-of-range value
-		// silently becomes off, the descriptor reports no read accounting, and
-		// a caller who asked for counting is given a store that counts nothing
-		// and says so nowhere they will look.
-		return configErr("Stats must be StatsOff or StatsExact, not " +
+		// here for the same reason the numbers above do: a mode no constant
+		// names means the same nothing to either store. Refused rather than
+		// treated as [StatsOff], because both stores select their counters by
+		// it through [StatsMode.counters], and the only counters a value no
+		// constant names could be given without lying are the ones that count
+		// nothing: the descriptor would then report no read accounting, and a
+		// caller who asked for counting would be given a store that counts
+		// nothing and says so nowhere they will look.
+		return configErr("Stats must be StatsOff, StatsExact or StatsSampled, not " +
 			strconv.Itoa(int(c.Stats)))
+	case c.StatsSampleShift != 0 && !slices.Contains(StatsSampleShifts(), c.StatsSampleShift):
+		// Outside the range before beside the wrong mode, so that a caller who
+		// got both wrong is told about the number first: the number is wrong
+		// whatever the mode, and the mode refusal below names the number in a
+		// sentence that presumes it is one the store could use.
+		shifts := StatsSampleShifts()
+		return configErr("StatsSampleShift is " + strconv.Itoa(c.StatsSampleShift) +
+			", and criterion 11 names one read in " + strconv.Itoa(1<<shifts[0]) +
+			" to one in " + strconv.Itoa(1<<shifts[len(shifts)-1]) + ", which is a shift of " +
+			joinInts(shifts, " or ") + "; zero selects the default")
+	case c.StatsSampleShift != 0 && c.Stats != StatsSampled:
+		// Refused rather than ignored, for the reason every other field here
+		// is: the shift is read by the sampled counters and by nothing else,
+		// so beside any other mode it is a field the caller set and the store
+		// never reads, and the caller would believe their store was sampling
+		// one read in what they asked for while it counted every read, or
+		// none, and said so nowhere they would look.
+		return configErr("StatsSampleShift is " + strconv.Itoa(c.StatsSampleShift) + " and Stats is " +
+			c.Stats.String() + ": the shift is how sparse sampled counting is, and a store that " +
+			"counts every read, or none, never reads it; set Stats to StatsSampled or leave the " +
+			"shift at zero")
 	}
 	return nil
+}
+
+// joinInts renders a list of numbers with sep between them, for a refusal that
+// names the values a caller could have written.
+func joinInts(values []int, sep string) string {
+	parts := make([]string, len(values))
+	for i, v := range values {
+		parts[i] = strconv.Itoa(v)
+	}
+	return strings.Join(parts, sep)
 }
 
 // Validate reports whether the configuration is usable for a store of bytes.
@@ -1038,7 +1284,8 @@ func (c Config) Validate(forEngine EngineKind) error {
 			roleName(forEngine) + " store promises a snapshot of itself while " +
 			kind.String() + " has none")
 	}
-	if kind.evicts() {
+	switch {
+	case kind.evicts():
 		if c.Eviction == "" {
 			return configErr("Engine is " + kind.String() +
 				", which discards entries, so Eviction must name the policy that chooses them")
@@ -1053,24 +1300,26 @@ func (c Config) Validate(forEngine EngineKind) error {
 				", which the cache constructors build and which carries no queue; " +
 				"put a NewWriter in front of the store instead, and close it before the store")
 		}
-	} else if c.Eviction != "" {
-		// The mirror of the block above, and the pair of fields it refuses is
-		// reachable only through an explicit Engine: naming a policy selects
-		// the evicting table, and an explicit kind overrides that selection, so
-		// what the caller has described is a store that keeps its bound by
-		// refusing while the policy they named chooses nothing.
-		//
-		// Refused rather than ignored, because everything downstream reads the
-		// pair as one answer. [newStore] stands the store's own admission gate
-		// down for a table that evicts, and [store.descriptor] publishes
-		// [iqkvs.MayEvict] and a cache profile, so a store built from this
-		// promised a caller that it might discard their keys and then kept
-		// every one of them. The two cache constructors already refuse the same
-		// pair, in [newCache]; this is the other two doors onto it.
-		return configErr("Eviction is " + strconv.Quote(c.Eviction) +
-			" but Engine is " + kind.String() +
-			", which never discards an entry, so the policy would choose nothing " +
-			"and the bound would be kept by refusing instead")
+	default:
+		if c.Eviction != "" {
+			// The mirror of the block above, and the pair of fields it refuses is
+			// reachable only through an explicit Engine: naming a policy selects
+			// the evicting table, and an explicit kind overrides that selection, so
+			// what the caller has described is a store that keeps its bound by
+			// refusing while the policy they named chooses nothing.
+			//
+			// Refused rather than ignored, because everything downstream reads the
+			// pair as one answer. [newStore] stands the store's own admission gate
+			// down for a table that evicts, and [store.descriptor] publishes
+			// [iqkvs.MayEvict] and a cache profile, so a store built from this
+			// promised a caller that it might discard their keys and then kept
+			// every one of them. The two cache constructors already refuse the same
+			// pair, in [newCache]; this is the other two doors onto it.
+			return configErr("Eviction is " + strconv.Quote(c.Eviction) +
+				" but Engine is " + kind.String() +
+				", which never discards an entry, so the policy would choose nothing " +
+				"and the bound would be kept by refusing instead")
+		}
 	}
 
 	// The options the bake-off has to sweep. Each is refused where this
@@ -1086,6 +1335,7 @@ func (c Config) Validate(forEngine EngineKind) error {
 		c.checkSweeper,
 		c.checkCoalescing,
 		c.checkAdmission,
+		c.checkEvictionSeed,
 	} {
 		if err := check(kind); err != nil {
 			return err
@@ -1100,7 +1350,8 @@ func (c Config) Validate(forEngine EngineKind) error {
 // A refusal that reports "Engine is striped" to a caller who never set Engine
 // sends them to a field they left alone. The distinction is the one
 // [Config.Validate] already draws when it refuses a table that cannot serve a
-// role, kept in one place here because five refusals need it.
+// role, kept in one place here because every refusal that names the engine
+// needs it.
 func (c Config) engineIs(kind EngineKind) string {
 	if c.Engine == EngineDefault {
 		return "this configuration selects " + kind.String()
@@ -1111,10 +1362,11 @@ func (c Config) engineIs(kind EngineKind) string {
 // checkShardEntries reports whether the configured segment occupancy can be
 // honoured by the table this configuration selects.
 //
-// It is the one of the five that is honoured rather than refused where the
-// engine has somewhere to put it: [newTable] hands it to the directory as its
-// segment size, so a directory table is built with the occupancy the caller
-// asked for. Every other table here has no directory and would ignore it.
+// Like [Config.checkEvictionSeed], it is honoured rather than refused where the
+// engine has somewhere to put the value: [newTable] hands it to the directory
+// as its segment size, so a directory table is built with the occupancy the
+// caller asked for. Every other table here has no directory and would ignore
+// it.
 func (c Config) checkShardEntries(kind EngineKind) error {
 	switch {
 	case c.MaxShardEntries < 0:
@@ -1242,6 +1494,32 @@ func (c Config) checkAdmission(kind EngineKind) error {
 			"filter needs a policy that evicts")
 	}
 	return nil
+}
+
+// checkEvictionSeed reports whether the eviction seed can be honoured by the
+// table this configuration selects.
+//
+// One table has anything a seed can reach. The bounded table hands it to every
+// shard's policy and filter, and [newTable] is where; every other table keeps
+// each entry it is given, so it builds no policy and no filter, and a seed set
+// beside one is a field the caller set and nothing read. The refusal names the
+// engine, as [Config.checkAdmission] does, because the correction is the same:
+// bounded mode, which Eviction and MaxEntries select.
+//
+// It is not refused beside a policy that never draws a number, though the seed
+// changes nothing there. The bake-off sets one seed across every policy column
+// and prints it beside each, so a refusal that depended on the policy would
+// leave the columns that cannot be seeded unable to be swept with the rest;
+// and the value still reaches the table on every policy, which is the property
+// [Config.MaxShardEntries] is refused for want of.
+func (c Config) checkEvictionSeed(kind EngineKind) error {
+	if c.EvictionSeed == 0 || kind.evicts() {
+		return nil
+	}
+	return configErr("EvictionSeed is " + strconv.FormatUint(c.EvictionSeed, 10) + ", but " +
+		c.engineIs(kind) + ", which never discards an entry, so it builds no eviction policy " +
+		"and no admission filter and there is nothing for a seed to seed; a seed belongs to " +
+		"bounded mode, which Eviction and MaxEntries select")
 }
 
 // engineKind resolves the table structure this configuration selects for a

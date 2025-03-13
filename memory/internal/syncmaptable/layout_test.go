@@ -8,9 +8,13 @@ import (
 	ihash "github.com/iqhive/iqkvs/internal/hash"
 )
 
-// Keep wrapper writer state away from the map header readers
-// load. Go 1.21's sync.Map may also update its own bookkeeping on a miss;
-// this pins isolation of the wrapper's state, not a lock-free map.
+// The whole point of this table is that readers do not write to shared memory.
+// If the writer's counters share a cache line with anything a reader loads,
+// every write invalidates that line on every core that is reading, and the read
+// path pays for the write path through the hardware rather than through a lock.
+// The padding is what prevents that, and padding that is silently dropped by a
+// field reordering is worse than no padding at all, because nothing else would
+// notice.
 func TestWriteStateIsPaddedAwayFromTheReadPath(t *testing.T) {
 	var w writeState
 

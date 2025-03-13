@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -156,7 +157,7 @@ func readLscpu(p *Profile) {
 		return
 	}
 	var threadsPerCore, coresPerSocket, sockets int
-	for _, line := range strings.Split(out, "\n") {
+	for line := range slices.Values(strings.Split(out, "\n")) {
 		key, value, ok := strings.Cut(line, ":")
 		if !ok {
 			continue

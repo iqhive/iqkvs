@@ -94,7 +94,23 @@ func TestReadImageLeavesTrailingBytesForTheCaller(t *testing.T) {
 func TestReadImageRefusesWhatItDidNotWrite(t *testing.T) {
 	valid, _, _ := buildImage(t)
 
-	damage := map[string]func(b []byte) []byte{
+	for name, breakIt := range imageDamage() {
+		t.Run(name, func(t *testing.T) {
+			_, _, err := ReadImage(bytes.NewReader(breakIt(bytes.Clone(valid))))
+			if err == nil {
+				t.Fatal("the reader accepted a stream this package would never write")
+			}
+			if !errors.Is(err, iqkvs.ErrCorrupt) {
+				t.Errorf("error is %v, want one wrapping %v", err, iqkvs.ErrCorrupt)
+			}
+		})
+	}
+}
+
+// imageDamage is the damage both readers are held to, each a function from
+// the valid image to a damaged copy of it.
+func imageDamage() map[string]func(b []byte) []byte {
+	return map[string]func(b []byte) []byte{
 		"empty stream":        func([]byte) []byte { return nil },
 		"a truncated header":  func(b []byte) []byte { return b[:HeaderSize-1] },
 		"a truncated payload": func(b []byte) []byte { return b[:len(b)-1] },
@@ -131,6 +147,11 @@ func TestReadImageRefusesWhatItDidNotWrite(t *testing.T) {
 			binary.BigEndian.PutUint64(b[offEntries:offWaste], payload+1)
 			return reseal(b)
 		},
+		// See TestReadImageRefusesAnEntryCountThePayloadCannotSupport for why.
+		"an entry count of 2^64-1": func(b []byte) []byte {
+			binary.BigEndian.PutUint64(b[offEntries:offWaste], ^uint64(0))
+			return reseal(b)
+		},
 		"more waste than payload": func(b []byte) []byte {
 			binary.BigEndian.PutUint64(b[offWaste:offPayloadCRC], 1<<20)
 			return reseal(b)
@@ -147,18 +168,6 @@ func TestReadImageRefusesWhatItDidNotWrite(t *testing.T) {
 			binary.BigEndian.PutUint64(b[offPayloadLen:offEntries], 1<<30)
 			return reseal(b)
 		},
-	}
-
-	for name, breakIt := range damage {
-		t.Run(name, func(t *testing.T) {
-			_, _, err := ReadImage(bytes.NewReader(breakIt(bytes.Clone(valid))))
-			if err == nil {
-				t.Fatal("the reader accepted a stream this package would never write")
-			}
-			if !errors.Is(err, iqkvs.ErrCorrupt) {
-				t.Errorf("error is %v, want one wrapping %v", err, iqkvs.ErrCorrupt)
-			}
-		})
 	}
 }
 

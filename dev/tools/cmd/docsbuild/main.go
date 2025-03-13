@@ -64,12 +64,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/iqhive/iqkvs/internal/sequtil"
-	"github.com/iqhive/iqkvs/internal/stringutil"
 )
 
 const modulePath = "github.com/iqhive/iqkvs"
@@ -416,8 +416,7 @@ func uses(body string) string {
 	// it there is an undefined identifier rather than a use.
 	var topLevel []string
 
-	advance, finish := sequtil.Pull(stringutil.
-		SplitSeq(body, "\n"))
+	advance, finish := sequtil.Pull(slices.Values(strings.Split(body, "\n")))
 	defer finish()
 	for {
 		line, available := advance()
@@ -542,8 +541,7 @@ func boundBy(body string, includeParams bool) map[string]bool {
 	names := map[string]bool{}
 	add := func(list string) {
 
-		advance2, finish2 := sequtil.Pull(stringutil.
-			SplitSeq(list, ","))
+		advance2, finish2 := sequtil.Pull(slices.Values(strings.Split(list, ",")))
 		defer finish2()
 		for {
 			part, available2 :=
@@ -735,8 +733,7 @@ var generatedRe = regexp.MustCompile(`docsbuildwork[/\\]b(\d+)[/\\]block\.go:(\d
 func attribute(out, work string, blocks []block) []string {
 	var problems []string
 
-	advance3, finish3 := sequtil.Pull(stringutil.
-		SplitSeq(strings.TrimSpace(out), "\n"))
+	advance3, finish3 := sequtil.Pull(slices.Values(strings.Split(strings.TrimSpace(out), "\n")))
 	defer finish3()
 	for {
 		line, available3 := advance3()

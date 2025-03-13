@@ -304,6 +304,39 @@ func ReadImage(r io.Reader) (*Arena, Header, error) {
 	return a, h, nil
 }
 
+// ParseImage validates an image that is already in memory and returns its
+// arena over data itself, without copying.
+//
+// It is ReadImage for a caller holding the whole image, such as a read-only
+// memory map of a file, and it refuses exactly what ReadImage refuses. The
+// arena aliases data and nothing here writes to it, so data may be memory the
+// process cannot write; the caller keeps it valid for as long as it uses the
+// arena. Bytes after the payload are ignored, as ReadImage leaves them unread.
+func ParseImage(data []byte) (*Arena, Header, error) {
+	if len(data) < HeaderSize {
+		return nil, Header{}, fmt.Errorf("%w: arena: the image ends inside the image header", iqkvs.ErrCorrupt)
+	}
+	var h Header
+	if err := h.UnmarshalBinary(data[:HeaderSize]); err != nil {
+		return nil, Header{}, err
+	}
+	rest := uint64(len(data) - HeaderSize) //nolint:gosec // a slice length is never negative
+	if rest < h.PayloadLen {
+		return nil, Header{}, fmt.Errorf("%w: arena: the image claims %d bytes of arena and carries %d",
+			iqkvs.ErrCorrupt, h.PayloadLen, rest)
+	}
+	buf := data[HeaderSize : HeaderSize+h.PayloadLen : HeaderSize+h.PayloadLen]
+	if sum := crc32.Checksum(buf, castagnoli()); sum != h.PayloadCRC {
+		return nil, Header{}, fmt.Errorf("%w: arena: the image payload does not match its checksum",
+			iqkvs.ErrCorrupt)
+	}
+	a, err := New(buf)
+	if err != nil {
+		return nil, Header{}, err
+	}
+	return a, h, nil
+}
+
 // readError classifies a failure to read part of an image. A short stream is
 // damage; anything else belongs to the reader and is passed through so that a
 // cancelled context or a broken connection is not misreported as a corrupt

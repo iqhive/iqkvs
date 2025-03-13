@@ -1143,7 +1143,8 @@ func requireEveryKey(t *testing.T, e *dir.Table, n int, after string) {
 // The swiss candidate can be held to this exactly, because its control groups
 // are in Stats.IndexBytes. The map candidate cannot: a Go map does not say what
 // its buckets cost, which is why mapSeg.indexBytes reports nothing, so its arm
-// is measured from the heap the way the segment's collector cost is.
+// is measured from what the runtime counts as allocated, the way the segment's
+// collector cost is.
 func TestALargeOccupancyDoesNotAllocateUntilTheEntriesArrive(t *testing.T) {
 	const (
 		shards = 64
@@ -1168,34 +1169,47 @@ func TestALargeOccupancyDoesNotAllocateUntilTheEntriesArrive(t *testing.T) {
 					return b.new(dir.Config{Shards: shards, SegmentSize: size})
 				})
 			}
-			// Twice, rather than equal, because the measurement is of a live
-			// heap and not of a structure. The behaviour this rejects was
-			// thirty times, and the behaviour it accepts is the same table.
-			if grown, modest := at(large), at(small); grown > 2*modest {
-				t.Errorf("an empty table configured for an occupancy of %d holds %d bytes of heap "+
-					"and one configured for %d holds %d", large, grown, small, modest)
+			// Twice, rather than equal, as headroom only. heapBytes counts
+			// bytes allocated, which a collection cannot pull down, and keeps
+			// the least of eight runs, so it is what construction alone
+			// allocates as long as one of those runs had nothing else
+			// allocating beside it; today the two sides come out byte for
+			// byte equal. The count is of the whole process, though, and a
+			// check for equality would fail on the rare run in which
+			// something else allocated during all eight. The behaviour this
+			// rejects was thirty times, and the behaviour it accepts is the
+			// same table.
+			grown, modest := at(large), at(small)
+			if grown > 2*modest {
+				t.Errorf("an empty table configured for an occupancy of %d allocates %d bytes "+
+					"and one configured for %d allocates %d", large, grown, small, modest)
 			}
+			t.Logf("occupancy %d allocates %d bytes, occupancy %d allocates %d", large, grown, small, modest)
 		})
 	}
 }
 
-// heapBytes returns what build leaves on the heap, as the smallest measurement
-// of several.
+// heapBytes returns the bytes build allocates, as the smallest measurement of
+// several.
 //
-// The smallest, because anything else running can only add to a delta of the
-// live heap, so the minimum over a handful of runs is the structure and the rest
-// is other people's noise.
+// The smallest, because anything else running can only add to a count of
+// bytes allocated, so the minimum over a handful of runs is the structure and
+// the rest is other people's noise. That holds for the cumulative count and not
+// for the live heap, which this once read: a collection between the two
+// readings frees whatever else had become garbage, so a live-heap delta can be
+// pulled down as well as pushed up, and under the race detector on a busy
+// machine the small table's delta came out low enough to put the large one at
+// 2.6 times it. What the test asks is whether the table allocates for the
+// occupancy up front, and the bytes it allocates are that question.
 func heapBytes(build func() any) uint64 {
 	best := uint64(0)
 	for range 8 {
 		var before, after runtime.MemStats
-		runtime.GC()
 		runtime.ReadMemStats(&before)
 		v := build()
-		runtime.GC()
 		runtime.ReadMemStats(&after)
 		runtime.KeepAlive(v)
-		if n := after.HeapAlloc - before.HeapAlloc; best == 0 || n < best {
+		if n := after.TotalAlloc - before.TotalAlloc; best == 0 || n < best {
 			best = n
 		}
 	}

@@ -1,6 +1,6 @@
 module github.com/iqhive/iqkvs/driver/mysql
 
-go 1.23.0
+go 1.24.0
 
 // Pin the root dependency to the release this module is built with.
 require (

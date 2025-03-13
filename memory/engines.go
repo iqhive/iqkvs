@@ -39,7 +39,9 @@ import (
 // because they are the only ones with a directory to size, and
 // [Config.Validate] refuses that field for every other kind rather than letting
 // it arrive here and be dropped. [Config.OrderedScan] reaches exactly one kind,
-// [EngineRMK], for the same reason and under the same refusal.
+// [EngineRMK], for the same reason and under the same refusal, and so does
+// [Config.EvictionSeed], which reaches the one kind that builds a policy and a
+// filter for it to seed.
 //
 // onEvict is the front end's eviction callback and belongs to the one kind that
 // evicts, which is why it is a parameter rather than a field of the prepared
@@ -168,7 +170,15 @@ func newTable(kind EngineKind, prepared Config, onEvict func(key string, r engin
 			MaxEntries:      prepared.MaxEntries,
 			Policy:          prepared.Eviction,
 			Admission:       prepared.Admission,
-			OnEvict:         onEvict,
+			// [Config.EvictionSeed] under the name the table gives it. The
+			// table hands one seed to every shard's policy and to every
+			// shard's filter, so this one field is what makes a bounded
+			// store's choices repeatable, and a store built without it here
+			// was built with a seed of zero whatever the caller wrote: the
+			// table then let each policy and each sketch draw its own, and no
+			// hit ratio from such a store could be got a second time.
+			PolicySeed: prepared.EvictionSeed,
+			OnEvict:    onEvict,
 		})
 	case EngineDefault:
 		// Unreachable: [Config.engineKind] resolves the default to the role's
@@ -258,6 +268,9 @@ func (r *ReadMostly) Snapshot() *Snapshot {
 // a change of meaning rather than of timing, which is why it is off by default.
 func (r *ReadMostly) Writer() *Writer { return r.writer }
 
+// Features returns the optional interfaces this store offers.
+func (r *ReadMostly) Features() iqkvs.FeatureSet { return r.featureSet(r) }
+
 // Flush applies everything this store's own queue has accepted, and then
 // returns.
 //
@@ -292,6 +305,12 @@ func (r *ReadMostly) Flush(ctx context.Context) error {
 // a store closed first would refuse every write the writer had already
 // acknowledged. It is idempotent, and it returns the first error the queue
 // produced and has not already reported.
+//
+// A store that is never closed has its goroutines, the writer's included,
+// stopped when the collector frees it, once nothing refers to the store or to
+// its writer and the queue has been applied. That is a backstop for a forgotten
+// Close and not a substitute for one; the package documentation's section on
+// lifetime says what it does not cover.
 func (r *ReadMostly) Close() error { return closeWriterThenStore(r.writer, r.store) }
 
 // Descriptor describes this store.
@@ -372,6 +391,9 @@ func NewBalanced(cfg Config) *Balanced {
 // It is the same arrangement [ReadMostly.Writer] describes, including that it
 // is never nil and that the store's own writes stay synchronous.
 func (b *Balanced) Writer() *Writer { return b.writer }
+
+// Features returns the optional interfaces this store offers.
+func (b *Balanced) Features() iqkvs.FeatureSet { return b.featureSet(b) }
 
 // Flush applies everything this store's own queue has accepted, and then
 // returns.

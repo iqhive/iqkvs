@@ -3,7 +3,9 @@ package memory
 import (
 	"context"
 	"encoding/binary"
+	"fmt"
 	"math/rand/v2"
+	"runtime"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -14,6 +16,7 @@ import (
 	"github.com/iqhive/iqkvs/internal/unsafeutil"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 	"github.com/iqhive/iqkvs/memory/internal/expire"
+	"github.com/iqhive/iqkvs/memory/internal/memstats"
 	"github.com/iqhive/iqkvs/memory/internal/testhook"
 )
 
@@ -97,6 +100,27 @@ type store struct {
 	// option nothing, which is what the option being free when it is off means.
 	filesDeadlines bool
 
+	// countsReads is whether the read path records anything at all, which is
+	// [Config.Stats] being anything but [StatsOff]. It is settled at
+	// construction and never written again, so it sits here among the fields
+	// a read only reads.
+	//
+	// It is a field of its own and not a test of the configuration or of the
+	// counters, for the reason filesDeadlines above is one: the configuration
+	// is a wide structure a read has no other reason to touch, and asking the
+	// counters through their interface is an indirect call to an empty method
+	// on a store that asked for nothing, which is a cost the read path pays
+	// for a feature that is off. A store with statistics off never reaches
+	// the counters, and TestASingleKeyReadWithStatisticsOffMovesNoCounterAtAll
+	// and its batch counterpart are what hold that.
+	countsReads bool
+
+	// counters is the read-side accounting [Config.Stats] selected, built once
+	// by [StatsMode.counters]. Every read that countsReads lets through records
+	// itself here, and [store.Stats] reports from here, so the mode decides
+	// what a read pays and what the read-side figures mean in one place.
+	counters memstats.Counters
+
 	// usesExpiry becomes true on the first write that carries an expiry, and
 	// never returns to false. It gates two things: whether the read path reads
 	// a clock at all, and whether the sweeper goroutine exists. A store that
@@ -104,10 +128,24 @@ type store struct {
 	// nothing in the background.
 	usesExpiry atomic.Bool
 
+	// expiryRefusal is what a caller asking for an expiry is told when the
+	// configuration disabled expiry, and nil when it did not. It is built once
+	// at construction because building it where it is returned puts an
+	// allocation on the write path's escape report, which the gate in
+	// dev/gates/escape.golden holds to what the hot paths did before.
+	expiryRefusal error
+
 	// sweeper is started on the first write that carries an expiry.
 	sweeperOnce sync.Once
 	sweeperStop chan struct{}
 	sweeperDone chan struct{}
+
+	// backstop stops what sweeperOnce started if the store becomes unreachable
+	// without being closed; see [store.releaseOnCollection]. It is registered
+	// inside that Once and taken down by Close, and a store that never started
+	// anything keeps the zero value, whose Stop does nothing. Nothing but Close
+	// reads it.
+	backstop runtime.Cleanup
 
 	// sweepLocks makes reclamation one sweeper per shard, one lock per shard.
 	//
@@ -269,13 +307,13 @@ type store struct {
 	replacing sync.RWMutex
 
 	// Write-side counters. They are written under a table lock or by the
-	// sweeper, never by a reader, so they cannot slow the read path down.
+	// sweeper, never by a reader, so they cannot slow the read path down. The
+	// read side has no counter here: it is in counters above, striped when it
+	// exists at all, so that a read never writes to a line every other reader
+	// of this store shares.
 	sets, deletes, batches, batchKeys atomic.Uint64
 	expired, rejected                 atomic.Uint64
 	sweepRuns, sweepReclaimed         atomic.Uint64
-
-	// Read-side counters, written only when statistics are switched on.
-	gets, hits, misses atomic.Uint64
 
 	// entries is how many slots are in use or spoken for, and the bound is kept
 	// against it; see [occupancy] for the rules every movement of it obeys.
@@ -286,6 +324,10 @@ type store struct {
 	// asks for one, so an unbounded store carries a pool it never touches and
 	// nothing else.
 	accountants sync.Pool
+
+	// setters lends every unconditional write the update it hands the table;
+	// see [setter].
+	setters sync.Pool
 }
 
 // admission is what a claim on a place came back with.
@@ -556,6 +598,9 @@ func newStore(table engine.Engine, cfg Config) *store {
 		instance:             rand.Uint64(),
 		reclaimsInBackground: reclaims,
 		filesDeadlines:       reclaims && cfg.Expiration.Sweeper != "" && !cfg.Expiration.Disabled,
+		countsReads:          cfg.Stats != StatsOff,
+		counters:             cfg.counters(),
+		expiryRefusal:        expiryRefusalFor(cfg),
 
 		// Built here rather than alongside the sweeper, because [store.Sweep]
 		// is exported and reclaims on a store that has never expired anything,
@@ -577,9 +622,10 @@ func newStore(table engine.Engine, cfg Config) *store {
 	if base == nil {
 		base = clock.System{}
 	}
-	if cfg.Expiration.ClockResolution < 0 {
+	switch {
+	case cfg.Expiration.ClockResolution < 0:
 		s.clock = clock.Precise{Clock: base}
-	} else {
+	default:
 		s.coarse = clock.NewCoarse(base, cfg.Expiration.ClockResolution)
 		s.clock = s.coarse
 	}
@@ -827,7 +873,7 @@ func (s *store) View(ctx context.Context, key string, fn func([]byte) error) (bo
 // ViewValue is the context-free form of [store.View].
 func (s *store) ViewValue(key string, fn func([]byte) error) (bool, error) {
 	if s.closed.Load() {
-		return false, iqkvs.ErrClosed
+		return false, s.err(iqkvs.OpGet, iqkvs.KindClosed, iqkvs.ErrClosed)
 	}
 	r, ok := s.lookup(key)
 	if !ok {
@@ -858,12 +904,15 @@ func (s *store) lookup(key string) (engine.Record, bool) {
 	// the table decide whether the clock is needed at all.
 	r, ok := s.table.Get(h, key, s.nowIfNeeded())
 
-	if s.cfg.Stats == StatsExact {
-		s.gets.Add(1)
-		if ok {
-			s.hits.Add(1)
-		} else {
-			s.misses.Add(1)
+	// Gated on a field of the store's own rather than on the counters, so that
+	// a store with statistics off pays a predictable branch and never makes
+	// the indirect call; see [store.countsReads].
+	if s.countsReads {
+		switch {
+		case ok:
+			s.counters.Hit()
+		default:
+			s.counters.Miss()
 		}
 	}
 	return r, ok
@@ -880,6 +929,66 @@ func (s *store) nowIfNeeded() int64 {
 		return 0
 	}
 	return s.clock.NowNanos()
+}
+
+// freshIfNeeded is [store.nowIfNeeded] read from the clock underneath, for an
+// operation whose answer is about a deadline rather than a read that compares
+// against one; see [clock.Source.Fresh]. A store that has never held a deadline
+// has nothing for such an answer to be about, so it still reads no clock.
+func (s *store) freshIfNeeded() int64 {
+	if !s.usesExpiry.Load() {
+		return 0
+	}
+	return s.clock.Fresh()
+}
+
+// catchUp raises the store's clock to now, a fresh reading an operation has
+// just answered against, once that operation has found an entry past its
+// deadline at now that the store's clock still shows.
+//
+// Reads compare deadlines against the store's clock, which on a coarse clock is
+// a word that lags the clock underneath, and the operations that answer about a
+// deadline take a fresh reading instead; see [store.Expiration] and
+// [store.Touch], as does a write that measures a deadline; see
+// [store.updateMeasured]. Without this a key such an operation had just
+// reported gone, or declined to give a new deadline or value because its own
+// had passed, was still found by the next read, for as long as the word lagged. Raising the word is
+// what the refresh would have done, so it shows nothing the clock underneath
+// has not reached; see [clock.Coarse.CatchUp] for why it is kept to this
+// disagreement. An exact clock has no word to raise, and every read on it is a
+// reading of its own.
+func (s *store) catchUp(now int64) {
+	if s.coarse != nil {
+		s.coarse.CatchUp(now)
+	}
+}
+
+// catchUpIfShown is [store.catchUp] for an update decided at now, which knows
+// only that it found key physically present and past its deadline, and not
+// whether the store's clock still shows it. It asks the table once more against
+// that clock, which it does only on that outcome, and only when the update left
+// the entry where it was: one that wrote over it put a live entry in its place,
+// which a read is right to find.
+//
+// The test of the outcome is kept small enough to be inlined into the writes
+// that call it, so that the result is not copied into a call on every write
+// that has nothing to catch up.
+func (s *store) catchUpIfShown(key string, now int64, res engine.Result) {
+	if res.Action == engine.ActionNone && !res.PrevFound && res.PrevPresent {
+		s.catchUpIfStillShown(key, now)
+	}
+}
+
+// catchUpIfStillShown is the rest of [store.catchUpIfShown]. A now of zero is
+// an update that took no reading, which was decided against the store's clock,
+// so there is nothing for the two to disagree about.
+func (s *store) catchUpIfStillShown(key string, now int64) {
+	if s.coarse == nil || now == 0 {
+		return
+	}
+	if _, shown := s.table.Get(s.table.Hash(key), key, s.coarse.NowNanos()); shown {
+		s.coarse.CatchUp(now)
+	}
 }
 
 // --- version tokens --------------------------------------------------------
@@ -904,8 +1013,61 @@ func (s *store) parseVersion(v iqkvs.Version) (uint64, error) {
 
 // --- helpers ---------------------------------------------------------------
 
-// expiryFor turns a time to live into the deadline an entry carries, and does
-// nothing else.
+// featureSet is what this store offers a caller who asks through
+// [iqkvs.FeaturesOf], and the reason each exported store has a Features method.
+//
+// It is built from the whole store rather than from this embedded part, because
+// the types that embed it add methods of their own, such as Flush and Stats,
+// and a set built from the part would withdraw them.
+//
+// What it takes out is the expiry family when the configuration disabled
+// expiry. Those methods exist whatever the configuration says and now refuse,
+// but a caller reaches them through this set rather than by asking whether the
+// receiver happens to implement them, and offering an interface whose every
+// call refuses is how a caller ends up with no working path at all. The
+// descriptor advertises no CapTTL for such a store, so this is also what keeps
+// the two answers the same.
+func (s *store) featureSet(self iqkvs.Store) iqkvs.FeatureSet {
+	f := iqkvs.FeatureSetOf(self)
+	if s.cfg.Expiration.Disabled {
+		f = f.Without(iqkvs.CapTTL)
+	}
+	return f
+}
+
+// refuseExpiry is the answer a store whose configuration disabled expiry owes a
+// caller who asks for one.
+//
+// The store used to take the expiry and keep the entry for ever, while its
+// descriptor advertised no CapTTL. A wrapper that asks the descriptor and a
+// caller that asks the method therefore disagreed about the same store, and
+// iqkvs.DefaultTTL built over it made every write permanent, which is what that
+// wrapper exists to prevent. A configuration that turns a feature off is a
+// refusal rather than a silent change of meaning at another entry point.
+//
+// A time to live of zero is no expiry at all and is what every write on such a
+// store carries, so it passes.
+func (s *store) refuseExpiry(op iqkvs.Operation, ttl time.Duration) error {
+	if ttl <= 0 || s.expiryRefusal == nil {
+		return nil
+	}
+	return s.err(op, iqkvs.KindUnsupported, s.expiryRefusal)
+}
+
+// expiryRefusalFor builds that refusal for a configuration, or nil when the
+// configuration keeps deadlines.
+func expiryRefusalFor(cfg Config) error {
+	if !cfg.Expiration.Disabled {
+		return nil
+	}
+	return fmt.Errorf(
+		"%w: memory: this store was built with Expiration.Disabled, so it keeps no deadlines",
+		iqkvs.ErrUnsupported)
+}
+
+// expiryFor turns a time to live into the deadline an entry carries, measured
+// from now, a fresh reading of the clock underneath, and does nothing else. ttl
+// is positive; a write with none carries no deadline and takes no reading.
 //
 // It is the one place a time to live becomes a deadline, on every write path
 // there is, and that used to make it the place where the gate a refusal reads
@@ -916,21 +1078,20 @@ func (s *store) parseVersion(v iqkvs.Version) (uint64, error) {
 // down after this has spoken. The gate belongs to the entries the store really
 // holds, so it is moved by the write that made one of them present; see
 // [store.noteWrittenDeadline].
-func (s *store) expiryFor(ttl time.Duration) int64 {
-	if ttl <= 0 {
-		return 0
-	}
-	// Rounded up to the clock's resolution, never down, so an entry never
-	// disappears before the caller asked. Saturating, because the rounding is
-	// an addition like the one below and the longest time to live a caller may
-	// ask for is within a tick of the end of the range.
+//
+// The reading is the caller's, so that a batch measures all its deadlines from
+// one; a single write takes its own through [store.expiryAndReading].
+func (s *store) expiryFor(now int64, ttl time.Duration) int64 {
+	// Rounded up to the clock's resolution, never down. Saturating, because the
+	// rounding is an addition like the one below and the longest time to live a
+	// caller may ask for is within a tick of the end of the range.
 	res := s.clock.Resolution()
 	if res > 0 {
 		if rem := ttl % res; rem != 0 {
 			ttl = time.Duration(saturatingAdd(int64(ttl), int64(res-rem)))
 		}
 	}
-	exp := saturatingAdd(s.clock.NowNanos(), int64(ttl))
+	exp := saturatingAdd(now, int64(ttl))
 	if exp == 0 {
 		// The one sum that lands on the sentinel, and one line of configuration
 		// reaches it: a clock set before the epoch and a time to live that
@@ -942,13 +1103,45 @@ func (s *store) expiryFor(ttl time.Duration) int64 {
 		// reason the rounding above is upwards.
 		exp = 1
 	}
+	return exp
+}
+
+// expiryAndReading takes the fresh reading of the clock underneath a write's
+// deadline is measured from, and returns the deadline [store.expiryFor] makes
+// of ttl from it together with the reading, which the write decides the rest of
+// its operation at; see [store.updateMeasured]. A ttl that is not positive is
+// no deadline, and takes no reading: both results are zero.
+//
+// It is one function with two results rather than a reading taken by the
+// caller and handed to [store.expiryFor], because every write calls it and the
+// second shape made what the writes called small enough to be inlined into
+// the write path, which put the clock's interface call and the call to the
+// arithmetic into every writer's frame, where they cost a plain write as well
+// as an expiring one. This shape leaves a write making the one call it always
+// made.
+func (s *store) expiryAndReading(ttl time.Duration) (exp, now int64) {
+	if ttl <= 0 {
+		return 0, 0
+	}
+	// Measured from a fresh reading of the clock underneath, and not from the
+	// reading every read compares against, which is what keeps an entry from
+	// disappearing before the caller asked; rounding the time to live up does
+	// not. On a coarse clock that reading lags by up to a tick while the
+	// refresh keeps time, by however long the refresh waits for a processor
+	// when it does not, and, on the write that carries a store's first
+	// deadline, which gets here before it starts the refresh, by however long
+	// the store has existed. A deadline measured from it was early by the lag:
+	// a key written with a minute to live on a store that had been idle for an
+	// hour was gone at the next read. See [clock.Source.Fresh].
+	now = s.clock.Fresh()
+	exp = s.expiryFor(now, ttl)
 	// A deadline exists here and the entry carrying it does not, which is the
 	// window every stranded write in this file has come out of: a look walking
 	// the shards now cannot see that entry, and what it concludes about the
 	// store is about to be wrong. A test parks a write here and takes the look
 	// while it waits.
 	testhook.At("expiry.deadline")
-	return exp
+	return exp, now
 }
 
 func parseCounter(v string) (int64, error) {

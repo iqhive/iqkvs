@@ -94,8 +94,15 @@ func TestGCPointersPerEntryIsCountedFromTheStructure(t *testing.T) {
 		t.Errorf("a swiss table now holds %d traced words rather than the two slice headers "+
 			"this trait is built on", swissWords)
 	}
-
+	// A Go map's structure belongs to the runtime, so it is counted by
+	// measuring rather than by reflection, which
+	// TestAMapSegmentCostsTheCollectorMoreThanItReported does. What matters
+	// here is that the shared code takes the answer from the segment type.
 	mapWords := newMapSeg(0).gcPointers(DefaultSegmentSize)
+	if mapWords <= swissWords {
+		t.Errorf("a map segment claims %d traced words of its own against a swiss segment's %d, "+
+			"which is the ordering the measurement contradicts", mapWords, swissWords)
+	}
 
 	// And the trait itself, assembled from the counted parts rather than from
 	// the expression in Traits.
@@ -103,9 +110,10 @@ func TestGCPointersPerEntryIsCountedFromTheStructure(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			const segSize = DefaultSegmentSize
 			perSegment := segmentRefPointers
-			if c.name == "RM-C/swiss" {
+			switch c.name {
+			case "RM-C/swiss":
 				perSegment += swissWords
-			} else {
+			default:
 				perSegment += mapWords
 			}
 			want := float64(entry) + float64(perSegment)/(meanOccupancyShare*segSize)
@@ -113,6 +121,31 @@ func TestGCPointersPerEntryIsCountedFromTheStructure(t *testing.T) {
 				t.Errorf("GCPointersPerEntry = %v, and the structure comes to %v", got, want)
 			}
 		})
+	}
+}
+
+// The pairing exists so that the comparison between RM-C and RM-D measures the
+// segment type, and the collector cost of a segment is the only difference
+// between the two that this trait can express. Reporting one number for both
+// erased it, and because the two tables are built by the same constructor from
+// the same fields, a fix that put the per-segment count anywhere but on the
+// segment type would erase it again. This is the assertion that says the column
+// still separates them, and in which direction: the fix that stopped the two
+// being equal put them the wrong way round for a round, by counting the swiss
+// segment's structure and nothing of the map's.
+func TestTheTwoCandidatesDoNotReportTheSameCollectorCost(t *testing.T) {
+	const segSize = 64
+	mapped := New(Config{Shards: 1, SegmentSize: segSize}).Traits().GCPointersPerEntry
+	swissed := NewSwiss(Config{Shards: 1, SegmentSize: segSize}).Traits().GCPointersPerEntry
+
+	if mapped == swissed {
+		t.Fatalf("both candidates report %v pointers per entry, which erases the only "+
+			"garbage-collector difference the pairing exists to show", mapped)
+	}
+	if mapped <= swissed {
+		t.Errorf("the map segments report %v and the swiss segments %v, but a map segment of this "+
+			"size reaches a runtime directory, a table and a group array where a swiss segment "+
+			"reaches two slice headers", mapped, swissed)
 	}
 }
 
@@ -315,26 +348,76 @@ func filledKeys(n int) []string {
 	return keys
 }
 
-// Bucket-array accounting needs a separate structural check.
-// Count structural objects independently so a future runtime change cannot
-// silently leave the lower bound larger than the structure it describes.
-func TestBucketMapSegmentStructuralFloor(t *testing.T) {
+// A map segment used to report that its own structure cost the collector
+// nothing, on the argument that a Go map's shape belongs to the runtime and a
+// count invented here would be a guess. The count is not a guess if it is
+// measured, and measuring it says two things the trait had wrong: a map
+// segment's structure is not free, and it is larger than the swiss segment the
+// trait was reporting as the more expensive of the two.
+//
+// The measurement is the number of heap objects a segment allocates, with the
+// keys allocated in advance so that only the structure is counted. Every one of
+// those objects is reached by a pointer held in the structure, and the first of
+// them is the header the directory's own reference already points at, so the
+// words this segment adds beyond that reference are one per object after the
+// first.
+//
+// The check is a real one because it comes from the runtime rather than from
+// this package: a release that changed the small-map boundary, dropped the
+// table between the header and the groups, or added an object would fail here
+// rather than quietly move a column the bake-off ranks candidates on.
+func TestAMapSegmentCostsTheCollectorMoreThanItReported(t *testing.T) {
 	keys := filledKeys(4096)
-	for _, hint := range []int{4, 8, 9, 32, 52, 64, 256, 512, 1024, 4096} {
-		objects := heapObjects(func() any {
-			seg := newMapSeg(hint)
-			for i := 0; i < hint; i++ {
+	build := func(newSeg func(int) segment, hint int) func() any {
+		return func() any {
+			seg := newSeg(hint)
+			for i := range hint {
 				seg.put(uint64(i), keys[i], engine.Record{})
 			}
 			return seg
-		})
-		reported := newMapSeg(hint).gcPointers(hint)
-		if reported < 1 || reported > objects-1 {
-			t.Errorf("hint %d: structural floor %d exceeds %d references between %d objects", hint, reported, objects-1, objects)
 		}
-		// One bucket fits these cases without any overflow growth.
-		if hint <= 8 && reported != objects-1 {
-			t.Errorf("hint %d: floor %d differs from initial structure %d", hint, reported, objects-1)
+	}
+
+	// The sizes at which the count is exact: a map this small holds its
+	// entries in one group under the header, and a map from there up to what
+	// one runtime table holds reaches one table and one group array.
+	for _, hint := range []int{4, mapGroupSlots, mapGroupSlots + 1, DefaultSegmentSize, 512} {
+		objects := heapObjects(build(newMapSeg, hint))
+		traced := objects - 1
+		if got := newMapSeg(hint).gcPointers(hint); got != traced {
+			t.Errorf("a map segment hinted at %d entries occupies %d heap objects; the collector "+
+				"traces one word per object beyond the header, which comes to %d, and the segment "+
+				"claims %d", hint, objects, traced, got)
+		}
+	}
+
+	// The same measurement against the segment type whose count is known
+	// independently, which is what says the method of counting is sound: the
+	// swiss table's two words are the two slice headers
+	// TestGCPointersPerEntryIsCountedFromTheStructure reads off the type.
+	swissObjects := heapObjects(build(newSwissSeg, DefaultSegmentSize))
+	if got := newSwissSeg(0).gcPointers(DefaultSegmentSize); got != swissObjects-1 {
+		t.Errorf("a swiss segment occupies %d heap objects and claims %d traced words, so counting "+
+			"objects is not counting what the segments claim", swissObjects, got)
+	}
+	mapObjects := heapObjects(build(newMapSeg, DefaultSegmentSize))
+	if mapObjects <= swissObjects {
+		t.Errorf("at the default segment size a map segment occupies %d heap objects and a swiss "+
+			"segment %d, which is the ordering this test exists to hold the trait to",
+			mapObjects, swissObjects)
+	}
+
+	// And the sizes at which it is deliberately a floor: a segment hinted past
+	// what one table holds grows a directory of several, and the count does not
+	// follow it. What must hold is the direction, that the figure understates
+	// the map rather than overstating it, because the trait is read as a
+	// comparison and an overstatement here would flatter RM-C.
+	for _, hint := range []int{1024, 4096} {
+		objects := heapObjects(build(newMapSeg, hint))
+		if got := newMapSeg(hint).gcPointers(hint); got >= objects-1 {
+			t.Errorf("a map segment hinted at %d entries occupies %d heap objects and claims %d "+
+				"traced words, which is no longer the floor its documentation promises",
+				hint, objects, got)
 		}
 	}
 }

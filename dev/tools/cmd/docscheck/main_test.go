@@ -47,7 +47,7 @@ func TestAllowlist(t *testing.T) {
 }
 
 func TestFigurePatternIgnoresVersions(t *testing.T) {
-	for _, s := range []string{"v0.x", "v1.2.3", "Go 1.23", "100 000:1", "Apache-2.0"} {
+	for _, s := range []string{"v0.x", "v1.2.3", "Go 1.24", "100 000:1", "Apache-2.0"} {
 		if figureRe.MatchString(exemptRe.ReplaceAllString(s, "")) {
 			t.Errorf("%q was treated as a performance figure", s)
 		}

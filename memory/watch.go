@@ -4,6 +4,7 @@ import (
 	"context"
 	"hash/maphash"
 	"iter"
+	"runtime"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -393,9 +394,10 @@ func (h *watchHub) publishTo(snap *watchSnapshot, e iqkvs.Event) {
 	stripe := int(maphash.String(h.seed, e.Key) & watchStripeMask)
 
 	for _, s := range snap.subs {
-		if s.offer(e, stripe) {
+		switch {
+		case s.offer(e, stripe):
 			h.delivered.Add(1)
-		} else {
+		default:
 			h.dropped.Add(1)
 		}
 	}
@@ -718,7 +720,16 @@ func hasPrefix(s, prefix string) bool {
 // the cost is a share of the write path, so it grows with how much of the
 // store's work is writes and with how much of the write path its reads share,
 // and no figure for either belongs in a comment.
-func (h *watchHub) watch(ctx context.Context, o iqkvs.WatchOptions) iter.Seq2[iqkvs.Event, error] {
+//
+// owner is the store the hub belongs to. The sequence captures it, so it keeps
+// the store reachable for as long as the sequence itself is reachable, and it
+// keeps it alive to the end of a run, since a sequence being ranged over need
+// not otherwise be referred to by anything. The hub does not refer to its
+// store, so without this a subscriber whose store's last handle had been
+// dropped would be reading a hub whose store had been collected, whose sweeper
+// had therefore stopped, and which would never publish another expiry to it. It costs nothing: the
+// sequence is a closure already, and this is one more word in it.
+func (h *watchHub) watch(ctx context.Context, o iqkvs.WatchOptions, owner *store) iter.Seq2[iqkvs.Event, error] {
 	buffer := o.Buffer
 	if buffer <= 0 {
 		buffer = h.buffer
@@ -749,6 +760,7 @@ func (h *watchHub) watch(ctx context.Context, o iqkvs.WatchOptions) iter.Seq2[iq
 
 	return func(yield func(iqkvs.Event, error) bool) {
 		defer h.unsubscribe(id, s)
+		defer runtime.KeepAlive(owner)
 
 		// Reused across passes. A drain of a saturated subscriber is a thousand
 		// events, and allocating that slice again on every pass is the reader

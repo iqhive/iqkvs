@@ -3,8 +3,6 @@ package wordsize_test
 import (
 	"bufio"
 	"bytes"
-	"github.com/iqhive/iqkvs/internal/stringutil"
-	"github.com/iqhive/iqkvs/internal/testutil"
 	"go/build/constraint"
 	"go/types"
 	"os"
@@ -12,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/iqhive/iqkvs/internal/testutil"
 )
 
 // knownArch is every GOARCH value the go command recognises, as go/build's own
@@ -86,7 +86,7 @@ func TestEveryPortIsJudged(t *testing.T) {
 	if err != nil {
 		t.Fatalf("go tool dist list: %v", err)
 	}
-	for port := range stringutil.FieldsSeq(string(out)) {
+	for port := range slices.Values(strings.Fields(string(out))) {
 		_, arch, ok := strings.Cut(port, "/")
 		if !ok {
 			t.Fatalf("go tool dist list printed %q, which is not a GOOS/GOARCH pair", port)

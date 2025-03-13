@@ -332,6 +332,9 @@ func NewReadMostlyCache(cfg Config) *ReadMostlyCache {
 	return &ReadMostlyCache{cache: newCache(cfg)}
 }
 
+// Features returns the optional interfaces this store offers.
+func (r *ReadMostlyCache) Features() iqkvs.FeatureSet { return r.featureSet(r) }
+
 // Descriptor describes this store, including that it may evict.
 func (r *ReadMostlyCache) Descriptor() iqkvs.Descriptor {
 	return r.cacheDescriptor("read-mostly cache")
@@ -375,6 +378,9 @@ type BalancedCache struct {
 func NewBalancedCache(cfg Config) *BalancedCache {
 	return &BalancedCache{cache: newCache(cfg)}
 }
+
+// Features returns the optional interfaces this store offers.
+func (b *BalancedCache) Features() iqkvs.FeatureSet { return b.featureSet(b) }
 
 // Descriptor describes this store, including that it may evict.
 func (b *BalancedCache) Descriptor() iqkvs.Descriptor {
