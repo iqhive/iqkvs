@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
+
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
 	"github.com/iqhive/iqkvs/memory/internal/bounded"
@@ -1912,14 +1913,11 @@ func BenchmarkWriteOverAnExpiredEntry(b *testing.B) {
 
 			b.ReportAllocs()
 			b.ResetTimer()
-			b.ResetTimer()
-			for i := 0; i < b.N; i++ {
+			for i := 0; b.Loop(); i++ {
 				if err := s.SetTTL(ctx, key(i%keys), []byte("v"), time.Nanosecond); err != nil {
 					b.Fatal(err)
 				}
 			}
-			b.StopTimer()
-
 			b.StopTimer()
 
 			if n := s.Stats().Entries; n != keys {
@@ -1947,15 +1945,12 @@ func BenchmarkWriteCreatingAnEntry(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			n := 0
-			b.ResetTimer()
-			for i := 0; i < b.N; i++ {
+			for i := 0; b.Loop(); i++ {
 				if err := s.Set(ctx, key(i), []byte("v")); err != nil {
 					b.Fatal(err)
 				}
 				n++
 			}
-			b.StopTimer()
-
 			b.StopTimer()
 
 			if held := s.Stats().Entries; held != int64(n) {
@@ -2221,15 +2216,12 @@ func BenchmarkBoundedWrite(b *testing.B) {
 					b.ReportAllocs()
 					b.ResetTimer()
 					n := 0
-					b.ResetTimer()
-					for i := 0; i < b.N; i++ {
+					for i := 0; b.Loop(); i++ {
 						if err := s.Set(ctx, key(i), []byte("v")); err != nil {
 							b.Fatal(err)
 						}
 						n++
 					}
-					b.StopTimer()
-
 					b.StopTimer()
 
 					if held := s.Stats().Entries; held != int64(n) {
@@ -2252,14 +2244,11 @@ func BenchmarkBoundedWrite(b *testing.B) {
 
 					b.ReportAllocs()
 					b.ResetTimer()
-					b.ResetTimer()
-					for i := 0; i < b.N; i++ {
+					for i := 0; b.Loop(); i++ {
 						if err := s.Set(ctx, key(i%resident), []byte("v")); err != nil {
 							b.Fatal(err)
 						}
 					}
-					b.StopTimer()
-
 					b.StopTimer()
 
 					if held := s.Stats().Entries; held != resident {
@@ -2342,14 +2331,11 @@ func BenchmarkWriteUnderABound(b *testing.B) {
 				before := s.Stats().Rejected
 				b.ReportAllocs()
 				b.ResetTimer()
-				b.ResetTimer()
-				for i := 0; i < b.N; i++ {
+				for i := 0; b.Loop(); i++ {
 					if err := s.Set(ctx, key(i%bound), []byte("v")); err != nil {
 						b.Fatal(err)
 					}
 				}
-				b.StopTimer()
-
 				b.StopTimer()
 
 				if r := s.Stats().Rejected - before; r != 0 {
@@ -2374,15 +2360,12 @@ func BenchmarkWriteUnderABound(b *testing.B) {
 				n := 0
 				b.ReportAllocs()
 				b.ResetTimer()
-				b.ResetTimer()
-				for i := 0; i < b.N; i++ {
+				for i := 0; b.Loop(); i++ {
 					if err := s.Set(ctx, "new"+strconv.Itoa(i), []byte("v")); !errors.Is(err, iqkvs.ErrCapacity) {
 						b.Fatalf("a full store took a write: %v", err)
 					}
 					n++
 				}
-				b.StopTimer()
-
 				b.StopTimer()
 
 				if r := s.Stats().Rejected - before; r != uint64(n) {

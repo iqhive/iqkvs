@@ -122,40 +122,31 @@ func BenchmarkMiss(b *testing.B) {
 	b.Run("shape=flag", func(b *testing.B) {
 		b.ReportAllocs()
 		n := 0
-		b.ResetTimer()
-		for iteration := 0; iteration < b.N; iteration++ {
+		for b.Loop() {
 			if _, ok := f.MissFlag(absent); !ok {
 				n++
 			}
 		}
-		b.StopTimer()
-
 		sink = n
 	})
 	b.Run("shape=sentinel", func(b *testing.B) {
 		b.ReportAllocs()
 		n := 0
-		b.ResetTimer()
-		for iteration := 0; iteration < b.N; iteration++ {
+		for b.Loop() {
 			if _, err := f.MissSentinel(absent); err != nil {
 				n++
 			}
 		}
-		b.StopTimer()
-
 		sink = n
 	})
 	b.Run("shape=wrapped", func(b *testing.B) {
 		b.ReportAllocs()
 		n := 0
-		b.ResetTimer()
-		for iteration := 0; iteration < b.N; iteration++ {
+		for b.Loop() {
 			if _, err := f.MissWrapped(absent); err != nil {
 				n++
 			}
 		}
-		b.StopTimer()
-
 		sink = n
 	})
 }
@@ -168,49 +159,37 @@ func BenchmarkRead(b *testing.B) {
 	b.Run("shape=copy", func(b *testing.B) {
 		b.ReportAllocs()
 		n := 0
-		b.ResetTimer()
-		for iteration := 0; iteration < b.N; iteration++ {
+		for b.Loop() {
 			v, _ := f.ReadCopy(present)
 			n += len(v)
 		}
-		b.StopTimer()
-
 		sink = n
 	})
 	b.Run("shape=append", func(b *testing.B) {
 		b.ReportAllocs()
 		buf := make([]byte, 0, valueLen)
 		n := 0
-		b.ResetTimer()
-		for iteration := 0; iteration < b.N; iteration++ {
+		for b.Loop() {
 			buf, _ = f.ReadAppend(present, buf[:0])
 			n += len(buf)
 		}
-		b.StopTimer()
-
 		sink = n
 	})
 	b.Run("shape=string", func(b *testing.B) {
 		b.ReportAllocs()
 		n := 0
-		b.ResetTimer()
-		for iteration := 0; iteration < b.N; iteration++ {
+		for b.Loop() {
 			v, _ := f.ReadString(present)
 			n += len(v)
 		}
-		b.StopTimer()
-
 		sink = n
 	})
 	b.Run("shape=view", func(b *testing.B) {
 		b.ReportAllocs()
 		n := 0
-		b.ResetTimer()
-		for iteration := 0; iteration < b.N; iteration++ {
+		for b.Loop() {
 			f.ReadView(present, func(v []byte) { n += len(v) })
 		}
-		b.StopTimer()
-
 		sink = n
 	})
 }
@@ -227,35 +206,26 @@ func BenchmarkBatch(b *testing.B) {
 		b.ReportAllocs()
 		var dst []apilab.BatchResult
 		n := 0
-		b.ResetTimer()
-		for iteration := 0; iteration < b.N; iteration++ {
+		for b.Loop() {
 			dst = f.BatchDst(batch, dst)
 			n += len(dst)
 		}
-		b.StopTimer()
-
 		sink = n
 	})
 	b.Run("shape=map", func(b *testing.B) {
 		b.ReportAllocs()
 		n := 0
-		b.ResetTimer()
-		for iteration := 0; iteration < b.N; iteration++ {
+		for b.Loop() {
 			n += len(f.BatchMap(batch))
 		}
-		b.StopTimer()
-
 		sink = n
 	})
 	b.Run("shape=callback", func(b *testing.B) {
 		b.ReportAllocs()
 		n := 0
-		b.ResetTimer()
-		for iteration := 0; iteration < b.N; iteration++ {
+		for b.Loop() {
 			f.BatchCallback(batch, func(string, []byte, bool) { n++ })
 		}
-		b.StopTimer()
-
 		sink = n
 	})
 }
@@ -268,40 +238,31 @@ func BenchmarkIteration(b *testing.B) {
 	b.Run("shape=seq", func(b *testing.B) {
 		b.ReportAllocs()
 		n := 0
-		b.ResetTimer()
-		for iteration := 0; iteration < b.N; iteration++ {
+		for b.Loop() {
 			for range f.ScanSeq(limit) {
 				n++
 			}
 		}
-		b.StopTimer()
-
 		sink = n
 	})
 	b.Run("shape=iterator", func(b *testing.B) {
 		b.ReportAllocs()
 		n := 0
-		b.ResetTimer()
-		for iteration := 0; iteration < b.N; iteration++ {
+		for b.Loop() {
 			it := f.NewScanIterator(limit)
 			for it.Next() {
 				n++
 			}
 			_ = it.Close()
 		}
-		b.StopTimer()
-
 		sink = n
 	})
 	b.Run("shape=callback", func(b *testing.B) {
 		b.ReportAllocs()
 		n := 0
-		b.ResetTimer()
-		for iteration := 0; iteration < b.N; iteration++ {
+		for b.Loop() {
 			f.ScanCallback(limit, func(string, []byte) bool { n++; return true })
 		}
-		b.StopTimer()
-
 		sink = n
 	})
 }
@@ -317,20 +278,16 @@ func BenchmarkConstruction(b *testing.B) {
 	b.Run("shape=register", func(b *testing.B) {
 		b.ReportAllocs()
 		n := 0
-		b.ResetTimer()
-		for iteration := 0; iteration < b.N; iteration++ {
+		for b.Loop() {
 			n += len(apilab.FillRegistry().Schemes())
 		}
-		b.StopTimer()
-
 		sink = n
 	})
 	b.Run("shape=resolve", func(b *testing.B) {
 		registry := apilab.FillRegistry()
 		b.ReportAllocs()
 		n := 0
-		b.ResetTimer()
-		for iteration := 0; iteration < b.N; iteration++ {
+		for b.Loop() {
 			store, err := apilab.ResolveThrough(ctx, registry, "scheme0://host:1/path?a=b")
 			if err != nil {
 				b.Fatal(err)
@@ -339,8 +296,6 @@ func BenchmarkConstruction(b *testing.B) {
 				n++
 			}
 		}
-		b.StopTimer()
-
 		sink = n
 	})
 }

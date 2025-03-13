@@ -729,30 +729,21 @@ func benchmarkGetMany(b *testing.B, entries, shards, batch int) {
 
 	b.Run("Phased", func(b *testing.B) {
 		b.ReportAllocs()
-		b.ResetTimer()
-		for iteration := 0; iteration < b.N; iteration++ {
+		for b.Loop() {
 			dst, _ = s.getManyPhased(probe, 0, dst[:0])
 		}
-		b.StopTimer()
-
 	})
 	b.Run("Fused", func(b *testing.B) {
 		b.ReportAllocs()
-		b.ResetTimer()
-		for iteration := 0; iteration < b.N; iteration++ {
+		for b.Loop() {
 			dst = s.getManyFused(probe, 0, dst[:0])
 		}
-		b.StopTimer()
-
 	})
 	b.Run("Loop", func(b *testing.B) {
 		b.ReportAllocs()
-		b.ResetTimer()
-		for iteration := 0; iteration < b.N; iteration++ {
+		for b.Loop() {
 			dst = s.getManyLoop(probe, 0, dst[:0])
 		}
-		b.StopTimer()
-
 	})
 }
 
@@ -885,20 +876,14 @@ func benchmarkGetManyProbes(b *testing.B, entries, shards, batch int) {
 
 	var sink int
 	b.Run("Phased", func(b *testing.B) {
-		b.ResetTimer()
-		for iteration := 0; iteration < b.N; iteration++ {
+		for b.Loop() {
 			sink += s.probePhased(probe, 0)
 		}
-		b.StopTimer()
-
 	})
 	b.Run("Loop", func(b *testing.B) {
-		b.ResetTimer()
-		for iteration := 0; iteration < b.N; iteration++ {
+		for b.Loop() {
 			sink += s.probeLoop(probe, 0)
 		}
-		b.StopTimer()
-
 	})
 	if sink == 0 {
 		b.Fatal("the probes were optimised away")
@@ -1162,16 +1147,13 @@ func BenchmarkReadWithStatisticsOff(b *testing.B) {
 	b.Run("serial", func(b *testing.B) {
 		b.ReportAllocs()
 		i := 0
-		b.ResetTimer()
-		for iteration := 0; iteration < b.N; iteration++ {
+		for b.Loop() {
 			ok, err := s.Exists(ctx, names[i&(keys-1)])
 			if err != nil || !ok {
 				b.Fatal("a key the benchmark wrote is missing")
 			}
 			i++
 		}
-		b.StopTimer()
-
 	})
 	b.Run("parallel", func(b *testing.B) {
 		b.ReportAllocs()
