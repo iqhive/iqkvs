@@ -2,7 +2,6 @@ package kvtest
 
 import (
 	"reflect"
-	"slices"
 	"strings"
 
 	"github.com/iqhive/iqkvs"
@@ -46,7 +45,7 @@ func descriptorFieldExists(path string) bool {
 		return false
 	}
 	t := reflect.TypeFor[iqkvs.Descriptor]()
-	for segment := range slices.Values(strings.Split(path, ".")) {
+	for segment := range strings.SplitSeq(path, ".") {
 		name, key, indexed := strings.Cut(strings.TrimSpace(segment), "[")
 		if t.Kind() != reflect.Struct {
 			return false

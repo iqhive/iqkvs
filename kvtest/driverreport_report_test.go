@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 
@@ -28,7 +27,7 @@ func TestAnUncheckedItemIsNotAPass(t *testing.T) {
 	}
 
 	rendered := report.String()
-	for line := range slices.Values(strings.Split(rendered, "\n")) {
+	for line := range strings.SplitSeq(rendered, "\n") {
 		if strings.Contains(line, "nobody mechanised it") && strings.Contains(line, "pass") {
 			t.Errorf("an unchecked item rendered as a pass: %q", line)
 		}

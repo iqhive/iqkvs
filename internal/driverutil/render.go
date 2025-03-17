@@ -3,7 +3,6 @@ package driverutil
 import (
 	"fmt"
 	"reflect"
-	"slices"
 	"strconv"
 	"strings"
 )
@@ -281,7 +280,7 @@ func taggedSecret(f reflect.StructField) bool {
 	if strings.TrimSpace(name) == "@password" {
 		return true
 	}
-	for opt := range slices.Values(strings.Split(opts, ",")) {
+	for opt := range strings.SplitSeq(opts, ",") {
 		if key, _, _ := strings.Cut(opt, "="); strings.TrimSpace(key) == "secret" {
 			return true
 		}

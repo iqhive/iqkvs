@@ -22,7 +22,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"sort"
 	"strings"
 )
@@ -169,7 +168,7 @@ func analyse(s spec) ([]string, error) {
 	}
 
 	seen := map[string]bool{}
-	for line := range slices.Values(strings.Split(stderr.String(), "\n")) {
+	for line := range strings.SplitSeq(stderr.String(), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || !escapeRe.MatchString(line) {
 			continue
@@ -241,7 +240,7 @@ func readGolden(path string) ([]string, error) {
 		return nil, err
 	}
 	var out []string
-	for line := range slices.Values(strings.Split(string(b), "\n")) {
+	for line := range strings.SplitSeq(string(b), "\n") {
 		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
 			out = append(out, line)
 		}

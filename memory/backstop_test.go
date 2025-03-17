@@ -3,7 +3,6 @@ package memory_test
 import (
 	"context"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -31,7 +30,7 @@ func startedHere() int {
 		buf = make([]byte, 2*len(buf))
 	}
 	count := 0
-	for g := range slices.Values(strings.Split(string(buf), "\n\n")) {
+	for g := range strings.SplitSeq(string(buf), "\n\n") {
 		if strings.Contains(g, "created by github.com/iqhive/iqkvs/memory.") ||
 			strings.Contains(g, "created by github.com/iqhive/iqkvs/internal/clock.") {
 			count++

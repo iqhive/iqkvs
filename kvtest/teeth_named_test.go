@@ -134,7 +134,7 @@ func requireFailures(t *testing.T, env, name, run, who, what, prefix string, fai
 func failuresIn(out string) map[string]string {
 	said := map[string]string{}
 	current, depth := "", 0
-	for line := range slices.Values(strings.Split(out, "\n")) {
+	for line := range strings.SplitSeq(out, "\n") {
 		trimmed := strings.TrimLeft(line, " \t")
 		indent := len(line) - len(trimmed)
 		if rest, ok := strings.CutPrefix(trimmed, "--- FAIL: "); ok {

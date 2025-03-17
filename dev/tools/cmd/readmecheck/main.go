@@ -28,7 +28,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 )
 
@@ -176,7 +175,7 @@ func readSource(path, region string) (string, error) {
 		inside bool
 		seen   bool
 	)
-	for line := range slices.Values(strings.Split(string(b), "\n")) {
+	for line := range strings.SplitSeq(string(b), "\n") {
 		switch {
 		case marks(line, "snippet:begin", region):
 			inside, seen = true, true

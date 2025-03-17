@@ -15,7 +15,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 )
@@ -173,7 +172,7 @@ func judgeRefusal(out string, err error) string {
 		return fmt.Sprintf("fails without %q, so a user is shown the errors below rather than the reason", refusal)
 	}
 	var others []string
-	for line := range slices.Values(strings.Split(out, "\n")) {
+	for line := range strings.SplitSeq(out, "\n") {
 		pkg, ok := strings.CutPrefix(line, "# ")
 		if !ok {
 			continue

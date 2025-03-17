@@ -24,7 +24,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -499,7 +498,8 @@ func build(root string, m module, rootDir string) []string {
 func withoutRepositorySums(sum []byte) []byte {
 	var b strings.Builder
 
-	advance, finish := sequtil.Pull(slices.Values(strings.Split(string(sum), "\n")))
+	advance, finish := sequtil.Pull(strings.
+		SplitSeq(string(sum), "\n"))
 	defer finish()
 	for {
 		line, available := advance()
@@ -582,7 +582,8 @@ func rootTags(root string) ([]string, error) {
 	}
 	var tags []string
 
-	advance2, finish2 := sequtil.Pull(slices.Values(strings.Split(strings.TrimSpace(string(out)), "\n")))
+	advance2, finish2 := sequtil.Pull(strings.
+		SplitSeq(strings.TrimSpace(string(out)), "\n"))
 	defer finish2()
 	for {
 		line, available2 := advance2()

@@ -8,7 +8,6 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 )
 
@@ -92,7 +91,7 @@ func CheckDocumentation(path string) ([]string, error) {
 // documentationHeadings returns the headings of a package comment, lowercased.
 func documentationHeadings(text string) []string {
 	var out []string
-	for line := range slices.Values(strings.Split(text, "\n")) {
+	for line := range strings.SplitSeq(text, "\n") {
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "#") {
 			out = append(out, strings.ToLower(strings.TrimSpace(strings.TrimLeft(trimmed, "# "))))
@@ -340,7 +339,7 @@ func enclosingModule(dir string) (moduleDir, modulePath string, requires bool, e
 
 // readModule returns a module's path and whether it requires anything.
 func readModule(text string) (path string, requires bool) {
-	for line := range slices.Values(strings.Split(text, "\n")) {
+	for line := range strings.SplitSeq(text, "\n") {
 		trimmed := strings.TrimSpace(line)
 		switch {
 		case strings.HasPrefix(trimmed, "module "):
@@ -367,7 +366,7 @@ func workspaceRoot(dir string) (string, error) {
 
 // workspaceUses reports whether a workspace file uses a directory.
 func workspaceUses(work, relative string) bool {
-	for line := range slices.Values(strings.Split(work, "\n")) {
+	for line := range strings.SplitSeq(work, "\n") {
 		trimmed := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "use"))
 		trimmed = strings.Trim(trimmed, "()\t ")
 		if trimmed == "./"+relative || trimmed == relative {

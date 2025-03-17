@@ -70,7 +70,7 @@ func PlanViolations(e sqlkv.Engine, plan string) []string {
 	var out []string
 	switch e {
 	case sqlkv.EngineSQLite:
-		for line := range slices.Values(strings.Split(plan, "\n")) {
+		for line := range strings.SplitSeq(plan, "\n") {
 			line = strings.TrimSpace(line)
 			switch {
 			case strings.HasPrefix(line, "SCAN ") && line != "SCAN CONSTANT ROW":
@@ -105,12 +105,12 @@ func PlanViolations(e sqlkv.Engine, plan string) []string {
 			// explained.
 			return []string{"the plan is empty"}
 		}
-		for line := range slices.Values(strings.Split(plan, "\n")) {
+		for line := range strings.SplitSeq(plan, "\n") {
 			if strings.TrimSpace(line) == "" {
 				continue
 			}
 			f := map[string]string{}
-			for field := range slices.Values(strings.Fields(line)) {
+			for field := range strings.FieldsSeq(line) {
 				k, v, _ := strings.Cut(field, "=")
 				f[k] = v
 			}

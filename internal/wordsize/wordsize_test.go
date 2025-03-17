@@ -84,7 +84,7 @@ func TestEveryPortIsJudged(t *testing.T) {
 	if err != nil {
 		t.Fatalf("go tool dist list: %v", err)
 	}
-	for port := range slices.Values(strings.Fields(string(out))) {
+	for port := range strings.FieldsSeq(string(out)) {
 		_, arch, ok := strings.Cut(port, "/")
 		if !ok {
 			t.Fatalf("go tool dist list printed %q, which is not a GOOS/GOARCH pair", port)

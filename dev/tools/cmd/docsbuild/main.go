@@ -64,7 +64,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -416,7 +415,8 @@ func uses(body string) string {
 	// it there is an undefined identifier rather than a use.
 	var topLevel []string
 
-	advance, finish := sequtil.Pull(slices.Values(strings.Split(body, "\n")))
+	advance, finish := sequtil.Pull(strings.
+		SplitSeq(body, "\n"))
 	defer finish()
 	for {
 		line, available := advance()
@@ -541,7 +541,8 @@ func boundBy(body string, includeParams bool) map[string]bool {
 	names := map[string]bool{}
 	add := func(list string) {
 
-		advance2, finish2 := sequtil.Pull(slices.Values(strings.Split(list, ",")))
+		advance2, finish2 := sequtil.Pull(strings.
+			SplitSeq(list, ","))
 		defer finish2()
 		for {
 			part, available2 :=
@@ -733,7 +734,8 @@ var generatedRe = regexp.MustCompile(`docsbuildwork[/\\]b(\d+)[/\\]block\.go:(\d
 func attribute(out, work string, blocks []block) []string {
 	var problems []string
 
-	advance3, finish3 := sequtil.Pull(slices.Values(strings.Split(strings.TrimSpace(out), "\n")))
+	advance3, finish3 := sequtil.Pull(strings.
+		SplitSeq(strings.TrimSpace(out), "\n"))
 	defer finish3()
 	for {
 		line, available3 := advance3()

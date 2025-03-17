@@ -165,7 +165,8 @@ func checkIdentifiers(entries []entry) error {
 func parse(front string) entry {
 	var e entry
 
-	advance, finish := sequtil.Pull(slices.Values(strings.Split(front, "\n")))
+	advance, finish := sequtil.Pull(strings.
+		SplitSeq(front, "\n"))
 	defer finish()
 	for {
 		line, available := advance()
