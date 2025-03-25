@@ -470,6 +470,15 @@ func (s StatsMode) String() string {
 
 // counters builds the read-side accounting [Config.Stats] names, as sparse as
 // [Config.StatsSampleShift] asks when the mode samples.
+//
+// It is the one place a mode becomes something the byte store's read path
+// calls, and memory/generic's newCounters is the same switch for the same
+// reason, so a mode this switch does not know cannot be given counters that
+// quietly count nothing: [Config.ValidateShared] refuses such a value first,
+// and the default arm is what says so if a constructor is ever reached without
+// it. It is a method on the configuration rather than on the mode because the
+// shift travels with the mode, and a switch on the mode alone was how every
+// sampled store came to count at the one factor the package defaults to.
 func (c Config) counters() memstats.Counters {
 	switch c.Stats {
 	case StatsOff:
@@ -561,6 +570,16 @@ type ExpirationConfig struct {
 	// time removing whatever it finds expired, which costs a write nothing and
 	// a pass the size of the shard.
 	//
+	// This type is also the configuration of memory/generic, and that store
+	// accepts fewer of these names than this one does. Naming a key is what
+	// makes the strategies differ from one another, and a strategy files a
+	// string where a generic store's key is of type K, which it hashes and
+	// compares for equality and never renders as bytes. So a generic store
+	// refuses every strategy that reclaims of its own accord, rather than
+	// accepting one and giving it a shard where it asked for a key; it honours
+	// the empty name and "lazy", and generic.Config.Validate names them in the
+	// refusal. Nothing else in this field means anything different in the two,
+	// and the two paragraphs below hold for both.
 	//
 	// Two of them have consequences worth stating here. Naming "lazy" starts no
 	// background goroutine at all and files nothing on the write path, so
@@ -1211,6 +1230,14 @@ func joinInts(values []int, sep string) string {
 // engine kind that front end defaults to: [EngineCOW] for a [ReadMostly] store
 // and [EngineStriped] for a [Balanced] one. Some of the checks depend on it,
 // because a table that cannot serve one role serves the other perfectly well.
+//
+// This is the byte store's door. It asks the shared questions through
+// [Config.ValidateShared] and then the ones that are about a store of bytes in
+// particular: the length a key or a value may have, the managed writer, the
+// eviction policy, the watch, and which of this package's tables can serve
+// which front end. A caller building something else out of this type asks
+// [Config.ValidateShared] and then its own questions, which is what
+// memory/generic does.
 func (c Config) Validate(forEngine EngineKind) error {
 	if err := c.ValidateShared(); err != nil {
 		return err
@@ -1295,6 +1322,14 @@ func (c Config) Validate(forEngine EngineKind) error {
 				", which discards entries, so MaxEntries must set the bound it keeps")
 		}
 		if c.Writer.QueueDepth != 0 {
+			// Three constructors build an evicting store: [NewBalanced] with a
+			// policy named, and the two cache constructors, which build no
+			// writer at all. Which of them is asking is not visible from here,
+			// so the field is refused for all three rather than honoured by one
+			// and dropped in silence by the others. That is the same rule
+			// memory/generic applies to this field, and for the same reason: a
+			// field a caller set and the store never read is a belief about the
+			// store that nothing will correct.
 			return configErr("Writer.QueueDepth is " + strconv.Itoa(c.Writer.QueueDepth) +
 				" and this configuration selects " + kind.String() +
 				", which the cache constructors build and which carries no queue; " +

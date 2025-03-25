@@ -56,6 +56,7 @@ establish that an implementation meets it.
 | 21 | Instrumentation attachment and overhead |
 | 22 | Store construction and the cost of registry lookup and dispatch |
 | 23 | Read-mostly publication and reader synchronization |
+| 24 | Sharding strategy and shard-count selection |
 
 ## 1 Credential handling
 
