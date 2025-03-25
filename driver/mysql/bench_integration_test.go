@@ -56,8 +56,7 @@ func BenchmarkAgainstGoSQLDriver(b *testing.B) {
 	many := prep(`SELECT k, v FROM {T} WHERE k IN (?` + strings.Repeat(", ?", 99) + `)`)
 
 	b.Run("Get/store", func(b *testing.B) {
-		b.ResetTimer()
-		for iteration := 0; iteration < b.N; iteration++ {
+		for b.Loop() {
 			if _, _, err := s.Get(ctx, "k042"); err != nil {
 				b.Fatal(err)
 			}
@@ -65,24 +64,21 @@ func BenchmarkAgainstGoSQLDriver(b *testing.B) {
 	})
 	b.Run("Get/raw", func(b *testing.B) {
 		var v []byte
-		b.ResetTimer()
-		for iteration2 := 0; iteration2 < b.N; iteration2++ {
+		for b.Loop() {
 			if err := get.QueryRowContext(ctx, []byte("k042")).Scan(&v); err != nil {
 				b.Fatal(err)
 			}
 		}
 	})
 	b.Run("Set/store", func(b *testing.B) {
-		b.ResetTimer()
-		for iteration3 := 0; iteration3 < b.N; iteration3++ {
+		for b.Loop() {
 			if err := s.Set(ctx, "k042", []byte("value")); err != nil {
 				b.Fatal(err)
 			}
 		}
 	})
 	b.Run("Set/raw", func(b *testing.B) {
-		b.ResetTimer()
-		for iteration4 := 0; iteration4 < b.N; iteration4++ {
+		for b.Loop() {
 			if _, err := set.ExecContext(ctx, []byte("k042"), []byte("value")); err != nil {
 				b.Fatal(err)
 			}
@@ -94,8 +90,7 @@ func BenchmarkAgainstGoSQLDriver(b *testing.B) {
 			b.Fatal(err)
 		}
 		ver := vv.Version
-		b.ResetTimer()
-		for iteration5 := 0; iteration5 < b.N; iteration5++ {
+		for b.Loop() {
 			ok, next, err := s.CompareAndSwap(ctx, "k042", ver, []byte("value"), iqkvs.WriteOptions{})
 			if err != nil || !ok {
 				b.Fatal(ok, err)
@@ -108,8 +103,7 @@ func BenchmarkAgainstGoSQLDriver(b *testing.B) {
 		if err := db.QueryRowContext(ctx, "SELECT ver FROM "+rawTable+" WHERE k = ?", []byte("k042")).Scan(&ver); err != nil {
 			b.Fatal(err)
 		}
-		b.ResetTimer()
-		for iteration6 := 0; iteration6 < b.N; iteration6++ {
+		for b.Loop() {
 			res, err := cas.ExecContext(ctx, []byte("value"), []byte("k042"), ver)
 			if err != nil {
 				b.Fatal(err)
@@ -121,24 +115,21 @@ func BenchmarkAgainstGoSQLDriver(b *testing.B) {
 		}
 	})
 	b.Run("Increment/store", func(b *testing.B) {
-		b.ResetTimer()
-		for iteration7 := 0; iteration7 < b.N; iteration7++ {
+		for b.Loop() {
 			if _, err := s.Increment(ctx, "counter", 1, 0); err != nil {
 				b.Fatal(err)
 			}
 		}
 	})
 	b.Run("Increment/raw", func(b *testing.B) {
-		b.ResetTimer()
-		for iteration8 := 0; iteration8 < b.N; iteration8++ {
+		for b.Loop() {
 			if _, err := incr.ExecContext(ctx, []byte("counter")); err != nil {
 				b.Fatal(err)
 			}
 		}
 	})
 	b.Run("Scan100/store", func(b *testing.B) {
-		b.ResetTimer()
-		for iteration9 := 0; iteration9 < b.N; iteration9++ {
+		for b.Loop() {
 			n := 0
 			for _, err := range s.Scan(ctx, iqkvs.ScanOptions{Prefix: "k", Limit: 100, Values: true}) {
 				if err != nil {
@@ -152,8 +143,7 @@ func BenchmarkAgainstGoSQLDriver(b *testing.B) {
 		}
 	})
 	b.Run("Scan100/raw", func(b *testing.B) {
-		b.ResetTimer()
-		for iteration10 := 0; iteration10 < b.N; iteration10++ {
+		for b.Loop() {
 			rows, err := scan.QueryContext(ctx, []byte("k"), []byte("l"))
 			if err != nil {
 				b.Fatal(err)
@@ -173,8 +163,7 @@ func BenchmarkAgainstGoSQLDriver(b *testing.B) {
 	})
 	b.Run("GetMany100/store", func(b *testing.B) {
 		var dst []iqkvs.GetResult
-		b.ResetTimer()
-		for iteration11 := 0; iteration11 < b.N; iteration11++ {
+		for b.Loop() {
 			var err error
 			if dst, err = s.GetMany(ctx, keys, dst); err != nil {
 				b.Fatal(err)
@@ -182,8 +171,7 @@ func BenchmarkAgainstGoSQLDriver(b *testing.B) {
 		}
 	})
 	b.Run("GetMany100/raw", func(b *testing.B) {
-		b.ResetTimer()
-		for iteration12 := 0; iteration12 < b.N; iteration12++ {
+		for b.Loop() {
 			rows, err := many.QueryContext(ctx, args...)
 			if err != nil {
 				b.Fatal(err)
@@ -226,8 +214,7 @@ func BenchmarkAgainstGoSQLDriver(b *testing.B) {
 	lock := prep(`SELECT v FROM {T} WHERE k = ? FOR UPDATE`)
 	touch := prep(`UPDATE {T} SET ver = ver + 1, exp = ? WHERE k = ?`)
 	b.Run("Swap/store", func(b *testing.B) {
-		b.ResetTimer()
-		for iteration13 := 0; iteration13 < b.N; iteration13++ {
+		for b.Loop() {
 			if _, found, err := s.Swap(ctx, "k042", []byte("value"), iqkvs.WriteOptions{}); err != nil || !found {
 				b.Fatal(found, err)
 			}
@@ -235,8 +222,7 @@ func BenchmarkAgainstGoSQLDriver(b *testing.B) {
 	})
 	b.Run("Swap/raw", func(b *testing.B) {
 		var old []byte
-		b.ResetTimer()
-		for iteration14 := 0; iteration14 < b.N; iteration14++ {
+		for b.Loop() {
 			inTx(b, sql.LevelReadCommitted, func(tx *sql.Tx) error {
 				if err := tx.StmtContext(ctx, lock).QueryRowContext(ctx, []byte("k042")).Scan(&old); err != nil {
 					return err
@@ -247,8 +233,7 @@ func BenchmarkAgainstGoSQLDriver(b *testing.B) {
 		}
 	})
 	b.Run("GetAndTouch/store", func(b *testing.B) {
-		b.ResetTimer()
-		for iteration15 := 0; iteration15 < b.N; iteration15++ {
+		for b.Loop() {
 			if _, found, err := s.GetAndTouch(ctx, "k042", time.Hour); err != nil || !found {
 				b.Fatal(found, err)
 			}
@@ -256,8 +241,7 @@ func BenchmarkAgainstGoSQLDriver(b *testing.B) {
 	})
 	b.Run("GetAndTouch/raw", func(b *testing.B) {
 		var v []byte
-		b.ResetTimer()
-		for iteration16 := 0; iteration16 < b.N; iteration16++ {
+		for b.Loop() {
 			inTx(b, sql.LevelReadCommitted, func(tx *sql.Tx) error {
 				if _, err := tx.StmtContext(ctx, touch).ExecContext(ctx, time.Now().Add(time.Hour).UnixMilli(), []byte("k042")); err != nil {
 					return err
@@ -267,8 +251,7 @@ func BenchmarkAgainstGoSQLDriver(b *testing.B) {
 		}
 	})
 	b.Run("Txn/store", func(b *testing.B) {
-		b.ResetTimer()
-		for iteration17 := 0; iteration17 < b.N; iteration17++ {
+		for b.Loop() {
 			err := s.Txn(ctx, func(tx iqkvs.Tx) error {
 				if _, _, err := tx.Get("k042"); err != nil {
 					return err
@@ -282,8 +265,7 @@ func BenchmarkAgainstGoSQLDriver(b *testing.B) {
 	})
 	b.Run("Txn/raw", func(b *testing.B) {
 		var v []byte
-		b.ResetTimer()
-		for iteration18 := 0; iteration18 < b.N; iteration18++ {
+		for b.Loop() {
 			inTx(b, sql.LevelRepeatableRead, func(tx *sql.Tx) error {
 				if err := tx.StmtContext(ctx, lock).QueryRowContext(ctx, []byte("k042")).Scan(&v); err != nil {
 					return err
@@ -303,16 +285,14 @@ func BenchmarkAgainstGoSQLDriver(b *testing.B) {
 		` ON DUPLICATE KEY UPDATE ver = ver + 1, v = VALUES(v)`)
 	delMany := prep(`DELETE FROM {T} WHERE k IN (?` + strings.Repeat(", ?", 99) + `)`)
 	b.Run("AtomicSetMany100/store", func(b *testing.B) {
-		b.ResetTimer()
-		for iteration19 := 0; iteration19 < b.N; iteration19++ {
+		for b.Loop() {
 			if err := s.AtomicSetMany(ctx, items); err != nil {
 				b.Fatal(err)
 			}
 		}
 	})
 	b.Run("AtomicSetMany100/raw", func(b *testing.B) {
-		b.ResetTimer()
-		for iteration20 := 0; iteration20 < b.N; iteration20++ {
+		for b.Loop() {
 			if _, err := setMany.ExecContext(ctx, pairs...); err != nil {
 				b.Fatal(err)
 			}

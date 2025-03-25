@@ -48,8 +48,7 @@ func BenchmarkAgainstPgx(b *testing.B) {
 	}
 
 	b.Run("Get/store", func(b *testing.B) {
-		b.ResetTimer()
-		for iteration := 0; iteration < b.N; iteration++ {
+		for b.Loop() {
 			if _, _, err := s.Get(ctx, "k042"); err != nil {
 				b.Fatal(err)
 			}
@@ -57,24 +56,21 @@ func BenchmarkAgainstPgx(b *testing.B) {
 	})
 	b.Run("Get/raw", func(b *testing.B) {
 		var v []byte
-		b.ResetTimer()
-		for iteration2 := 0; iteration2 < b.N; iteration2++ {
+		for b.Loop() {
 			if err := pool.QueryRow(ctx, q(`SELECT v FROM %s WHERE k = $1`), []byte("k042")).Scan(&v); err != nil {
 				b.Fatal(err)
 			}
 		}
 	})
 	b.Run("Set/store", func(b *testing.B) {
-		b.ResetTimer()
-		for iteration3 := 0; iteration3 < b.N; iteration3++ {
+		for b.Loop() {
 			if err := s.Set(ctx, "k042", []byte("value")); err != nil {
 				b.Fatal(err)
 			}
 		}
 	})
 	b.Run("Set/raw", func(b *testing.B) {
-		b.ResetTimer()
-		for iteration4 := 0; iteration4 < b.N; iteration4++ {
+		for b.Loop() {
 			if _, err := pool.Exec(ctx, q(`INSERT INTO %s AS t (k, v, life, ver) VALUES ($1, $2, 1, 1) `+
 				`ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v, ver = t.ver + 1`), []byte("k042"), []byte("value")); err != nil {
 				b.Fatal(err)
@@ -87,8 +83,7 @@ func BenchmarkAgainstPgx(b *testing.B) {
 			b.Fatal(err)
 		}
 		ver := vv.Version
-		b.ResetTimer()
-		for iteration5 := 0; iteration5 < b.N; iteration5++ {
+		for b.Loop() {
 			ok, next, err := s.CompareAndSwap(ctx, "k042", ver, []byte("value"), iqkvs.WriteOptions{})
 			if err != nil || !ok {
 				b.Fatal(ok, err)
@@ -101,8 +96,7 @@ func BenchmarkAgainstPgx(b *testing.B) {
 		if err := pool.QueryRow(ctx, q(`SELECT ver FROM %s WHERE k = $1`), []byte("k042")).Scan(&ver); err != nil {
 			b.Fatal(err)
 		}
-		b.ResetTimer()
-		for iteration6 := 0; iteration6 < b.N; iteration6++ {
+		for b.Loop() {
 			tag, err := pool.Exec(ctx, q(`UPDATE %s SET v = $2, ver = ver + 1 WHERE k = $1 AND ver = $3`), []byte("k042"), []byte("value"), ver)
 			if err != nil || tag.RowsAffected() != 1 {
 				b.Fatal(err)
@@ -111,8 +105,7 @@ func BenchmarkAgainstPgx(b *testing.B) {
 		}
 	})
 	b.Run("Increment/store", func(b *testing.B) {
-		b.ResetTimer()
-		for iteration7 := 0; iteration7 < b.N; iteration7++ {
+		for b.Loop() {
 			if _, err := s.Increment(ctx, "counter", 1, 0); err != nil {
 				b.Fatal(err)
 			}
@@ -120,8 +113,7 @@ func BenchmarkAgainstPgx(b *testing.B) {
 	})
 	b.Run("Increment/raw", func(b *testing.B) {
 		var v []byte
-		b.ResetTimer()
-		for iteration8 := 0; iteration8 < b.N; iteration8++ {
+		for b.Loop() {
 			if err := pool.QueryRow(ctx, q(`INSERT INTO %s AS t (k, v, life, ver) VALUES ($1, '1', 1, 1) ON CONFLICT (k) DO UPDATE `+
 				`SET v = convert_to((convert_from(t.v, 'UTF8')::bigint + 1)::text, 'UTF8'), ver = t.ver + 1 RETURNING v`),
 				[]byte("counter")).Scan(&v); err != nil {
@@ -130,8 +122,7 @@ func BenchmarkAgainstPgx(b *testing.B) {
 		}
 	})
 	b.Run("Scan100/store", func(b *testing.B) {
-		b.ResetTimer()
-		for iteration9 := 0; iteration9 < b.N; iteration9++ {
+		for b.Loop() {
 			n := 0
 			for _, err := range s.Scan(ctx, iqkvs.ScanOptions{Prefix: "k", Limit: 100, Values: true}) {
 				if err != nil {
@@ -145,8 +136,7 @@ func BenchmarkAgainstPgx(b *testing.B) {
 		}
 	})
 	b.Run("Scan100/raw", func(b *testing.B) {
-		b.ResetTimer()
-		for iteration10 := 0; iteration10 < b.N; iteration10++ {
+		for b.Loop() {
 			rows, err := pool.Query(ctx, q(`SELECT k, v FROM %s WHERE k >= $1 AND k < $2 ORDER BY k LIMIT 100`), []byte("k"), []byte("l"))
 			if err != nil {
 				b.Fatal(err)
@@ -166,8 +156,7 @@ func BenchmarkAgainstPgx(b *testing.B) {
 	})
 	b.Run("GetMany100/store", func(b *testing.B) {
 		var dst []iqkvs.GetResult
-		b.ResetTimer()
-		for iteration11 := 0; iteration11 < b.N; iteration11++ {
+		for b.Loop() {
 			var err error
 			if dst, err = s.GetMany(ctx, keys, dst); err != nil {
 				b.Fatal(err)
@@ -175,8 +164,7 @@ func BenchmarkAgainstPgx(b *testing.B) {
 		}
 	})
 	b.Run("GetMany100/raw", func(b *testing.B) {
-		b.ResetTimer()
-		for iteration12 := 0; iteration12 < b.N; iteration12++ {
+		for b.Loop() {
 			rows, err := pool.Query(ctx, q(`SELECT k, v FROM %s WHERE k = ANY($1)`), bkeys)
 			if err != nil {
 				b.Fatal(err)
@@ -188,8 +176,7 @@ func BenchmarkAgainstPgx(b *testing.B) {
 		}
 	})
 	b.Run("GetAndTouch/store", func(b *testing.B) {
-		b.ResetTimer()
-		for iteration15 := 0; iteration15 < b.N; iteration15++ {
+		for b.Loop() {
 			if _, found, err := s.GetAndTouch(ctx, "k042", time.Hour); err != nil || !found {
 				b.Fatal(found, err)
 			}
@@ -197,8 +184,7 @@ func BenchmarkAgainstPgx(b *testing.B) {
 	})
 	b.Run("GetAndTouch/raw", func(b *testing.B) {
 		var v []byte
-		b.ResetTimer()
-		for iteration16 := 0; iteration16 < b.N; iteration16++ {
+		for b.Loop() {
 			if err := pool.QueryRow(ctx, q(`UPDATE %s SET ver = ver + 1, exp = $2 WHERE k = $1 RETURNING v`),
 				[]byte("k042"), time.Now().Add(time.Hour).UnixMilli()).Scan(&v); err != nil {
 				b.Fatal(err)
@@ -206,8 +192,7 @@ func BenchmarkAgainstPgx(b *testing.B) {
 		}
 	})
 	b.Run("Txn/store", func(b *testing.B) {
-		b.ResetTimer()
-		for iteration17 := 0; iteration17 < b.N; iteration17++ {
+		for b.Loop() {
 			err := s.Txn(ctx, func(tx iqkvs.Tx) error {
 				if _, _, err := tx.Get("k042"); err != nil {
 					return err
@@ -221,8 +206,7 @@ func BenchmarkAgainstPgx(b *testing.B) {
 	})
 	b.Run("Txn/raw", func(b *testing.B) {
 		var v []byte
-		b.ResetTimer()
-		for iteration18 := 0; iteration18 < b.N; iteration18++ {
+		for b.Loop() {
 			err := pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{IsoLevel: pgx.Serializable}, func(tx pgx.Tx) error {
 				if err := tx.QueryRow(ctx, q(`SELECT v FROM %s WHERE k = $1`), []byte("k042")).Scan(&v); err != nil {
 					return err
@@ -243,16 +227,14 @@ func BenchmarkAgainstPgx(b *testing.B) {
 		values[i] = []byte("value")
 	}
 	b.Run("AtomicSetMany100/store", func(b *testing.B) {
-		b.ResetTimer()
-		for iteration19 := 0; iteration19 < b.N; iteration19++ {
+		for b.Loop() {
 			if err := s.AtomicSetMany(ctx, items); err != nil {
 				b.Fatal(err)
 			}
 		}
 	})
 	b.Run("AtomicSetMany100/raw", func(b *testing.B) {
-		b.ResetTimer()
-		for iteration20 := 0; iteration20 < b.N; iteration20++ {
+		for b.Loop() {
 			if _, err := pool.Exec(ctx, q(`INSERT INTO %s AS t (k, v, life, ver) SELECT k, v, 1, 1 FROM unnest($1::bytea[], $2::bytea[]) AS u (k, v) `+
 				`ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v, ver = t.ver + 1`), bkeys, values); err != nil {
 				b.Fatal(err)
