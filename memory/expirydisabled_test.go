@@ -34,6 +34,12 @@ func disabledStores() []struct {
 	}
 }
 
+// A store built with expiry disabled took an expiry, kept the entry for ever
+// and advertised no expiry at all, so the descriptor and the methods gave
+// different answers about the same store. That is the defect iqkvs.DefaultTTL
+// fell into: it asked for a SetTTL method, found one, and made every write
+// permanent. A configuration that turns a feature off is a refusal, which is
+// what the generic store in memory/generic has always done.
 func TestExpiryDisabledRefusesEveryExpiryAndOffersNone(t *testing.T) {
 	for _, st := range disabledStores() {
 		t.Run(st.name, func(t *testing.T) {

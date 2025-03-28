@@ -311,6 +311,14 @@ func TestTheItemLimitRuleIsAskedThroughOnePredicate(t *testing.T) {
 // Splitting the validation in two left every field still checked, and left the
 // shared half saying nothing about a store of bytes.
 //
+// [Config.Validate] is the byte store's door and [Config.ValidateShared] is the
+// half memory/generic asks, because that store honours some of these fields and
+// has no bytes, no image, no watch, no managed writer and no eviction policy to
+// answer for the rest. A split like that goes wrong in two directions and this
+// checks both. A check dropped on the way through would be a configuration that
+// used to be refused and is now built, which nothing else here would notice.
+// A byte store's check left in the shared half would be the defect the split
+// exists to fix, still live and now harder to see.
 func TestSplittingTheValidationLeftEveryFieldChecked(t *testing.T) {
 	on := true
 	for _, c := range []struct {

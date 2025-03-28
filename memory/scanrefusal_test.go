@@ -141,6 +141,14 @@ func walkSeq[T any](seq iter.Seq2[T, error]) (int, error, bool) {
 	return served, nil, false
 }
 
+// Each field of the scan descriptor is a promise about an option: an ordered
+// enumeration takes a direction and a range, one with a snapshot takes the
+// consistency flag, and a resumable one takes a cursor. So the option is
+// refused, as unsupported, exactly when the field does not claim it, and
+// through every door onto the enumeration a caller can reach from a store this
+// package builds: Scan, Keys, NewIterator, and the typed store's Scan and Keys
+// over it. The generic stores in memory/generic have no enumeration that takes
+// options, so there is nothing of theirs to ask.
 //
 // NewIterator is held to more than the others, because reporting a bad option
 // when the iterator is created is what it offers over a sequence: a refusal has

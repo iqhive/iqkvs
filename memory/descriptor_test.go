@@ -649,6 +649,14 @@ func TestTheReasonInARefusalComesFromWhateverBoundsTheStore(t *testing.T) {
 // A descriptor is a report about a store, and a report its holder can edit is
 // not one.
 //
+// The two fields of an [iqkvs.Descriptor] that are not values are the notes and
+// the support map, and this store builds both on every call, so a caller who
+// writes to their own copy writes to their own copy and nothing else. This is
+// here because the generic front end did not: it kept a description built at
+// construction and handed out its slice header, so one caller changed what the
+// store told every later one for the rest of its life. The same shape is one
+// cached descriptor away here, and this is what would notice. See
+// TestADescriptorIsAReportItsHolderCannotWriteBackTo in memory/generic.
 //
 // The strategy is named because it is what gives this descriptor a note to
 // write to, and tampering with an empty slice would prove nothing. Everything
