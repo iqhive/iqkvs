@@ -108,7 +108,7 @@ and circuit breaking while preserving the inner store's operation contracts.
 fills, invalidation and explicit write-through or write-back policies.
 Managed writers add bounded queues with explicit flush, close and optional
 coalescing behavior. `Flush` waits for accepted work, including writes already
-inside the target. Generic-key stores arrive in a later snapshot.
+inside the target. Generic-key stores in `memory/generic` use comparable keys and typed values.
 
 The `kvtest` toolkit provides driver acceptance reports, shared fault injection
 and checks for cancellation, ownership, privacy and wrapper nesting.
