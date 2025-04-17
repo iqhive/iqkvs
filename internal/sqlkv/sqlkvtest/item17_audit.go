@@ -5,15 +5,16 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
-	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/sqlkv"
-	"github.com/iqhive/iqkvs/internal/sqlkv/sqlkvtest/fakedb"
 	"reflect"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/iqhive/iqkvs"
+	"github.com/iqhive/iqkvs/internal/sqlkv"
+	"github.com/iqhive/iqkvs/internal/sqlkv/sqlkvtest/fakedb"
 )
 
 // item17Audit is item 17: the retry audit over the fake driver: only Txn
@@ -442,145 +443,5 @@ func expectAmbiguous(v fakedb.Variant, c fakedb.Call, class sqlkv.Class) bool {
 		return true
 	default:
 		return false
-	}
-}
-
-// pointInvokers are the foundation's operations as the retry audit calls
-// them.
-func pointInvokers() []AuditInvoker {
-	return []AuditInvoker{
-		{Op: "Get", Run: func(ctx context.Context, s *sqlkv.Store) error { _, _, err := s.Get(ctx, "k"); return err }},
-		{Op: "View", Run: func(ctx context.Context, s *sqlkv.Store) error {
-			_, err := s.View(ctx, "k", func([]byte) error { return nil })
-			return err
-		}},
-		{Op: "Set", Write: true, Run: func(ctx context.Context, s *sqlkv.Store) error { return s.Set(ctx, "k", []byte("v")) }},
-		{Op: "Delete", Write: true, Run: func(ctx context.Context, s *sqlkv.Store) error { return s.Delete(ctx, "k") }},
-		{Op: "Ping", Run: func(ctx context.Context, s *sqlkv.Store) error { return s.Ping(ctx) }},
-	}
-}
-
-// batchInvokers are the batches-txn group's core operations as the retry
-// audit calls them: the batches, the atomic batches and Txn.
-func batchInvokers() []AuditInvoker {
-	items := []iqkvs.SetItem{{Key: "a", Value: []byte("1")}, {Key: "b", Value: []byte("2"), TTL: time.Minute}}
-	txn := func(tx iqkvs.Tx) error {
-		if _, _, err := tx.Get("a"); err != nil {
-			return err
-		}
-		if err := tx.Set("b", []byte("2"), iqkvs.WriteOptions{TTL: time.Minute}); err != nil {
-			return err
-		}
-		return tx.Delete("c")
-	}
-	return []AuditInvoker{
-		{Op: "GetMany", Run: func(ctx context.Context, s *sqlkv.Store) error {
-			_, err := s.GetMany(ctx, []string{"a", "b"}, nil)
-			return err
-		}},
-		{Op: "SetMany", Write: true, Run: func(ctx context.Context, s *sqlkv.Store) error { return s.SetMany(ctx, items) }},
-		{Op: "DeleteMany", Write: true, Run: func(ctx context.Context, s *sqlkv.Store) error { return s.DeleteMany(ctx, []string{"a", "b"}) }},
-		{Op: "AtomicSetMany", Write: true, Run: func(ctx context.Context, s *sqlkv.Store) error { return s.AtomicSetMany(ctx, items) }},
-		{Op: "AtomicDeleteMany", Write: true, Run: func(ctx context.Context, s *sqlkv.Store) error {
-			return s.AtomicDeleteMany(ctx, []string{"a", "b"})
-		}},
-		{Op: "Txn", Write: true, Run: func(ctx context.Context, s *sqlkv.Store) error { return s.Txn(ctx, txn) }},
-		{Op: "TxnWithOptions", Write: true, Run: func(ctx context.Context, s *sqlkv.Store) error {
-			return s.TxnWithOptions(ctx, iqkvs.TxnOptions{MaxAttempts: 2}, txn)
-		}},
-	}
-}
-
-// scanInvokers are the scans group's core operations as the retry audit
-// calls them.
-func scanInvokers() []AuditInvoker {
-	walk := func(o iqkvs.ScanOptions) func(ctx context.Context, s *sqlkv.Store) error {
-		return func(ctx context.Context, s *sqlkv.Store) error {
-			for _, err := range s.Scan(ctx, o) {
-				if err != nil {
-					return err
-				}
-			}
-			return nil
-		}
-	}
-	return []AuditInvoker{
-		{Op: "Scan", Run: walk(iqkvs.ScanOptions{Prefix: "k", Values: true, Limit: 10})},
-		{Op: "ScanConsistent", Run: walk(iqkvs.ScanOptions{Prefix: "k", Values: true, Limit: 10, Consistent: true})},
-		{Op: "Keys", Run: func(ctx context.Context, s *sqlkv.Store) error {
-			for _, err := range s.Keys(ctx, iqkvs.ScanOptions{Start: "a", End: "z", Direction: iqkvs.Reverse, Unbounded: true}) {
-				if err != nil {
-					return err
-				}
-			}
-			return nil
-		}},
-		{Op: "Len", Run: func(ctx context.Context, s *sqlkv.Store) error { _, err := s.Len(ctx); return err }},
-		{Op: "Bytes", Run: func(ctx context.Context, s *sqlkv.Store) error { _, err := s.Bytes(ctx); return err }},
-		{Op: "LenPrefix", Run: func(ctx context.Context, s *sqlkv.Store) error { _, err := s.LenPrefix(ctx, "k"); return err }},
-		{Op: "Clear", Write: true, Run: func(ctx context.Context, s *sqlkv.Store) error { return s.Clear(ctx) }},
-		{Op: "DeletePrefix", Write: true, Run: func(ctx context.Context, s *sqlkv.Store) error { return s.DeletePrefix(ctx, "k") }},
-	}
-}
-
-// versionsInvokers are the versions group's core operations as the retry
-// audit calls them.
-func versionsInvokers() []AuditInvoker {
-	version := func(s *sqlkv.Store) iqkvs.Version {
-		return iqkvs.Version{Driver: s.Spec().Driver, Token: sqlkv.AppendToken(nil, s.Tag(), 7, 1)}
-	}
-	return []AuditInvoker{
-		{Op: "GetVersioned", Run: func(ctx context.Context, s *sqlkv.Store) error { _, _, err := s.GetVersioned(ctx, "k"); return err }},
-		{Op: "Revision", Run: func(ctx context.Context, s *sqlkv.Store) error { _, _, err := s.Revision(ctx, "k"); return err }},
-		{Op: "Create", Write: true, Run: func(ctx context.Context, s *sqlkv.Store) error {
-			_, err := s.Create(ctx, "k", []byte("v"), iqkvs.WriteOptions{})
-			return err
-		}},
-		{Op: "Replace", Write: true, Run: func(ctx context.Context, s *sqlkv.Store) error {
-			_, err := s.Replace(ctx, "k", []byte("v"), iqkvs.WriteOptions{PreserveTTL: true})
-			return err
-		}},
-		{Op: "CompareAndSwap", Write: true, Run: func(ctx context.Context, s *sqlkv.Store) error {
-			_, _, err := s.CompareAndSwap(ctx, "k", version(s), []byte("v"), iqkvs.WriteOptions{})
-			return err
-		}},
-		{Op: "CompareAndSwapValue", Write: true, Run: func(ctx context.Context, s *sqlkv.Store) error {
-			_, err := s.CompareAndSwapValue(ctx, "k", []byte("old"), []byte("v"), iqkvs.WriteOptions{})
-			return err
-		}},
-		{Op: "CompareAndDelete", Write: true, Run: func(ctx context.Context, s *sqlkv.Store) error {
-			_, err := s.CompareAndDelete(ctx, "k", version(s))
-			return err
-		}},
-		{Op: "Increment", Write: true, Run: func(ctx context.Context, s *sqlkv.Store) error {
-			_, err := s.Increment(ctx, "k", 1, 0)
-			return err
-		}},
-		{Op: "Swap", Write: true, Run: func(ctx context.Context, s *sqlkv.Store) error {
-			_, _, err := s.Swap(ctx, "k", []byte("v"), iqkvs.WriteOptions{})
-			return err
-		}},
-	}
-}
-
-// ttlInvokers are the ttl-point group's core operations as the retry audit
-// calls them.
-func ttlInvokers() []AuditInvoker {
-	return []AuditInvoker{
-		{Op: "SetTTL", Write: true, Run: func(ctx context.Context, s *sqlkv.Store) error {
-			return s.SetTTL(ctx, "k", []byte("v"), time.Minute)
-		}},
-		{Op: "Exists", Run: func(ctx context.Context, s *sqlkv.Store) error { _, err := s.Exists(ctx, "k"); return err }},
-		{Op: "Expiration", Run: func(ctx context.Context, s *sqlkv.Store) error { _, err := s.Expiration(ctx, "k"); return err }},
-		{Op: "Touch", Write: true, Run: func(ctx context.Context, s *sqlkv.Store) error {
-			_, err := s.Touch(ctx, "k", time.Minute)
-			return err
-		}},
-		{Op: "GetAndTouch", Write: true, Run: func(ctx context.Context, s *sqlkv.Store) error {
-			_, _, err := s.GetAndTouch(ctx, "k", time.Minute)
-			return err
-		}},
-		{Op: "Persist", Write: true, Run: func(ctx context.Context, s *sqlkv.Store) error { _, err := s.Persist(ctx, "k"); return err }},
-		{Op: "Sweep", Write: true, Run: func(ctx context.Context, s *sqlkv.Store) error { _, err := s.Sweep(ctx, 10); return err }},
 	}
 }
