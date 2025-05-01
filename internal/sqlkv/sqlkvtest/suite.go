@@ -177,9 +177,7 @@ type item struct {
 	run  func(t *testing.T, s Subject)
 }
 
-// items is the initial adapter suite, in order. Extended contention, prefix,
-// statement-budget and consistent-scan groups follow in a later checkpoint.
-// Items 13, 14 and 19 are the
+// items is the suite, in order. Items 13, 14 and 19 are the
 // networked engines' own and live in driver/postgres and driver/mysql; item
 // 16, the lint, is a test of this package.
 func items() []item {
@@ -206,6 +204,17 @@ func items() []item {
 		{"17-Audit", item17Audit},
 		{"18-Revision", item18Revision},
 		{"18b-Incarnation", item18bIncarnation},
+		{"20-Lock", item20Lock},
+		{"21-Prefix", item21Prefix},
+		{"21-Atomic", item21Atomic},
+		{"22-Holders", item22Holders},
+		{"23-Limit", item23Limit},
+		{"23-Versions", item23Versions},
+		{"23-Batch", item23Batch},
+		{"23-Scan", item23Scan},
+		{"24-BatchTTL", item24BatchTTL},
+		{"25-PreparedBudget", item25PreparedBudget},
+		{"26-ConsistentScan", item26ConsistentScan},
 	}
 }
 

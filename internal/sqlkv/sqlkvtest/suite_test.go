@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/sqlkv"
 	"github.com/iqhive/iqkvs/internal/sqlkv/sqlkvtest/fakedb"
 )
@@ -136,6 +137,40 @@ func TestAMySQLPlanInAnotherFormIsAViolation(t *testing.T) {
 	} {
 		if got := PlanViolations(sqlkv.EngineMySQL, c.plan); len(got) != c.want {
 			t.Errorf("%q: %d violations %q, want %d", c.plan, len(got), got, c.want)
+		}
+	}
+}
+
+// TestItem22AcceptsOnlyADefiniteDeadlockOverARolledBackInsert: the one error
+// item 22 lets a write over a held key return is MySQL's deadlock over a
+// rolled-back insert, reported as a definite conflict that may be retried.
+// The same error under another holder or on another engine, and a conflict
+// reported as ambiguous or as not worth retrying, still fail the item.
+func TestItem22AcceptsOnlyADefiniteDeadlockOverARolledBackInsert(t *testing.T) {
+	deadlock := &iqkvs.OpError{
+		Operation: iqkvs.OpSet, Driver: "mysql", Kind: iqkvs.KindConflict, Retry: iqkvs.RetryImmediate, Err: iqkvs.ErrConflict,
+	}
+	mysql := Subject{Engine: sqlkv.EngineMySQL}
+	if !innoDBGapDeadlock(mysql, HoldInsert, deadlock) {
+		t.Error("a definite deadlock over a rolled-back insert on MySQL is not accepted")
+	}
+	ambiguous := *deadlock
+	ambiguous.Ambiguous, ambiguous.Retry = true, iqkvs.RetryUnsafe
+	never := *deadlock
+	never.Retry = iqkvs.RetryNever
+	for name, c := range map[string]struct {
+		s   Subject
+		how Holder
+		err error
+	}{
+		"another holder":           {mysql, HoldDelete, deadlock},
+		"another engine":           {Subject{Engine: sqlkv.EnginePostgres}, HoldInsert, deadlock},
+		"an ambiguous conflict":    {mysql, HoldInsert, &ambiguous},
+		"a conflict never retried": {mysql, HoldInsert, &never},
+		"an unavailable server":    {mysql, HoldInsert, &iqkvs.OpError{Kind: iqkvs.KindNotAvailable, Retry: iqkvs.RetryBackoff, Err: iqkvs.ErrUnavailable}},
+	} {
+		if innoDBGapDeadlock(c.s, c.how, c.err) {
+			t.Errorf("%s is accepted", name)
 		}
 	}
 }
