@@ -1,0 +1,6 @@
+go test fuzz v1
+string("\xd8")
+int64(3)
+bool(true)
+[]byte("0")
+string("0")
