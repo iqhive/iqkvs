@@ -117,3 +117,7 @@ The PostgreSQL and MySQL modules add owned or borrowed connection pools,
 explicit TLS policies and the shared SQL operation contracts.
 
 With the Go version in `.go-version`, run `go vet ./...` and `go test ./...` from each module you change.
+
+Separate codec modules provide authenticated encryption (`aead`), canonical CBOR,
+MessagePack and generated protobuf messages. Each module pins its own libraries;
+protobuf encoding uses the pinned decoder's recursion accounting.

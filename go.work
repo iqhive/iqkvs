@@ -2,6 +2,10 @@ go 1.24.0
 
 use (
 	.
+	./codec/aead
+	./codec/cbor
+	./codec/msgpack
+	./codec/proto
 	./dev
 	./driver/mysql
 	./driver/postgres

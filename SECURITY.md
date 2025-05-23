@@ -31,7 +31,18 @@ automatically retried).
 
 Explicit non-goals:
 
-
+- **Key prefixing is not an authorization boundary.** The `namespace` wrapper
+  scopes keys; it does not isolate tenants and must not be relied on for
+  access control.
+- **No guarantee of secret zeroization.** Go's runtime may copy values during
+  garbage collection and stack growth. This library cannot guarantee that key
+  or value bytes are erased from process memory, and it does not claim to.
+- **No custom cryptography.** The `codec/aead` module uses standard library
+  AEADs with a versioned envelope and key identifiers for rotation.
+- **Encrypted values are not bound to their keys.** `codec/aead` authenticates
+  the envelope version and the key identifier, not the key a value is stored
+  under, so anybody who can write to the backend can move, swap or replay
+  sealed values between keys and they still open.
 
 ## Supply chain
 
