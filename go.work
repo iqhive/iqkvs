@@ -4,6 +4,7 @@ use (
 	.
 	./codec/aead
 	./codec/cbor
+	./codec/compress
 	./codec/msgpack
 	./codec/proto
 	./dev
