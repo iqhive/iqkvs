@@ -661,6 +661,7 @@ var known = map[string]string{
 	"mysql":     modulePath + "/driver/mysql",
 	"aead":      modulePath + "/codec/aead",
 	"cbor":      modulePath + "/codec/cbor",
+	"compress":  modulePath + "/codec/compress",
 	"msgpack":   modulePath + "/codec/msgpack",
 	"proto":     modulePath + "/codec/proto",
 	"breaker":   modulePath + "/middleware/breaker",
