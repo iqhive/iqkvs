@@ -101,36 +101,32 @@ func Merge(existing, incoming Summary) (Summary, error) {
 	}
 
 	out := Summary{Schema: Schema, Machine: incoming.Machine}
-	type suiteResult struct {
-		runs  []Run
-		cells []Cell
-	}
-	bySuite := make(map[string]*suiteResult, len(existing.Runs)+1)
-	for _, old := range existing.Runs {
-		group := bySuite[old.Suite]
-		if group == nil {
-			group = &suiteResult{}
-			bySuite[old.Suite] = group
+	// Everything the directory holds survives except the suite being written,
+	// which this run replaces in full: a suite whose cell set shrank would
+	// otherwise keep the cells it no longer runs.
+	for _, c := range existing.Cells {
+		if c.Suite != run.Suite {
+			out.Cells = append(out.Cells, c)
 		}
-		group.runs = append(group.runs, old)
 	}
-	for _, cell := range existing.Cells {
-		group := bySuite[cell.Suite]
-		group.cells = append(group.cells, cell)
+	out.Cells = append(out.Cells, incoming.Cells...)
+	for _, r := range existing.Runs {
+		if r.Suite != run.Suite {
+			out.Runs = append(out.Runs, r)
+		}
 	}
-	// A rerun replaces its entire suite, including cells that disappeared.
-	bySuite[run.Suite] = &suiteResult{runs: []Run{run}, cells: append([]Cell(nil), incoming.Cells...)}
-	names := make([]string, 0, len(bySuite))
-	for name := range bySuite {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		group := bySuite[name]
-		sort.Slice(group.cells, func(i, j int) bool { return group.cells[i].ID < group.cells[j].ID })
-		out.Cells = append(out.Cells, group.cells...)
-		out.Runs = append(out.Runs, group.runs...)
-	}
+	out.Runs = append(out.Runs, run)
+
+	sort.Slice(out.Runs, func(i, j int) bool { return out.Runs[i].Suite < out.Runs[j].Suite })
+	// Two suites may measure one benchmark under different build tags, so an
+	// identifier is unique only within a suite and the order has to name both
+	// to be an order at all.
+	sort.Slice(out.Cells, func(i, j int) bool {
+		if out.Cells[i].Suite != out.Cells[j].Suite {
+			return out.Cells[i].Suite < out.Cells[j].Suite
+		}
+		return out.Cells[i].ID < out.Cells[j].ID
+	})
 
 	// The run that just finished wins a tie, because it is the one whose
 	// toolchain and revision the directory has most recently seen.
