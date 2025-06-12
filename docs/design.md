@@ -87,3 +87,15 @@ Provide redacted configuration, classified errors, lifecycle ownership, conforma
 Reject a nil context before checking whether the store is closed. After that check, return the caller’s cancellation error when its context has ended.
 
 Report a watch gap or compaction to the subscriber. Drivers document their recovery semantics.
+
+## 8 Benchmark call accounting
+
+Count native client calls at the adapter boundary so a benchmark cannot pass after executing only local work.
+
+## 9 Benchmark evidence
+
+A documented number names its raw results file and source identity. Equal operation names are insufficient without equivalent semantics.
+
+## 10 Experiment records
+
+Retain rejected alternatives and reconsideration triggers. Distinguish unmeasured choices from measured losses.
