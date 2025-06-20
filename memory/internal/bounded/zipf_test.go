@@ -13,7 +13,10 @@ import (
 	"github.com/iqhive/iqkvs/memory/internal/evict"
 )
 
-// Use the same skew and capacity for each policy so hit ratios are comparable.
+// The workload the hit-ratio comparison runs. Zipf with theta 0.99 over ten
+// thousand keys into a cache of a tenth of them is the design's B-EV-01
+// cell, and the point of using it here is that it is the same shape the policy
+// bake-off uses, so the two numbers can be read beside each other.
 const (
 	zipfKeys     = 10000
 	zipfTheta    = 0.99

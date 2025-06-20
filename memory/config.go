@@ -922,7 +922,7 @@ type Config struct {
 	// fill; a filter answers the other half of the question, whether the
 	// candidate has been asked for often enough to be worth the victim. Which
 	// filter earns its keep depends on the trace rather than on the filter,
-	// which is criterion 10 and what eviction policy measures.
+	// which is criterion 10 and what B-EV-01 measures.
 	//
 	// Asked for often enough counts reads as well as writes, which is the
 	// question a read-through cache is actually asking: such a store writes its

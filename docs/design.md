@@ -57,6 +57,7 @@ establish that an implementation meets it.
 | 22 | Store construction and the cost of registry lookup and dispatch |
 | 23 | Read-mostly publication and reader synchronization |
 | 24 | Sharding strategy and shard-count selection |
+| 25 | Alternative balanced table layouts and locking strategies |
 
 ## 1 Credential handling
 
