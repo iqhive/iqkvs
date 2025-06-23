@@ -15,6 +15,7 @@ import (
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/dev/bench/engines"
 	"github.com/iqhive/iqkvs/dev/bench/harness"
+	"github.com/iqhive/iqkvs/dev/bench/suites"
 )
 
 // sink defeats dead-code elimination. It is written and never read.
@@ -792,6 +793,139 @@ func TestKeyNamesAreTheRequestedLength(t *testing.T) {
 	_ = strconv.Itoa
 }
 
+// registeredCellNames returns the full name of every cell this file's
+// benchmarks run on a measurement run, exactly as go test prints it above the
+// processor suffix: the benchmark function, a slash, and the parameters.
+//
+// The registered key counts are used and not [keyspaces], because a suite's
+// match selects a keyspace by the name the cell carries and a smoke pass
+// renames every cell; a count taken under -short would be a count of a sweep
+// no campaign runs.
+func registeredCellNames() []string {
+	ks := registeredKeyspaces()
+	families := []struct {
+		name  string
+		cells []cell
+	}{
+		{"BenchmarkReadMostly", readMostlyCellsAt(ks)},
+		{"BenchmarkBalanced", balancedCellsAt(ks)},
+		{"BenchmarkWriteTypes", writeTypeCellsAt(largeKeys)},
+		{"BenchmarkDistributions", distributionCellsAt(largeKeys)},
+		{"BenchmarkMisses", missCellsAt(largeKeys)},
+		{"BenchmarkValueSizes", valueSizeCellsAt(smallKeys)},
+		{"BenchmarkParallel", parallelCellsAt(smallKeys)},
+		{"BenchmarkEvicting", evictingCellsAt(largeKeys)},
+	}
+	out := make([]string, 0, 512)
+	for _, fam := range families {
+		for _, c := range fam.cells {
+			out = append(out, fam.name+"/"+c.params.Name())
+		}
+	}
+	return out
+}
+
+// TestEverySuiteOfThisFileCountsTheCellsItSelects holds each registration's
+// cell count to the cells this file would actually run.
+//
+// The count is what a suite is projected from and what the runner admits it
+// on, and the registry cannot count anything: the cells are built in this test
+// package, which it cannot import, so the number is written into the
+// registration and this is the only thing that can hold it true. Until now
+// nothing did for these families, and the registrations carried arithmetic
+// over list lengths restated from here by hand; a ratio added there and not
+// here would have been a suite running more cells than it was admitted for.
+func TestEverySuiteOfThisFileCountsTheCellsItSelects(t *testing.T) {
+	names := registeredCellNames()
+	for _, name := range []string{"rm", "bal", "ratiosmall", "writes", "shape", "parallel", "cache"} {
+		s := mustSuite(t, name)
+		p, err := suites.Project(s)
+		if err != nil {
+			t.Errorf("suite %s cannot be projected: %v", name, err)
+			continue
+		}
+		got := 0
+		for _, cellName := range names {
+			if s.Selects(cellName) {
+				got++
+			}
+		}
+		if got != p.Cells {
+			t.Errorf("suite %s is registered at %d cells and its match selects %d of the cells this file runs", name, p.Cells, got)
+		}
+		if got == 0 {
+			t.Errorf("suite %s selects none of the cells this file runs, and a run that selects nothing records an absence", name)
+		}
+	}
+}
+
+// TestTheReleaseCompositeSelectsExactlyItsMembersCells checks the one thing a
+// composite cannot be projected into being.
+//
+// A composite is projected as the sum of its members and run as its own match,
+// and the two are written independently: the members' matches select one
+// keyspace of two families each, and the composite restates the union in a
+// pattern of its own. A composite whose match selected a cell no member counts
+// would run cells nobody projected, and one that selected fewer would record
+// an absence while the projection said otherwise.
+func TestTheReleaseCompositeSelectsExactlyItsMembersCells(t *testing.T) {
+	release := mustSuite(t, "release")
+	members := make([]suites.Suite, 0, len(release.Members))
+	for _, m := range release.Members {
+		members = append(members, mustSuite(t, m))
+	}
+	if len(members) == 0 {
+		t.Fatal("the release suite has no members, and a composite is the sum of its members")
+	}
+	for _, name := range registeredCellNames() {
+		byMembers := 0
+		for _, m := range members {
+			if m.Selects(name) {
+				byMembers++
+			}
+		}
+		switch {
+		case byMembers > 1:
+			t.Errorf("%d members of release select %s, so the composite's projection counts it more than once", byMembers, name)
+		case byMembers == 1 && !release.Selects(name):
+			t.Errorf("release projects %s through a member and its own match does not select it", name)
+		case byMembers == 0 && release.Selects(name):
+			t.Errorf("release selects %s and no member counts it, so it would run a cell nothing projected", name)
+		}
+	}
+}
+
+// TestNoCellOfThisFileIsRunTwiceByOneCampaign checks that the suites drawing
+// on this package divide its cells rather than overlap on them.
+//
+// The campaign's total is the sum of its suites' projections, so a cell two
+// campaign suites both select is measured twice and paid for twice, and the
+// two results land in one directory under one name. The division here is by
+// keyspace and by family, and it is written as three independent matches, so
+// nothing but this holds them apart.
+func TestNoCellOfThisFileIsRunTwiceByOneCampaign(t *testing.T) {
+	campaign := make([]suites.Suite, 0, 8)
+	for _, s := range suites.CampaignSuites() {
+		if s.Package == "./bench/cells" {
+			campaign = append(campaign, s)
+		}
+	}
+	if len(campaign) == 0 {
+		t.Fatal("no campaign suite runs the cells package")
+	}
+	for _, name := range registeredCellNames() {
+		var by []string
+		for _, s := range campaign {
+			if s.Selects(name) {
+				by = append(by, s.Name)
+			}
+		}
+		if len(by) > 1 {
+			t.Errorf("a campaign runs %s through %v, so it is measured once for each", name, by)
+		}
+	}
+}
+
 // TestThePopulationOfACellFitsTheSetupBudget times the preparation of a cell
 // of this file, on every engine, at the largest keyspace the cells sweep, and
 // holds it under the budget the guard enforces.
@@ -1042,4 +1176,16 @@ func presence(found bool) string {
 		return "holds"
 	}
 	return "does not hold"
+}
+
+// mustSuite returns a registered suite, failing the test when the name is not
+// one, because a test that silently skipped a missing registration would pass
+// after the registration it is about was deleted.
+func mustSuite(t *testing.T, name string) suites.Suite {
+	t.Helper()
+	s, ok := suites.Lookup(name)
+	if !ok {
+		t.Fatalf("no suite is registered as %q", name)
+	}
+	return s
 }
