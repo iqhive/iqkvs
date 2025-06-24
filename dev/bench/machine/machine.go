@@ -1,7 +1,7 @@
 // Package machine captures the profile of the machine a benchmark ran on.
 //
 // the design requires every performance target to be stated
-// against a named machine so that it can be falsified, and the benchmark contract says
+// against a named machine so that it can be falsified, and section 9 says
 // that a hosted CI runner is never a reference machine. Capturing the profile
 // mechanically is what makes both rules checkable: a result carries the
 // machine it came from, and the machine carries whether it is authoritative.

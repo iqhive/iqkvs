@@ -182,7 +182,7 @@ func TestMappingDocumentMatchesDriverFile(t *testing.T) {
 	}
 }
 
-// The shared differential target of the validation requirements, over the stores that exist
+// The shared differential target of section 31, over the stores that exist
 // today. A remote driver joins the list by adding one line.
 func FuzzDrivers_Differential(f *testing.F) {
 	kvtest.FuzzDifferential(f,

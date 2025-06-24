@@ -429,7 +429,7 @@ func (c Config) normalise() Config {
 }
 
 // String renders the effective configuration with its secrets redacted,
-// which is what the driver contract requires of a remote driver and what a program
+// which is what section 6 requires of a remote driver and what a program
 // logs at startup. What decides a secret is the struct tag the connection
 // string's parser is generated from.
 func (c Config) String() string { return driverutil.Render(c) }

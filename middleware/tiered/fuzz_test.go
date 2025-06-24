@@ -12,7 +12,7 @@ import (
 // FuzzTiered_Model runs the tier against the model, with an invalidation
 // mechanism in play.
 //
-// the validation requirements names this target, so nobody has to invent a second name for it.
+// Section 31 names this target, so nobody has to invent a second name for it.
 // What it decides is the thing a cache in front of a store gets wrong: every
 // stale read, every write that reached one tier and not the other, and every
 // invalidation that did not happen shows up here as a divergence from a store

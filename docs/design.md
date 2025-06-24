@@ -1,63 +1,19 @@
-# Store guarantees and queued writes
+# Design
 
-The portable contract concerns what a caller may rely on. An implementation
-must distinguish accepted work from work already applied to the underlying store.
-That distinction is particularly important for the bounded writer queue.
+The design describes contracts shared by the implemented stores and the limits
+that remain specific to a backend. Keep requirements separate from observations:
+a proposed guarantee needs an implementation and evidence before it can be
+reported as supported.
 
-## Acknowledgement and ordering
+## Principles
 
-Enqueueing successfully is not a durability acknowledgement. Flush must wait
-for accepted work, including the write currently in flight. Coalescing changes
-which intermediate values reach the store and therefore requires an explicit
-choice by the application.
-
-## Lifetimes
-
-Returned values belong to the caller unless a separate view operation limits
-that lifetime. Closing a wrapper releases only resources it owns. Iteration and
-watch cancellation must also release workers when a consumer stops early.
-
-## Guarantees across boundaries
-
-Report atomicity at the scope the engine controls. Remote adapters must expose
-limitations rather than infer a stronger contract from one successful request.
-Constructors need enough configuration to admit or reject requested guarantees.
-
-## Evidence
-
-Conformance, races, allocation costs and backend behavior require different
-checks. Keep their results separate. A proposed performance budget does not
-establish that an implementation meets it.
-
-## Conformance criteria
-
-| Criterion | Question |
-|---|---|
-| 1 | Copying is the default for byte and string conversions. Zero-copy may become the default only after a retained headline benchmark demonstrates a substantial benefit and its ownership and lifetime guarantees hold. |
-| 2 | Expiry checks on the hot path and clock access |
-| 3 | Hash selection, seeding and caller-supplied hash functions |
-| 4 | Cost of checking for cancellation before reads |
-| 5 | Segment occupancy and directory growth |
-| 6 | Codec and adapter resource bounds |
-| 7 | Alternative read-mostly table layouts |
-| 8 | Scalar and vectorized lookup strategies |
-| 9 | Safe reclamation of published generations |
-| 10 | Eviction, admission, sampling and recency accounting |
-| 11 | Statistics accounting and sampling costs |
-| 12 | Capacity estimation and migration costs. Criterion 12a compares shard resize strategies in the open-addressed table. |
-| 13 | Overlapping independent lookups in batched memory reads |
-| 14 | Expiry reclamation strategy and maintenance budgets |
-| 15 | Ordered-scan indexing and maintenance costs |
-| 16 | Noise calibration and regression-gate selection |
-| 17 | Missing-value reporting |
-| 18 | The cost of returning caller-owned values |
-| 19 | Batch-read semantics and cost |
-| 20 | Enumeration semantics and cost |
-| 21 | Instrumentation attachment and overhead |
-| 22 | Store construction and the cost of registry lookup and dispatch |
-| 23 | Read-mostly publication and reader synchronization |
-| 24 | Sharding strategy and shard-count selection |
-| 25 | Alternative balanced table layouts and locking strategies |
+1. State portable contracts explicitly.
+2. Expose backend differences through capabilities.
+3. Preserve caller ownership.
+4. Keep backend dependencies out of the root module.
+5. Decide performance choices with reproducible experiments.
+6. Libraries have no mandatory output and constructors do not read environment
+   variables. Applications own logging, credentials and environment policy.
 
 ## 1 Credential handling
 
@@ -100,3 +56,135 @@ A documented number names its raw results file and source identity. Equal operat
 ## 10 Experiment records
 
 Retain rejected alternatives and reconsideration triggers. Distinguish unmeasured choices from measured losses.
+
+## 11 Evidence
+
+A design requirement is not evidence of a production deployment or a measurement. Preserve raw results and label provisional machines.
+
+## 12 Portable core
+
+Keep portable contracts independent of backend clients. Reject requirements an engine cannot satisfy when constructing the store.
+
+## 13 Capabilities
+
+Descriptors distinguish native, strong emulation, weak emulation, unsupported and unknown support. Wrappers rebuild descriptors for the interfaces they actually preserve.
+
+## 14 Dependency boundaries
+
+Keep the root dependency-free and backend clients in independently versioned modules. Check each consumer with the workspace disabled.
+
+## 15 Ownership
+
+Returned values belong to the caller unless a documented view callback explicitly limits their lifetime. Stores must not retain caller-owned mutable buffers.
+
+## 16 Atomicity and transactions
+
+Partitioned engines report MultiKeyScoped. A transaction must provide the declared isolation and rollback semantics; backend scripting is not an excuse to claim a stronger transaction or whole-store clearing guarantee.
+
+## 17 Feature discovery
+
+Feature sets expose only supported optional interfaces. Construction requirements are checked against those features and descriptors.
+
+## 18 Consistency
+
+Publish the consistency scope and any ordering restrictions instead of inferring them from a successful connection.
+
+## 19 Lifecycle
+
+Cancellation and Close release owned workers and clients. Borrowed clients remain the caller's responsibility.
+
+## 20 Hashing
+
+Hash choice is an implementation option rather than portable API identity. Preserve attribution and verify the exact source and vectors of a port.
+
+## 21 Read-mostly engine
+
+An immutable-generation or extendible-directory design must provide a linearizability argument. Specify how readers observe a covering table, how writers publish changes and which synchronization protects resizing.
+
+## 22 Bounded engines
+
+Eviction and expiry must preserve ownership and atomicity. Admission, sampling and reclamation choices remain provisional until measured.
+
+## 23 Driver acceptance
+
+A driver ships only with executable conformance and an honest capability mapping. Emulation must be identified and tested.
+
+## 24 Codecs
+
+Codecs must round-trip accepted values and bound malformed-input resource use. Include authenticated and binary encodings with their dependency and ownership contracts.
+
+## 25 Middleware
+
+Retry only idempotent operations. Load suppression may use single-flight, negative caching, stale values and bounded concurrency. Composition must preserve declared capabilities.
+
+## 26 Driver bundle
+
+Registration belongs in an explicit bundle chosen by the application. Weigh convenience against the dependency graph it brings.
+
+## 27 Machine identity
+
+Record processor, runtime and load conditions. A shared provisional machine cannot establish a production threshold.
+
+## 28 Comparisons
+
+Produce benchstat.txt and regressions.md from interleaved baseline and candidate runs with source and workload identity preserved.
+
+## Conformance criteria
+
+These criteria define questions to investigate. An implementation choice must
+be supported by a separate experiment record and retained raw results; this
+list records neither a winner nor the completion of an experiment.
+
+| Criterion | Question |
+|---|---|
+| 1 | Copying is the default for byte and string conversions. Zero-copy may become the default only after a retained headline benchmark demonstrates a substantial benefit and its ownership and lifetime guarantees hold. |
+| 2 | Expiry checks on the hot path and clock access |
+| 3 | Hash selection, seeding and caller-supplied hash functions |
+| 4 | Cost of checking for cancellation before reads |
+| 5 | Segment occupancy and directory growth |
+| 6 | Codec and adapter resource bounds |
+| 7 | Alternative read-mostly table layouts |
+| 8 | Scalar and vectorized lookup strategies |
+| 9 | Safe reclamation of published generations |
+| 10 | Eviction, admission, sampling and recency accounting |
+| 11 | Statistics accounting and sampling costs |
+| 12 | Capacity estimation and migration costs. Criterion 12a compares shard resize strategies in the open-addressed table. |
+| 13 | Overlapping independent lookups in batched memory reads |
+| 14 | Expiry reclamation strategy and maintenance budgets |
+| 15 | Ordered-scan indexing and maintenance costs |
+| 16 | Noise calibration and regression-gate selection |
+| 17 | Missing-value reporting |
+| 18 | The cost of returning caller-owned values |
+| 19 | Batch-read semantics and cost |
+| 20 | Enumeration semantics and cost |
+| 21 | Instrumentation attachment and overhead |
+| 22 | Store construction and the cost of registry lookup and dispatch |
+| 23 | Read-mostly publication and reader synchronization |
+| 24 | Sharding strategy and shard-count selection |
+| 25 | Alternative balanced table layouts and locking strategies |
+| 26 | Portable store construction |
+| 27 | Capability admission at construction |
+| 28 | Error classification and context propagation |
+| 29 | Value representation and lifetime |
+| 30 | Portable key validation |
+| 31 | Watch delivery and explicit loss reporting |
+| 32 | Portable lifecycle and cancellation contracts |
+| 33 | Write coalescing, queue bounds and publication costs |
+| 34 | Compare-and-swap strategies and version-token contracts |
+
+## Platforms
+
+The library targets 64-bit platforms. Big-endian builds must preserve stored
+image portability. Any reference-machine result must state its measurement conditions and limitations.
+
+## 29 Defaults
+
+A new default needs a supporting measurement. Provisional machine results cannot silently become a permanent default.
+
+## 30 Faults and histories
+
+Exercise cancellation, network ambiguity and concurrent histories with explicit accounting. A reset after a request may leave its outcome unknown.
+
+## 31 Fuzz targets
+
+Cover codec round trips and arbitrary bytes, parsers, ownership and cross-driver differential behavior. Retain crashers and verify that the operation under study actually executes.

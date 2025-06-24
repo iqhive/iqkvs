@@ -13,7 +13,7 @@ import (
 //
 // The reset is what the reclaiming writes arrange: each treats a lapsed row
 // as absent and writes it with a fresh life and a counter of one. On MySQL
-// it holds only while every statement assigns exp last (the error-classification contract).
+// it holds only while every statement assigns exp last, so the revision expression sees the old expiry.
 // The swept half runs when the subject supplies a Sweep hook.
 func item18Revision(t *testing.T, s Subject) {
 	st, clock := s.open(t)

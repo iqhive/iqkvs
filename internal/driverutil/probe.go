@@ -10,7 +10,7 @@ import (
 // Diagnostic is one read-only command the probe issues, and what the driver
 // concludes from the answer.
 //
-// the descriptor contract names the commands: CONFIG GET, stats settings, Status and
+// Section 4 names the commands: CONFIG GET, stats settings, Status and
 // MemberList, a table or family describe. What they have in common is that
 // they read the backend's own configuration and change nothing, which is
 // the read-only diagnostics rule and is the reason a driver is allowed to issue them at all.
@@ -80,10 +80,10 @@ func Denied(command string, err error) error {
 	return &DeniedError{Command: command, Err: err}
 }
 
-// ProbeServerMode turns the descriptor contract's ProbeServer configuration field into a
+// ProbeServerMode turns section 4's ProbeServer configuration field into a
 // mode.
 //
-// the descriptor contract gives each driver's Config a ProbeServer flag whose default is
+// Section 4 gives each driver's Config a ProbeServer flag whose default is
 // true for Open and false for New over a borrowed client. A plain bool cannot
 // express that: its zero value is false, so a caller who left the field alone
 // is indistinguishable from one who turned probing off, and Open would stop
@@ -101,9 +101,9 @@ func ProbeServerMode(probeServer *bool) ProbeMode {
 }
 
 // OpenCheck is the one bounded check a remote driver's Open is allowed to
-// perform, and the probe of the descriptor contract inside it.
+// perform, and the probe of section 4 inside it.
 //
-// It is one type because the two are one deadline. the portable API contract item 8 allows
+// It is one type because the two are one deadline. Section 2 item 8 allows
 // Open exactly one bounded check, and a driver that pinged inside a bound and
 // then probed inside a second one would have doubled the time its constructor
 // can take while appearing to obey the rule.
@@ -126,7 +126,7 @@ type OpenCheck struct {
 	// nil, and the probe still runs.
 	Ping func(context.Context) error
 
-	// Diagnostics are the read-only commands of the descriptor contract. The capabilities
+	// Diagnostics are the read-only commands of section 4. The capabilities
 	// they name are the store's configuration-dependent ones, and they are
 	// reported as Unknown whenever the commands do not run, which is what
 	// makes the list worth stating even for a driver that never probes.
@@ -140,7 +140,7 @@ type OpenCheck struct {
 // while the diagnostics were running. It returns no error for a diagnostic
 // that was refused or that failed on its own terms, because those say
 // something about the credentials or about one command rather than about
-// whether the store works, and the descriptor contract answers them by reporting the
+// whether the store works, and section 4 answers them by reporting the
 // affected fields as Unknown.
 //
 // The descriptor's Probed is set when a diagnostic answered, because that is
@@ -166,7 +166,7 @@ func (c OpenCheck) Run(ctx context.Context, d *iqkvs.Descriptor) (ProbeReport, e
 	probing := !c.Health.Disabled && c.Mode.Resolve(c.Ownership.OwnsClient())
 	if !probing {
 		// Nothing was verified, so nothing may be claimed. This is the same
-		// answer the descriptor contract gives for a denied command, reached by the other
+		// answer section 4 gives for a denied command, reached by the other
 		// route.
 		for _, diag := range c.Diagnostics {
 			markUnknownMask(d, diag.Capabilities)
@@ -207,7 +207,7 @@ func (c OpenCheck) Run(ctx context.Context, d *iqkvs.Descriptor) (ProbeReport, e
 // driver's Ping.
 //
 // It takes the descriptor by value and works on a clone of it, which is how
-// the descriptor contract's rule that Ping never mutates the descriptor is kept by
+// section 4's rule that Ping never mutates the descriptor is kept by
 // construction rather than by everybody remembering it. What the diagnostics
 // learnt reaches the caller through the report's fields; what the store
 // publishes stays what it published at Open, because a descriptor that changed

@@ -19,7 +19,7 @@ const DefaultTLSMinVersion = tls.VersionTLS12
 
 // TLS is the transport security every remote driver configures the same way.
 //
-// the driver contract requires verification on by default with insecure modes
+// Section 6 requires verification on by default with insecure modes
 // conspicuously named, and the driver report item 9 requires a secure production
 // configuration to be expressible rather than merely recommended, which means
 // a private certificate authority and a client certificate have to be here.
@@ -189,7 +189,7 @@ func (t TLS) ClientConfig(driver string) (*tls.Config, error) {
 		// The field is the whole opt-out, and it is set from the operator's
 		// own configuration after Validate has refused every arrangement in
 		// which it would be set by accident.
-		InsecureSkipVerify: t.InsecureSkipVerify, //nolint:gosec // this is the named opt-out of the driver contract.
+		InsecureSkipVerify: t.InsecureSkipVerify, //nolint:gosec // this is the named opt-out of section 6.
 	}
 
 	roots, err := t.rootCAs(driver)

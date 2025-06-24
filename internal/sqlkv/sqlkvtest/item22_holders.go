@@ -292,7 +292,7 @@ func holdersDeadline(t *testing.T, s Subject, how Holder) {
 // with a deadlock (1213), which rolls its statement back. Its report names
 // both transactions holding "X locks gap before rec" and waiting for "insert
 // intention" on that gap, and it happens with plain upserts of adjacent keys
-// and no store at all, on MySQL 8.4 and MariaDB 11.6, in a few of every hundred
+// and no store at all, on MySQL 8.4 and MariaDB 11.8, in a few of every hundred
 // such waits; holders that delete the keys and commit leave no such gaps.
 // the SQL driver design decision 9 returns an autocommit deadlock as a definite
 // ErrConflict for the caller to retry, which is what is accepted, and only

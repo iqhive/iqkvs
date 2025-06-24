@@ -39,7 +39,7 @@ type NamedFactory struct {
 
 // FuzzDifferential runs one program against several stores at once.
 //
-// the validation requirements asks for this target across the engines, the fake, the file
+// Section 31 asks for this target across the engines, the fake, the file
 // driver and the remote drivers, and it is shared rather than per driver
 // because the question it asks is not about any one of them: it is whether two
 // stores answer the same program the same way.

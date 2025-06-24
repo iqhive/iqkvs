@@ -16,7 +16,7 @@ import (
 	kvproto "github.com/iqhive/iqkvs/codec/proto"
 )
 
-// FuzzProtoRoundTrip is the round-trip target the validation requirements asks of every codec.
+// FuzzProtoRoundTrip is the round-trip target section 31 asks of every codec.
 func FuzzProtoRoundTrip(f *testing.F) {
 	f.Add("ada", 3.0, true, "tag")
 	f.Add("", 0.0, false, "")

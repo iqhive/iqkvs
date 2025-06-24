@@ -19,7 +19,7 @@
 // # Is the operation safe to repeat
 //
 // The error model cannot answer this one, because idempotency is a property of
-// the operation rather than of the failure. the wrapper contract licenses a retry for
+// the operation rather than of the failure. Section 25 licenses a retry for
 // idempotent operations only, so this package keeps a list:
 //
 //   - Reads repeat freely: Get, Exists, GetMany, Scan, Len, Bytes, Expiration

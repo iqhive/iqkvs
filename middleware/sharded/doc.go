@@ -3,7 +3,7 @@
 //
 // It is not a cluster. The members do not know about each other, nothing is
 // replicated, and a member that stops answering takes its share of the key
-// space with it. That is the whole of what the wrapper contract promises, and every
+// space with it. That is the whole of what section 25 promises, and every
 // consequence below follows from it rather than from an implementation detail.
 //
 // # Keys partition, which is why most of the contract survives
@@ -97,7 +97,7 @@
 // and [Store.Close] closes all of them, joining what they refused so that
 // [errors.Is] reaches each failure rather than only the first.
 //
-// Which constructor ran decides it, and no option can. That is the portable API contract item
+// Which constructor ran decides it, and no option can. That is section 2 item
 // 7, which gives ownership to Open and borrowing to New and prohibits an
 // OwnClient flag in as many words.
 //

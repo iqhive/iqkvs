@@ -81,7 +81,7 @@ type batchGetter interface {
 // contradicts, and several rounds of review here wrote such sentences and each
 // was refuted by the next reader's own measurement. The repository already has
 // the place where a quantity is settled, on a machine that can hold still and
-// with a protocol that does not depend on who ran it: batched lookup, criterion
+// with a protocol that does not depend on who ran it: B-MEM-10, criterion
 // 13 and the batch result shape. What belongs here is what the arms are and what each one
 // would be evidence of.
 //
@@ -108,7 +108,7 @@ type batchGetter interface {
 // None of this settles the criterion. The criterion is recorded in
 // the batch result shape under Selection criterion, at a larger store and a wider batch than
 // any benchmark in getmany_test.go runs, so nothing measured here can meet it
-// or fail it whatever it comes to. batched lookup on a reference machine has to
+// or fail it whatever it comes to. B-MEM-10 on a reference machine has to
 // answer it, which is why the batch result shape is provisional until it does.
 //
 // The context is checked once, at the start, not per key. This is memory: there
@@ -181,7 +181,7 @@ func (s *store) getMany(ctx context.Context, keys []string, dst []iqkvs.GetResul
 	//
 	// BenchmarkGetManyReadOnlyContention is the arm that can see any of this,
 	// with every core on the machine reading one small store, and what it comes
-	// to belongs in batched lookup's record on a machine that can hold still: it is a
+	// to belongs in B-MEM-10's record on a machine that can hold still: it is a
 	// property of how many cores are writing the line and of what else the
 	// machine is doing, not of this code.
 	if s.countsReads {

@@ -169,8 +169,8 @@ func (c Class) meaning() (iqkvs.ErrorKind, iqkvs.RetryClass, error) {
 	}
 }
 
-// ambiguous decides whether a failed write may have been applied (plan
-// the ownership contract). It is a function of what is known at the call site and nothing else:
+// ambiguous decides whether a failed write may have been applied. The decision depends on what the caller
+// knows about dispatch and commit:
 //
 //   - A read is never ambiguous, and neither is anything that was not sent.
 //   - A class only a refused statement produces is never ambiguous (definite).

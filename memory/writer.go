@@ -429,7 +429,7 @@ func (w *Writer) enqueue(ctx context.Context, op iqkvs.Operation, key, value str
 // channels, and a select over three channels locks all three whether or not the
 // queue was ever full, so asking that question on every write charged a queue
 // that never filled the whole price of one that did. That is the shape; the
-// figures are write coalescing's.
+// figures are B-MEM-07's.
 //
 // Only a queue with no room has to say which refusal this is, and it is the
 // same question under either policy: a writer that has been closed will never

@@ -389,7 +389,7 @@ func remoteTestFixtureOf(raw, adapter remoteTestArm) RemoteFixture {
 }
 
 // remoteOneHandleClient answers every call with the same handle, which is the
-// arrangement the benchmark contract forbids: one set of counters written by every
+// arrangement section 9 forbids: one set of counters written by every
 // goroutine of the cell while the cell is being timed.
 type remoteOneHandleClient struct{ conn RemoteConn }
 
@@ -605,7 +605,7 @@ func TestRemoteCountsNameWhatWasNotCounted(t *testing.T) {
 }
 
 // TestRemoteWitnessFindsEveryWayTwoSamplesCanDiffer drives the comparison the
-// equivalent-semantics rule of the benchmark contract rests on.
+// equivalent-semantics rule of section 9 rests on.
 func TestRemoteWitnessFindsEveryWayTwoSamplesCanDiffer(t *testing.T) {
 	base := RemoteWitness{{Key: "a", Found: true, Bytes: 64}, {Key: "b", Found: false}}
 	if err := base.Disagreement(RemoteWitness{{Key: "a", Found: true, Bytes: 64}, {Key: "b", Found: false}}); err != nil {
@@ -753,7 +753,7 @@ func (c remoteIncomparableConn) Counts() RemoteCounts {
 }
 
 // TestRemoteHandlesAreOwnDecidesWhatItCanAndSaysSoOtherwise drives the half of
-// the benchmark contract's rule about a shared counter that a program can decide.
+// section 9's rule about a shared counter that a program can decide.
 //
 // The preparation's handle is in the check for the reason the arm's own figures
 // need it: an arm that samples and populates with the handle a goroutine then
@@ -963,7 +963,7 @@ func TestRunRemoteCellRefusesTheCellsItCannotCompare(t *testing.T) {
 			want:    "populating through the arm",
 		},
 		{
-			// The sample the benchmark contract asks for could not be taken, so there is
+			// The sample section 9 asks for could not be taken, so there is
 			// nothing to verify the timed region against.
 			name:    "an arm that could not be sampled before its timed region",
 			fixture: remoteTestFixtureOf(remoteTestArm{fails: remoteFaultSample}, remoteTestArm{}),
@@ -1010,7 +1010,7 @@ func TestRunRemoteCellRefusesTheCellsItCannotCompare(t *testing.T) {
 		{
 			// The two arms did the cell's work and saw different stores while
 			// doing it, which only the comparison between them can see. It is
-			// the equivalent-semantics rule of the benchmark contract, and nothing else
+			// the equivalent-semantics rule of section 9, and nothing else
 			// in this shape can refuse it.
 			name:        "two arms that saw different stores",
 			fixture:     remoteTestFixtureOf(remoteTestArm{}, remoteTestArm{findsEverything: true}),
@@ -1029,7 +1029,7 @@ func TestRunRemoteCellRefusesTheCellsItCannotCompare(t *testing.T) {
 		},
 		{
 			// One handle for the whole arm, which is the shared counter on a
-			// measured path that the benchmark contract forbids.
+			// measured path that section 9 forbids.
 			name: "an arm that gave every goroutine one handle",
 			fixture: RemoteFixture{
 				Raw: func(context.Context) (RemoteClient, error) {
@@ -1162,7 +1162,7 @@ func TestRunRemoteParallelCarriesOutAnOperationThatFailed(t *testing.T) {
 }
 
 // TestSameWorkRefusesEveryWayTwoArmsCanHaveDoneDifferentWork drives the
-// equivalence rule of the benchmark contract on pairs assembled here rather than on
+// equivalence rule of section 9 on pairs assembled here rather than on
 // pairs a cell produced.
 //
 // Three of its four clauses are also reachable through [RunRemoteCell] and the
@@ -1852,7 +1852,7 @@ func TestTheOverheadRowCarriesTheRequestDifferenceItDoesNotAssertOn(t *testing.T
 //
 // A campaign published one that carried the three budget deltas and the three
 // overhead costs like any other row, and the throughput delta on it sat far
-// enough inside the acceptance requirements's target to read as a pass. It was not a reading of
+// enough inside section 3's target to read as a pass. It was not a reading of
 // that target at all: the cell exists so that the raw arm writes one command per
 // key where the adapter sends whatever the surface offers for a run of reads, so
 // the two rows differ by the packing and a table drawn from them would be

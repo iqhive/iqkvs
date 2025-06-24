@@ -1,5 +1,5 @@
 // Command docscheck enforces the epistemic-label rule of design
-// the evidence policy: every performance figure in the documentation carries exactly
+// section 11: every performance figure in the documentation carries exactly
 // one of [measured], [target] or [inherited], or lives inside a generated
 // table region that a tool owns.
 //

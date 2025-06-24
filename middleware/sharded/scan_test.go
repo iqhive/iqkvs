@@ -147,7 +147,7 @@ func enumerations(t *testing.T, store *sharded.Store, o iqkvs.ScanOptions) map[s
 // nil context and then a cancelled one before they judge it. A router that
 // judged the walk first would answer a caller who passed no context, or who
 // had given up, with unsupported, which tells them to change the request, and
-// the portable API contract says a nil context is an invalid argument. So the router
+// DESIGN §7 says a nil context is an invalid argument. So the router
 // reports the two ahead of its refusal, in the engines' order, through Scan,
 // Keys and NewIterator itself. A closed router says so first, whatever the
 // context, as it does for every operation it offers.

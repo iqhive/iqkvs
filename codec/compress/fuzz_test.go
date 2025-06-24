@@ -15,7 +15,7 @@ import (
 	"github.com/iqhive/iqkvs/codec/compress"
 )
 
-// FuzzCompressRoundTrip is the round-trip target the validation requirements asks of every
+// FuzzCompressRoundTrip is the round-trip target section 31 asks of every
 // codec, asked of a transform: whatever a transform writes, it reads back
 // byte for byte.
 //

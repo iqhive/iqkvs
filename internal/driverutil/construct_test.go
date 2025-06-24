@@ -9,7 +9,7 @@ import (
 	"github.com/iqhive/iqkvs/internal/driverutil"
 )
 
-// The rule is the portable API contract item 7, and the mistake it guards against is a
+// The rule is section 2 item 7, and the mistake it guards against is a
 // driver closing a connection the rest of the program is still using.
 func TestCloseReleasesOnlyWhatWasOwned(t *testing.T) {
 	closed := 0
@@ -100,7 +100,7 @@ func TestTheEscapeHatchIsFoundByTypeRatherThanByName(t *testing.T) {
 	}
 }
 
-// the driver report item 1 asks for a structured error, and the wrapper contract asks that it
+// the driver report item 1 asks for a structured error, and section 26 asks that it
 // carry no secret. The signature is the whole of the second: there is nowhere
 // to put a value.
 func TestInvalidConfigIsStructuredAndCarriesNoValue(t *testing.T) {

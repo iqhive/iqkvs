@@ -9,7 +9,7 @@ const operationCount = int(iqkvs.OpLoadImage) + 1
 
 // rule is one operation's answer and the reason for it.
 //
-// The reason is not decoration. the wrapper contract licenses a retry for idempotent
+// The reason is not decoration. Section 25 licenses a retry for idempotent
 // operations only, and idempotency is a property of the operation rather than
 // of the failure, so this table is where the judgement lives and it should be
 // readable as an argument rather than as a list.

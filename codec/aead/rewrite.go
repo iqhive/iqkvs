@@ -38,7 +38,7 @@ type RewriteReport struct {
 // it happens: a new primary writes new values, old values keep naming the key
 // that wrote them, and both are readable while the old key stays in the ring.
 // What that leaves is values under a key a caller means to retire, and moving
-// them is a write to every one of them. the wrapper contract asks for this helper
+// them is a write to every one of them. Section 24 asks for this helper
 // rather than an implicit rewrite for that reason: a store-wide rewrite is a
 // cost and a risk, and a caller decides when to pay it, over which keys, and
 // how far to get before stopping.

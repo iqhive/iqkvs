@@ -27,7 +27,7 @@ import (
 // that is left; on a small enough store the passes can cost more than they
 // save. No figure for either is given here, because this package's own
 // measurements are taken on a machine it shares: criterion 13 is
-// provisional in the batch result shape and batched lookup on a reference machine is what settles
+// provisional in the batch result shape and B-MEM-10 on a reference machine is what settles
 // it. The mechanism is in getmany.go.
 func (s *store) GetMany(ctx context.Context, keys []string, dst []iqkvs.GetResult) ([]iqkvs.GetResult, error) {
 	return s.getMany(ctx, keys, dst)

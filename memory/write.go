@@ -76,7 +76,7 @@ func (s *store) set(ctx context.Context, key, value string, o iqkvs.WriteOptions
 // It is pooled rather than written as a closure over the value because the
 // table is an interface, so the compiler cannot see that the table does not
 // keep the function, and a closure would be a second allocation on every write
-// beside the copy of the value. the acceptance requirements asks for at most one, and
+// beside the copy of the value. Section 3 asks for at most one, and
 // TestAllocationsPerBalancedWrite holds it there. Every table calls the
 // function inside Update and keeps nothing of it, which is what makes handing
 // the setter back afterwards safe.

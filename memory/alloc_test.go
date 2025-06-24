@@ -9,7 +9,7 @@ import (
 	"github.com/iqhive/iqkvs/memory"
 )
 
-// TestAllocationsPerBalancedWrite holds the Balanced engine to the acceptance requirements's
+// TestAllocationsPerBalancedWrite holds the Balanced engine to section 3's
 // budget for a write, at most one allocation: the copy of the value, which the
 // store takes so that the caller keeps its slice. A write handed a string needs
 // no copy and makes none.

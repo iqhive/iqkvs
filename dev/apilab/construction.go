@@ -10,16 +10,8 @@ import (
 
 // criterion 22: how a store is constructed, and what the registry costs.
 //
-// the wrapper contract gives the construction workload seven criteria and six of them are
-// not timed cells: the module graph and the binary size are build
-// measurements, registration races, duplicate registration and test isolation
-// are tests that exist, and error quality is a judgement. What is left, and
-// what this measures, is the one thing a benchmark can answer: what registering
-// a set of schemes and resolving the first Open costs.
-//
-// It is here rather than in a suite because it is a question about this
-// library's own surface, which is what this package is for and where the other
-// four such decisions were argued from.
+// A caller can construct a store directly or register schemes for URL-based
+// resolution. The workload isolates the extra work on the registry path.
 
 // SchemeCount is how many schemes the registry prototype is filled with.
 //

@@ -12,7 +12,7 @@ import (
 	"github.com/iqhive/iqkvs/codec/cbor"
 )
 
-// FuzzCBORRoundTrip is the round-trip target the validation requirements asks of every codec:
+// FuzzCBORRoundTrip is the round-trip target section 31 asks of every codec:
 // whatever this package writes, it reads back as the value it was given.
 func FuzzCBORRoundTrip(f *testing.F) {
 	f.Add("ada", int64(3), true, []byte{1, 2, 3}, "tag")

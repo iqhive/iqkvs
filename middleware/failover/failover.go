@@ -265,7 +265,7 @@ func (s *Store) probeDue(ctx context.Context) bool {
 // primaryAnswers asks the primary whether it is back.
 //
 // A ping where the primary has one, because that is the cheapest question and
-// the one the wrapper contract names. Where it has none, the answer is no: the next
+// the one section 25 names. Where it has none, the answer is no: the next
 // call is not sent to the primary speculatively, because a speculative call is
 // a write as often as a read and this wrapper does not send a write to a store
 // it believes is down.

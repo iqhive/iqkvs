@@ -28,7 +28,7 @@ import (
 //
 // The seam is a model of a wire and not a wire. It charges a request for its
 // command, its key and its value, charges a response for what comes back, and
-// counts a round trip for each wait, so that the four figures the benchmark contract
+// counts a round trip for each wait, so that the four figures section 10
 // asks of a remote store move for reasons a reader can follow. That is
 // deliberate and it is also the limit of what this file proves: the counting
 // is exercised, and what a real client's connection pool, framing and
@@ -287,7 +287,7 @@ func (c *remoteRawClient) Close() error { return nil }
 // A driver's store is shared and its client pools connections behind it. The
 // stand-in gives each goroutine its own thin store over its own seam instead,
 // because the seam's counters are per goroutine by construction and a shared
-// one on the measured path is what the benchmark contract forbids. The fake beneath them
+// one on the measured path is what section 9 forbids. The fake beneath them
 // is the one store they all talk to.
 type remoteAdapterClient struct {
 	fake *kvtest.Fake
@@ -596,7 +596,7 @@ func TestTheShapeComputesAnOverheadOverTheStandIn(t *testing.T) {
 			if ov.Raw.NsPerOp() <= 0 || ov.Adapter.NsPerOp() <= 0 {
 				t.Fatalf("an arm of the %s cell took no time", op)
 			}
-			// The deltas against the acceptance requirements's target are computed and
+			// The deltas against section 3's target are computed and
 			// reported rather than asserted. What is checked here is that each
 			// is the delta it claims to be, because a budget column that did
 			// not move with the overhead would be a number nobody could act

@@ -17,7 +17,7 @@ import (
 // It is here because the driver report's eleventh item is defined by tier and by
 // nothing else: the same benchmark is owed on every release by one driver and
 // on a schedule by another, so a report that did not know the tier could not
-// say what the item asks of this driver. See the driver contract and the driver tier policy.
+// say what the item asks of this driver. See section 6 and the driver tier policy.
 type Tier uint8
 
 // The maintenance tiers.
@@ -308,7 +308,7 @@ type Subject struct {
 	Doc string
 
 	// Mapping is the path to the conformance mapping document, for item 15 and
-	// for the driver contract. It is resolved against Package.
+	// for section 6. It is resolved against Package.
 	Mapping string
 
 	// FuzzedElsewhere names fuzz targets outside the driver's package that

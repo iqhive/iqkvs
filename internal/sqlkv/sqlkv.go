@@ -85,8 +85,7 @@ type Options struct {
 //     under WriteAutocommit it runs them as they are.
 //
 // Each path rolls back an open transaction on failure, releases the
-// connection and turns the error into the caller's by the rules of plan
-// the ownership contract. Nothing loops on an error here; Txn and the named emulated-strong
+// connection and classifies the error using the operation and transaction state. Nothing loops on an error here; Txn and the named emulated-strong
 // loops, which may, live in their groups' files.
 type Store struct {
 	spec     Spec

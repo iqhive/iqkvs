@@ -22,7 +22,7 @@ const maxRenderDepth = 4
 // Render renders a driver's configuration for a startup log, with no secret in
 // the result.
 //
-// It is what a driver's Config.String method returns, and the driver contract requires
+// It is what a driver's Config.String method returns, and section 6 requires
 // that method of every remote driver. Package dsn cannot serve it: dsn.Redact
 // searches a connection string for the one place a password can be and
 // replaces it, which is the right treatment of text that has already been

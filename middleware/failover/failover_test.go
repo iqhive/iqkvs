@@ -192,7 +192,7 @@ func TestACallersOwnMistakeDoesNotFailOver(t *testing.T) {
 }
 
 // TestANilContextIsTheCallersMistake is a call made with a nil context, which
-// the portable API contract says is an invalid argument, and which the stores here
+// DESIGN §7 says is an invalid argument, and which the stores here
 // report as one. It says nothing about the store, so it moves the wrapper to
 // neither store, and the wrapper hands the store's answer back rather than
 // asking the nil context whether it had ended, which panicked. Each call is

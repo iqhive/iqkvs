@@ -53,7 +53,7 @@ func selfSigned(t *testing.T) (certPEM, keyPEM []byte) {
 	return certPEM, keyPEM
 }
 
-// the driver contract requires verification on by default. The zero value of every
+// Section 6 requires verification on by default. The zero value of every
 // field other than the opt-out is what a driver gets when nobody configured
 // anything, so it is the value that has to verify.
 func TestTransportZeroValueVerifies(t *testing.T) {

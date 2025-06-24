@@ -6,13 +6,14 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
+
 	"github.com/iqhive/iqkvs/internal/errkind"
 )
 
 // This file is the four invalidation mechanisms and the L1 bookkeeping they
 // share.
 //
-// the wrapper contract names four: an L2 watch, a backend that pushes its own
+// Section 25 names four: an L2 watch, a backend that pushes its own
 // invalidations such as Redis client tracking, an explicit call, and a bounded
 // L1 TTL. Three of them arrive here through one seam, because what this wrapper
 // does with an invalidation is the same whichever of them produced it, and the

@@ -10,7 +10,7 @@ import (
 // RefuseUnreadFields refuses every configuration field a store over a borrowed
 // client does not read.
 //
-// the portable API contract item 7 gives New a client the caller already dialled, so every
+// Section 2 item 7 gives New a client the caller already dialled, so every
 // field that describes how to dial reaches nothing. A field that reaches
 // nothing is worse than a field that does not exist: an operator who sets a
 // private certificate authority on a borrowed client believes a private

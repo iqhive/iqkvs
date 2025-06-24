@@ -16,7 +16,7 @@ const Scheme = "memory"
 // Two rather than four. The package has four constructors — two engines, each
 // with a bounded form — and whether a store is bounded follows from the
 // eviction policy rather than from a selector of its own, which is the shape
-// the wrapper contract's reference grammar has and the judgement this file records
+// section 26's reference grammar has and the judgement this file records
 // once: memory://balanced?maxentries=1000000&evict=s3fifo is the bounded
 // balanced store, and the same string without evict is the unbounded one.
 const (

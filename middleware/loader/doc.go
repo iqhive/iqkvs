@@ -1,6 +1,6 @@
 // Package loader fills a store from a function when a read misses.
 //
-// It is the cache-aside pattern with the four mechanisms the wrapper contract names:
+// It is the cache-aside pattern with the four mechanisms section 25 names:
 // single-flight, a negative cache, stale-while-revalidate and a probabilistic
 // early refresh. A caller supplies a [Load] function, and a [Store.Get] that
 // misses calls it, writes what it returns into the store underneath, and

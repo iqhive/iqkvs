@@ -311,7 +311,7 @@ func TestAClosedPairSaysItIsClosed(t *testing.T) {
 // context and then a cancelled one before they judge it. A pair that judged
 // the walk first would answer a caller who passed no context, or who had given
 // up, with unsupported, which tells them to change the request, and
-// the portable API contract says a nil context is an invalid argument. So the pair
+// DESIGN §7 says a nil context is an invalid argument. So the pair
 // reports the two ahead of its refusal, in the engines' order, through Scan,
 // Keys and NewIterator itself. A closed pair says so first, whatever the
 // context, as it does for every operation it offers.

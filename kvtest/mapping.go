@@ -15,7 +15,7 @@ import (
 
 // Mapping is a driver's conformance mapping document, parsed.
 //
-// the driver contract accepts a driver only with one of these, the driver tier policy repeats it and
+// Section 6 accepts a driver only with one of these, the driver tier policy repeats it and
 // the driver report's fifteenth item requires it, and until now nothing said what one
 // is. It is a document a person reads and a checker parses: the front matter
 // carries the facts a gate compares against the running store, the rows say

@@ -380,7 +380,7 @@ func TestAWatchingTierInvalidatesFromL2sOwnFeed(t *testing.T) {
 	closeStore(t, store)
 }
 
-// TestClosingLeavesBorrowedTiersOpen is the portable API contract item 7 on a composite, and
+// TestClosingLeavesBorrowedTiersOpen is section 2 item 7 on a composite, and
 // the goroutine count is the driver report item 3.
 func TestClosingLeavesBorrowedTiersOpen(t *testing.T) {
 	ctx := t.Context()
@@ -455,7 +455,7 @@ func assertNoGoroutinesLeft(t *testing.T, before int) {
 	t.Errorf("goroutines went from %d to %d and stayed there", before, runtime.NumGoroutine())
 }
 
-// TestOpenOwnsWhatItBuilt is the other half of the portable API contract item 7.
+// TestOpenOwnsWhatItBuilt is the other half of section 2 item 7.
 //
 // Open reaches only the shared registry, and a scheme registered there stays
 // registered for the life of the test binary. Registering it again panicked

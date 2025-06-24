@@ -188,7 +188,7 @@ func TestADeniedProbeLeavesTheCapabilityUnknown(t *testing.T) {
 	}
 }
 
-// The bound is the portable API contract item 8's, and the point of it is that Open returns.
+// The bound is section 2 item 8's, and the point of it is that Open returns.
 func TestAProbeSlowerThanTheBoundFailsInsideIt(t *testing.T) {
 	const bound = 50 * time.Millisecond
 
@@ -394,7 +394,7 @@ func descriptorDifference(before, after iqkvs.Descriptor) string {
 	return ""
 }
 
-// the descriptor contract says Ping never mutates the descriptor, and the descriptor contract says a
+// Section 4 says Ping never mutates the descriptor, and section 18 says a
 // descriptor is constant for the store's lifetime. Taking the descriptor by
 // value and probing a clone of it is how both are kept by construction.
 //
@@ -667,7 +667,7 @@ func TestACheckWithNoDescriptorDoesNotPanic(t *testing.T) {
 	}
 }
 
-// the descriptor contract names a ProbeServer flag on each driver's Config, and a plain
+// Section 4 names a ProbeServer flag on each driver's Config, and a plain
 // bool cannot express the default it also names.
 func TestProbeServerModeReconcilesTheConfigurationFlag(t *testing.T) {
 	on, off := true, false
@@ -730,7 +730,7 @@ func TestADiagnosticMarksEveryCapabilityItNames(t *testing.T) {
 }
 
 // A backend that fails the liveness check has no store to hand back, which is
-// the whole of the portable API contract item 8.
+// the whole of section 2 item 8.
 func TestAFailedPingStopsTheProbe(t *testing.T) {
 	issued := 0
 	check := driverutil.OpenCheck{

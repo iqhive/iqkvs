@@ -12,7 +12,7 @@ import (
 	"github.com/iqhive/iqkvs/codec/msgpack"
 )
 
-// FuzzMsgpackRoundTrip is the round-trip target the validation requirements asks of every
+// FuzzMsgpackRoundTrip is the round-trip target section 31 asks of every
 // codec, and here it is also the other half of the input check: a guard that
 // refuses a hostile value is worth nothing if it refuses an honest one, so
 // every encoding this package produces is fed back through it.

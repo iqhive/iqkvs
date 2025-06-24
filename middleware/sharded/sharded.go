@@ -81,7 +81,7 @@ type Store struct {
 // New returns a router over stores the caller holds.
 //
 // The members are borrowed. [Store.Close] leaves every one of them open,
-// because the caller created them and may still be using them; the portable API contract
+// because the caller created them and may still be using them; section 2
 // item 7 gives ownership to Open and borrowing to New, so which of the two ran
 // decides it and no option can.
 //

@@ -776,7 +776,7 @@ func BenchmarkGetManyLargeStore(b *testing.B) {
 // nothing, because a call makes the two writes however many keys it read. Which
 // end of that a caller is at is what decides whether counting on this path is
 // affordable, and a benchmark fixed at a full window can only see one end of
-// it. What the sweep comes to is batched lookup's to record, for the reason
+// it. What the sweep comes to is B-MEM-10's to record, for the reason
 // [store.getMany]'s comment gives: this machine is shared, and the arm measures
 // how many cores are writing one line as much as it measures the code.
 func BenchmarkGetManyReadOnlyContention(b *testing.B) {
@@ -828,7 +828,7 @@ func BenchmarkGetManyReadOnlyContention(b *testing.B) {
 // store and had the two arms swapping places from round to round. That is what
 // a difference narrower than a shared machine's own noise looks like, and there
 // is no wording of it that survives the next reader taking it again. What the
-// pair is for is that batched lookup on a machine that can hold still can take it and
+// pair is for is that B-MEM-10 on a machine that can hold still can take it and
 // settle it.
 func (s *store) probePhased(keys []string, now int64) int {
 	var (

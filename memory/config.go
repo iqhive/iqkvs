@@ -776,7 +776,7 @@ const MaxShards = 1 << 16
 // expiry switch is not among them: it lives inside [ExpirationConfig], the
 // generator reads the tags of one struct, and a second top-level field meaning
 // the same thing would be the mapping written twice that the generator exists
-// to prevent. the wrapper contract's reference grammar is illustrative and names a ttl
+// to prevent. Section 26's reference grammar is illustrative and names a ttl
 // parameter; expiry is on by default and turning it off changes what the
 // descriptor advertises, which is a decision worth making in Go.
 //
@@ -793,7 +793,7 @@ type Config struct {
 	// configuration is where a reader of the grammar will look for it.
 	//
 	// Whether the store is bounded follows from [Config.Eviction] rather than
-	// from a third and fourth selector, which is the shape the wrapper contract's
+	// from a third and fourth selector, which is the shape section 26's
 	// reference grammar has.
 	Front string `dsn:"@host,enum=readmostly|balanced"`
 

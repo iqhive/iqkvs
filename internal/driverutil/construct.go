@@ -9,7 +9,7 @@ import (
 // Ownership records who must close the native client a store issues its
 // commands through.
 //
-// the portable API contract item 7 gives the two constructors different jobs: Open builds
+// Section 2 item 7 gives the two constructors different jobs: Open builds
 // the client and owns it, New borrows the caller's and must leave it alone.
 // The same item prohibits an OwnClient bool option, and this is the reason the
 // rule is a value the store carries rather than a flag a caller passes:
@@ -59,7 +59,7 @@ func (o Ownership) Release(closeClient func() error) error {
 // EscapeHatch is a store that hands back the native client it issues its
 // commands through.
 //
-// the driver contract requires the hatch and names it Client and Unwrap. A driver
+// Section 6 requires the hatch and names it Client and Unwrap. A driver
 // writes both, each returning the client library's own type, which is what a
 // caller reaching for the hatch wants and is also why no interface can match
 // them: the return types differ per driver. This declares a third method whose
@@ -98,7 +98,7 @@ func NativeClientOf(store any) (client any, ok bool) {
 // failure.
 //
 // It names the field and the reason and has nowhere to put a value. That is
-// deliberate: the wrapper contract requires Open to redact secrets in its errors, and
+// deliberate: section 26 requires Open to redact secrets in its errors, and
 // an error with no channel for a value cannot carry a password. The reason is
 // a fixed sentence about the field rather than a rendering of what was in it.
 func InvalidConfig(driver, field, reason string) error {

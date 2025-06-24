@@ -9,7 +9,7 @@ import (
 	"github.com/iqhive/iqkvs/codec/aead"
 )
 
-// FuzzAEADTampering is the tampering target the validation requirements asks for, and it is
+// FuzzAEADTampering is the tampering target section 31 asks for, and it is
 // the whole promise of this package in one property: a value that was changed
 // by a single byte after it was written is refused, wherever the change landed.
 // The version, the key identifier and its length are authenticated as well as

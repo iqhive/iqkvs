@@ -2,7 +2,7 @@
 // the same key.
 //
 // It exists because two places need it and neither may take a dependency for
-// it. the wrapper contract asks the loading middleware for single-flight and asks the
+// it. Section 25 asks the loading middleware for single-flight and asks the
 // tiered store for single-flight on the L2 fill, and the obvious library,
 // golang.org/x/sync/singleflight, is third-party: the root may not take it, and
 // a middleware module that took it would hand the dependency to everyone who

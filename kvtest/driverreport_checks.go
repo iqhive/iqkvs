@@ -2027,7 +2027,7 @@ func item6Complete(t testing.TB, s Subject) {
 	}
 
 	// The limits are the other list item 6 names. Whether the numbers are the
-	// backend's real ones is beyond a program, but the descriptor contract's rule about
+	// backend's real ones is beyond a program, but section 4's rule about
 	// them is not: a store that read nothing from the backend is publishing
 	// limits it did not verify, and it owes the caller that admission rather
 	// than a number presented as a fact.
@@ -2035,7 +2035,7 @@ func item6Complete(t testing.TB, s Subject) {
 		t.Error("the store was not probed and its limits are not marked as depending on backend configuration, so it publishes as facts sizes it never read")
 	}
 
-	// The probed-or-unknown rule of the descriptor contract, from the other end: whatever
+	// The probed-or-unknown rule of section 4, from the other end: whatever
 	// was not verified must be reported as unknown, and a strict requirement
 	// must then refuse the store rather than proceed on an unverified claim.
 	for _, e := range capabilityNames() {
@@ -2111,7 +2111,7 @@ func scanDisagreements(d iqkvs.Descriptor) []string {
 // item6Constant checks that the descriptor never changes and never talks to
 // anything.
 //
-// the descriptor contract says Descriptor performs no input or output, and nothing checked
+// Section 4 says Descriptor performs no input or output, and nothing checked
 // it. A method that did perform input or output would have to do it against a
 // backend, and a store that has been closed has no backend to reach, so a
 // descriptor that is still the same value after Close is the strongest evidence
@@ -2154,7 +2154,7 @@ func item6Constant(t *testing.T, s Subject) {
 	}
 
 	if p, ok := iqkvs.FeaturesOf(st).Pinger(); ok {
-		// A Pinger may re-probe, and the descriptor contract forbids it from writing what
+		// A Pinger may re-probe, and section 4 forbids it from writing what
 		// it learns into the descriptor.
 		steady()
 		_ = p.Ping(t.Context())

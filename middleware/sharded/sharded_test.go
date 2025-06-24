@@ -225,7 +225,7 @@ func TestAnIndivisibleBatchOnOneShardIsPerformed(t *testing.T) {
 	}
 }
 
-// TestClosingLeavesBorrowedMembersOpen is the portable API contract item 7 on a composite.
+// TestClosingLeavesBorrowedMembersOpen is section 2 item 7 on a composite.
 func TestClosingLeavesBorrowedMembersOpen(t *testing.T) {
 	ctx := t.Context()
 	clock := kvtest.NewClock()
@@ -340,7 +340,7 @@ func TestAMergedWatchLeavesNoGoroutineBehind(t *testing.T) {
 }
 
 // TestAWatchWithANilContextIsTheCallersMistake is a watch asked with a nil
-// context, which the portable API contract says is an invalid argument whatever it
+// context, which DESIGN §7 says is an invalid argument whatever it
 // asks, a version to resume from included. The merged feed derived its own
 // context from the caller's, and deriving one from a nil context panicked.
 func TestAWatchWithANilContextIsTheCallersMistake(t *testing.T) {
@@ -499,7 +499,7 @@ func TestReorderingTheCallersSliceDoesNotMoveKeys(t *testing.T) {
 	}
 }
 
-// TestOpenOwnsWhatItBuilt is the other half of the portable API contract item 7: ownership
+// TestOpenOwnsWhatItBuilt is the other half of section 2 item 7: ownership
 // follows from which constructor ran.
 func TestOpenOwnsWhatItBuilt(t *testing.T) {
 	ctx := t.Context()

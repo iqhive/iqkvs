@@ -2,7 +2,7 @@
 // named, how its keys and its access trace are built, and how reads and writes
 // are interleaved at a given ratio.
 //
-// It exists so that the rules the design lays down in the benchmark contract are
+// It exists so that the rules the design lays down in section 9 are
 // written once. The most important of them is that a ratio cell executes the
 // operations it claims: a hundred thousand reads to one write means a hundred
 // thousand reads inside the timed region, not a sample scaled by arithmetic

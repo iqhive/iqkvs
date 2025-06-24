@@ -236,7 +236,7 @@ func TestAReadDoesNotFallBackOnTheCallersOwnMistake(t *testing.T) {
 }
 
 // TestANilContextIsTheCallersMistake is a read made with a nil context, which
-// the portable API contract says is an invalid argument, and which the primaries here
+// DESIGN §7 says is an invalid argument, and which the primaries here
 // report as one. It is the caller's mistake, so the primary's answer goes back
 // and the secondary is not asked. The judgement of whether to ask it began by
 // asking the nil context whether it had ended, which panicked in Get,
@@ -349,7 +349,7 @@ func TestEveryWriteReachesBothMembers(t *testing.T) {
 	}
 }
 
-// TestClosingLeavesBorrowedMembersOpen is the portable API contract item 7 on a composite.
+// TestClosingLeavesBorrowedMembersOpen is section 2 item 7 on a composite.
 func TestClosingLeavesBorrowedMembersOpen(t *testing.T) {
 	ctx := t.Context()
 	primary := kvtest.NewFake(kvtest.FakeOptions{})
@@ -414,7 +414,7 @@ func TestClosingWithOperationsInFlightIsSafe(t *testing.T) {
 	t.Errorf("goroutines went from %d to %d and stayed there", before, runtime.NumGoroutine())
 }
 
-// TestOpenOwnsWhatItBuilt is the other half of the portable API contract item 7.
+// TestOpenOwnsWhatItBuilt is the other half of section 2 item 7.
 func TestOpenOwnsWhatItBuilt(t *testing.T) {
 	ctx := t.Context()
 	scheme := register(t, "mirror-test-owned", func(context.Context, dsn.URL) (iqkvs.Store, error) {

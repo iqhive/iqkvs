@@ -32,7 +32,7 @@ import (
 // Adjacent paired arms share preparation and encounter similar load,
 // reducing the confounding effects of comparing separate runs.
 //
-// What the shape reports and does not decide. the acceptance requirements gives a remote
+// What the shape reports and does not decide. Section 3 gives a remote
 // adapter a budget over the raw client, and it is a target rather than a
 // gate: the shape computes the delta against it and prints it, and whether a
 // delta that clears it is a result or is noise is a judgement for the reader
@@ -148,7 +148,7 @@ const RemoteKeyLen = 16
 // RemoteWitnessKeys is how many present and how many absent keys each arm
 // reads before and after its timed region.
 //
-// the benchmark contract asks for sampled results verified before and after timing. The
+// Section 9 asks for sampled results verified before and after timing. The
 // sample is small because it is a check and not a measurement: it runs twice
 // per arm, outside the timed region, and it is what shows that the arm was
 // answering correctly while it was being timed and that the two arms were
@@ -573,7 +573,7 @@ type RemoteClient interface {
 	// Transport returns what the arm's client can say about its own sockets.
 	//
 	// It is read twice, once on either side of the timed region, and it is
-	// where the two of the benchmark contract's figures that no handle can honestly
+	// where the two of section 10's figures that no handle can honestly
 	// count come from. An arm whose client will not say answers with the zero
 	// value rather than with a number it made up.
 	Transport() RemoteTransport
@@ -583,7 +583,7 @@ type RemoteClient interface {
 
 // RemoteTransport is what an arm's client can say about its own sockets.
 //
-// Two of the four figures of the benchmark contract are properties of a client rather
+// Two of the four figures of section 10 are properties of a client rather
 // than of one goroutine's handle. A connection is dialled by a pool that the
 // caller of an operation never sees, and the bytes on a multiplexed socket
 // belong to whichever goroutines had operations in flight together, so neither
@@ -612,7 +612,7 @@ type RemoteTransport struct {
 
 // RemoteSeam says what a pair of arms' seam figures are evidence of.
 //
-// the benchmark contract's figures are not all the same kind of thing once two arms are
+// Section 10's figures are not all the same kind of thing once two arms are
 // compared. One that both arms observed on their own sockets is an agreement
 // between them; one that both computed from a single formula in this repository
 // is that formula read twice, and an assertion that it agrees with itself is a
@@ -915,7 +915,7 @@ func (o RemoteOverhead) Requests() float64 {
 	return o.Adapter.RequestsPerOp() - o.Raw.RequestsPerOp()
 }
 
-// ComparesAgainstBudget reports whether the acceptance requirements's target is a judgement
+// ComparesAgainstBudget reports whether section 3's target is a judgement
 // this cell's pair can be held to at all.
 //
 // Four of the five operations can be: both arms issue one conversation and the
@@ -932,7 +932,7 @@ func (o RemoteOverhead) Requests() float64 {
 // packings, and this is the question it asks before it does.
 func (o RemoteOverhead) ComparesAgainstBudget() bool { return o.Params.ArmsIssueTheWorkAlike() }
 
-// NanosecondsAgainstBudget is the overhead less what the acceptance requirements allows it.
+// NanosecondsAgainstBudget is the overhead less what section 3 allows it.
 // Negative is inside the target.
 //
 // It is a judgement only where [RemoteOverhead.ComparesAgainstBudget] says one
@@ -941,13 +941,13 @@ func (o RemoteOverhead) NanosecondsAgainstBudget() float64 {
 	return o.Nanoseconds() - RemoteBudgetNanoseconds
 }
 
-// ThroughputAgainstBudget is the throughput loss less what the acceptance requirements allows
+// ThroughputAgainstBudget is the throughput loss less what section 3 allows
 // it, in percentage points. Negative is inside the target.
 func (o RemoteOverhead) ThroughputAgainstBudget() float64 {
 	return o.ThroughputLoss() - RemoteBudgetThroughput
 }
 
-// AllocsAgainstBudget is the added allocations less what the acceptance requirements allows.
+// AllocsAgainstBudget is the added allocations less what section 3 allows.
 // Negative is inside the target.
 func (o RemoteOverhead) AllocsAgainstBudget() float64 {
 	return o.Allocs() - RemoteBudgetAllocs
@@ -956,7 +956,7 @@ func (o RemoteOverhead) AllocsAgainstBudget() float64 {
 // SameWork reports whether the two arms did the same work, or why they did
 // not.
 //
-// the benchmark contract admits a comparison only between equivalent semantics, and this
+// Section 9 admits a comparison only between equivalent semantics, and this
 // is that rule mechanised: each arm moved the bytes and found the keys its
 // cell defines, the samples taken either side of the two timed regions agree
 // with each other, and the two arms held the same conversation with the
@@ -989,7 +989,7 @@ func (o RemoteOverhead) SameWork() error {
 // the backend, or why they did not.
 //
 // This is the assertion the designa asks every overhead cell
-// for, and it is narrower than counting all four of the benchmark contract's figures and
+// for, and it is narrower than counting all four of section 10's figures and
 // wider than counting none. It covers the counts of portable operations and the
 // connections always; the round trips where the fixture says both arms learned
 // them from their clients; and the bytes on the wire where the fixture says both
@@ -1239,7 +1239,7 @@ func (r *remoteRamp) beside(s remoteSpot) (compare, row RemoteArmResult, ok bool
 //
 // The raw arm runs first and the adapter arm second, as two sub-benchmarks of
 // this one, so that both are measured inside one run from one preparation. The
-// adapter's row carries the overhead and the delta against the acceptance requirements's
+// adapter's row carries the overhead and the delta against section 3's
 // target; both rows carry the four seam figures.
 //
 // Which call of which arm a figure came from is the whole of the pairing here,
@@ -1680,7 +1680,7 @@ func remoteConnectionsHeld(before, after RemoteTransport) error {
 // remoteHandlesAreOwn reports whether the arm gave each goroutine a handle of
 // its own, or why it did not.
 //
-// the benchmark contract forbids a shared counter on a path being measured, and this is
+// Section 9 forbids a shared counter on a path being measured, and this is
 // the half of that rule a program can decide. A client that answers every call
 // with one handle has one set of counters behind the whole cell: every
 // goroutine would be writing to them while they were being timed, each would
@@ -2106,7 +2106,7 @@ func RemoteOverheadMetric(p RemoteParams, figure string) string {
 }
 
 // reportRemoteOverhead reports what the adapter cost over the raw client and
-// the delta against the target the acceptance requirements sets for it.
+// the delta against the target section 3 sets for it.
 //
 // The budget figures are reported as deltas rather than as a verdict. A
 // negative one is inside the target; a positive one is not, and what to do

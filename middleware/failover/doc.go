@@ -10,7 +10,7 @@
 // Nothing here writes to both stores. A write goes to whichever store is
 // current, so the two diverge from the moment the first switch-over happens,
 // and a value written to the primary is simply not in the secondary. That is
-// the shape the wrapper contract describes, and every consequence below follows from
+// the shape section 25 describes, and every consequence below follows from
 // it rather than from an implementation detail.
 //
 // A caller who wants both stores written is looking for the mirror wrapper. A
@@ -62,7 +62,7 @@
 //
 // Some operations have no meaning across a switch, and this wrapper refuses
 // them rather than answering for whichever store happens to be current. The
-// precedent is the wrapper contract's rule that the namespace wrapper never flushes a
+// precedent is section 25's rule that the namespace wrapper never flushes a
 // shared backend.
 //
 //   - Watching. A subscription established against one store and continued

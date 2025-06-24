@@ -62,7 +62,7 @@
 //
 // # Backend version window
 //
-// MySQL 8.4 and 9.x and MariaDB 11.4 and 11.6.x, each on InnoDB. Open and New
+// MySQL 8.4 and 9.x and MariaDB 11.8.x, each on InnoDB. Open and New
 // read VERSION() and refuse any other version. The scheme names the flavour,
 // and a server that contradicts it is refused.
 //

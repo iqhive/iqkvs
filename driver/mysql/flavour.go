@@ -9,7 +9,7 @@ type flavour uint8
 const (
 	// flavourMySQL is Oracle's MySQL 8.4 and 9.
 	flavourMySQL flavour = iota + 1
-	// flavourMariaDB is MariaDB 11.4 and 11.6.
+	// flavourMariaDB is MariaDB 11.8.
 	flavourMariaDB
 )
 
