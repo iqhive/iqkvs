@@ -890,7 +890,7 @@ func assertSetsOnly(t *testing.T, cfg memory.Config, field string) {
 // caller measuring the floor of criterion 14 would be measuring.
 //
 // What is asserted is the schedule rather than a duration, because a duration
-// is what expiry reclamation measures and a test that asserted one would be asserting a
+// is what B-MEM-03 measures and a test that asserted one would be asserting a
 // number in a comment. A lazy store takes no pass at all, so the count of
 // passes is exact and there is nothing to wait for; the entries are gone from
 // view because a read filters against the clock, and still occupying their
@@ -1017,7 +1017,7 @@ func untilTheStoresCatchUp(caught func() bool) {
 // The interval is shorter than the default so that two rounds of reclamation
 // fit in a test rather than in two seconds of waiting. What is asserted is that
 // reclamation happens at all and happens again after the second write, never
-// how quickly, because how quickly is what expiry reclamation measures.
+// how quickly, because how quickly is what B-MEM-03 measures.
 func TestTheDefaultSweepKeepsReclaimingPassAfterPass(t *testing.T) {
 	s := generic.NewBalanced[string, int](generic.Config[int]{Memory: memory.Config{
 		Expiration: memory.ExpirationConfig{SweepInterval: 10 * time.Millisecond},

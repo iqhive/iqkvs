@@ -134,7 +134,7 @@ func TestTheSweepBudgetBoundsWhatAReclamationRemovesAndNotWhatItLooksAt(t *testi
 // nothing but the size of the shard.
 //
 // No figure is quoted here. What the section costs belongs to the machine it
-// was taken on, and expiry reclamation is where it becomes authoritative.
+// was taken on, and B-MEM-03 is where it becomes authoritative.
 func BenchmarkAReclamationOfOneShard(b *testing.B) {
 	ctx := context.Background()
 

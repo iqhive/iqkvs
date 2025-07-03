@@ -1,8 +1,8 @@
 package cells
 
 // This file holds the cells for two decisions about the memory engines that are
-// not about which table to use: what counting a read costs (statistics overhead, decision
-// point 17) and what the unsafe build buys (byte ownership, criterion 1).
+// not about which table to use: what counting a read costs (B-MEM-04, decision
+// point 17) and what the unsafe build buys (B-MEM-05, criterion 1).
 //
 // Every package-level identifier here begins with "stats", which is this file's
 // group key. The key keeps two files adding to this package from colliding; it
@@ -647,7 +647,7 @@ func statsCheckBuildTag(b *testing.B) {
 
 // BenchmarkStatsModes measures what counting a read costs, per column of the
 // sweep, per byte engine and per generic store, on [statsProcessors]
-// processors (statistics overhead).
+// processors (B-MEM-04).
 //
 // Counting a read means writing to shared memory on the path that exists not
 // to, and the cost of that is a function of how many processors are reading.
@@ -939,7 +939,7 @@ func statsCheckMode(tb testing.TB, mode memory.StatsMode, before, after iqkvs.St
 
 // BenchmarkStatsUnsafeBuild measures what the unsafe build buys, per byte
 // engine, at the headline shape but for its key count, on each read tier
-// (byte ownership).
+// (B-MEM-05).
 //
 // One binary holds one build, so this is one side of a pair: the safe and
 // unsafe suites run the same cells under each tag, and the decision is

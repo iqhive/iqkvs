@@ -632,7 +632,7 @@ func assertTheArmStillTakesItsExit(b *testing.B, s *genericStore[string, int], e
 // the test rather than to the write. Neither changes the path being timed: the
 // store reads one word for the time either way.
 //
-// Compare reclamation policies using retained measurements from the same workload.
+// The figures belong in a report rather than in a comment; see B-MEM-03.
 func BenchmarkAWriteThatReclaimsAtTheBound(b *testing.B) {
 	const (
 		bound = int64(1024)

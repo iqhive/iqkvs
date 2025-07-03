@@ -362,7 +362,7 @@ func setExp(exp int64) engine.UpdateFunc {
 // leaves behind is the one the next write reclaims, and the shard is in the
 // arm's state for every write rather than for the first.
 //
-// Compare reclamation policies using retained measurements from the same workload.
+// The figures belong in a report rather than in a comment; see B-MEM-03.
 func BenchmarkAWriteThatTakesBackRoomNothingCanSee(b *testing.B) {
 	// A deadline no arm reaches, one every arm has passed, and the instant
 	// every operation is taken at.

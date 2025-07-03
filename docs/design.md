@@ -137,7 +137,7 @@ list records neither a winner nor the completion of an experiment.
 
 | Criterion | Question |
 |---|---|
-| 1 | Copying is the default for byte and string conversions. Zero-copy may become the default only after a retained headline benchmark demonstrates a substantial benefit and its ownership and lifetime guarantees hold. |
+| 1 | Copying is the default for byte and string conversions. Zero-copy may become the default only after a retained headline benchmark demonstrates a substantial benefit and its ownership and lifetime guarantees hold. [target] A headline comparison must show a gain of at least 15%. |
 | 2 | Expiry checks on the hot path and clock access |
 | 3 | Hash selection, seeding and caller-supplied hash functions |
 | 4 | Cost of checking for cancellation before reads |

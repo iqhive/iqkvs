@@ -248,7 +248,7 @@ func TestASweepAllocatesNothingHoweverManyShardsItWalks(t *testing.T) {
 // the machine gets to it.
 //
 // No figure is quoted here. What a pass costs belongs to the machine it was
-// taken on, and expiry reclamation is where it becomes authoritative.
+// taken on, and B-MEM-03 is where it becomes authoritative.
 func BenchmarkSweepPass(b *testing.B) {
 	const keys = 4096
 

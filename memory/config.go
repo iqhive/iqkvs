@@ -559,7 +559,7 @@ type ExpirationConfig struct {
 	// that keeps the deadlines ordered knows exactly when to wake and pays to
 	// keep the order; one that keeps them unordered walks to find out and wakes
 	// early; one that keeps none costs nothing and frees nothing. Which of
-	// those suits a workload is criterion 14, and expiry reclamation is the suite
+	// those suits a workload is criterion 14, and B-MEM-03 is the suite
 	// that settles it.
 	//
 	// In a store of this package a strategy is told a key and a deadline as the

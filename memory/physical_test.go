@@ -352,7 +352,7 @@ func TestAWriteOverAnExpiredEntryNeitherRefusesNorReclaims(t *testing.T) {
 // really passed by the next iteration; a coarse clock rounds it up to the tick
 // and the expired arm quietly becomes the live one.
 //
-// Compare reclamation policies using retained measurements from the same workload.
+// The figures belong in a report rather than in a comment; see B-MEM-03.
 func BenchmarkAWriteUnderABoundOverItsOwnEntry(b *testing.B) {
 	const bound = 4096
 	ctx := context.Background()

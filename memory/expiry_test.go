@@ -391,7 +391,7 @@ func sweeperStrategies() []string { return append([]string{""}, SweeperStrategie
 // configuration offers reaches a store, on both front ends. Before this, the
 // alternatives were built and tested inside memory/internal/expire and no
 // caller could select one, so the store ran a single fixed arrangement and
-// expiry reclamation had nothing to compare. A strategy that the constructor refuses, or
+// B-MEM-03 had nothing to compare. A strategy that the constructor refuses, or
 // accepts and drops on the floor, fails here.
 //
 // It is asserted through reclamation rather than through a field, because a
@@ -2066,7 +2066,7 @@ func TestNoOperationFindsAKeyAReadMissedAfterItsReading(t *testing.T) {
 // so the store filed one deadline per shard and a strategy held sixty-four of
 // them however many keys expired: the wheel's buckets and the heap's sift were
 // exercised over the shard count, and incremental, wheel and heap were the same
-// behaviour under three names. The expiry reclamation suite would have measured that
+// behaviour under three names. The B-MEM-03 suite would have measured that
 // three times and reported it as a choice.
 //
 // What this fails on is exactly that shape. It writes far more keys than the
@@ -2445,7 +2445,7 @@ func TestAFirstBurstOfExpiringWritesFilesEveryDeadlineItWrote(t *testing.T) {
 // for expired entries, and the escape from [Config.MaxEntries] runs on the
 // write path, so a bounded store under pressure was counting one pass per
 // refused write: the counter moved once for every refusal, which tells a reader
-// nothing about the store and puts a figure in a expiry reclamation row that describes
+// nothing about the store and puts a figure in a B-MEM-03 row that describes
 // the load rather than the sweeper.
 //
 // The store holds one entry with a deadline no run reaches, so it has used
@@ -2780,7 +2780,7 @@ func TestALoadOfExpiredEntriesMakesTheNextRefusalLookAgain(t *testing.T) {
 // bounded store spends its life in, and the one where a refusal that goes
 // looking finds nothing.
 //
-// Compare reclamation policies using retained measurements from the same workload.
+// The figures belong in a report rather than in a comment; see B-MEM-03.
 func BenchmarkRefusalAtTheBound(b *testing.B) {
 	for _, name := range append([]string{""}, SweeperStrategies()...) {
 		b.Run(strategyName(name), func(b *testing.B) {
@@ -2810,7 +2810,7 @@ func BenchmarkRefusalAtTheBound(b *testing.B) {
 // what this arm separates is whether the look is taken at all rather than what
 // one costs.
 //
-// Compare reclamation policies using retained measurements from the same workload.
+// The figures belong in a report rather than in a comment; see B-MEM-03.
 func BenchmarkRefusalAtTheBoundOnAnExactClock(b *testing.B) {
 	for _, shape := range []string{"one key", "a key each"} {
 		b.Run(shape, func(b *testing.B) {
@@ -2905,7 +2905,7 @@ func benchmarkRefusal(b *testing.B, name, shape string, expiring bool, resolutio
 // The resident arm is that decision. See
 // [benchmarkBatchOverKeysTheStoreAlreadyHolds].
 //
-// Compare reclamation policies using retained measurements from the same workload.
+// The figures belong in a report rather than in a comment; see B-MEM-03.
 func BenchmarkBatchAtTheBound(b *testing.B) {
 	for _, name := range append([]string{""}, SweeperStrategies()...) {
 		b.Run(strategyName(name), func(b *testing.B) {
@@ -3006,12 +3006,12 @@ func benchmarkBatchRefusal(b *testing.B, name string, expiring bool) {
 // sweeper is the only one here for that reason: a named strategy is told a
 // deadline per key as it is written, so an arm writing eight of them per
 // iteration would price that strategy's bookkeeping growing without a pass to
-// consume it, which is expiry reclamation's question and not this one.
+// consume it, which is B-MEM-03's question and not this one.
 //
 // Every writer has its own keys, so no two batches contend for a slot and what
 // is priced is the decision rather than the collision.
 //
-// Compare reclamation policies using retained measurements from the same workload.
+// The figures belong in a report rather than in a comment; see B-MEM-03.
 func benchmarkBatchOverKeysTheStoreAlreadyHolds(b *testing.B) {
 	const (
 		bound = 4096
@@ -3155,7 +3155,7 @@ func benchmarkBatchOverKeysTheStoreAlreadyHolds(b *testing.B) {
 // and not the clock: the write reads the clock once whatever this word is
 // doing, and reading a fake one keeps that read the same in all three.
 //
-// Compare reclamation policies using retained measurements from the same workload.
+// The figures belong in a report rather than in a comment; see B-MEM-03.
 func BenchmarkAWriteThatCarriesADeadline(b *testing.B) {
 	const (
 		keys = 4096
@@ -3507,7 +3507,7 @@ func TestASweepPassAllocatesNothingPerShard(t *testing.T) {
 // pass makes, and the two allocate for different reasons.
 //
 // No figure is quoted here. What a pass costs belongs to the machine it was
-// taken on, and expiry reclamation is where it becomes authoritative.
+// taken on, and B-MEM-03 is where it becomes authoritative.
 func BenchmarkSweepPass(b *testing.B) {
 	const keys = 4096
 	ctx := context.Background()
@@ -4784,7 +4784,7 @@ func TestADeadlineIsAnInstantUnderEveryStrategyOnEveryClock(t *testing.T) {
 // the deadline that comes out, so that the same assertion holds whichever way
 // the arithmetic behaves.
 //
-// Compare reclamation policies using retained measurements from the same workload.
+// The figures belong in a report rather than in a comment; see B-MEM-03.
 func BenchmarkTheDeadlineAWriteComputes(b *testing.B) {
 	ctx := context.Background()
 

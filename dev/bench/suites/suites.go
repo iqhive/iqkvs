@@ -242,7 +242,11 @@ func loaded() map[string]Suite {
 // named before.
 func registerAll() {
 	registerBatch()
+	registerEvict()
+	registerExpiry()
 	registerHash()
+	registerStats()
+	registerUnsafe()
 	registerRemote()
 	registerCore()
 }

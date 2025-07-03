@@ -1233,7 +1233,7 @@ func (s *store) reclaimPlaces(now, want int64) {
 // carries a deadline pays a hash of the key and an uncontended mutex to reach
 // its strategy, and then whatever that strategy charges to file a deadline.
 // That is the write side of the trade criterion 14 exists to settle, and
-// expiry reclamation is the suite that settles it.
+// B-MEM-03 is the suite that settles it.
 //
 // One strategy instance per table shard, rather than one for the store. The
 // filing happens inside the table's own critical section, so writers to one
