@@ -21,6 +21,15 @@ import (
 // policy, and names these as where the hit-ratio traces and the policy's cost
 // are measured.
 //
+// The columns are the cross product of every eviction policy the memory
+// package accepts with every admission filter it accepts beside that policy,
+// plus each policy with no filter, and the pairs are asked of the package
+// rather than written here, so a policy or a filter added there is swept
+// here without anybody editing this file. The counts below read the same
+// lists the cells read, through the harness, and
+// TestEvictSuitesStateTheCellsTheyRun in the cells package holds each
+// registration to the cells its match selects.
+//
 // What the cells build and what the campaign runs are not the same set, and
 // the match is where they part. The cells package builds the whole sweep:
 // every column on every trace at every one of the four cache sizes, under
@@ -49,6 +58,39 @@ import (
 // and no selection criterion is computed from it; the rows the criterion and
 // the experiment records read are the cap's, and the campaign runs those.
 //
+// Two of the suites register a shorter loop than the budget's bench time,
+// which the registry allows, for two different reasons. The hit suite's
+// cells are not times: a cell's ratio is taken over the first whole pass of
+// the trace after the warm-up and over nothing later, so what is fixed is
+// the trace, the seed, the store the warm-up leaves and the pass the ratio
+// covers, and what moves with the bench time is only how many further passes
+// the loop makes, which the cell reports as a count beside the ratio; a
+// measurement run that covered less than one pass has no ratio and fails,
+// naming the ceiling the harness takes an access to cost, which is what the
+// loop's length is held to the pass by. On a fixed trace with a fixed seed
+// the ratio is therefore the same on every machine and under any load that
+// lets the loop cover the pass. Every bounded cell sets the memory
+// package's eviction seed to the harness's seed and carries it in its name,
+// so the victims the sampling policies draw and the rows the admission
+// sketch hashes under are the same on every run, and this is the one suite
+// in the campaign whose headline number the load gate does not protect and
+// does not need to; its three runs of a cell, which the budget fixes and the
+// registry refuses to vary, print one ratio three times, and a cell the seed
+// did not reach fails inside its own setup before it prints one. The write
+// suite's cells are times, and its loop is shorter because of what its cells
+// insert: a write that reaches the policy is a write of a key the store has
+// never held, so a cell needs a fresh key for every turnover its loop can
+// make, and the pool is keys the setup builds, one for every turnover the
+// loop could make at the harness's floor, so its size grows with the loop's
+// length; at [harness.EvictWriteBenchTime] it is a quarter of what a loop of
+// the budget's bench time would need, and
+// TestEvictCostSetupsFitTheSetupBudget in the cells package times the setup
+// that builds it, at full size, against the setup budget. The harness sizes
+// the pool from that bench time and this file registers the same constant,
+// so the two cannot be changed apart, and every write cell fails the moment
+// its loop would reuse a key. The cost suite's cells are times at the
+// budget's bench time and wait for the gate like every other.
+//
 // Both cost families count their iterations with b.N, because each spreads a
 // row across the campaign's processor count through the framework's parallel
 // loop, so the framework executes such a cell again for every larger count on
@@ -69,6 +111,20 @@ import (
 // that campaign's file carries a mixed row for each unbounded control and
 // none for any column, and the ratios on the rows it does carry are the
 // controls', which hold every key their streams ask for.
+//
+// The second is what such an execution costs, which is what these two suites
+// now state in their shapes and what neither stated before. The framework
+// calls the cell again for every larger count and the setup runs again inside
+// it, so an execution is [harness.RampRuns] setups and a loop rather than one
+// setup and a loop. The cost suite was admitted for a round on the guarded
+// default while its rows ran the whole ramp, the campaign was inside the
+// owner's ceiling on a declaration that was wrong, and correcting it is what
+// sent the read-path family out of the campaign. What holds each of those
+// setups is the guard, which fails one over [harness.SetupBudget] and reports
+// what it cost in the row, so an execution stays inside the cell budget and
+// the charge can be read back against the run;
+// TestEvictSuitesDeclareTheSetupsTheirCellsRun in the cells package holds
+// each of these four registrations to how its own cells count.
 //
 // What the suites' setups leave, because a cell measures that. A parallel
 // cell gives each goroutine a stream of its own drawn from the distribution,
@@ -137,6 +193,23 @@ import (
 // the drain. A record that keeps the constraint has an implementation to
 // change; a record that keeps the implementation has a constraint to
 // rewrite; and neither is a decision this file makes.
+//
+// A second thing the record lists and the library does not build, recorded
+// here for the same reason. the eviction policy's candidates and the design's
+// criterion 10 both name W-TinyLFU, a policy in its own right: a small
+// window queue that every new entry enters, in front of a main cache that an
+// entry leaves the window for only when the sketch rates it above the main
+// cache's victim, and they list it apart from the sampled admission beside
+// it. The tree has no windowed policy. What it has is the sketch and the
+// doorkeeper as an admission filter that stands in front of any of the
+// policies here and hears of reads through a sample, which is the sampled
+// admission candidate and is the filter every filtered column runs; the
+// columns are asked of the memory package, so the day a windowed policy is
+// added there it is swept here under all three suites without anybody
+// editing this file, and TestEvictColumnsCoverEveryPolicyAndFilter in the
+// cells package fails if it is added and not swept. Until then no row
+// measures it, and whether the candidate is built or struck from the record
+// is the record's decision and not this file's.
 //
 // What the suites do not measure. The read-side write traffic is inferred,
 // not counted: nothing in the store counts what a read writes to shared
@@ -217,6 +290,21 @@ const evictSingleProcessor = 1
 
 // evictHitSetupAllowance is what the projection charges one setup of a hit
 // cell, in place of [harness.SetupAllowance].
+//
+// The ordinary allowance is drawn for a cell that populates the larger of the
+// two footprints these families build, which is what the cost families
+// populate on sixty-four shards with a stream for every processor. A hit cell
+// populates [harness.EvictHitKeys] on one shard, warms it with one pass of
+// the trace and builds the throwaway pool that pass rotates through, and it
+// loops for [harness.EvictHitBenchTime] rather than the budget's bench time.
+// A campaign is admitted on the sum of its suites' projections, so an
+// allowance drawn for a larger preparation, charged to the hundreds of cells
+// this suite runs, is ceiling the campaign cannot lend to a suite that needs
+// it, and the cost suite's declared ramp is what needs it. It is an allowance
+// and not a bound: what bounds a hit setup is the guard, which holds it to
+// what [harness.SetupsBudget] allows a cell running one and reports what it
+// cost in the row, and TestEvictCostSetupsFitTheSetupBudget in the cells
+// package times the shape with the largest pool at full size.
 const evictHitSetupAllowance = 100 * time.Millisecond
 
 // evictWriteSetupAllowance is what the projection charges one setup of a
@@ -421,6 +509,10 @@ func registerEvict() {
 // selection criterion for each is computed from that suite's cells and from
 // nothing else.
 //
+// The counts are written out as the sweeps the cells package performs, and
+// TestExpirySuitesStateTheirCellCounts there holds each to the cells the
+// suite's match selects.
+//
 // What the projection charges. Each execution of a cell is charged the bench
 // time and the setup allowance, and the allowance is an allowance: it is not
 // what a cell's setup costs and the projection does not know what that is. A
@@ -470,6 +562,27 @@ const (
 // What one execution of a refresh cell spends waiting, written as the cell
 // computes it, because an execution of such a cell spends this on the wall
 // clock and no loop measures any of it.
+//
+// The cell writes the sample that is left to expire, waits the deadline out,
+// and then watches the store give the sample's space back for as long as the
+// slowest strategy needs to cover every shard: the passes that strategy needs
+// at the pass interval, and half an interval for the phase the sample's
+// deadline falls at. These are the constants the cells package names
+// expirySweeperTTL and expirySweepInterval, and the passes expirySweeperWindow
+// derives from the keyspace, the shard count and the budget;
+// TestExpirySweeperCellFitsTheCellBudget there holds their sum plus the setup
+// budget and a margin to the cell budget. They are restated here rather than
+// read from there because the cells are a test package the registry cannot
+// import.
+//
+// Nothing made a change to one without the other show up until
+// TestTheSweeperRegistrationRestatesTheCellsOwnWait was written, which is in
+// the cells package because that is the side of the comparison the registry
+// cannot reach. It computes the wait from the keyspace, the shard count and
+// the budget the cells hold, and fails when it is not the wait charged here.
+// The passes in particular are a literal here and derived there, so the two
+// disagreed as soon as either moved and the projection went stale with nothing
+// to show it.
 const (
 	expirySweeperDeadline = time.Second
 	expirySweeperInterval = 400 * time.Millisecond
@@ -795,9 +908,26 @@ func registerExpiry() {
 // it is inside the guard at this key count, and the guard reports what every
 // setup cost beside its row.
 
+// The sweep sizes of the statistics cell, each the length of a list in the
+// cells package, which TestStatsSuitesStateTheCellsTheyRun there holds this
+// file to: the three modes a caller can select, the hit rates each column
+// runs at, and the generic stores the cell sweeps beside the byte engines.
+// The sampled mode's two ends are not a constant here, because the cell reads
+// them from the memory package and so does [statsColumns].
 const (
 	statsModes = 3
-
+	// statsHitRates is the two hit rates each column runs at, and the second
+	// of them is a cut this round found and did not make. What the record's
+	// criterion ranks is what a read pays to be counted, and a read that
+	// misses is counted by the same code on a shorter path, so the ranking is
+	// the present-key rate's; the absent-key rate is what shows the sampled
+	// mode's claimed hit ratio against the true one, which is accuracy rather
+	// than throughput, and the accuracy half of the criterion is a soak this
+	// suite does not run in any case. Taking that rate off the campaign is a
+	// narrower match below and half the count beside it, and it is not made
+	// because TestStatsSuitesStateTheCellsTheyRun in the cells package
+	// requires this suite's match to select every cell the family builds, so
+	// the cut is a change on both sides and the second side is not this file.
 	statsHitRates = 2
 	// statsGenericStores is the two stores of memory/generic, read-mostly and
 	// balanced, which no factory in the engines package builds and which the

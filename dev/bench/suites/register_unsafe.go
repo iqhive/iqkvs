@@ -28,6 +28,24 @@ import "github.com/iqhive/iqkvs/dev/bench/harness"
 //	benchstat -col unsafe bench/results/bakeoff-20250528/refbox-amd64/safe/raw/safe.txt \
 //	    bench/results/bakeoff-20250528/refbox-amd64/unsafe/raw/unsafe.txt
 //
+// which prints one table with one row per cell, a column headed off for the
+// safe build and a column headed on for the unsafe one, and the change
+// between them. The column flag is not decoration. Each raw file begins with
+// a config line, "unsafe: off" or "unsafe: on", that the cell prints from the
+// build it was compiled as, so that a raw file says on its own which build
+// produced it. benchstat as published since 2023 groups results into tables
+// by every config line it has not been told to use for something else, so
+// without -col unsafe the two files land in two tables of one column each
+// and nothing is compared; naming the key as the column is what turns the
+// line into the two headings. The benchstat before that ignores the line,
+// takes no -col flag, and pairs the two files by name with no flag at all.
+// Which build a run was is enforced in the cell rather than by the match: it
+// reads the tags the binary was built with from the binary itself, refuses a
+// measurement run built with neither tag or with a tag that did not select
+// the build it names, and checks the read path allocates the way that build's
+// conversion does. TestStatsBuildSuitesSelectTheBuildTheyName in the cells
+// package holds these two registrations to that cell.
+//
 // The cells run at ten thousand keys rather than the headline hundred
 // thousand, for the reason the stats registration and the cells' file comment
 // give: no path through the store's public surface populates a copy-on-write

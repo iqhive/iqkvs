@@ -79,6 +79,21 @@ const EvictTraceLen = 1 << 16
 
 // EvictHitBenchTime is the target the hit-ratio suite registers for each
 // cell's timed loop.
+//
+// It is a quarter of the budget's bench time because a hit ratio needs only
+// as many iterations as cover one whole pass of the trace, which is the pass
+// the ratio is taken over, after which more passes of the same sequence are
+// not part of what the ratio is over; a loop of this length covers a pass if
+// no access costs more than [EvictHitCeiling], and TestEvictHitLoopCoversAPass
+// in the cells package holds the two to the pass's length. What bounds it
+// from below is the slowest column: a cell that covers less than one pass
+// has no whole pass to take a ratio over, which is why every hit cell reports
+// the passes it covered and fails a measurement run that covered less than
+// one. What bounds it from above is two things: the suite's projection,
+// because the suite has hundreds of cells and every one is charged this and
+// the setup allowance, and the throwaway pools, because [EvictRotations]
+// grows with the loop and every pass of a pool is keys a cell builds inside
+// its setup budget.
 const EvictHitBenchTime = 50 * time.Millisecond
 
 // EvictHitCeiling is the most one access of a hit cell is taken to cost, and
@@ -146,6 +161,24 @@ const EvictHitWall = EvictRotations * EvictTraceLen
 
 // EvictWriteBenchTime is the target the write-path suite registers for each
 // cell's timed loop.
+//
+// It is a quarter of the budget's bench time for a reason of the cell's own
+// shape. A turnover inserts a key the store has never held, and a key is one
+// the store has never held only while the pool it comes from is longer than
+// the loop: a pool the loop laps hands the store keys it has held, which the
+// ghost queue of one policy remembers and admits differently and which a
+// policy may still hold, and the row's mix of inserts the policy answered and
+// of writes that found their key resident, and its tail, then depend on how
+// many laps the machine fitted into the loop, which no element of the name
+// says. So the pool is sized to hold the whole loop with a
+// margin, [EvictWritePool] is the arithmetic, and the pool is keys the cell
+// builds inside its setup: one for every turnover the loop could make at
+// [EvictWriteFloor], so its size grows with the loop's length, and at this
+// length it is a quarter of what a loop of the budget's bench time would
+// need. TestEvictCostSetupsFitTheSetupBudget in the cells package times the
+// setup that builds it, at full size, against the setup budget. The cell
+// asserts after every turnover that the pool has not been lapped, so a hand
+// run at a longer loop fails rather than reporting a mix of two things.
 const EvictWriteBenchTime = 50 * time.Millisecond
 
 // EvictWriteFloor is the least a turnover is taken to cost, and it is what
@@ -200,6 +233,12 @@ func EvictWritePool(footprint int) int { return 2*footprint + EvictWriteFresh() 
 
 // EvictKeys builds the first n keys of the harness's key space at one length,
 // each the string [MakeKey] renders for its index.
+//
+// It exists because the write-path cell builds a pool of over a million keys
+// inside its setup budget, and [MakeKey] renders one key through several
+// allocations; this renders each into one buffer and allocates the string
+// alone. TestEvictKeysAreTheHarnessKeys in the cells package holds it to
+// [MakeKey] at every length the cells use and at a length a key overruns.
 func EvictKeys(n, keyLen int) []string {
 	keys := make([]string, n)
 	buf := make([]byte, 0, max(keyLen, 21))
@@ -220,6 +259,16 @@ func EvictKeys(n, keyLen int) []string {
 
 // EvictHitKeys is the footprint the hit cells run: the number of distinct keys
 // a pass wants back. The cache sizes are percentages of it.
+//
+// Ten thousand is the size the bounded table's own hit-ratio comparison runs
+// and the size at which one per cent of the footprint is still a cache of a
+// hundred entries, which is large enough for every policy here to keep its
+// queues in proportion. A cell built on it warms its store with one pass of
+// the trace inside its setup, which [Setup] holds to the setup budget on
+// every run, and TestEvictCostSetupsFitTheSetupBudget in the cells package
+// times the setup of the trace with the largest pool against that budget;
+// the footprint is not scaled under -short, so the setup a smoke run times
+// is the setup the campaign runs.
 const EvictHitKeys = 10_000
 
 // The traces, by name. Each is described on [EvictNewTrace].
@@ -342,6 +391,17 @@ func evictLabel(name string) string {
 }
 
 // Accesses returns the access shapes a hit cell runs this column under.
+//
+// A column with a filter runs both shapes, because the filter counts writes
+// and hears of reads only through a sample, so the two shapes give it
+// different evidence and the design asks that both be priced. A column
+// without a filter runs the read-through shape alone: a write of a key that
+// is already resident updates the policy's cost for the entry and leaves its
+// position alone, which is the contract every policy in memory/internal/evict
+// keeps, so the rewrite shape would drive the policy through exactly the
+// sequence the read-through shape does and print the same ratio under a
+// second name. TestEvictRewriteChangesNothingWithoutAFilter in the cells
+// package holds the policies to that.
 func (c EvictColumn) Accesses() []string {
 	if c.Filter == "" {
 		return []string{EvictAccessReadThrough}

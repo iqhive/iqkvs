@@ -189,6 +189,61 @@ func registerBatch() {
 		// overlap of those misses. A record that adopts or rejects the phased
 		// read on this suite must say so.
 		//
+		// Where each of the five is timed and where it is held to the setup
+		// guard, which are two different things: timed is the work inside a
+		// benchmark's loop, and held to the guard is a population a cell makes
+		// before its timer under harness.Setup at a stated count. The single
+		// write is timed as work by the write families of this module's sweeps
+		// and by the coalesce suite's control rows, and in the memory package
+		// by its own write benchmarks, which write through it. As a population
+		// it is the one the cells here populate through, under the guard in
+		// every cell and timed at full size by
+		// TestBatchPopulationFitsTheSetupBudget, at ten thousand keys at the
+		// default shard count and at a hundred thousand at the raised one, on
+		// both front ends and at no larger count. Elsewhere it is the
+		// population path of the evictcost suite at a hundred thousand keys,
+		// on the balanced front end, the mem-swisslock candidate and the
+		// bounded cache, none of which copies a shard on a write, where
+		// TestEvictCostSetupsFitTheSetupBudget times the largest setup of
+		// each family at full size; of the release sweeps at both their
+		// counts, the hundred thousand on the read-mostly front end at the
+		// default shard count among them, under no guard at all, since those
+		// cells reset the timer and time nothing before it, so their rows say
+		// nothing about whether that population fits one; and of the hash,
+		// rmprobe and rmordered suites and the five balanced sweeps, at the
+		// counts their files set and under the guard alone. The atomic batch
+		// is timed as work nowhere, in this module or in the memory package,
+		// whose benchmarks never call it; it is held to the guard at run time
+		// and by no test at full size, as
+		// the population path of the rmshards suite at twenty thousand keys
+		// on the directory kinds, with each rebuild between the widening
+		// family's plans held to the same budget inside its loop; of the
+		// layout, zerocopy and reclaim suites at twenty thousand, and at ten
+		// thousand for the footprint cell and five thousand for the churn
+		// cell, on the three engines whose single write copies its shard,
+		// the read-mostly front end among them; of the stats, safe and unsafe
+		// suites at ten thousand on the memory package's byte stores; and of
+		// the clock and sweeper suites at ten thousand on the store engines
+		// those suites run, both front ends among them. No suite populates
+		// through it above twenty thousand. The managed writer is a
+		// population path nowhere; the coalesce suite here times it as the
+		// work, a burst of the registered length over a store of ten thousand
+		// keys the single write populated, which is what a burst costs and
+		// not what a population would, and the memory package's writer
+		// benchmarks time its enqueue. The non-atomic batch is called by no
+		// cell in this module, so it is held to the guard nowhere and at no
+		// count, and it is timed as work by one benchmark in the memory
+		// package, BenchmarkBatchAtTheBound, whose loop writes batches of
+		// eight keys through it on the balanced front end against a bound of
+		// four thousand and ninety-six entries with a goroutine per processor,
+		// on arms where the bound refuses the batch and on one where the
+		// batch rewrites keys the store already holds: that is the batch
+		// under a bound and not a population through it, and nothing there
+		// says what a population would cost at any count. The image load is
+		// called by no cell in this module and by no benchmark in the memory
+		// package, where every caller of it is a test, so it is the one path
+		// of the five that is timed nowhere and held to the guard nowhere.
+		//
 		// The large store's shard count is raised from the default, and the
 		// raised count is the one the population test holds to the budget. A
 		// write on a copy-on-write store clones the shard it lands in, so
