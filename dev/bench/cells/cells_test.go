@@ -1189,3 +1189,36 @@ func mustSuite(t *testing.T, name string) suites.Suite {
 	}
 	return s
 }
+
+// TestTheSweeperRegistrationRestatesTheCellsOwnWait compares the wait the
+// sweeper suite's registration charges one execution with the wait the sweeper
+// cells actually take.
+//
+// The registration cannot read the cells, which are in this test package, so
+// it restates the deadline, the pass interval and the pass count beside a
+// comment saying a change to one without the other would show up. Nothing made
+// it show up: the two sets of constants sat in different packages with nothing
+// comparing them, and the passes in particular are a literal there and derived
+// from the keyspace, the shard count and the budget here. This is the
+// comparison, and it lives in this package because this is the side of it the
+// registry cannot import.
+func TestTheSweeperRegistrationRestatesTheCellsOwnWait(t *testing.T) {
+	s := mustSuite(t, "sweeper")
+	p := expirySweeperParams("balanced", "", expirySweeperKeys)
+	_, window := expirySweeperWindow(p)
+	want := p.TTL + window
+	found := false
+	for _, sh := range s.Shapes {
+		if sh.Wait == 0 {
+			continue
+		}
+		found = true
+		if sh.Wait != want {
+			t.Errorf("the sweeper registration charges %v of waiting an execution and the refresh cell waits %v: the deadline %v and a watch of %v over %d shards at a budget of %d",
+				sh.Wait, want, p.TTL, window, p.Shards, p.SweepBudget)
+		}
+	}
+	if !found {
+		t.Error("the sweeper registration shapes no cell with a wait, and its refresh cells spend the deadline and the watch on the wall clock")
+	}
+}
