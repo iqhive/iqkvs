@@ -293,6 +293,26 @@ func BenchmarkAWriteAFilteredStoreRefuses(b *testing.B) {
 			// taken is the escape.
 			b.ReportMetric(float64(taken)/float64(b.N), "taken/op")
 
+			// The assertions below are about proportions, and a proportion of
+			// one write is a coin toss: a refusing arm admits a candidate now
+			// and then, and a run of b.N = 1, which is how every benchmark
+			// starts and most of what a smoke run of ten iterations asks for,
+			// failed whenever that one write was the one admitted. So a short
+			// run is topped up, untimed and on the same store, to a sample the
+			// proportion means something over. The metric above is the timed
+			// writes' alone.
+			const sample = 256
+			writes := b.N
+			for ; writes < sample; writes++ {
+				if _, err := e.Update(hs[at], all[at], arm.now, write); err == nil {
+					taken++
+				}
+				at++
+				if at == pool {
+					at = 0
+				}
+			}
+
 			// And asserted, because an arm that does not enter the branch it is
 			// named for is a benchmark of something else with the right name on
 			// it, which is how an engine comparison in this repository came to
@@ -313,12 +333,12 @@ func BenchmarkAWriteAFilteredStoreRefuses(b *testing.B) {
 			// is offered, which is what makes the figure a refusal's, and
 			// taken/op is what says how much of it exactly.
 			switch {
-			case arm.written == 0 && taken*2 > b.N:
+			case arm.written == 0 && taken*2 > writes:
 				b.Fatalf("%d of %d writes were taken, so this arm is not timing a refusal",
-					taken, b.N)
-			case arm.written != 0 && taken != b.N:
+					taken, writes)
+			case arm.written != 0 && taken != writes:
 				b.Fatalf("%d of %d writes were refused, so this arm is timing a refusal rather "+
-					"than the escape from one", b.N-taken, b.N)
+					"than the escape from one", writes-taken, writes)
 			case arm.written != 0 && displaced != 0:
 				b.Fatalf("%d entries an operation could still see were given up, so this arm is "+
 					"timing the policy evicting rather than the walk reclaiming", displaced)
