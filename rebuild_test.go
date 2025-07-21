@@ -297,6 +297,11 @@ func liveMemory(t *testing.T, cfg memory.Config) iqkvs.Descriptor {
 	return s.Descriptor()
 }
 
+// liveFile returns the descriptor a file store publishes, from a store opened
+// in a directory of the test's own. It is file rather than memcached, which
+// publishes the same one-second minimum and resolution, because file is a
+// package of the root module and memcached a module of its own, and the root
+// imports no driver module, tests included.
 func liveFile(t *testing.T) iqkvs.Descriptor {
 	t.Helper()
 	s, err := file.Open(t.Context(), file.Config{Dir: t.TempDir()})

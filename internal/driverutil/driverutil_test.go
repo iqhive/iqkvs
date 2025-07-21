@@ -133,6 +133,8 @@ func TestExpiriesRoundUp(t *testing.T) {
 	}
 }
 
+// Below the boundary memcached reads seconds from now; at or above it, an
+// absolute time. Getting it wrong deletes data immediately and silently.
 func TestMemcachedExpiryBoundary(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 

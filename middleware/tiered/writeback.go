@@ -436,6 +436,31 @@ func (r flushResult) err(first int, unserved error) error {
 // refusedForGood reports whether L2's failure to take a write is a refusal of
 // the write that its driver says retrying cannot help.
 //
+// That is a failure classified invalid, unsupported, internal or full, with a
+// retry class of never and not ambiguous, or, where there is no
+// [iqkvs.OpError] to carry a classification, one whose sentinel is invalid or
+// unsupported, which the error model says fails identically when retried.
+// The classification is the driver's, and the flush takes it as given: it
+// does not know better than the driver whether the refusal will clear. So a
+// driver that classifies as never to be retried a refusal that does clear,
+// such as Redis's NOREPLICAS or memcached out of memory, has the flush drop
+// writes L2 would take once it had cleared, and one that classifies it as a
+// refusal a retry may help has the flush keep them waiting until L2 takes
+// them.
+//
+// Internal and full are there because a driver that gives either with a retry
+// class of never says of it what it says of invalid, that sending the same
+// write again does not help. Internal is how memcached refuses a value larger
+// than the server takes over the text and meta protocols; left waiting, such
+// a write failed every later flush. Over the binary protocol memcached refuses
+// such a value with the status for a value too large, which its driver
+// classifies as invalid, where the value's length and its key's together come
+// within 58 bytes of the limit the driver publishes, which is a value within
+// 67 bytes of that limit for a 9-byte key and within 308 for a 250-byte key,
+// and otherwise with the status it gives when it has no memory, which the
+// driver classifies as full and to be retried after a pause, because the
+// status does not say which of the two it is; that leaves the write waiting.
+//
 // Anything else leaves the write waiting for the next flush: a timeout, an L2
 // that could not be reached or is closed, a conflict or a corrupt value, a
 // refusal whose retry class is not never, as one from a store full for now
@@ -785,6 +810,7 @@ func (s *Store) makeRoomFor(ctx context.Context, key string, w pendingWrite) (r 
 // a value written or in a delete; a value beyond the value limit L2
 // publishes; an expiry longer than the longest L2 publishes
 // ([iqkvs.TTLDescriptor.Max]); or an expiry where L2 takes none.
+//
 //
 // Acknowledged, such a write was refused at the flush: where L2 refused it
 // for good the flush dropped it and reported it to whichever call made that

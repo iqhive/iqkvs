@@ -2206,6 +2206,17 @@ func TestTheRampHoldsACallAgainstTheOneMadeInTheSamePlace(t *testing.T) {
 
 // TestAPoolIsOpenedBeforeTheTimerAndTheArmsAreComparedAtOneWidth runs the cell
 // a campaign could not run at all.
+//
+// Both arms are one client whose pool dials when a caller first asks it for
+// work, at more goroutines than the pool is wide, which is every parallel cell
+// of one of the Redis clients and of the memcached suite. The cell used to
+// refuse itself: the raw arm's recorded call was its full-length one, which had
+// dialled the whole pool, and the first call the framework made of the adapter
+// arm was a warm-up of one operation on one goroutine, which had dialled one
+// connection, so the gate reported two configurations where there is one
+// client. The rounds that open an arm's connections are what make the two
+// figures the same figure, and the byte rate says the handshakes are outside
+// the window the cell counts.
 func TestAPoolIsOpenedBeforeTheTimerAndTheArmsAreComparedAtOneWidth(t *testing.T) {
 	if runtime.NumCPU() < MaxProcs {
 		t.Skipf("a parallel cell runs on %d processors and this machine has %d", MaxProcs, runtime.NumCPU())

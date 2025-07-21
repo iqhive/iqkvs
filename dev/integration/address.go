@@ -49,7 +49,8 @@ const (
 	// RedisClusterInit joins the three nodes into a cluster and exits. It is a
 	// service with no listener of its own, which is why [PlacementNone] exists.
 	RedisClusterInit Service = "redisclusterinit"
-
+	// Memcached is the 1.6 server, deliberately small, so that the limits a
+	// descriptor publishes are probed against a server that enforces them.
 	Memcached Service = "memcached"
 	// Memcached2 is the second one. Two servers are the smallest deployment in
 	// which two clients that hash differently put one key in two places.

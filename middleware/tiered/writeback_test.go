@@ -677,7 +677,8 @@ func TestAWaitingWriteL2RefusesForGoodIsDropped(t *testing.T) {
 		},
 		{name: "SentinelOnly", err: iqkvs.ErrInvalidKey, want: iqkvs.ErrInvalidKey, kind: iqkvs.KindInvalid},
 		{
-
+			// As memcached's text and meta protocols refuse a value larger
+			// than the server takes, which is inside the limit it publishes.
 			name: "Internal",
 			err: &iqkvs.OpError{
 				Operation: iqkvs.OpSet, Driver: "refusing", Kind: iqkvs.KindInternal,

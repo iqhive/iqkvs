@@ -66,6 +66,12 @@ func NewNamespace(tb testing.TB, store iqkvs.Store) *Namespace {
 func (n *Namespace) Prefix() string { return n.prefix }
 
 // Key returns a key inside the namespace and remembers it.
+//
+// Remembering matters on a backend that cannot enumerate, memcached above all:
+// there the cleanup has nothing to scan and the keys that went through here are
+// the only ones it can remove or check. A test on such a backend that builds a
+// key by concatenating the prefix itself gets no cleanup and no assertion for
+// it, which is why this exists rather than a documented convention.
 func (n *Namespace) Key(name string) string {
 	key := n.prefix + name
 

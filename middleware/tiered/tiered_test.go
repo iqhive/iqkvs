@@ -493,6 +493,12 @@ func TestOpenOwnsWhatItBuilt(t *testing.T) {
 // options that cannot make a tier: WithWatchInvalidation over an L2 that does
 // not watch, one store returned for both connection strings, and a nil store
 // from an opener.
+//
+// Open built both tiers and then called what Wrap calls, which panicked on
+// each, so a caller who handed Open a memcached L2 and WithWatchInvalidation
+// had the program panic rather than an error returned, and the two stores
+// Open had built were never closed. Open now returns the refusal as an error,
+// classified as never to be retried, and closes what it built.
 func TestOpenRefusesWhatWrapPanicsOnAndClosesWhatItBuilt(t *testing.T) {
 	var mu sync.Mutex
 	var built []iqkvs.Store

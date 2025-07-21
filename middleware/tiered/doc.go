@@ -139,6 +139,14 @@
 // serves the value after L2 has expired it, until the bound or, with no bound,
 // for as long as L1 keeps it.
 //
+// A copy's expiry, a fill's as well, is counted from when L1 takes the copy, so
+// L1 may serve the value after L2 has expired it by as long as passed between
+// L2 taking the write, or answering the fill's question about the expiry, and
+// L1 taking the copy, a wait for the key's lock that the caller's context does
+// not end included; and by as much again as L1 adds to the expiry where it
+// rounds one up to the resolution it publishes or raises it to the shortest it
+// publishes, as the memcached driver rounds one up to a whole second.
+//
 // Where L1 does not take a write's copy, it keeps what it held, which may be
 // the value the write replaced, and serves it until it expires or, with no
 // bound, for as long as L1 keeps it, and the write returns success, because L2
@@ -275,6 +283,36 @@
 // tier's clock when it reaches the write, or a delete when nothing is left,
 // and L2 measures what it was given on its own clock from when the flush's
 // write arrives.
+//
+// What decides whether the clocks agree is how far each advances, and not what
+// each reads: L1 expires the write once its clock has advanced by the expiry
+// since L1 took it, and the deadline passes once the tier's clock has advanced
+// by the expiry since the tier took it, just before. A fixed offset between
+// them changes nothing. On clocks that advance alike, L1 expires the write up
+// to the resolution it publishes before or after the deadline, as a coarse
+// clock whose reading lags by up to that much does, and until then it serves
+// the value, after the deadline as well. Once L1 has expired it, a read before
+// the flush has written it answers absent and leaves the delete waiting, so the
+// key goes on reading as absent and L2 loses the value at the next flush,
+// including where the flush in progress had taken the write and gives L2 the
+// value with what it found left, unless that flush drops the write because L2
+// refuses it for good, when the delete goes with the write and the key reads as
+// L2 has it after the drop, below. A write the flush gave L2 before any read
+// found it expired is L2's: L2 keeps it past the deadline by as long as the
+// flush's write took to arrive, and by as much again as L2 adds to what it was
+// given where it rounds an expiry up to the resolution it publishes or raises
+// it to the shortest it publishes, as the memcached driver rounds one up to a
+// whole second, and a read in that time returns it. Where the clocks do not
+// advance alike, the tiers' clocks win over the deadline. If L1's clock
+// advances further than the tier's between the write and a read, by more than
+// that resolution, as one that jumps forward or runs fast does, L1 expires the
+// write before its deadline, and a read before the flush takes it to be gone
+// and forgets it, so the read after that returns what L2 holds, which may be
+// the value the write replaced. If L1's clock advances less, L1 serves the
+// value after the deadline until its own expiry, after the flush as well as
+// before. And L2 expires what the flush gave it earlier or later than the
+// deadline as its clock advances further or less than the tier's from the flush
+// on.
 //
 // A waiting write that L2 refuses at a flush as invalid, unsupported, internal
 // or full, with a retry class of never and not ambiguous, or with no
@@ -413,6 +451,27 @@
 // value, a whole value with what is left of its expiry, or a delete, none of
 // which depends on what L2 holds, so a second sending leaves L2 as the first
 // did, but for the expiry being counted from the second.
+//
+// And a write L2 refuses every time with a failure classified unknown, inside
+// the limits it publishes, still waits: every later flush fails with L2's
+// error, and so does every operation that flushes before it asks L2, and
+// Close. Unknown is left waiting even where its retry class is never, because
+// unknown is the kind a driver gives a failure it does not recognise, and
+// never is the class this repository's drivers give it then, which says
+// nothing about the write: dropping on it would drop writes on any failure a
+// driver did not anticipate, those that clear included. The case known in
+// this repository is memcached as L2 through the adapter. The server in its
+// integration stack refuses values smaller than the item size limit the
+// driver publishes for it, and the driver classifies that refusal as unknown
+// through the adapter, which leaves the write waiting; as internal over the
+// text and meta protocols, and as invalid over the binary protocol with the
+// status for a value too large, each never to be retried, which the flush
+// drops. Over the binary protocol the server also refuses such a value with
+// the status it gives when it has no memory, which the driver classifies as
+// full and to be retried after a pause, because the status does not say which
+// of the two it is. That leaves the write waiting, and every later flush fails
+// with it, until the value is written again smaller or the server is given
+// more memory.
 //
 // A key whose writes L2 fails to take for now keeps no more of them than the
 // limit, and never fewer than two, below, so a key written many times while

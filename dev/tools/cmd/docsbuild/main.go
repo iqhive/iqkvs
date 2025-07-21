@@ -664,6 +664,7 @@ var known = map[string]string{
 	"compress":  modulePath + "/codec/compress",
 	"msgpack":   modulePath + "/codec/msgpack",
 	"proto":     modulePath + "/codec/proto",
+	"memcached": modulePath + "/driver/memcached",
 	"breaker":   modulePath + "/middleware/breaker",
 	"failover":  modulePath + "/middleware/failover",
 	"loader":    modulePath + "/middleware/loader",

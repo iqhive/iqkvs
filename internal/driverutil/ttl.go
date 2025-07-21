@@ -57,11 +57,16 @@ func TTLMilliseconds(ttl time.Duration) int64 {
 	return ms
 }
 
+// MemcachedRelativeLimit is the point beyond which memcached reads an expiry as
+// an absolute Unix time rather than a number of seconds from now.
+//
 // Thirty days. Passing 2592001 to mean "a month and a second from now" instead
 // sets an expiry in January 1970, which is to say immediately, and the protocol
 // gives no indication that anything went wrong.
 const MemcachedRelativeLimit = 60 * 60 * 24 * 30
 
+// MemcachedExpiry converts an expiry into the form memcached expects.
+//
 // Below the thirty-day boundary it is a number of seconds from now; at or above
 // it, an absolute Unix time. Getting this wrong deletes data immediately and
 // silently, which is why it is here rather than in the driver.

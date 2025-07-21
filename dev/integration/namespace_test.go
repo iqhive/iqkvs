@@ -73,6 +73,10 @@ func TestNamespaceFailsWhenTheCleanupLeavesSomethingBehind(t *testing.T) {
 	}
 }
 
+// A store that cannot enumerate, which is memcached and not a hypothetical. The
+// keys that went through Key are the ones the cleanup can remove and the ones
+// the assertion can check, and a key built by hand is beyond both, which is
+// stated here as a limit rather than left for somebody to discover.
 func TestNamespaceOnAStoreThatCannotEnumerate(t *testing.T) {
 	ctx := t.Context()
 	store := kvtest.NewFake(kvtest.FakeOptions{
