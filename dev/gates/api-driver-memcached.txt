@@ -1,0 +1,75 @@
+# Exported API of ./driver/memcached, recorded by dev/tools/cmd/apisnapshot.
+#
+# A diff here is an API change. Before v1 that is allowed and expected; the
+# point is that it is visible in review rather than discovered downstream.
+# Documentation is excluded on purpose: a comment change is not an API change.
+#
+# Regenerate with: go run ./dev/tools/cmd/apisnapshot --update --pkg ./driver/memcached --out dev/gates/api-driver-memcached.txt
+const DefaultMaxIdleConns = 2
+const DefaultMaxKeysPerRequest = 256
+const DefaultMaxValueBytes = 1024 * 1024
+const DefaultPort = "11211"
+const DefaultTimeout = 500 * time.Millisecond
+const KeyEncodingBase64URL KeyEncoding
+const KeyEncodingNone KeyEncoding
+const KeyEncodingSHA256 KeyEncoding
+const MaxKeyBytes = 250
+const ProtocolAdapter Protocol
+const ProtocolBinary Protocol
+const ProtocolDefault Protocol
+const ProtocolMeta Protocol
+const ProtocolText Protocol
+const Scheme = "memcached"
+const SchemeTLS = "memcacheds"
+field ClientError.Text string
+field Config.Addrs []string
+field Config.AllowFlush bool
+field Config.DialTimeout time.Duration
+field Config.DisableHealthCheck bool
+field Config.HealthTimeout time.Duration
+field Config.KeepAlive time.Duration
+field Config.KeyEncoding KeyEncoding
+field Config.Logger *slog.Logger
+field Config.MaxIdleConns int
+field Config.MaxKeysPerRequest int
+field Config.MaxValueBytes int64
+field Config.Name string
+field Config.Password string
+field Config.ProbeServer *bool
+field Config.Protocol Protocol
+field Config.TLS driverutil.TLS
+field Config.Timeout time.Duration
+field Config.Username string
+field ProtocolError.Expected string
+field ProtocolError.Protocol Protocol
+field ServerError.Text string
+field UnknownCommandError.Protocol Protocol
+func (*ClientError) Error() (string)
+func (*ProtocolError) Error() (string)
+func (*ProtocolError) Is(target error) (bool)
+func (*ServerError) Error() (string)
+func (*UnknownCommandError) Error() (string)
+func (*UnknownCommandError) Is(target error) (bool)
+func (Config) Format(f fmt.State, verb rune)
+func (Config) GoString() (string)
+func (Config) LogValue() (slog.Value)
+func (Config) MarshalJSON() ([]byte, error)
+func (Config) String() (string)
+func (Config) Validate() (error)
+func (Protocol) String() (string)
+func Protocols() ([]Protocol)
+func WithAllowFlush() (Option)
+func WithKeyEncoding(e KeyEncoding) (Option)
+func WithLogger(l *slog.Logger) (Option)
+func WithProbe(probe bool) (Option)
+func WithProtocol(p Protocol) (Option)
+func WithTimeout(d time.Duration) (Option)
+type ClientError struct
+type Config struct
+type KeyEncoding string
+type Option func(*Config)
+type Protocol string
+type ProtocolError struct
+type ServerError struct
+type TLS = driverutil.TLS
+type UnknownCommandError struct

@@ -10,7 +10,7 @@ import (
 // placement decides which of a store's servers owns a key.
 //
 // It is an interface because this driver has to be able to place a key two
-// ways. The three clients written here use ketama, which is what the driver contract
+// ways. The three clients written here use ketama, which is what section 32
 // names. The maintained client uses something else, and the connection this
 // driver opens beside it for the commands that client cannot express has to
 // place a key exactly where that client would, or the diagnostic would ask a
@@ -50,7 +50,7 @@ type ketamaPoint struct {
 // moving a key in a cache means the value is gone. The ring moves only the keys
 // the departed server held.
 //
-// It is the distribution the driver contract names for the meta client, and this
+// It is the distribution section 32 names for the meta client, and this
 // driver uses it for all three of the clients written here. What the maintained
 // client does is a different question with a different answer, which
 // MAPPING.md states and a test pins, because two clients that disagree about

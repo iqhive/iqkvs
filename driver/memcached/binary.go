@@ -232,7 +232,7 @@ func (b *binaryClient) writeRequest(c *conn, r binaryRequest) error {
 // The body's length is a thirty-two bit number the server chooses, so it is
 // checked against this store's item size limit before anything is allocated,
 // and the value is then read in pieces so that what is allocated follows the
-// bytes that arrive. Both are the bounded-allocation rule the driver contract asks for
+// bytes that arrive. Both are the bounded-allocation rule section 32 asks for
 // by name, and a header announcing four gibibytes costs a refusal rather than
 // four gibibytes.
 func (b *binaryClient) readReply(r *bufio.Reader) (binaryReply, error) {
@@ -260,7 +260,7 @@ func (b *binaryClient) readReply(r *bufio.Reader) (binaryReply, error) {
 		// is not a reply to anything this driver sent. It is refused before the
 		// key is allocated rather than after it, because the allocation is the
 		// damage: sixty-four kibibytes out of a twenty-four byte header is
-		// exactly the arithmetic the bounded-allocation rule of the driver contract
+		// exactly the arithmetic the bounded-allocation rule of section 32
 		// exists to stop, and it is the one place in this parser where a
 		// declared length rather than an arriving byte decided the size of a
 		// buffer.

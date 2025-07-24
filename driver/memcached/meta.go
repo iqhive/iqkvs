@@ -13,7 +13,7 @@ import (
 // driver takes by default. It is also the only one of the four that can read an
 // item's remaining expiry and ask whether a key is there without transferring
 // it, which is why the store it produces advertises two capabilities the others
-// do not. The commands are the five the driver contract names, mg, ms, md, ma and mn,
+// do not. The commands are the five section 32 names, mg, ms, md, ma and mn,
 // and the flags are the whole vocabulary: what a command does and what it
 // returns are both single letters after the key.
 type metaClient struct {
@@ -60,7 +60,7 @@ type metaFlags struct {
 // get reads one key.
 //
 // The command is mg with the value, the client flags and the compare-and-swap
-// token. the driver contract writes the mapping as "mg k v t c"; the key flag is
+// token. Section 32 writes the mapping as "mg k v t c"; the key flag is
 // omitted here because a single-key get already knows its key, and the
 // remaining-time flag because the portable read does not report one. What is
 // actually sent is the mapping document's Native column and a test holds it to
@@ -262,7 +262,7 @@ func parseMetaFlags(label Protocol, rest []byte) (metaFlags, error) {
 
 // write performs one meta set.
 //
-// The mode token is where this driver differs from what the driver contract writes
+// The mode token is where this driver differs from what section 32 writes
 // down. The design gives Create as "ms ... MA"; the protocol document at
 // the pinned version gives MA as append and ME as add, so Create is ms with ME
 // here. A wrong letter would append to a value where the caller asked to refuse

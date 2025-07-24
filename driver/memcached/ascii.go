@@ -56,7 +56,7 @@ func readLine(r *bufio.Reader) ([]byte, error) {
 // readBodyChunk is how much of a body is allocated at a time.
 //
 // The reason for reading a body in pieces rather than in one allocation is the
-// bounded-allocation rule the driver contract asks for by name: what this driver
+// bounded-allocation rule section 32 asks for by name: what this driver
 // allocates follows the bytes that have arrived rather than the length the
 // reply declared. A reply that announces a large body and then ends costs the
 // chunk that was being filled and nothing more.

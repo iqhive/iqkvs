@@ -12,7 +12,7 @@ import (
 )
 
 // TestAReplyAnnouncingFourGibibytesCostsNothing is the bounded-allocation rule
-// the driver contract asks for by name, decided rather than fuzzed.
+// section 32 asks for by name, decided rather than fuzzed.
 //
 // The fuzz targets assert the same bound over whatever they are given, which is
 // broad and not sharp: a bound expressed as a margin cannot say what a parser

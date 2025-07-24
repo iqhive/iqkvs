@@ -129,6 +129,10 @@ Record processor, runtime and load conditions. A shared provisional machine cann
 
 Produce benchstat.txt and regressions.md from interleaved baseline and candidate runs with source and workload identity preserved.
 
+## 29 Defaults
+
+A new default needs a supporting measurement. Provisional machine results cannot silently become a permanent default.
+
 ## Conformance criteria
 
 These criteria define questions to investigate. An implementation choice must
@@ -178,10 +182,6 @@ list records neither a winner nor the completion of an experiment.
 The library targets 64-bit platforms. Big-endian builds must preserve stored
 image portability. Any reference-machine result must state its measurement conditions and limitations.
 
-## 29 Defaults
-
-A new default needs a supporting measurement. Provisional machine results cannot silently become a permanent default.
-
 ## 30 Faults and histories
 
 Exercise cancellation, network ambiguity and concurrent histories with explicit accounting. A reset after a request may leave its outcome unknown.
@@ -189,3 +189,7 @@ Exercise cancellation, network ambiguity and concurrent histories with explicit 
 ## 31 Fuzz targets
 
 Cover codec round trips and arbitrary bytes, parsers, ownership and cross-driver differential behavior. Retain crashers and verify that the operation under study actually executes.
+
+## 32 Memcached
+
+Compare maintained-client and in-house protocol implementations on equivalent operations. Routing, expiry and counter encodings must be stated explicitly.
