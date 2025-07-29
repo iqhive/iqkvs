@@ -35,7 +35,7 @@ type Suite struct {
 	Criteria []int
 	// Provides names the design identifiers this suite is the
 	// measurement for, written exactly as a decision cites them in its
-	// bench front matter, for example segment occupancy. Criteria says what a
+	// bench front matter, for example B-RM-09. Criteria says what a
 	// suite informs; this says what a record may cite it for, and it is what
 	// lets a citation be checked, because an identifier a record cites and no
 	// suite lists is a decision resting on a measurement that does not exist.
@@ -45,7 +45,7 @@ type Suite struct {
 	// the cited measurement is not enough, because a reader who followed the
 	// identifier here and found cells the decision was not made from would
 	// have been sent to the wrong evidence. Where the design pins an
-	// identifier to one measurement, as it pins segment occupancy to the shard-sizing
+	// identifier to one measurement, as it pins B-RM-09 to the shard-sizing
 	// sweep, only the suite that runs that measurement lists it. Where it
 	// numbers a range over a list of measurements and never says which number
 	// is which, as it does for B-RM-01 to B-RM-08 and B-BAL-01 to B-BAL-08,
@@ -241,13 +241,15 @@ func loaded() map[string]Suite {
 // campaign as it stands when it arrives, so a refusal names the same suite it
 // named before.
 func registerAll() {
+	registerBalsweep()
 	registerBatch()
 	registerEvict()
 	registerExpiry()
 	registerHash()
+	registerRemote()
+	registerRmsweep()
 	registerStats()
 	registerUnsafe()
-	registerRemote()
 	registerCore()
 }
 
@@ -332,7 +334,7 @@ func (s Suite) check() error {
 	for _, id := range s.Provides {
 		if !suiteIdentifierOK(id) {
 			return errors.New("suite " + s.Name + " implements " + strconv.Quote(id) +
-				", which does not match the benchmark identifier format")
+				", which is not written the way the design writes an identifier, such as B-RM-09")
 		}
 		if seen[id] {
 			return errors.New("suite " + s.Name + " implements " + id + " twice")

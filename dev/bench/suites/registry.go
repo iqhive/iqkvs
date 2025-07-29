@@ -176,7 +176,7 @@ func registerCore() {
 		// design numbers the structure measurements of criterion
 		// 7 as one range without saying which number is which, so the range
 		// is listed whole. The shard-sizing sweep, the SIMD probe and ordered
-		// scan are pinned to segment occupancy, lookup probing and ordered scan, and each is a suite
+		// scan are pinned to B-RM-09, B-RM-10 and B-RM-11, and each is a suite
 		// of its own.
 		//
 		// The score is computed over the hundred thousand key cells alone.
@@ -211,7 +211,7 @@ func registerCore() {
 		// 10:1 cells, which are here. The range for criterion 25 is
 		// listed whole for the same reason as the ReadMostly one, except
 		// the resize strategy from criterion 12, which this suite does not vary; the shard
-		// count sweep and ordered scan are shard count and ordered scan and are
+		// count sweep and ordered scan are B-BAL-09 and B-BAL-10 and are
 		// suites of their own. The score is computed over the hundred thousand
 		// key cells alone. The write-heavy sweep at ten thousand keys is not
 		// in the campaign at all, for the reason the file comment gives, so
