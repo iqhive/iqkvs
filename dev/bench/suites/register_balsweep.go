@@ -7,6 +7,16 @@ import (
 	"time"
 )
 
+// This file registers the Balanced side's sweeps and tails: the shard count
+// sweep that is B-BAL-09 (criterion 24), the contention and tail cells
+// the balanced engine selection's criterion gives extra weight to (criterion 25), the growth
+// cell that stands where the resize sweep of criterion 12a will go, and
+// the ordered scan pair that stands where B-BAL-10 is specified (decision
+// point 42). Every package-level identifier here begins with "balsweep", the
+// group key of the cells these suites run, and
+// TestBalsweepSuitesStateTheirCellCounts in the cells package holds each
+// registration to the cells its match selects.
+//
 // The engines are the Balanced candidates: every map-class engine that is a
 // store of the memory package and that the package serves through its
 // balanced front end, which is every kind without a snapshot. The count is
@@ -690,6 +700,14 @@ func registerBalsweep() {
 	})
 }
 
+// This file registers the three calibration suites of the read-mostly side:
+// shard sizing, the control-byte probe and ordered scan, which the
+// design pins to B-RM-09, B-RM-10 and B-RM-11 and the registry file
+// says are each a suite of their own. Their cells are in the cells package's
+// rmsweep file, and TestRMSweepSuitesStateTheirCellCounts there holds each
+// registration to the cells its families build and to no cell of another
+// family.
+//
 // Shard sizing is the design's grid, five occupancies by seven shard
 // counts, on the two directory kinds, which are the two the occupancy
 // reaches; every other kind refuses the field, and a test in the cells file
@@ -830,6 +848,10 @@ func registerBalsweep() {
 // Every package-level identifier here begins with "rmsweep", the group key
 // of the cells these suites run.
 
+// The sweep sizes of the rmsweep families, which
+// TestRMSweepSuitesStateTheirCellCounts in the cells package holds this file
+// to at the full key count.
+//
 // The shard-sizing rows are the grid with its inert occupancies collapsed,
 // per kind: at one shard and at sixteen every occupancy is a row of its own,
 // which is five each; at sixty-four shards the three largest occupancies are

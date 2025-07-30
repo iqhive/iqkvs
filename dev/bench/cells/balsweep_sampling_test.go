@@ -1,6 +1,9 @@
 package cells
 
 import (
+	"testing"
+	"time"
+
 	"github.com/iqhive/iqkvs/dev/bench/harness"
 )
 
@@ -203,4 +206,122 @@ func balsweepStride(tails []*balsweepTail) int {
 		out = max(out, t.stride())
 	}
 	return out
+}
+
+// balsweepTailPercentiles returns the percentiles every tail reports, lowest
+// last, so that the floor on the sample count is held to the highest of them
+// and nowhere else.
+func balsweepTailPercentiles() []float64 { return []float64{50, 99, 99.9} }
+
+// balsweepTailShape is one tail that one family of cells reports: the suite
+// whose loop those cells run for, how many goroutines make the operations the
+// tail samples, how many operations of each period are of the tail's kind,
+// how long that period is, and how often one of them is timed to begin with.
+//
+// It exists so that the densities, the ratio, the floor and the registered
+// loops are related by one arithmetic rather than by a paragraph. A cell that
+// mixes reads and writes at [balsweepRatio] has a period of the ratio and one
+// more; a cell whose every operation is of one kind has a period of one, and
+// the two are what [balsweepTailShape.opsForFloor] divides.
+type balsweepTailShape struct {
+	cell    string
+	tail    string
+	suite   string
+	workers int
+	kind    int
+	period  int
+	every   int
+}
+
+// opsForFloor returns the fewest operations a cell of this shape has to make
+// for this tail to hold [balsweepTailMinSamples] samples: kind of every
+// period operations are of the tail's kind, and one in every of those is
+// timed.
+//
+// It counts operations and nothing else, so what an operation costs and which
+// candidate is under it do not enter; [balsweepTailShape.reach] is where the
+// cost enters.
+func (sh balsweepTailShape) opsForFloor() int {
+	ops := balsweepTailMinSamples * sh.every * sh.period
+	return (ops + sh.kind - 1) / sh.kind
+}
+
+// reach returns how many operations the cells of this shape make inside the
+// loop their suite registers, if every one of them costs its goroutine
+// [balsweepTailOpCeiling] and the goroutines never wait on the framework.
+func (sh balsweepTailShape) reach() int {
+	return int(int64(balsweepLoopOf(sh.suite)) * int64(sh.workers) / int64(balsweepTailOpCeiling))
+}
+
+// balsweepTailShapes returns every tail every cell of the suite reports.
+//
+// The parallel families are read from their own configurations, so that a row
+// added there is a shape here without anybody editing a list, and each of
+// them reports both tails of a period of the ratio. The three cells that are
+// not of that family are written out, because each is a shape of its own that
+// the period does not describe: the tombstone cell runs the same mix on one
+// goroutine, the growth cell has a writer whose every operation is a write
+// and readers whose every operation is a read, and the ordered write cell
+// writes and does not read.
+func balsweepTailShapes() []balsweepTailShape {
+	configs := balsweepParallelConfigs()
+	out := make([]balsweepTailShape, 0, 2*len(configs)+5)
+	mixed := func(cell, suite string, workers int) []balsweepTailShape {
+		return []balsweepTailShape{
+			{cell: cell, tail: "read", suite: suite, workers: workers, kind: balsweepRatio, period: balsweepRatio + 1, every: balsweepReadSampleEvery},
+			{cell: cell, tail: "write", suite: suite, workers: workers, kind: 1, period: balsweepRatio + 1, every: balsweepWriteSampleEvery},
+		}
+	}
+	for _, c := range configs {
+		out = append(out, mixed(c.name(), c.suite, c.workers())...)
+	}
+	out = append(out, mixed("tombstones", balsweepTailSuite, 1)...)
+	out = append(out,
+		balsweepTailShape{cell: "growth", tail: "write", suite: balsweepResizeSuite, workers: 1, kind: 1, period: 1, every: balsweepWriteSampleEvery},
+		balsweepTailShape{cell: "growth", tail: "read", suite: balsweepResizeSuite, workers: balsweepProcessors - 1, kind: 1, period: 1, every: balsweepReadSampleEvery},
+		balsweepTailShape{cell: "ordered", tail: "write", suite: balsweepScanSuite, workers: 1, kind: 1, period: 1, every: balsweepWriteSampleEvery},
+	)
+	return out
+}
+
+// balsweepReportTail reports the pooled tail of one kind of operation under
+// the prefix, how many samples it was taken over and how many operations one
+// of those samples stands for, and holds the tail to its sample count against
+// the loop the cell's suite registers.
+//
+// The stride is reported beside the count because the two together say what
+// the percentiles cover: a tail that never thinned reports the density its
+// constant sets, and one that did reports a coarser stride over the same run,
+// which is the only difference a longer run makes to what a tail stands for.
+//
+// The percentiles are reported only over [balsweepTailMinSamples] or more;
+// under that the count is reported alone, because a p99.9 over a handful of
+// samples is the maximum under another name and a row that printed it would
+// be read as if it were not. Whether a short count fails the cell depends on
+// which run of the ramp this is. The framework repeats a cell's function with
+// more iterations until one run's timed loop has lasted the registered loop,
+// and that run's figures are the ones that stand; a cell cannot ask the
+// framework which run it is on, but it can read its own timed duration once
+// its timer is stopped, and a run that has lasted the loop is the run the
+// ramp ends on. Such a run with too few samples fails the cell, naming the
+// count, and a shorter run, which the ramp will repeat or which is a smoke
+// pass at one iteration, reports the count and no percentile. It is called
+// after the timer is stopped, so the duration it reads is the loop's.
+func balsweepReportTail(b *testing.B, prefix string, tails []*balsweepTail, loop time.Duration) {
+	b.Helper()
+	pool := balsweepPool(tails)
+	b.ReportMetric(float64(pool.Kept()), prefix+"-samples")
+	b.ReportMetric(float64(balsweepStride(tails)), prefix+"-ops/sample")
+	if pool.Kept() < balsweepTailMinSamples {
+		if elapsed := b.Elapsed(); elapsed >= loop {
+			b.Fatalf("the run lasted %v, which ends a ramp towards a loop of %v, and its %s tail holds %d samples where a percentile needs %d; "+
+				"either the run's fixed cost or its operations have outrun the loop, so lengthen the loop or find the cost",
+				elapsed, loop, prefix, pool.Kept(), balsweepTailMinSamples)
+		}
+		return
+	}
+	ps := pool.Percentiles(balsweepTailPercentiles()...)
+	b.ReportMetric(float64(ps[0]), prefix+"-p50-ns")
+	b.ReportMetric(float64(ps[1]), prefix+"-p99-ns")
+	b.ReportMetric(float64(ps[2]), prefix+"-p999-ns")
 }
