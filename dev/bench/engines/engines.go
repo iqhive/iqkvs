@@ -189,6 +189,24 @@ type Factory struct {
 	// a ring and refills them rather than leaving them to the collector, which
 	// is true of one engine, the recycling copy-on-write map, and is what
 	// [Factory.Snapshots] describes as the clone kind of snapshot.
+	//
+	// It exists for the same reader as [Factory.WriteCopiesShard], and it
+	// qualifies that flag for one kind of write. A population through the
+	// atomic batch leaves this engine what single writes leave, because an
+	// insert supersedes no value; an overwrite pass through the batch does
+	// not. The engine reserves a ring slot per publication, clears the map in
+	// it and refills it from the current generation, so the ring's older
+	// slots hold the generations the last publications superseded: single
+	// writes leave them holding a write's worth of superseded values each,
+	// and a batch, which is one publication per shard however many keys it
+	// carries, leaves them holding a batch's worth. The layout cells measure
+	// what an overwrite leaves, and on this engine a pass through the batch
+	// would measure the batch's residue in the ring, so the churn cell's
+	// passes and the held cell's superseding pass are single writes here,
+	// and TestLayoutBatchLeavesWhatSingleWritesLeave in the cells package
+	// holds the flag both ways: an overwrite pass through the batch leaves
+	// what single writes leave on every engine flagged for the batch and not
+	// this one, and more than single writes leave on this one.
 	RecyclesGenerations bool
 
 	// ZeroCopy says the engine offers the borrowed and string reads the store
