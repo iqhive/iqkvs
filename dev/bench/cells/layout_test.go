@@ -2,8 +2,8 @@ package cells
 
 // This file holds the cells for the two criteria about what an entry
 // costs the garbage collector: the value storage layout (criterion 36,
-// value layout) and the reclamation of superseded tables (criterion 9,
-// generation reclamation).
+// B-MEM-08) and the reclamation of superseded tables (criterion 9,
+// B-MEM-06).
 //
 // They differ from the ratio cells in what they read. A ratio cell reads a
 // clock. These read the runtime as well: how many bytes the last collection

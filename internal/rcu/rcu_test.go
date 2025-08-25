@@ -605,8 +605,9 @@ func TestAResumedAcquisitionDoesNotJoinTheCountOfARetiredGeneration(t *testing.T
 	}
 }
 
-// These benchmarks compare the per-reader cost of guarding a recyclable
-// generation with leaving reclamation to the garbage collector.
+// BenchmarkRingAcquireRelease and BenchmarkHeapAcquire are the read side of
+// B-MEM-06: what a reader pays for the guard that lets the writer recycle,
+// against what it pays when the collector does the reclaiming instead.
 func BenchmarkRingAcquireRelease(b *testing.B) {
 	r := NewRing[generation](nil)
 	s := r.Reserve()
