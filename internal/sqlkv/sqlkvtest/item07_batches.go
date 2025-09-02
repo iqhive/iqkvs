@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/goutil"
 )
 
 // item07Batches holds the batches to their order rules: a key named twice in
@@ -54,7 +53,7 @@ func item07Batches(t *testing.T, s Subject) {
 	var wg sync.WaitGroup
 	errs := make([]error, 2)
 	for w := range errs {
-		goutil.StartGroup(&wg, func() {
+		wg.Go(func() {
 			for range 10 {
 				batch := items
 				if w == 1 {

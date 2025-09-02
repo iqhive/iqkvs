@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs/internal/clock"
-	"github.com/iqhive/iqkvs/internal/goutil"
 )
 
 func TestPreciseFollowsItsClock(t *testing.T) {
@@ -141,7 +140,7 @@ func TestCoarseCatchUpOnlyEverRaisesTheWord(t *testing.T) {
 	var wg sync.WaitGroup
 	const callers = 64
 	for i := range callers {
-		goutil.StartGroup(&wg, func() { c.CatchUp(time.Hour.Nanoseconds() + int64(i)) })
+		wg.Go(func() { c.CatchUp(time.Hour.Nanoseconds() + int64(i)) })
 	}
 	wg.Wait()
 	if got, want := c.NowNanos(), time.Hour.Nanoseconds()+callers-1; got != want {
@@ -187,7 +186,7 @@ func TestCoarseStartIsIdempotentAndConcurrencySafe(t *testing.T) {
 	before := runtime.NumGoroutine()
 	var wg sync.WaitGroup
 	for range 16 {
-		goutil.StartGroup(&wg, c.Start)
+		wg.Go(c.Start)
 	}
 	wg.Wait()
 
@@ -305,12 +304,12 @@ func TestFakeIsConcurrencySafe(t *testing.T) {
 	f := clock.NewFake(time.Unix(0, 0))
 	var wg sync.WaitGroup
 	for range 8 {
-		goutil.StartGroup(&wg, func() {
+		wg.Go(func() {
 			for range 1000 {
 				f.Advance(time.Nanosecond)
 			}
 		})
-		goutil.StartGroup(&wg, func() {
+		wg.Go(func() {
 			for range 1000 {
 				_ = f.NowNanos()
 			}

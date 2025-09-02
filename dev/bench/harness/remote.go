@@ -12,8 +12,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/iqhive/iqkvs/internal/goutil"
 )
 
 // This file holds the raw-client-versus-adapter shape: the cell list every
@@ -1638,7 +1636,7 @@ func remoteWorkEveryHandle(ctx context.Context, conns []RemoteConn, keys []strin
 	var wg sync.WaitGroup
 	failed := make([]error, len(conns))
 	for i, c := range conns {
-		goutil.StartGroup(&wg, func() {
+		wg.Go(func() {
 			key := keys[(i*remoteGoroutineStride)%len(keys)]
 			_, found, err := c.Get(ctx, key)
 			switch {
@@ -1924,7 +1922,7 @@ func remotePopulate(ctx context.Context, conns []RemoteConn, keys []string, valu
 	var wg sync.WaitGroup
 	failed := make([]error, width)
 	for w := range width {
-		goutil.StartGroup(&wg, func() {
+		wg.Go(func() {
 			for i := w; i < len(keys); i += width {
 				if err := conns[w].Set(ctx, keys[i], values[i%len(values)]); err != nil {
 					failed[w] = err

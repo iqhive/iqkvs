@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/goutil"
 )
 
 // item21Prefix is item 21 (DeletePrefix, Clear): DeletePrefix and Clear
@@ -174,7 +173,7 @@ func interleave(t *testing.T, s Subject, c iqkvs.Capability, del func(st iqkvs.S
 			conflict atomic.Bool
 		)
 		start := make(chan struct{})
-		goutil.StartGroup(&wg, func() {
+		wg.Go(func() {
 			<-start
 			defer deleted.Store(true)
 			switch err := run(); {
@@ -186,12 +185,12 @@ func interleave(t *testing.T, s Subject, c iqkvs.Capability, del func(st iqkvs.S
 			}
 		})
 		for _, write := range writePairs(t, st, ab, round, n, key) {
-			goutil.StartGroup(&wg, func() {
+			wg.Go(func() {
 				<-start
 				write()
 			})
 		}
-		goutil.StartGroup(&wg, func() {
+		wg.Go(func() {
 			<-start
 			for !deleted.Load() {
 				results, err := br.GetMany(ctx, ys, nil)

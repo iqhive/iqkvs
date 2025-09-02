@@ -22,7 +22,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/emulate"
-	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/namespace"
 )
 
@@ -1562,7 +1561,7 @@ func item3CloseConcurrently(t *testing.T, s Subject) {
 	errs := make([]error, closers)
 	start := make(chan struct{})
 	for i := range closers {
-		goutil.StartGroup(&wg, func() {
+		wg.Go(func() {
 			<-start
 			errs[i] = iqkvs.Close(st)
 		})
@@ -1593,7 +1592,7 @@ func item3CloseInFlight(t *testing.T, s Subject) {
 	var wg sync.WaitGroup
 	stop := make(chan struct{})
 	for range workers {
-		goutil.StartGroup(&wg, func() {
+		wg.Go(func() {
 			ctx := context.Background()
 			for {
 				select {

@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
 	"github.com/iqhive/iqkvs/memory/internal/testhook"
@@ -174,7 +173,8 @@ func subscribe(t *testing.T, s watchableStore) *watched {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	w := &watched{store: s, c: newCollector(), cancel: cancel, wg: &sync.WaitGroup{}}
-	goutil.StartGroup(w.wg, func() {
+
+	w.wg.Go(func() {
 		w.c.run(t, s.Watch(ctx, iqkvs.WatchOptions{Buffer: watchBuffer}))
 	})
 
@@ -277,7 +277,7 @@ func TestOneKeysChangesReachASubscriberInTheOrderTheyWereApplied(t *testing.T) {
 
 			var wg sync.WaitGroup
 			for range writers {
-				goutil.StartGroup(&wg, func() {
+				wg.Go(func() {
 					for i := range each {
 						if err := s.StoreString("k", strconv.Itoa(i)); err != nil {
 							t.Error(err)
@@ -629,7 +629,7 @@ func TestALateSubscriptionIsOrderedAndOnlyRemovesKeysItWasGiven(t *testing.T) {
 	// that wrote it, so that the two publications are made by different
 	// goroutines, which is the case that reorders.
 	handover := make(chan int)
-	goutil.StartGroup(&wg, func() {
+	wg.Go(func() {
 		defer close(handover)
 		for i := range churn {
 			if err := s.StoreString("churn"+strconv.Itoa(i), "v"); err != nil {
@@ -639,7 +639,7 @@ func TestALateSubscriptionIsOrderedAndOnlyRemovesKeysItWasGiven(t *testing.T) {
 			handover <- i
 		}
 	})
-	goutil.StartGroup(&wg, func() {
+	wg.Go(func() {
 		for i := range handover {
 			if err := s.Delete(ctx, "churn"+strconv.Itoa(i)); err != nil {
 				t.Error(err)
@@ -647,17 +647,16 @@ func TestALateSubscriptionIsOrderedAndOnlyRemovesKeysItWasGiven(t *testing.T) {
 			}
 		}
 	})
-	goutil.
 
-		// The boundary itself: removals of keys the subscriber was never told
-		// about, which it must tolerate.
-		StartGroup(&wg, func() {
-			for i := range preloaded {
-				if err := s.Delete(ctx, "held"+strconv.Itoa(i)); err != nil {
-					t.Error(err)
-				}
+	// The boundary itself: removals of keys the subscriber was never told
+	// about, which it must tolerate.
+	wg.Go(func() {
+		for i := range preloaded {
+			if err := s.Delete(ctx, "held"+strconv.Itoa(i)); err != nil {
+				t.Error(err)
 			}
-		})
+		}
+	})
 
 	wg.Wait()
 	w.stop(t)
@@ -1496,7 +1495,7 @@ func TestNoSubscriberIsHandedAnEventNoWriterPublished(t *testing.T) {
 		var wg sync.WaitGroup
 		deadline := time.Now().Add(trial)
 		for w := range writers {
-			goutil.StartGroup(&wg, func() {
+			wg.Go(func() {
 				key := "key" + strconv.Itoa(w)
 				// The clock is read once every so many writes rather than on
 				// every one, because a write is faster than the read and the
@@ -1679,7 +1678,7 @@ func TestSubscribersJoiningUnderWritesAlwaysGetTheValuesTheyAskedFor(t *testing.
 	stop := make(chan struct{})
 	var writing sync.WaitGroup
 	for w := range writers {
-		goutil.StartGroup(&writing, func() {
+		writing.Go(func() {
 			key := "key" + strconv.Itoa(w)
 			for {
 				select {
@@ -1703,7 +1702,7 @@ func TestSubscribersJoiningUnderWritesAlwaysGetTheValuesTheyAskedFor(t *testing.
 		seq := s.Watch(joinCtx, iqkvs.WatchOptions{WithValues: true})
 
 		var counted sync.WaitGroup
-		goutil.StartGroup(&counted, func() {
+		counted.Go(func() {
 			seen := 0
 			for e, err := range seq {
 				if err != nil {

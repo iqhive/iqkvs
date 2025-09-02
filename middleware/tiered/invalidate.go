@@ -7,7 +7,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/errkind"
-	"github.com/iqhive/iqkvs/internal/goutil"
 )
 
 // This file is the four invalidation mechanisms and the L1 bookkeeping they
@@ -68,7 +67,7 @@ func (s *Store) Invalidations() uint64 { return s.invalidations.Load() }
 // than leaving it to be collected. It runs under this store's own context and
 // not any caller's, because a feed belongs to the store.
 func (s *Store) startInvalidation() {
-	goutil.StartGroup(&s.watching, func() {
+	s.watching.Go(func() {
 		for event, err := range s.opts.Invalidation(s.base) {
 			if s.base.Err() != nil {
 				return

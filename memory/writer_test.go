@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/memory"
 )
 
@@ -1099,7 +1098,7 @@ func TestWriterCloseLosesNoAcceptedWrite(t *testing.T) {
 		accepted := make([][]string, writers)
 		var wg sync.WaitGroup
 		for id := range writers {
-			goutil.StartGroup(&wg, func() {
+			wg.Go(func() {
 				for i := range 8 {
 					key := "r" + strconv.Itoa(round) + "w" + strconv.Itoa(id) + "k" + strconv.Itoa(i)
 					// A write refused because the close won the race is not a
@@ -1469,7 +1468,7 @@ func TestWriterOverARealStore(t *testing.T) {
 	const keys, rounds = 8, 200
 	var wg sync.WaitGroup
 	for k := range keys {
-		goutil.StartGroup(&wg, func() {
+		wg.Go(func() {
 			for r := range rounds {
 				if err := w.SetString(ctx, "k"+strconv.Itoa(k), strconv.Itoa(r)); err != nil {
 					t.Errorf("write %d to k%d: %v", r, k, err)
@@ -2382,10 +2381,7 @@ func TestWriterFlushDuringACloseWaitsForTheDrain(t *testing.T) {
 // reporting the assertion's price as the queue's.
 type idleTarget struct{ applied int64 }
 
-func (t *idleTarget) Set(context.Context, string, []byte) error {
-	t.applied++
-	return nil
-}
+func (t *idleTarget) Set(context.Context, string, []byte) error { t.applied++; return nil }
 
 func (t *idleTarget) SetString(context.Context, string, string) error {
 	t.applied++

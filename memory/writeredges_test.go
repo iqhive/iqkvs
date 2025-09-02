@@ -10,7 +10,6 @@ import (
 	"testing/synctest"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/memory"
 )
 
@@ -108,9 +107,7 @@ func (s *stepTarget) Set(_ context.Context, key string, _ []byte) error {
 	return nil
 }
 
-func (s *stepTarget) Delete(ctx context.Context, key string) error {
-	return s.Set(ctx, key, nil)
-}
+func (s *stepTarget) Delete(ctx context.Context, key string) error { return s.Set(ctx, key, nil) }
 
 func (s *stepTarget) applied() []string {
 	s.mu.Lock()
@@ -207,7 +204,7 @@ func TestTwoWritesOfOneKeyThatWaitedForRoomTakeOnePlace(t *testing.T) {
 		var raced sync.WaitGroup
 		errs := make([]error, 2)
 		for i := range errs {
-			goutil.StartGroup(&raced, func() { errs[i] = w.SetString(ctx, "raced", "v") })
+			raced.Go(func() { errs[i] = w.SetString(ctx, "raced", "v") })
 		}
 		synctest.Wait()
 

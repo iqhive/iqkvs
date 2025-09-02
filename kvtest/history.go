@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/goutil"
 )
 
 // OpKind names an operation in a recorded history.
@@ -155,7 +154,7 @@ func RunConcurrent(tb testing.TB, store iqkvs.Store, clients, opsPerClient int, 
 		// The stream is seeded from the client number so that a failing run
 		// can be reproduced from its seed alone.
 		stream := uint64(max(client, 0))
-		goutil.StartGroup(&wg, func() {
+		wg.Go(func() {
 			r := rand.New(rand.NewPCG(seed, stream))
 			for i := range opsPerClient {
 				key := "k" + strconv.Itoa(r.IntN(keys))

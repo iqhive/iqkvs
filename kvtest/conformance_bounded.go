@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/goutil"
 )
 
 // BoundedFactory creates a store that holds at most maxEntries entries.
@@ -284,7 +283,7 @@ func (s *suite) boundRacingWithClear(t *testing.T, limit int64, evicts bool) {
 	var stop atomic.Bool
 	var wg sync.WaitGroup
 	for w := range 16 {
-		goutil.StartGroup(&wg, func() {
+		wg.Go(func() {
 			for i := 0; !stop.Load(); i++ {
 				_ = st.Set(ctx, boundKey("racer"+strconv.Itoa(w), int64(i)), []byte("v"))
 			}
@@ -349,7 +348,7 @@ func (s *suite) boundRacingWithLoad(t *testing.T, limit int64, evicts bool) {
 		var stop atomic.Bool
 		var wg sync.WaitGroup
 		for w := range 16 {
-			goutil.StartGroup(&wg, func() {
+			wg.Go(func() {
 				for i := 0; !stop.Load(); i++ {
 					_ = st.Set(ctx, boundKey("racer"+strconv.Itoa(w), int64(i)), []byte("v"))
 				}
@@ -451,7 +450,7 @@ func boundRace(write func(worker, i int), workers, each int) {
 	var ready, released atomic.Int64
 	var wg sync.WaitGroup
 	for w := range workers {
-		goutil.StartGroup(&wg, func() {
+		wg.Go(func() {
 			ready.Add(1)
 			for released.Load() == 0 {
 				runtime.Gosched()

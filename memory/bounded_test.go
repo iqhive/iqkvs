@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
 	"github.com/iqhive/iqkvs/memory/internal/bounded"
@@ -460,7 +459,7 @@ func TestACacheKeepsItsBoundUnderConcurrentWriters(t *testing.T) {
 
 			var wg sync.WaitGroup
 			for w := range writers {
-				goutil.StartGroup(&wg, func() {
+				wg.Go(func() {
 					for i := range each {
 						if err := c.store.SetString(ctx, key(w*each+i), "v"); err != nil {
 							t.Errorf("writer %d: %v", w, err)
@@ -1113,7 +1112,7 @@ func TestAJoiningSubscriberIsNeverHandedARemovalWithNoPreviousValue(t *testing.T
 			stop := make(chan struct{})
 			var writing sync.WaitGroup
 			for w := range writers {
-				goutil.StartGroup(&writing, func() {
+				writing.Go(func() {
 					// A key space of its own, so that the writers evict each
 					// other's entries rather than overwriting one key, and a
 					// value on every write, so that an empty previous value in
@@ -1141,7 +1140,7 @@ func TestAJoiningSubscriberIsNeverHandedARemovalWithNoPreviousValue(t *testing.T
 				joinCtx, joinCancel := context.WithCancel(ctx)
 				seq := c.store.Watch(joinCtx, iqkvs.WatchOptions{PrevValue: true})
 				var counted sync.WaitGroup
-				goutil.StartGroup(&counted, func() {
+				counted.Go(func() {
 					seen := 0
 					for e, err := range seq {
 						if err != nil {
@@ -1459,7 +1458,7 @@ func TestARemovalIsSilencedWhileTheStoreIsBeingReplaced(t *testing.T) {
 			var silenced, published, split, noEviction int
 			stop := make(chan struct{})
 			var writing sync.WaitGroup
-			goutil.StartGroup(&writing, func() {
+			writing.Go(func() {
 				// One writer, because the counters it reads are the store's
 				// and a second writer would be putting its own events between
 				// this one's two readings.
@@ -2065,7 +2064,7 @@ func TestTheEscapeFromTheBoundHoldsWhenWritersRace(t *testing.T) {
 				var ready, go_ atomic.Int64
 				var wg sync.WaitGroup
 				for w := range writers {
-					goutil.StartGroup(&wg, func() {
+					wg.Go(func() {
 						ready.Add(1)
 						for go_.Load() == 0 {
 							runtime.Gosched()

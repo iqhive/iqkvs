@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/middleware/loader"
 )
@@ -242,7 +241,7 @@ func TestCloseLeavesNoGoroutineBehind(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range 100 {
 		key := "k" + string(rune('a'+i%26)) + string(rune('a'+i/26))
-		goutil.StartGroup(&wg, func() {
+		wg.Go(func() {
 			if _, _, err := store.Get(ctx, key); err != nil {
 				t.Error(err)
 			}

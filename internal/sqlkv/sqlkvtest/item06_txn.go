@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/kvtest"
 )
 
@@ -252,7 +251,7 @@ func lostUpdate(t *testing.T, s Subject, other func(ctx context.Context, st iqkv
 		}
 	}
 	for w := range workers {
-		goutil.StartGroup(&wg, func() {
+		wg.Go(func() {
 			for range each {
 				if other != nil && w%2 == 1 {
 					succeeded(other(ctx, st, key))
@@ -308,7 +307,7 @@ func removedNeverReturns(t *testing.T, s Subject, remove func(ctx context.Contex
 		)
 		start := make(chan struct{})
 		for _, mark := range []byte("abcdef")[:appenders] {
-			goutil.StartGroup(&wg, func() {
+			wg.Go(func() {
 				<-start
 				err := tr.Txn(ctx, func(tx iqkvs.Tx) error {
 					v, _, err := tx.Get(key)
@@ -322,7 +321,7 @@ func removedNeverReturns(t *testing.T, s Subject, remove func(ctx context.Contex
 				}
 			})
 		}
-		goutil.StartGroup(&wg, func() {
+		wg.Go(func() {
 			<-start
 			var err error
 			if removed, err = remove(ctx, st, key); err != nil {
@@ -370,7 +369,7 @@ func writeSkew(t *testing.T, s Subject) {
 		var wg sync.WaitGroup
 		start := make(chan struct{})
 		for _, mine := range []string{x, y} {
-			goutil.StartGroup(&wg, func() {
+			wg.Go(func() {
 				<-start
 				err := tr.Txn(ctx, func(tx iqkvs.Tx) error {
 					a, _, err := tx.Get(x)

@@ -12,7 +12,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/dsn"
-	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
 	"github.com/iqhive/iqkvs/middleware/mirror"
@@ -382,7 +381,7 @@ func TestClosingWithOperationsInFlightIsSafe(t *testing.T) {
 	var wg sync.WaitGroup
 	stop := make(chan struct{})
 	for i := range 8 {
-		goutil.StartGroup(&wg, func() {
+		wg.Go(func() {
 			for n := 0; ; n++ {
 				select {
 				case <-stop:

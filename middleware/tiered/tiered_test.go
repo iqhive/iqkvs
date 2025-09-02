@@ -14,7 +14,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/dsn"
-	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/middleware/tiered"
 )
@@ -83,7 +82,7 @@ func TestConcurrentMissesOnOneKeyMakeOneL2Read(t *testing.T) {
 	var wg sync.WaitGroup
 	var failures atomic.Int64
 	for range callers {
-		goutil.StartGroup(&wg, func() {
+		wg.Go(func() {
 			<-start
 			value, found, err := store.Get(ctx, "k")
 			if err != nil || !found || string(value) != "v" {
@@ -415,7 +414,7 @@ func TestClosingWithOperationsInFlightIsSafe(t *testing.T) {
 	var wg sync.WaitGroup
 	stop := make(chan struct{})
 	for i := range 8 {
-		goutil.StartGroup(&wg, func() {
+		wg.Go(func() {
 			for n := 0; ; n++ {
 				select {
 				case <-stop:

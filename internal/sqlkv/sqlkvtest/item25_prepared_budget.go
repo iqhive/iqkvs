@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/internal/sqlkv"
 	"github.com/iqhive/iqkvs/internal/sqlkv/sqlkvtest/fakedb"
 )
@@ -292,7 +291,7 @@ func exercise(t *testing.T, st iqkvs.Store, conns int) {
 	var wg sync.WaitGroup
 	errs := make([]error, conns)
 	for g := range conns {
-		goutil.StartGroup(&wg, func() {
+		wg.Go(func() {
 			k := fmt.Sprintf("item25-%d", g)
 			run := func(err error) bool {
 				if err != nil {

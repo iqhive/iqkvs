@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/goutil"
 )
 
 // item04Races is item 4: races on absent and lapsed keys at N = 8 and 64:
@@ -58,7 +57,7 @@ func race(t *testing.T, s Subject, n int, lapsed bool) {
 		errs := make([]error, n)
 		start := make(chan struct{})
 		for i := range n {
-			goutil.StartGroup(&wg, func() {
+			wg.Go(func() {
 				<-start
 				errs[i] = fn(i)
 			})
