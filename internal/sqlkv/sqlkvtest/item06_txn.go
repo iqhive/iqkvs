@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-
+	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/kvtest"
 )
 
@@ -252,9 +252,7 @@ func lostUpdate(t *testing.T, s Subject, other func(ctx context.Context, st iqkv
 		}
 	}
 	for w := range workers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		goutil.StartGroup(&wg, func() {
 			for range each {
 				if other != nil && w%2 == 1 {
 					succeeded(other(ctx, st, key))
@@ -274,7 +272,7 @@ func lostUpdate(t *testing.T, s Subject, other func(ctx context.Context, st iqkv
 					return tx.Set(key, []byte(strconv.FormatInt(n+1, 10)), iqkvs.WriteOptions{})
 				}))
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	v, _, err := st.Get(ctx, key)
@@ -310,9 +308,7 @@ func removedNeverReturns(t *testing.T, s Subject, remove func(ctx context.Contex
 		)
 		start := make(chan struct{})
 		for _, mark := range []byte("abcdef")[:appenders] {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			goutil.StartGroup(&wg, func() {
 				<-start
 				err := tr.Txn(ctx, func(tx iqkvs.Tx) error {
 					v, _, err := tx.Get(key)
@@ -324,17 +320,15 @@ func removedNeverReturns(t *testing.T, s Subject, remove func(ctx context.Contex
 				if err != nil && !txnErr(err) {
 					t.Errorf("item 6: an append failed with %v", err)
 				}
-			}()
+			})
 		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		goutil.StartGroup(&wg, func() {
 			<-start
 			var err error
 			if removed, err = remove(ctx, st, key); err != nil {
 				t.Errorf("item 6: the removal failed with %v", err)
 			}
-		}()
+		})
 		close(start)
 		wg.Wait()
 		if !removed {
@@ -376,9 +370,7 @@ func writeSkew(t *testing.T, s Subject) {
 		var wg sync.WaitGroup
 		start := make(chan struct{})
 		for _, mine := range []string{x, y} {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			goutil.StartGroup(&wg, func() {
 				<-start
 				err := tr.Txn(ctx, func(tx iqkvs.Tx) error {
 					a, _, err := tx.Get(x)
@@ -397,7 +389,7 @@ func writeSkew(t *testing.T, s Subject) {
 				if err != nil && !txnErr(err) {
 					t.Errorf("item 6: a write-skew transaction failed with %v", err)
 				}
-			}()
+			})
 		}
 		close(start)
 		wg.Wait()

@@ -18,12 +18,14 @@
 capability.go: "strings: illegal use of non-zero Builder copied by value" escapes to heap
 capability.go: "support(" + ~r0 + ")" escapes to heap
 capability.go: []capabilityEntry{...} escapes to heap
+capability.go: append escapes to heap
 codec/codec.go: "a " + unsupported.Type.String() + " cannot be written as JSON" escapes to heap
 codec/codec.go: "expected 8 bytes, got " + ~r0 escapes to heap
 codec/codec.go: "the method " + method.Type.String() + " has for writing itself failed" escapes to heap
 codec/codec.go: &errors.errorString{...} escapes to heap
 codec/codec.go: &quiet{...} escapes to heap
 codec/codec.go: []byte{} escapes to heap
+codec/codec.go: append escapes to heap
 codec/codec.go: binaryCodec[int64]{} escapes to heap
 codec/codec.go: binaryCodec[uint64]{} escapes to heap
 codec/codec.go: boolCodec{} escapes to heap
@@ -41,6 +43,7 @@ codec/codec.go: stringCodec{} escapes to heap
 codec/codec.go: what escapes to heap
 codec/gobcheck.go: &bytes.Reader{...} escapes to heap
 codec/gobcheck.go: &errors.errorString{...} escapes to heap
+codec/gobcheck.go: append escapes to heap
 codec/gobcheck.go: make([]gobGoField, len(wt.fields)) escapes to heap
 codec/gobcheck.go: make(map[gobFieldsKey][]gobGoField) escapes to heap
 codec/gobcheck.go: make(map[gobFieldsKey]bool) escapes to heap
@@ -55,6 +58,7 @@ defaultttl.go: &OpError{...} escapes to heap
 defaultttl.go: &TTLStore{...} escapes to heap
 defaultttl.go: &seqIterator{...} escapes to heap
 defaultttl.go: &wrappedError{...} escapes to heap
+defaultttl.go: append escapes to heap
 defaultttl.go: func literal escapes to heap
 defaultttl.go: go.shape.[]github.com/iqhive/iqkvs.TypedItem[[]uint8]{} escapes to heap
 defaultttl.go: scansByIterator{...} escapes to heap
@@ -70,6 +74,7 @@ descriptor.go: "profile(" + ~r0 + ")" escapes to heap
 descriptor.go: "retention(" + ~r0 + ")" escapes to heap
 descriptor.go: "strings: illegal use of non-zero Builder copied by value" escapes to heap
 descriptor.go: "watch-tier(" + ~r0 + ")" escapes to heap
+descriptor.go: append escapes to heap
 descriptor.go: what + ", and it does not advertise " + unless escapes to heap
 errors.go: "kind(" + ~r0 + ")" escapes to heap
 errors.go: "operation(" + ~r0 + ")" escapes to heap
@@ -82,6 +87,7 @@ features.go: "strings: illegal use of non-zero Builder copied by value" escapes 
 features.go: &OpError{...} escapes to heap
 features.go: &wrappedError{...} escapes to heap
 features.go: []featureField{...} escapes to heap
+features.go: append escapes to heap
 features.go: e.name + " is advertised in the descriptor but the store implements no method ... escapes to heap
 features.go: e.name + " is implemented by the store but missing from the descriptor" escapes to heap
 features.go: func literal escapes to heap
@@ -97,6 +103,7 @@ helpers.go: "the key is " + ~r0 + " bytes; the portable limit is " + ~r0 escapes
 helpers.go: &BatchError{...} escapes to heap
 helpers.go: &OpError{...} escapes to heap
 helpers.go: &wrappedError{...} escapes to heap
+helpers.go: append escapes to heap
 helpers.go: make([]TypedResult[[]uint8], 0, len(keys)) escapes to heap
 helpers.go: make(map[string][]byte, len(results)) escapes to heap
 internal/clock/clock.go: &Coarse{...} escapes to heap
@@ -110,6 +117,7 @@ internal/rcu/ring.go: "rcu: Publish of the slot that is already published" escap
 internal/rcu/ring.go: "rcu: Retire of a slot that does not belong to this ring" escapes to heap
 internal/rcu/ring.go: "rcu: Retire of a slot that was not reserved or was already retired" escapes to heap
 internal/rcu/ring.go: "rcu: Retire of the generation that is currently published" escapes to heap
+internal/rcu/ring.go: append escapes to heap
 internal/rcu/ring.go: moved to heap: rcu.grown
 internal/unsafeutil/convert_safe.go: ([]byte)(s) escapes to heap
 internal/unsafeutil/convert_safe.go: []byte{} escapes to heap
@@ -118,6 +126,7 @@ iqkvs.go: "expiration-state(" + ~r0 + ")" escapes to heap
 iter.go: &OpError{...} escapes to heap
 iter.go: &seqIterator{...} escapes to heap
 iter.go: &wrappedError{...} escapes to heap
+iter.go: append escapes to heap
 iter.go: func literal escapes to heap
 iter.go: make([]TypedEntry[[]uint8], 0, min(limit, 1024)) escapes to heap
 iter.go: make([]string, 0, min(limit, 1024)) escapes to heap
@@ -133,6 +142,7 @@ mapkeys.go: &MappedStore{...} escapes to heap
 mapkeys.go: &OpError{...} escapes to heap
 mapkeys.go: &seqIterator{...} escapes to heap
 mapkeys.go: []error{...} escapes to heap
+mapkeys.go: append escapes to heap
 mapkeys.go: func literal escapes to heap
 mapkeys.go: make([]TypedItem[[]uint8], len(items)) escapes to heap
 mapkeys.go: make([]TypedResult[[]uint8], 0, len(mapped)) escapes to heap
@@ -192,16 +202,14 @@ memory/config.go: []int{...} escapes to heap
 memory/config.go: []string{...} escapes to heap
 memory/config.go: configError{...} escapes to heap
 memory/config.go: how + ", but this store is " + ~r0 + ", and a " + ~r0 + " store promises a snapshot of itself while " + EngineKind.String(kind) + " has none" escapes to heap
-memory/config.go: make([]byte, 0, 3 * len(strconv.s) / 2) escapes to heap
-memory/config.go: make([]string, len(values)) escapes to heap
 memory/config.go: ~r0 escapes to heap
 memory/descriptor.go: "MaxKeyBytes is " + ~r0 + ", and " + why + ", so this store holds at most " + ~r0 + " bytes in a key" escapes to heap
 memory/descriptor.go: "MaxValueBytes is " + ~r0 + ", and " + why + ", so this store holds at most " + ~r0 + " bytes in a value" escapes to heap
 memory/descriptor.go: "admission filter " + ~r0 + ": a write that would displace a resident entry is weighed against it... + "refused with ErrNotAdmitted, and a read that finds an entry pays the... + "sampling; BenchmarkGetWithAndWithoutAnAdmissionFilter is what measur... escapes to heap
 memory/descriptor.go: &iqkvs.OpError{...} escapes to heap
+memory/descriptor.go: append escapes to heap
 memory/descriptor.go: configError{...} escapes to heap
 memory/descriptor.go: kind + " (" + traits.Name + ")" escapes to heap
-memory/descriptor.go: make([]byte, 0, 3 * len(strconv.s) / 2) escapes to heap
 memory/descriptor.go: map[iqkvs.Capability]iqkvs.SupportLevel{} escapes to heap
 memory/descriptor.go: s.cfg.Name + ": " + implementation escapes to heap
 memory/dsn.go: "balanced" escapes to heap
@@ -224,6 +232,7 @@ memory/expiry.go: &expire.Incremental{...} escapes to heap
 memory/expiry.go: &expire.Wheel{...} escapes to heap
 memory/expiry.go: &sweepDriver{...} escapes to heap
 memory/expiry.go: ([]byte)(r.Val) escapes to heap
+memory/expiry.go: append escapes to heap
 memory/expiry.go: func literal escapes to heap
 memory/expiry.go: make([]expire.bucket, 321) escapes to heap
 memory/expiry.go: make([]sweepPart, shards) escapes to heap
@@ -237,22 +246,20 @@ memory/expiry.go: sink.reclaimed escapes to heap
 memory/expiry.go: ~r0 escapes to heap
 memory/getmany.go: "cannot be negative" escapes to heap
 memory/getmany.go: ([]byte)(records[i].Val) escapes to heap
+memory/getmany.go: append escapes to heap
 memory/getmany.go: make([]bool, 32) escapes to heap
 memory/getmany.go: make([]engine.Record, 32) escapes to heap
-memory/getmany.go: make([]go.shape.struct { Key string; Value []uint8; Found bool; Err error }, slices.n) escapes to heap
 memory/getmany.go: make([]uint64, 32) escapes to heap
 memory/image.go: &arena.Arena{...} escapes to heap
 memory/image.go: &iqkvs.OpError{...} escapes to heap
 memory/image.go: 16777215 escapes to heap
+memory/image.go: append escapes to heap
 memory/image.go: contentEnd escapes to heap
 memory/image.go: func literal escapes to heap
 memory/image.go: head.Entries escapes to heap
-memory/image.go: make([]arena.Ref, 0, 2 * len(entries)) escapes to heap
 memory/image.go: make([]byte, 1, arena.room) escapes to heap
 memory/image.go: make([]imageEntry, 0, head.Entries) escapes to heap
 memory/image.go: make([]string, 0, len(entries)) escapes to heap
-memory/image.go: make([]string, len(entries)) escapes to heap
-memory/image.go: make([]uint64, len(entries)) escapes to heap
 memory/image.go: make([]uint64, len(keys)) escapes to heap
 memory/image.go: make(map[string]struct {}, head.Entries) escapes to heap
 memory/image.go: moved to heap: aborted
@@ -269,11 +276,11 @@ memory/imagefile_mmap.go: syscall.Errno(19) escapes to heap
 memory/imagefile_mmap.go: syscall.Errno(22) escapes to heap
 memory/internal/cow/cow.go: &Table{...} escapes to heap
 memory/internal/cow/cow.go: &snapshot{...} escapes to heap
+memory/internal/cow/cow.go: append escapes to heap
 memory/internal/cow/cow.go: hash.NewMaphash() escapes to heap
 memory/internal/cow/cow.go: make([]*map[string]engine.Record, len(t.shards)) escapes to heap
 memory/internal/cow/cow.go: make([]engine.Result, len(keys)) escapes to heap
 memory/internal/cow/cow.go: make([]int, 0, len(hs)) escapes to heap
-memory/internal/cow/cow.go: make([]planned, len(keys)) escapes to heap
 memory/internal/cow/cow.go: make([]shard, shards) escapes to heap
 memory/internal/cow/cow.go: make(map[string]engine.Record, perShard) escapes to heap
 memory/internal/cow/cow.go: map[string]engine.Record{} escapes to heap
@@ -281,11 +288,10 @@ memory/internal/cow/cow.go: moved to heap: empty
 memory/internal/cow/cow.go: moved to heap: m
 memory/internal/cow/cow.go: moved to heap: updated
 memory/internal/striped/striped.go: &Table{...} escapes to heap
+memory/internal/striped/striped.go: append escapes to heap
 memory/internal/striped/striped.go: hash.NewMaphash() escapes to heap
 memory/internal/striped/striped.go: make([]engine.Result, len(keys)) escapes to heap
 memory/internal/striped/striped.go: make([]int, 0, len(hs)) escapes to heap
-memory/internal/striped/striped.go: make([]kv, 0, len(s.entries)) escapes to heap
-memory/internal/striped/striped.go: make([]planned, len(keys)) escapes to heap
 memory/internal/striped/striped.go: make([]shard, shards) escapes to heap
 memory/internal/striped/striped.go: make(map[string]engine.Record) escapes to heap
 memory/internal/striped/striped.go: make(map[string]engine.Record, perShard) escapes to heap
@@ -294,12 +300,14 @@ memory/internal/swiss/swiss.go: "iqkvs: swiss: a table has between one group and
 memory/internal/swiss/swiss.go: "iqkvs: swiss: entry index past MaxEntries" escapes to heap
 memory/internal/swiss/swiss.go: "iqkvs: swiss: no free slot, so the load bound has been broken" escapes to heap
 memory/internal/swiss/swiss.go: &swiss.Table[go.shape.struct { Val string; Ver uint64; Exp int64 }]{...} escapes to heap
+memory/internal/swiss/swiss.go: append escapes to heap
 memory/internal/swiss/swiss.go: make([]swiss.group, swiss.groups) escapes to heap
 memory/memory.go: &iqkvs.OpError{...} escapes to heap
 memory/memory.go: &store{...} escapes to heap
 memory/memory.go: ([]byte)(r.Val) escapes to heap
 memory/memory.go: ([]byte)(unsafeutil.s) escapes to heap
 memory/memory.go: []byte{} escapes to heap
+memory/memory.go: append escapes to heap
 memory/memory.go: clock.Precise{...} escapes to heap
 memory/memory.go: clock.System{} escapes to heap
 memory/memory.go: make([]atomic.Uint64, table.Shards()) escapes to heap
@@ -313,6 +321,7 @@ memory/read.go: &iqkvs.OpError{...} escapes to heap
 memory/read.go: &iqkvs.seqIterator{...} escapes to heap
 memory/read.go: &iqkvs.wrappedError{...} escapes to heap
 memory/read.go: ([]byte)(r.Val) escapes to heap
+memory/read.go: append escapes to heap
 memory/read.go: func literal escapes to heap
 memory/read.go: make([]byte, 16) escapes to heap
 memory/read.go: make([]int, 0, len(items) - refusedAt) escapes to heap
@@ -328,10 +337,12 @@ memory/read.go: moved to heap: reserved
 memory/read.go: moved to heap: st
 memory/read.go: string(it.Value) escapes to heap
 memory/semaphore.go: &semaphore{...} escapes to heap
+memory/semaphore.go: append escapes to heap
 memory/watch.go: &iqkvs.OpError{...} escapes to heap
 memory/watch.go: &subscriber{...} escapes to heap
 memory/watch.go: &watchHub{...} escapes to heap
 memory/watch.go: &watchSnapshot{...} escapes to heap
+memory/watch.go: append escapes to heap
 memory/watch.go: func literal escapes to heap
 memory/watch.go: make([]*subscriber, 0, len(h.subs)) escapes to heap
 memory/watch.go: make([]iqkvs.TypedEvent[[]uint8], keep) escapes to heap
@@ -362,6 +373,7 @@ memory/writer.go: &Writer{...} escapes to heap
 memory/writer.go: &iqkvs.OpError{...} escapes to heap
 memory/writer.go: &semaphore{...} escapes to heap
 memory/writer.go: ([]byte)(it.value) escapes to heap
+memory/writer.go: append escapes to heap
 memory/writer.go: context.backgroundCtx{} escapes to heap
 memory/writer.go: make(map[string]queued, cfg.Writer.QueueDepth) escapes to heap
 memory/writer.go: string(value) escapes to heap
@@ -380,8 +392,8 @@ rebuild.go: "iqkvs: " + who + " gives a support level for " + Capability.String(
 rebuild.go: "iqkvs: " + who + " left " + Capability.String(c) + " in the support map as unsupported; remove the entry instead" escapes to heap
 rebuild.go: "iqkvs: " + who + ": " + claim escapes to heap
 rebuild.go: "iqkvs: " + wrapper + " " + what + "; a wrapper can take away what a store promises and cannot add to it" escapes to heap
+rebuild.go: append escapes to heap
 rebuild.go: d.Driver + "/" + d.Implementation escapes to heap
-rebuild.go: make([]string, 0, len(descriptors)) escapes to heap
 rebuild.go: map[Capability]SupportLevel{} escapes to heap
 rebuild.go: moved to heap: d
 rebuild.go: name + " from " + ~r0 + " to " + ~r0 escapes to heap
@@ -394,6 +406,7 @@ requirements.go: "strings: illegal use of non-zero Builder copied by value" esca
 requirements.go: "the store accepts keys up to " + ~r0 + " bytes, less than the required " + ~r0 escapes to heap
 requirements.go: "the store accepts values up to " + ~r0 + " bytes, less than the required " + ~r0 escapes to heap
 requirements.go: &requirementsError{...} escapes to heap
+requirements.go: append escapes to heap
 requirements.go: e.name + " is " + ~r0 + ", weaker than the required " + ~r0 escapes to heap
 requirements.go: e.name + " is not supported" escapes to heap
 requirements.go: e.name + " support is unknown and strict checking was requested" escapes to heap
@@ -403,6 +416,7 @@ timeout.go: "iqkvs: WithTimeout requires a store" escapes to heap
 timeout.go: &OpError{...} escapes to heap
 timeout.go: &TimeoutStore{...} escapes to heap
 timeout.go: &timeoutIterator{...} escapes to heap
+timeout.go: append escapes to heap
 timeout.go: func literal escapes to heap
 timeout.go: moved to heap: #state1
 timeout.go: scansByIterator{...} escapes to heap

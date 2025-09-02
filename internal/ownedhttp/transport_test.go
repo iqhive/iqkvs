@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/internal/ownedhttp"
 )
 
@@ -137,8 +138,7 @@ func TestCloseReleasesIdleConnectionsWhileARequestIsInFlight(t *testing.T) {
 	client := &http.Client{Transport: owned}
 
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() { defer wg.Done(); get(t, client, srv.URL+"/held") }()
+	goutil.StartGroup(&wg, func() { get(t, client, srv.URL+"/held") })
 	if !settles(open, 1) {
 		t.Fatal("the held request never reached the server")
 	}
@@ -184,8 +184,7 @@ func TestARequestRacingCloseDoesNotKeepItsConnection(t *testing.T) {
 
 			var wg sync.WaitGroup
 			var proto int
-			wg.Add(1)
-			go func() { defer wg.Done(); proto = get(t, client, srv.URL+"/held") }()
+			goutil.StartGroup(&wg, func() { proto = get(t, client, srv.URL+"/held") })
 			if !settles(open, 1) {
 				t.Fatal("the request never reached the server")
 			}
@@ -309,8 +308,7 @@ func TestRequestsEitherSideOfCloseLeaveNoConnection(t *testing.T) {
 	client := &http.Client{Transport: owned}
 
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() { defer wg.Done(); get(t, client, srv.URL+"/held") }()
+	goutil.StartGroup(&wg, func() { get(t, client, srv.URL+"/held") })
 	if !settles(open, 1) {
 		t.Fatal("the held request never reached the server")
 	}

@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-
+	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
 	"github.com/iqhive/iqkvs/memory/internal/testhook"
@@ -174,12 +174,9 @@ func subscribe(t *testing.T, s watchableStore) *watched {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	w := &watched{store: s, c: newCollector(), cancel: cancel, wg: &sync.WaitGroup{}}
-	taskGroup := w.wg
-	taskGroup.Add(1)
-	go func() {
-		defer taskGroup.Done()
+	goutil.StartGroup(w.wg, func() {
 		w.c.run(t, s.Watch(ctx, iqkvs.WatchOptions{Buffer: watchBuffer}))
-	}()
+	})
 
 	w.mark(t, "probe")
 	return w
@@ -280,15 +277,13 @@ func TestOneKeysChangesReachASubscriberInTheOrderTheyWereApplied(t *testing.T) {
 
 			var wg sync.WaitGroup
 			for range writers {
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
+				goutil.StartGroup(&wg, func() {
 					for i := range each {
 						if err := s.StoreString("k", strconv.Itoa(i)); err != nil {
 							t.Error(err)
 						}
 					}
-				}()
+				})
 			}
 			// Every writer publishes before its write returns, so once they
 			// have all joined there is nothing still to arrive.
@@ -634,9 +629,7 @@ func TestALateSubscriptionIsOrderedAndOnlyRemovesKeysItWasGiven(t *testing.T) {
 	// that wrote it, so that the two publications are made by different
 	// goroutines, which is the case that reorders.
 	handover := make(chan int)
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	goutil.StartGroup(&wg, func() {
 		defer close(handover)
 		for i := range churn {
 			if err := s.StoreString("churn"+strconv.Itoa(i), "v"); err != nil {
@@ -645,30 +638,26 @@ func TestALateSubscriptionIsOrderedAndOnlyRemovesKeysItWasGiven(t *testing.T) {
 			}
 			handover <- i
 		}
-	}()
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	})
+	goutil.StartGroup(&wg, func() {
 		for i := range handover {
 			if err := s.Delete(ctx, "churn"+strconv.Itoa(i)); err != nil {
 				t.Error(err)
 				return
 			}
 		}
-	}()
-	wg.Add(1)
-	go
+	})
+	goutil.
 
-	// The boundary itself: removals of keys the subscriber was never told
-	// about, which it must tolerate.
-	func() {
-		defer wg.Done()
-		for i := range preloaded {
-			if err := s.Delete(ctx, "held"+strconv.Itoa(i)); err != nil {
-				t.Error(err)
+		// The boundary itself: removals of keys the subscriber was never told
+		// about, which it must tolerate.
+		StartGroup(&wg, func() {
+			for i := range preloaded {
+				if err := s.Delete(ctx, "held"+strconv.Itoa(i)); err != nil {
+					t.Error(err)
+				}
 			}
-		}
-	}()
+		})
 
 	wg.Wait()
 	w.stop(t)
@@ -1507,9 +1496,7 @@ func TestNoSubscriberIsHandedAnEventNoWriterPublished(t *testing.T) {
 		var wg sync.WaitGroup
 		deadline := time.Now().Add(trial)
 		for w := range writers {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			goutil.StartGroup(&wg, func() {
 				key := "key" + strconv.Itoa(w)
 				// The clock is read once every so many writes rather than on
 				// every one, because a write is faster than the read and the
@@ -1522,7 +1509,7 @@ func TestNoSubscriberIsHandedAnEventNoWriterPublished(t *testing.T) {
 						}
 					}
 				}
-			}()
+			})
 		}
 		wg.Wait()
 		cancel()
@@ -1692,9 +1679,7 @@ func TestSubscribersJoiningUnderWritesAlwaysGetTheValuesTheyAskedFor(t *testing.
 	stop := make(chan struct{})
 	var writing sync.WaitGroup
 	for w := range writers {
-		writing.Add(1)
-		go func() {
-			defer writing.Done()
+		goutil.StartGroup(&writing, func() {
 			key := "key" + strconv.Itoa(w)
 			for {
 				select {
@@ -1709,7 +1694,7 @@ func TestSubscribersJoiningUnderWritesAlwaysGetTheValuesTheyAskedFor(t *testing.
 					}
 				}
 			}
-		}()
+		})
 	}
 
 	var puts, valueless int
@@ -1718,9 +1703,7 @@ func TestSubscribersJoiningUnderWritesAlwaysGetTheValuesTheyAskedFor(t *testing.
 		seq := s.Watch(joinCtx, iqkvs.WatchOptions{WithValues: true})
 
 		var counted sync.WaitGroup
-		counted.Add(1)
-		go func() {
-			defer counted.Done()
+		goutil.StartGroup(&counted, func() {
 			seen := 0
 			for e, err := range seq {
 				if err != nil {
@@ -1744,7 +1727,7 @@ func TestSubscribersJoiningUnderWritesAlwaysGetTheValuesTheyAskedFor(t *testing.
 					return
 				}
 			}
-		}()
+		})
 		counted.Wait()
 		joinCancel()
 	}

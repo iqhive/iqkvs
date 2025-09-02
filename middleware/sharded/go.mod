@@ -1,6 +1,6 @@
 module github.com/iqhive/iqkvs/middleware/sharded
 
-go 1.24.0
+go 1.25.0
 
 // Local base input, not a historical public release.
 require github.com/iqhive/iqkvs v0.0.0

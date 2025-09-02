@@ -41,8 +41,8 @@ import (
 // slowest processor takes to answer each attempt. And the write burst, which
 // is the test's own, ran past the window, after which the test looked once
 // without ever having yielded its processor. On one processor shared with a
-// busy loop the test failed so in one subtest in three, under Go 1.24 and
-// Go 1.24 alike, and against a scratch build whose sweeper held its store
+// busy loop the test failed so in one subtest in three, under Go 1.25 and
+// Go 1.25 alike, and against a scratch build whose sweeper held its store
 // strongly it failed the same way, less often.
 //
 // So the premise is measured rather than assumed. A [balsweepWakeProbe] is

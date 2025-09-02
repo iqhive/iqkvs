@@ -6,6 +6,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/iqhive/iqkvs/internal/goutil"
 )
 
 // generation is the payload the tests publish. Every word of it holds the
@@ -45,9 +47,7 @@ func TestRingNeverReusesAGenerationAReaderHolds(t *testing.T) {
 	var wg sync.WaitGroup
 
 	for range readers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		goutil.StartGroup(&wg, func() {
 			var g Guard
 			for !stop.Load() {
 				v := r.Acquire(&g)
@@ -72,7 +72,7 @@ func TestRingNeverReusesAGenerationAReaderHolds(t *testing.T) {
 				}
 				r.Release(&g)
 			}
-		}()
+		})
 	}
 
 	for i := range uint64(publications) {
@@ -781,18 +781,11 @@ func TestReserveWaitsBeforeItGrows(t *testing.T) {
 	// A guard may be acquired on one goroutine and released on another, which
 	// is what lets the releaser stand in for a reader that is about to finish.
 	var wg sync.WaitGroup
-	task := publish
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		task()
-	}()
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	goutil.StartGroup(&wg, publish)
+	goutil.StartGroup(&wg, func() {
 		r.Release(&first)
 		r.Release(&second)
-	}()
+	})
 	wg.Wait()
 
 	if built != Slots {
@@ -842,9 +835,7 @@ func TestASlotTheRingAddedIsAsSafeAsTheOnesItStartedWith(t *testing.T) {
 	var stop atomic.Bool
 	var wg sync.WaitGroup
 	for range readers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		goutil.StartGroup(&wg, func() {
 			var g Guard
 			for !stop.Load() {
 				v := r.Acquire(&g)
@@ -862,7 +853,7 @@ func TestASlotTheRingAddedIsAsSafeAsTheOnesItStartedWith(t *testing.T) {
 				}
 				r.Release(&g)
 			}
-		}()
+		})
 	}
 
 	for range publications {

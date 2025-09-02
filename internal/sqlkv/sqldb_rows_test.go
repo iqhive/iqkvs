@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-
+	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/internal/sqlkv"
 	"github.com/iqhive/iqkvs/internal/sqlkv/sqlkvtest/fakedb"
 )
@@ -642,9 +642,7 @@ func TestTransactionsHoldingEveryConnectionAllFinishTheirFirstUse(t *testing.T) 
 	)
 	errs := make([]error, n)
 	for i := range n {
-		finished.Add(1)
-		go func() {
-			defer finished.Done()
+		goutil.StartGroup(&finished, func() {
 			defer returned.Add(1)
 			ctx := context.Background()
 			c, err := x.Acquire(ctx, sqlkv.RoleWrite)
@@ -670,7 +668,7 @@ func TestTransactionsHoldingEveryConnectionAllFinishTheirFirstUse(t *testing.T) 
 			}
 			c.Release(err)
 			errs[i] = err
-		}()
+		})
 	}
 	begun.Wait()
 	close(proceed)

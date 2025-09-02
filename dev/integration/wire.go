@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
+	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/kvtest"
 )
 
@@ -369,10 +370,7 @@ func warmEveryConnection(tb testing.TB, cfg WireConfig, addr string) {
 	errs := make([]error, connectionsAClientMayHold)
 	var wg sync.WaitGroup
 	for i := range errs {
-		{
-			wg.Add(1)
-			go func() { defer wg.Done(); errs[i] = cfg.Subject(ctx, addr) }()
-		}
+		goutil.StartGroup(&wg, func() { errs[i] = cfg.Subject(ctx, addr) })
 	}
 	wg.Wait()
 
@@ -753,10 +751,7 @@ func arrangeResetAfterRequest(t testing.TB, cfg WireConfig, control *Injector, a
 		err error
 	)
 	before := forward.sentUpstream()
-	{
-		wg.Add(1)
-		go func() { defer wg.Done(); err = cfg.Subject(ctx, through) }()
-	}
+	goutil.StartGroup(&wg, func() { err = cfg.Subject(ctx, through) })
 
 	if !requestWentUpstream(forward, before, int64(cfg.RequestBytes)) {
 		// The call is still waiting on an answer that is still being held, so
@@ -854,10 +849,7 @@ func wireBackendRestart(t testing.TB, cfg WireConfig, control *Injector, addr st
 		wg  sync.WaitGroup
 		err error
 	)
-	{
-		wg.Add(1)
-		go func() { defer wg.Done(); err = cfg.Subject(ctx, addr) }()
-	}
+	goutil.StartGroup(&wg, func() { err = cfg.Subject(ctx, addr) })
 
 	// Long enough for the request to have been written and to be waiting on an
 	// answer that is being held, and short enough to be well inside the hold.
@@ -959,10 +951,7 @@ func wirePoolExhaustion(t testing.TB, cfg WireConfig, control *Injector, addr st
 	defer releaseHolders()
 	var wg sync.WaitGroup
 	for range cfg.PoolSize {
-		{
-			wg.Add(1)
-			go func() { defer wg.Done(); _ = cfg.Pooled(holding, addr) }()
-		}
+		goutil.StartGroup(&wg, func() { _ = cfg.Pooled(holding, addr) })
 	}
 	defer wg.Wait()
 
@@ -1006,10 +995,7 @@ func warmThePool(tb testing.TB, cfg WireConfig, addr string) {
 	errs := make([]error, cfg.PoolSize)
 	var wg sync.WaitGroup
 	for i := range errs {
-		{
-			wg.Add(1)
-			go func() { defer wg.Done(); errs[i] = cfg.Pooled(ctx, addr) }()
-		}
+		goutil.StartGroup(&wg, func() { errs[i] = cfg.Pooled(ctx, addr) })
 	}
 	wg.Wait()
 
@@ -1101,22 +1087,15 @@ func TLSHostileListener(tb testing.TB) string {
 		_ = listener.Close()
 		answering.Wait()
 	})
-	{
-		answering.Add(1)
-		go func() {
-			defer answering.Done()
-			for {
-				conn, acceptErr := listener.Accept()
-				if acceptErr != nil {
-					return
-				}
-				{
-					answering.Add(1)
-					go func() { defer answering.Done(); refuseTheHandshake(conn) }()
-				}
+	goutil.StartGroup(&answering, func() {
+		for {
+			conn, acceptErr := listener.Accept()
+			if acceptErr != nil {
+				return
 			}
-		}()
-	}
+			goutil.StartGroup(&answering, func() { refuseTheHandshake(conn) })
+		}
+	})
 
 	return listener.Addr().String()
 }

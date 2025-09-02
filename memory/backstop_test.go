@@ -2,6 +2,8 @@ package memory_test
 
 import (
 	"context"
+	"os"
+	"os/exec"
 	"runtime"
 	"strconv"
 	"strings"
@@ -193,7 +195,10 @@ func TestAStoreNobodyClosesStopsItsGoroutinesWhenCollected(t *testing.T) {
 	if want := rounds / 2 * len(opens); started < want {
 		t.Fatalf("the stores left open started %d goroutines between them, fewer than the %d opened; the test is not exercising what it claims to", started, want)
 	}
-
+	// A collection while every backstop above is still registered, which is
+	// what TestTheBackstopsPassTheRuntimesCleanupChecker runs this test for:
+	// under that checker, a cleanup whose argument reaches its store is fatal
+	// here.
 	runtime.GC()
 	clear(held)
 	held = nil
@@ -432,4 +437,117 @@ func TestAPendingWakeDoesNotTieAWriterToItsCleanup(t *testing.T) {
 	if got := len(target.applied()); got != 2 {
 		t.Fatalf("the writer applied %d of its 2 writes", got)
 	}
+}
+
+// TestTheBackstopsPassTheRuntimesCleanupChecker runs the tests that register
+// this package's cleanups again, in a child process with
+// GODEBUG=checkfinalizers=1. That makes every collection check every
+// registered cleanup, and a cleanup whose function or argument reaches the
+// object it is attached to is a fatal error: such an object is never collected,
+// so the backstop it carries could never run.
+//
+// The child repeats them, because what the checker sees is what is reachable at
+// the moment of a collection. TestAPendingWakeDoesNotTieAWriterToItsCleanup
+// arranges the moment that matters for the writer; the store tests collect
+// while their backstops are registered; and
+// TestEveryPublicConstructorReachesACoalescingWriter is the ordinary writer
+// test in which the checker first found the writer's argument reaching it.
+//
+// The checker sees the writer and does not see a store. An object over 512
+// bytes that holds pointers starts with a header, the pointer a program holds
+// is one word past the start of its allocation, and the checker of this Go
+// release marks the start and looks for the mark one word on: a store's
+// argument that reached it went unreported here, in a child that then failed
+// on the store never being collected. That is what covers the stores. Their
+// backstop can only run on a store that has been collected, and
+// TestAStoreNobodyClosesStopsItsGoroutinesWhenCollected fails unless every
+// store it drops is. The writer is well under the size, so the checker is what
+// covers it, and the collection tests cover it as well.
+func TestTheBackstopsPassTheRuntimesCleanupChecker(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs part of this package again in a child process")
+	}
+	checked := []string{
+		"TestAPendingWakeDoesNotTieAWriterToItsCleanup",
+		"TestAStoreNobodyClosesStopsItsGoroutinesWhenCollected",
+		"TestAWriterNobodyClosesAppliesEveryWriteItAcceptedBeforeItStops",
+		"TestASubscriptionKeepsAStoreNobodyClosedAlive",
+		"TestTheBackstopDoesNotWaitForTheStoresClock",
+		"TestEveryPublicConstructorReachesACoalescingWriter",
+		"TestNoGoroutineUntilExpiryIsUsed",
+	}
+	out := runUnderTheCleanupChecker(t, checked, 3)
+	for _, name := range checked {
+		if !strings.Contains(out, "--- PASS: "+name+" ") {
+			t.Fatalf("the child passed without running %s, so the checker never saw it:\n%s", name, lastLines(out, 30))
+		}
+	}
+}
+
+// runUnderTheCleanupChecker runs the named tests of this binary count times in
+// a child process with the runtime's cleanup checker on, fails the test if the
+// child fails, and returns what it printed.
+//
+// The child is stopped a little before this process's own deadline, since a
+// child that hangs would otherwise outlive a parent whose timeout panics.
+func runUnderTheCleanupChecker(t *testing.T, tests []string, count int) string {
+	t.Helper()
+	args := []string{
+		"-test.run=^(" + strings.Join(tests, "|") + ")$",
+		"-test.count=" + strconv.Itoa(count),
+		"-test.v=true",
+		"-test.timeout=0",
+	}
+	ctx := t.Context()
+	if deadline, ok := t.Deadline(); ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, deadline.Add(-min(5*time.Second, time.Until(deadline)/10)))
+		defer cancel()
+	}
+	cmd := exec.CommandContext(ctx, os.Args[0], args...)
+	// The last GODEBUG in the environment is the one the child sees, so any
+	// setting already there is carried into it.
+	env := os.Environ()
+	godebug := "GODEBUG=checkfinalizers=1"
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "GODEBUG="); ok && v != "" {
+			godebug = "GODEBUG=" + v + ",checkfinalizers=1"
+		}
+	}
+	env = append(env, godebug)
+	cmd.Env = env
+	raw, err := cmd.CombinedOutput()
+	out := string(raw)
+	if ctx.Err() != nil {
+		t.Fatalf("the child running under the cleanup checker was still running near this process's deadline, so it was stopped: %v\n%s", err, lastLines(out, 30))
+	}
+	if err != nil {
+		t.Fatalf("under GODEBUG=checkfinalizers=1 the child failed: %v\n%s", err, checkerReport(out))
+	}
+	return out
+}
+
+// checkerReport returns the runtime checker's own report from a child's output,
+// which names the type reachable from its cleanup and where the cleanup was
+// registered, or the end of the output when there is no report.
+func checkerReport(out string) string {
+	const header = "WARNING: LIKELY CLEANUP/FINALIZER ISSUES"
+	start := strings.Index(out, header)
+	if start < 0 {
+		return lastLines(out, 60)
+	}
+	report := out[start:]
+	for _, after := range []string{"\nruntime stack:", "\ngoroutine "} {
+		if end := strings.Index(report, after); end >= 0 {
+			report = report[:end]
+		}
+	}
+	return report
+}
+
+// lastLines returns the last n lines of s, which is as much of a child's output
+// as a failure needs.
+func lastLines(s string, n int) string {
+	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
+	return strings.Join(lines[max(0, len(lines)-n):], "\n")
 }

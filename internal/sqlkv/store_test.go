@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-
+	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/internal/sqlkv"
 	"github.com/iqhive/iqkvs/internal/sqlkv/sqlkvtest/fakedb"
 )
@@ -288,8 +288,7 @@ func TestCloseIsIdempotentAndConcurrent(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make([]error, 32)
 	for i := range errs {
-		wg.Add(1)
-		go func() { defer wg.Done(); errs[i] = s.Close() }()
+		goutil.StartGroup(&wg, func() { errs[i] = s.Close() })
 	}
 	wg.Wait()
 	for _, err := range errs {

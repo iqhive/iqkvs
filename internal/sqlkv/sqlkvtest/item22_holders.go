@@ -12,7 +12,7 @@ import (
 	"unicode"
 
 	"github.com/iqhive/iqkvs"
-
+	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/internal/sqlkv"
 )
 
@@ -559,12 +559,10 @@ func runHeld(t *testing.T, s Subject, st iqkvs.Store, keys []string, writes []he
 	var wg sync.WaitGroup
 	for i, w := range writes {
 		returned[i] = make(chan struct{})
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		goutil.StartGroup(&wg, func() {
 			defer close(returned[i])
 			results[i].got, results[i].err = w.run(ctx, keys[i])
-		}()
+		})
 	}
 	time.Sleep(holdFor / 3)
 	for i, w := range writes {

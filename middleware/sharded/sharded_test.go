@@ -13,7 +13,7 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/dsn"
-
+	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/middleware/sharded"
 )
@@ -268,9 +268,7 @@ func TestClosingWithOperationsInFlightIsSafe(t *testing.T) {
 	var wg sync.WaitGroup
 	stop := make(chan struct{})
 	for i := range 8 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		goutil.StartGroup(&wg, func() {
 			for n := 0; ; n++ {
 				select {
 				case <-stop:
@@ -283,7 +281,7 @@ func TestClosingWithOperationsInFlightIsSafe(t *testing.T) {
 				_ = store.Set(ctx, key, []byte("v"))
 				_, _, _ = store.Get(ctx, key)
 			}
-		}()
+		})
 	}
 	time.Sleep(time.Millisecond)
 	if err := store.Close(); err != nil {

@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
+	"github.com/iqhive/iqkvs/internal/goutil"
 )
 
 // Options configure an emulating wrapper.
@@ -194,9 +195,7 @@ func (s *Store) GetMany(ctx context.Context, keys []string, dst []iqkvs.GetResul
 	sem := newSemaphore(s.opts.Concurrency)
 
 	for i, k := range keys {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		goutil.StartGroup(&wg, func() {
 			sem.acquire()
 			defer sem.release()
 
@@ -205,7 +204,7 @@ func (s *Store) GetMany(ctx context.Context, keys []string, dst []iqkvs.GetResul
 			// discard the results of the others, which is what the per-item
 			// error field is for.
 			results[i] = iqkvs.GetResult{Key: k, Value: value, Found: found, Err: err}
-		}()
+		})
 	}
 	wg.Wait()
 
@@ -240,9 +239,7 @@ func (s *Store) SetMany(ctx context.Context, items []iqkvs.SetItem) error {
 	sem := newSemaphore(s.opts.Concurrency)
 
 	for i, it := range items {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		goutil.StartGroup(&wg, func() {
 			sem.acquire()
 			defer sem.release()
 
@@ -256,7 +253,7 @@ func (s *Store) SetMany(ctx context.Context, items []iqkvs.SetItem) error {
 			default:
 				errs[i] = s.inner.Set(ctx, it.Key, it.Value)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 
@@ -275,13 +272,11 @@ func (s *Store) DeleteMany(ctx context.Context, keys []string) error {
 	sem := newSemaphore(s.opts.Concurrency)
 
 	for i, k := range keys {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		goutil.StartGroup(&wg, func() {
 			sem.acquire()
 			defer sem.release()
 			errs[i] = s.inner.Delete(ctx, k)
-		}()
+		})
 	}
 	wg.Wait()
 

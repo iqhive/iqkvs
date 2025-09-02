@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/binary"
 	"errors"
+	"github.com/iqhive/iqkvs/internal/goutil"
 	"io"
 	"net"
 	"strconv"
@@ -252,9 +253,7 @@ func (s *fakeServer) serve() {
 		s.mu.Lock()
 		s.conns[c] = struct{}{}
 		s.mu.Unlock()
-		s.wg.Add(1)
-		go func() {
-			defer s.wg.Done()
+		goutil.StartGroup(&s.wg, func() {
 			defer func() {
 				_ = c.Close()
 				s.mu.Lock()
@@ -262,7 +261,7 @@ func (s *fakeServer) serve() {
 				s.mu.Unlock()
 			}()
 			s.handle(c)
-		}()
+		})
 	}
 }
 

@@ -1,6 +1,6 @@
 module github.com/iqhive/iqkvs/dev
 
-go 1.24.0
+go 1.25.0
 
 require (
 	github.com/iqhive/iqkvs v0.0.0

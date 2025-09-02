@@ -6,6 +6,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/internal/sqlkv"
 )
 
@@ -53,23 +54,19 @@ func item09WAL(t *testing.T, s Subject) {
 		done.Store(true)
 	}
 	for r := range readers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		goutil.StartGroup(&wg, func() {
 			for i := r; !done.Load(); i += readers {
 				if _, _, err := st.Get(ctx, key(i)); err != nil {
 					fail(err)
 					return
 				}
 			}
-		}()
+		})
 	}
 	var next atomic.Int64
 	var writersWG sync.WaitGroup
 	for range writers {
-		writersWG.Add(1)
-		go func() {
-			defer writersWG.Done()
+		goutil.StartGroup(&writersWG, func() {
 			buf := make([]byte, len(value)+8)
 			for {
 				i := int(next.Add(1)) - 1
@@ -93,7 +90,7 @@ func item09WAL(t *testing.T, s Subject) {
 					stale.Add(1)
 				}
 			}
-		}()
+		})
 	}
 	writersWG.Wait()
 	done.Store(true)

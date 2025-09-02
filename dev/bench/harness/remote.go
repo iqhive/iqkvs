@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-
 	"math/bits"
 	"reflect"
 	"runtime"
@@ -13,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/iqhive/iqkvs/internal/goutil"
 )
 
 // This file holds the raw-client-versus-adapter shape: the cell list every
@@ -1637,9 +1638,7 @@ func remoteWorkEveryHandle(ctx context.Context, conns []RemoteConn, keys []strin
 	var wg sync.WaitGroup
 	failed := make([]error, len(conns))
 	for i, c := range conns {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		goutil.StartGroup(&wg, func() {
 			key := keys[(i*remoteGoroutineStride)%len(keys)]
 			_, found, err := c.Get(ctx, key)
 			switch {
@@ -1648,7 +1647,7 @@ func remoteWorkEveryHandle(ctx context.Context, conns []RemoteConn, keys []strin
 			case !found:
 				failed[i] = fmt.Errorf("the handle of goroutine %d read %s and the population it wrote does not have it", i, key)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	return errors.Join(failed...)
@@ -1925,16 +1924,14 @@ func remotePopulate(ctx context.Context, conns []RemoteConn, keys []string, valu
 	var wg sync.WaitGroup
 	failed := make([]error, width)
 	for w := range width {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		goutil.StartGroup(&wg, func() {
 			for i := w; i < len(keys); i += width {
 				if err := conns[w].Set(ctx, keys[i], values[i%len(values)]); err != nil {
 					failed[w] = err
 					return
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	return errors.Join(failed...)

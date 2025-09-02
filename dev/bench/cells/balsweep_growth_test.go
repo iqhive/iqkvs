@@ -12,6 +12,7 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/dev/bench/harness"
+	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/memory"
 )
 
@@ -129,10 +130,7 @@ func balsweepStartReaders(n int, cur *atomic.Pointer[memory.Balanced], keys []st
 	r := &balsweepReaders{}
 	ctx := context.Background()
 	for g := range n {
-		taskGroup := &r.wg
-		taskGroup.Add(1)
-		go func() {
-			defer taskGroup.Done()
+		goutil.StartGroup(&r.wg, func() {
 			tail, stream := tails[g], streams[g]
 			var reads, found, closed uint64
 			local := 0
@@ -172,7 +170,7 @@ func balsweepStartReaders(n int, cur *atomic.Pointer[memory.Balanced], keys []st
 			r.closed += closed
 			r.total += local
 			r.mu.Unlock()
-		}()
+		})
 	}
 	return r
 }

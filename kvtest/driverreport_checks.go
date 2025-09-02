@@ -22,7 +22,7 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/emulate"
-
+	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/namespace"
 )
 
@@ -1562,12 +1562,10 @@ func item3CloseConcurrently(t *testing.T, s Subject) {
 	errs := make([]error, closers)
 	start := make(chan struct{})
 	for i := range closers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		goutil.StartGroup(&wg, func() {
 			<-start
 			errs[i] = iqkvs.Close(st)
-		}()
+		})
 	}
 	close(start)
 	wg.Wait()
@@ -1595,9 +1593,7 @@ func item3CloseInFlight(t *testing.T, s Subject) {
 	var wg sync.WaitGroup
 	stop := make(chan struct{})
 	for range workers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		goutil.StartGroup(&wg, func() {
 			ctx := context.Background()
 			for {
 				select {
@@ -1610,7 +1606,7 @@ func item3CloseInFlight(t *testing.T, s Subject) {
 				_ = st.Set(ctx, "driver-report/in-flight", []byte("v"))
 				_, _, _ = st.Get(ctx, "driver-report/in-flight")
 			}
-		}()
+		})
 	}
 
 	time.Sleep(5 * time.Millisecond)

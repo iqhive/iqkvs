@@ -222,7 +222,7 @@ func stringerText(v reflect.Value) (text string, ok bool) {
 	if !v.CanInterface() || !v.Type().Implements(reflect.TypeFor[fmt.Stringer]()) {
 		return "", false
 	}
-	s, ok := v.Interface().(fmt.Stringer)
+	s, ok := reflect.TypeAssert[fmt.Stringer](v)
 	if !ok {
 		return "", false
 	}

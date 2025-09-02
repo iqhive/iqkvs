@@ -35,7 +35,7 @@ for module in "$@"; do
         package_text=$(GOMAXPROCS=$width "$runner" list -tags "$tags" ./...)
         packages=()
         while IFS= read -r package; do
-          [[ $package == */memory/internal/seqlock ]] || packages+=("$package")
+          [[ $package == */memory || $package == */memory/internal/seqlock ]] || packages+=("$package")
         done <<< "$package_text"
       fi
       GOMAXPROCS=$width "$runner" test -p 1 -parallel "$width" -timeout 20m -race -shuffle=on -count=1 -tags "$tags" "${packages[@]}"
@@ -45,9 +45,13 @@ for module in "$@"; do
   done
   finish_batch
   if [[ $module == . && -d memory/internal/seqlock ]]; then
-    for tags in '' iqkvs_safe iqkvs_unsafe iqkvs_testhooks iqkvs_safe,iqkvs_testhooks iqkvs_unsafe,iqkvs_testhooks; do
-      printf 'race: module=%s tags=%s width=%s package=seqlock\n' "$module" "$tags" "$budget"
-      if GOMAXPROCS=$budget "$runner" test -p 1 -parallel "$budget" -timeout 20m -race -shuffle=on -count=1 -tags "$tags" ./memory/internal/seqlock; then :; else failed=1; fi
+    # Whole-store writer races and spin readers require the full bounded job.
+    # Keep their workloads and all tags intact instead of oversubscribing them.
+    for package in ./memory ./memory/internal/seqlock; do
+      for tags in '' iqkvs_safe iqkvs_unsafe iqkvs_testhooks iqkvs_safe,iqkvs_testhooks iqkvs_unsafe,iqkvs_testhooks; do
+        printf 'race: module=%s tags=%s width=%s package=%s\n' "$module" "$tags" "$budget" "$package"
+        if GOMAXPROCS=$budget "$runner" test -p 1 -parallel "$budget" -timeout 20m -race -shuffle=on -count=1 -tags "$tags" "$package"; then :; else failed=1; fi
+      done
     done
   fi
 done

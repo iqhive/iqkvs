@@ -706,6 +706,21 @@ type WriterConfig struct {
 	// are applied, so that a burst of writes to one key costs one application
 	// and one publication rather than one of each per write.
 	//
+	// Off is the default. What it costs is the intermediate value: a write
+	// merged into a later one is never performed, so no reader ever sees it and
+	// no subscriber is ever told about it. That is not a weaker watch, and it
+	// is not a reason to change the descriptor. What the descriptor promises is
+	// that no change the store made is missed while a subscription is live, and
+	// a write that was merged away is not a change the store made. What a
+	// subscriber gives up is the ability to read the caller's calls back out of
+	// the stream: it learns where a key ended up rather than every step it took.
+	// The descriptor is byte for byte the same with this on and off, which
+	// TestSwitchingCoalescingOnDoesNotChangeTheDescriptor keeps true, so a
+	// store switching it on has nothing to change there. What it buys is the
+	// applications and the publications a burst no longer makes, which is
+	// criterion 33, and B-MEM-07 is the suite that says whether the trade
+	// is worth taking.
+	//
 	// It also changes the order in which writes to two different keys reach the
 	// store, and it does not put another order in that one's place. A merged
 	// write takes the place its key already holds when the earlier write to it

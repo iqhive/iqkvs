@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/internal/singleflight"
 )
 
@@ -221,14 +222,12 @@ func TestEveryWaiterSeesTheSameFailure(t *testing.T) {
 	var done sync.WaitGroup
 	errs := make([]error, 16)
 	for i := range errs {
-		done.Add(1)
-		go func() {
-			defer done.Done()
+		goutil.StartGroup(&done, func() {
 			_, _, errs[i] = g.Do(context.Background(), "k", detached, func(context.Context) (int, error) {
 				<-release
 				return 0, want
 			})
-		}()
+		})
 	}
 	time.Sleep(20 * time.Millisecond)
 	close(release)

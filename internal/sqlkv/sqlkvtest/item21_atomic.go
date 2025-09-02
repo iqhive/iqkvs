@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
+	"github.com/iqhive/iqkvs/internal/goutil"
 )
 
 // item21Atomic is item 21 (AtomicDeleteMany): an indivisible delete under
@@ -66,26 +67,20 @@ func item21Atomic(t *testing.T, s Subject) {
 			deleted atomic.Bool
 		)
 		start := make(chan struct{})
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		goutil.StartGroup(&wg, func() {
 			<-start
 			defer deleted.Store(true)
 			if err := ab.AtomicDeleteMany(ctx, all); err != nil {
 				t.Errorf("item 21: round %d: the indivisible delete failed: %v", round, err)
 			}
-		}()
+		})
 		for _, write := range writePairs(t, st, ab, round, n, key) {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			goutil.StartGroup(&wg, func() {
 				<-start
 				write()
-			}()
+			})
 		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		goutil.StartGroup(&wg, func() {
 			<-start
 			for !deleted.Load() {
 				results, err := br.GetMany(ctx, ys, nil)
@@ -101,7 +96,7 @@ func item21Atomic(t *testing.T, s Subject) {
 					}
 				}
 			}
-		}()
+		})
 		close(start)
 		wg.Wait()
 		for i := range n {

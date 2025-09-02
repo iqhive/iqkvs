@@ -1,6 +1,9 @@
 package generic_test
 
 import (
+	"context"
+	"os"
+	"os/exec"
 	"runtime"
 	"strings"
 	"sync"
@@ -102,7 +105,8 @@ func TestAStoreNobodyClosesStopsItsGoroutinesWhenCollected(t *testing.T) {
 	if want := rounds / 2 * len(opens); started < want {
 		t.Fatalf("the stores left open started %d goroutines between them, fewer than the %d opened; the test is not exercising what it claims to", started, want)
 	}
-
+	// A collection while every backstop above is still registered, which is
+	// what TestTheBackstopsPassTheRuntimesCleanupChecker runs this test for.
 	runtime.GC()
 	clear(held)
 	held = nil
@@ -204,6 +208,70 @@ func TestTheBackstopDoesNotWaitForTheStoresClock(t *testing.T) {
 	}
 	if left := startedHere() - before; left > 0 {
 		t.Fatalf("the clock goroutine of a store nobody closed was still running after its clock came back: %d left", left)
+	}
+}
+
+// TestTheBackstopsPassTheRuntimesCleanupChecker runs the tests that register
+// this package's cleanups again, in a child process with
+// GODEBUG=checkfinalizers=1, under which a cleanup whose function or argument
+// reaches the store it is attached to is a fatal error at the next collection:
+// such a store is never collected, so its backstop could never run. It is the
+// parent package's test of the same name for this one, and it has the same
+// blind spot: a store here is over the size at which this Go release's checker
+// looks for the wrong word, so what holds the rule for a store is that the test
+// it reruns fails unless every store it drops is collected.
+func TestTheBackstopsPassTheRuntimesCleanupChecker(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs part of this package again in a child process")
+	}
+	checked := []string{
+		"TestAStoreNobodyClosesStopsItsGoroutinesWhenCollected",
+		"TestTheBackstopDoesNotWaitForTheStoresClock",
+		"TestNoGoroutineUntilExpiryIsUsed",
+	}
+	args := []string{
+		"-test.run=^(" + strings.Join(checked, "|") + ")$",
+		"-test.count=3",
+		"-test.v=true",
+		"-test.timeout=0",
+	}
+	ctx := t.Context()
+	if deadline, ok := t.Deadline(); ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, deadline.Add(-min(5*time.Second, time.Until(deadline)/10)))
+		defer cancel()
+	}
+	cmd := exec.CommandContext(ctx, os.Args[0], args...)
+	// The last GODEBUG in the environment is the one the child sees, so any
+	// setting already there is carried into it.
+	env := os.Environ()
+	godebug := "GODEBUG=checkfinalizers=1"
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "GODEBUG="); ok && v != "" {
+			godebug = "GODEBUG=" + v + ",checkfinalizers=1"
+		}
+	}
+	env = append(env, godebug)
+	cmd.Env = env
+	raw, err := cmd.CombinedOutput()
+	out := string(raw)
+	if ctx.Err() != nil {
+		t.Fatalf("the child running under the cleanup checker was still running near this process's deadline, so it was stopped: %v\n%s", err, lastLines(out, 30))
+	}
+	if err != nil {
+		report := lastLines(out, 60)
+		if i := strings.Index(out, "WARNING: LIKELY CLEANUP/FINALIZER ISSUES"); i >= 0 {
+			report = out[i:]
+			if j := strings.Index(report, "\nruntime stack:"); j >= 0 {
+				report = report[:j]
+			}
+		}
+		t.Fatalf("under GODEBUG=checkfinalizers=1 the child failed: %v\n%s", err, report)
+	}
+	for _, name := range checked {
+		if !strings.Contains(out, "--- PASS: "+name+" ") {
+			t.Fatalf("the child passed without running %s, so the checker never saw it:\n%s", name, lastLines(out, 30))
+		}
 	}
 }
 

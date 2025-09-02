@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
+	"github.com/iqhive/iqkvs/internal/goutil"
 )
 
 // This file forwards every operation to the member or members it belongs to.
@@ -871,9 +872,7 @@ func (s *Store) Watch(ctx context.Context, o iqkvs.WatchOptions) iter.Seq2[iqkvs
 				yield(iqkvs.Event{}, s.unsupported(iqkvs.OpWatch))
 				return
 			}
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			goutil.StartGroup(&wg, func() {
 				for event, err := range w.Watch(ctx, o) {
 					select {
 					case ch <- message{event: event, err: err}:
@@ -881,7 +880,7 @@ func (s *Store) Watch(ctx context.Context, o iqkvs.WatchOptions) iter.Seq2[iqkvs
 						return
 					}
 				}
-			}()
+			})
 		}
 		go func() {
 			wg.Wait()

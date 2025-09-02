@@ -6,9 +6,11 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/iqhive/iqkvs/internal/clock"
+	"github.com/iqhive/iqkvs/internal/goutil"
 )
 
 func TestPreciseFollowsItsClock(t *testing.T) {
@@ -48,7 +50,7 @@ func TestCoarseStartsNoGoroutineUntilAsked(t *testing.T) {
 		t.Fatal("a newly created coarse clock reports itself started")
 	}
 	before := runtime.NumGoroutine()
-	for i := 0; i < 100; i++ {
+	for range 100 {
 		_ = c.NowNanos()
 	}
 	if after := runtime.NumGoroutine(); after != before {
@@ -138,10 +140,8 @@ func TestCoarseCatchUpOnlyEverRaisesTheWord(t *testing.T) {
 
 	var wg sync.WaitGroup
 	const callers = 64
-	for i := 0; i < callers; i++ {
-		i := i // preserve per-iteration capture
-
-		startGroup(&wg, func() { c.CatchUp(time.Hour.Nanoseconds() + int64(i)) })
+	for i := range callers {
+		goutil.StartGroup(&wg, func() { c.CatchUp(time.Hour.Nanoseconds() + int64(i)) })
 	}
 	wg.Wait()
 	if got, want := c.NowNanos(), time.Hour.Nanoseconds()+callers-1; got != want {
@@ -161,29 +161,23 @@ func TestExactSourcesAreFreshAlready(t *testing.T) {
 	}
 }
 
-// Before virtual-time testing exists, control the clock's data and wait
-// for a real refresh tick. The timeout bounds failure; it is not the oracle.
 func TestCoarseTicksInTheBackground(t *testing.T) {
-	fake := clock.NewFake(time.Unix(100, 0))
-	c := clock.NewCoarse(fake, time.Millisecond)
-	defer c.Stop()
-	c.Start()
-	if !c.Started() {
-		t.Fatal("Start did not mark the clock started")
-	}
-	fake.Advance(time.Second)
-	wanted := time.Unix(101, 0).UnixNano()
-	deadline := time.NewTimer(5 * time.Second)
-	defer deadline.Stop()
-	poll := time.NewTicker(time.Millisecond)
-	defer poll.Stop()
-	for c.NowNanos() != wanted {
-		select {
-		case <-deadline.C:
-			t.Fatalf("background refresh did not observe the injected clock: got %d, want %d", c.NowNanos(), wanted)
-		case <-poll.C:
+	synctest.Test(t, func(t *testing.T) {
+		c := clock.NewCoarse(clock.System{}, 10*time.Millisecond)
+		defer c.Stop()
+
+		start := c.NowNanos()
+		c.Start()
+		if !c.Started() {
+			t.Fatal("Start did not mark the clock started")
 		}
-	}
+		time.Sleep(55 * time.Millisecond)
+		synctest.Wait()
+
+		if moved := c.NowNanos() - start; moved < int64(40*time.Millisecond) {
+			t.Errorf("the clock advanced by only %v over 55ms", time.Duration(moved))
+		}
+	})
 }
 
 func TestCoarseStartIsIdempotentAndConcurrencySafe(t *testing.T) {
@@ -192,19 +186,14 @@ func TestCoarseStartIsIdempotentAndConcurrencySafe(t *testing.T) {
 
 	before := runtime.NumGoroutine()
 	var wg sync.WaitGroup
-	for i := 0; i < 16; i++ {
-		startGroup(&wg, c.Start)
+	for range 16 {
+		goutil.StartGroup(&wg, c.Start)
 	}
 	wg.Wait()
 
-	// WaitGroup completion can precede the goroutine epilogue on this runtime.
-	// Bound that retirement period while retaining the one-ticker assertion.
-	deadline := time.Now().Add(time.Second)
-	for after := runtime.NumGoroutine(); after > before+2; after = runtime.NumGoroutine() {
-		if time.Now().After(deadline) {
-			t.Fatalf("goroutine count went from %d to %d; Start is not idempotent", before, after)
-		}
-		runtime.Gosched()
+	// One goroutine, not sixteen.
+	if after := runtime.NumGoroutine(); after > before+2 {
+		t.Errorf("goroutine count went from %d to %d; Start is not idempotent", before, after)
 	}
 }
 
@@ -315,14 +304,14 @@ func TestFakeIgnoresBackwardsTime(t *testing.T) {
 func TestFakeIsConcurrencySafe(t *testing.T) {
 	f := clock.NewFake(time.Unix(0, 0))
 	var wg sync.WaitGroup
-	for i := 0; i < 8; i++ {
-		startGroup(&wg, func() {
-			for i := 0; i < 1000; i++ {
+	for range 8 {
+		goutil.StartGroup(&wg, func() {
+			for range 1000 {
 				f.Advance(time.Nanosecond)
 			}
 		})
-		startGroup(&wg, func() {
-			for i := 0; i < 1000; i++ {
+		goutil.StartGroup(&wg, func() {
+			for range 1000 {
 				_ = f.NowNanos()
 			}
 		})
@@ -342,7 +331,7 @@ func TestFakeIsConcurrencySafe(t *testing.T) {
 func TestLayoutCoarseIsolatesItsAtomic(t *testing.T) {
 	const cacheLine = 64
 
-	typ := reflect.TypeOf(clock.Coarse{})
+	typ := reflect.TypeFor[clock.Coarse]()
 
 	field, ok := typ.FieldByName("now")
 	if !ok {
@@ -356,14 +345,4 @@ func TestLayoutCoarseIsolatesItsAtomic(t *testing.T) {
 		t.Errorf("Coarse is %d bytes with now at offset %d; there is no full cache line after it",
 			typ.Size(), field.Offset)
 	}
-}
-
-// startGroup adds to the group before launching fn, so a concurrent Wait
-// cannot see the group empty.
-func startGroup(wg *sync.WaitGroup, fn func()) {
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		fn()
-	}()
 }

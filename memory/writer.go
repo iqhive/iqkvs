@@ -71,6 +71,13 @@ type Target interface {
 // default queue applies them in the order it accepted them, so two keys reach
 // the store in the order the caller wrote them.
 //
+// That is an order in the store and not an order in its event stream. A
+// subscriber is told about two different keys in whichever order the hub
+// reaches them, in both modes and however the writes got there, because this
+// store fixes no order between keys for a subscriber and a queue in front of it
+// cannot add one; see [ReadMostly.Watch], which is where a subscriber reads it.
+// TestADefaultQueueOrdersTheStoreAndNotTheSubscriber holds both halves.
+//
 // A coalescing queue does not offer that order in the store, and the reason is
 // worth writing down rather than leaving to be inferred from the merge. A key
 // claims a place when a write to it arrives and nothing for that key is waiting;
@@ -82,6 +89,33 @@ type Target interface {
 // different key made between the two in the first of those cases and after it in
 // the second, and which of them happens is decided by how far a goroutine the
 // caller cannot see had got.
+//
+// The order in which writes to two different keys reach the store is therefore
+// not specified when writes coalesce. The order a subscriber hears two keys in
+// is not specified in either mode, which the paragraph on the event stream above
+// says and which coalescing neither adds to nor takes away. What is specified is
+// the order within one key, which is the paragraph directly above, and what the
+// store holds once the queue has drained. A caller who needs two keys written in
+// a fixed order must flush between them or leave coalescing off.
+// TestACoalescingQueueFixesNoOrderBetweenTwoDifferentKeys drives one sequence of
+// writes to both of those orders in the coalescing mode and to one order in the
+// default mode, and
+// TestACoalescedWriteKeepsThePlaceTheFirstWriteToItsKeyClaimed holds the merge
+// itself, in both modes.
+//
+// The second is what a place in the queue is spent on, which is the part a
+// caller feels before they feel anything else. A place is claimed per waiting
+// key when writes coalesce and per accepted write when they do not, so a burst
+// that rewrites one key fills a default queue and cannot fill a coalescing one;
+// TestAPlaceInTheQueueIsClaimedPerWriteUnlessWritesCoalesce holds both halves of
+// that. What a full queue does is [QueueFullPolicy] in both, and under
+// [QueueReject] that is what decides whether the last write of such a burst is
+// accepted at all. The default queue refuses it as [iqkvs.ErrCapacity] and the
+// store keeps the value that write meant to replace; a coalescing queue merges
+// it onto the place its key already holds and takes it. That is why the last
+// write a caller made and the last write the queue accepted are two different
+// things, and why the promise about what the store holds once the queue has
+// drained names the second of them.
 //
 // Only unconditional writes and deletes go through the queue. Reads are not
 // intercepted, so a read of the store behind a writer does not see writes that
@@ -302,6 +336,17 @@ func NewWriter(target Target, cfg Config) *Writer {
 // once the caller's last reference goes and the queue is empty nothing reaches
 // the writer. Collecting it runs this cleanup, which closes gone; the goroutine
 // is waiting on wake and gone, finds gone closed and returns.
+//
+// The argument is gone, a channel that carries nothing, and not wake, which is
+// what it was first. A cleanup's argument must not reach the object the cleanup
+// is attached to, since an object reachable from its own cleanup is never
+// collected, and wake reaches the writer whenever a nudge is pending, because
+// the nudge is the writer. The runtime's checker, GODEBUG=checkfinalizers=1,
+// found exactly that. With gone as the argument the pending nudge still keeps
+// the writer reachable, from the drain goroutine that holds wake, which is what
+// a pending nudge ought to do: the writer has work, so it must not be collected,
+// and gone cannot close until the nudge has been taken and the queue it pointed
+// at applied. TestTheBackstopsPassTheRuntimesCleanupChecker holds this.
 //
 // A cleanup runs outside any synctest bubble, and closing a channel made inside
 // a bubble from outside it is a fatal error, so a writer started inside a bubble

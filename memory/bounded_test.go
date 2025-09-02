@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-
+	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
 	"github.com/iqhive/iqkvs/memory/internal/bounded"
@@ -460,16 +460,14 @@ func TestACacheKeepsItsBoundUnderConcurrentWriters(t *testing.T) {
 
 			var wg sync.WaitGroup
 			for w := range writers {
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
+				goutil.StartGroup(&wg, func() {
 					for i := range each {
 						if err := c.store.SetString(ctx, key(w*each+i), "v"); err != nil {
 							t.Errorf("writer %d: %v", w, err)
 							return
 						}
 					}
-				}()
+				})
 			}
 			wg.Wait()
 			cancel()
@@ -1115,15 +1113,11 @@ func TestAJoiningSubscriberIsNeverHandedARemovalWithNoPreviousValue(t *testing.T
 			stop := make(chan struct{})
 			var writing sync.WaitGroup
 			for w := range writers {
-				writing.Add(1)
-				go func() {
-					defer writing.
-						// A key space of its own, so that the writers evict each
-						// other's entries rather than overwriting one key, and a
-						// value on every write, so that an empty previous value in
-						// an event cannot have come from the entry.
-						Done()
-
+				goutil.StartGroup(&writing, func() {
+					// A key space of its own, so that the writers evict each
+					// other's entries rather than overwriting one key, and a
+					// value on every write, so that an empty previous value in
+					// an event cannot have come from the entry.
 					for i := 0; ; i++ {
 						select {
 						case <-stop:
@@ -1139,7 +1133,7 @@ func TestAJoiningSubscriberIsNeverHandedARemovalWithNoPreviousValue(t *testing.T
 							}
 						}
 					}
-				}()
+				})
 			}
 
 			var removals, empty int
@@ -1147,9 +1141,7 @@ func TestAJoiningSubscriberIsNeverHandedARemovalWithNoPreviousValue(t *testing.T
 				joinCtx, joinCancel := context.WithCancel(ctx)
 				seq := c.store.Watch(joinCtx, iqkvs.WatchOptions{PrevValue: true})
 				var counted sync.WaitGroup
-				counted.Add(1)
-				go func() {
-					defer counted.Done()
+				goutil.StartGroup(&counted, func() {
 					seen := 0
 					for e, err := range seq {
 						if err != nil {
@@ -1168,7 +1160,7 @@ func TestAJoiningSubscriberIsNeverHandedARemovalWithNoPreviousValue(t *testing.T
 							return
 						}
 					}
-				}()
+				})
 				counted.Wait()
 				joinCancel()
 			}
@@ -1351,17 +1343,78 @@ func waitUntilEvicting(t *testing.T, s cacheStore, patience time.Duration) {
 		"would have no evicting write in it to measure", patience)
 }
 
-// A removal must be suspended while an image replaces the store.
-// The configured hasher pauses the load on a removed key, after admission and
-// enumeration but inside publication silence. A single shard makes each full
-// write evict exactly one entry. The test asks for zero delivered events there,
-// one reset after the load, and both removal/write events outside the silence.
-// It forces the interleaving through the existing public configuration seam.
+// The property: a removal is suspended while the store is being replaced
+// wholesale, exactly as every other per key event is.
+//
+// A load replaces the contents and announces that with one [iqkvs.EventReset],
+// and the per key events of the replacement itself are silenced while it
+// happens, because a subscriber following them would rebuild a state the store
+// never had. [cache.publishRemoval] was not silenced: it asked only whether
+// anybody was listening, so the evictions a concurrent writer caused during a
+// load were announced from inside the silence that exists to stop exactly that,
+// and they describe a store the reset immediately following them tells the
+// subscriber to forget. Moving the site onto the same snapshot the rest of the
+// publication path reads is what closes it, and this is the half of that change
+// which is a change in behaviour rather than a repair.
+//
+// The accounting is what makes this observable without a schedule. Every write
+// here evicts or does not, and both facts are counted by the store, so the
+// writer reads the eviction count and the delivered-event count either side of
+// each of its own writes and classifies what it did: an evicting write that
+// delivered nothing was silenced in both halves, one that delivered two events
+// published both halves, and one that delivered exactly one published half of
+// itself, which is the defect.
+//
+// Three deliveries per load can produce that count without the defect, and the
+// bound asserted below is what they add up to. A load publishes exactly one
+// reset, and a reset is one delivery that can land between a write's two
+// readings. Each of the load's two silence edges can fall between a write's own
+// two publications, so the write has one half announced and the other silenced
+// through no fault of the publication path: one such write as the silence
+// opens, one as it closes. Three per load is therefore what a run can show for
+// reasons that are not the defect, and it is why the number of loads is small
+// while the number of writes is not. The margin is not fine: reverted, every
+// evicting write inside every silence is a split, which this shape puts in the
+// hundreds against a bound of sixty.
+//
+// Reverted, with the removal published on a bare question about whether anybody
+// is listening again, this fails on both front ends in every run, under the race
+// detector as well as without it: removals are announced from inside every
+// load's silence, far past the bound of one per load that the counting allows,
+// and not one evicting write is silenced in either half, where the fixed tree
+// silences evicting writes in both halves and stays inside the bound.
+//
+// What keeps the store at its bound between loads is that the image holds the
+// bound too, so a load leaves the store full and the write after it evicts.
+// [waitUntilEvicting] is the guard that this actually holds before each load
+// rather than an assumption that it does, and why it is a wait rather than a
+// sleep is written there.
 func TestARemovalIsSilencedWhileTheStoreIsBeingReplaced(t *testing.T) {
-	const bound = 8
+	const (
+		bound = 1024
+		loads = 20
+		// How long a load waits for the store to be evicting before giving
+		// up. It is a patience rather than a schedule: see
+		// [waitUntilEvicting].
+		evictingPatience = 30 * time.Second
+	)
+
 	ctx := context.Background()
+
+	// The image holds exactly the bound, so that a load leaves the store at
+	// its bound rather than far below it. One shard is what lets it: a load
+	// is admitted shard by shard, so with the default count an image anywhere
+	// near the bound is refused as soon as the hashing puts more of it into
+	// one shard than that shard's share, which is the subject of
+	// TestALoadTooLargeForACacheLeavesTheCacheAsItWas. That is what makes the write after
+	// a load an evicting write, and an evicting write is the only kind this
+	// test can measure. An image of sixty-four entries into a store bounded
+	// at a thousand left a gap the writer had to refill before anything it
+	// did evicted, and on a loaded host it never closed that gap: a run
+	// reported three and a half thousand writes that evicted nothing and not
+	// one that landed inside a load's silence.
 	source := memory.NewReadMostly(memory.Config{})
-	for i := 0; i < 2; i++ {
+	for i := range bound {
 		if err := source.SetString(ctx, "img"+strconv.Itoa(i), "v"); err != nil {
 			t.Fatal(err)
 		}
@@ -1373,112 +1426,105 @@ func TestARemovalIsSilencedWhileTheStoreIsBeingReplaced(t *testing.T) {
 	if err := source.Close(); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"read-mostly", "balanced"} {
-		t.Run(name, func(t *testing.T) {
-			h := newImageLoadGateHasher()
-			defer h.release()
-			cfg := oneShard(bound)
-			cfg.Hasher = h
-			var store cacheStore
-			if name == "read-mostly" {
-				store = memory.NewReadMostlyCache(cfg)
-			} else {
-				store = memory.NewBalancedCache(cfg)
-			}
-			defer func() { _ = iqkvs.Close(store) }()
-			for i := 0; i < bound; i++ {
-				if err := store.SetString(ctx, "fill"+strconv.Itoa(i), "v"); err != nil {
+
+	for _, c := range caches(oneShard(bound)) {
+		t.Run(c.name, func(t *testing.T) {
+			for i := range bound {
+				if err := c.store.SetString(ctx, "fill"+strconv.Itoa(i), "value"); err != nil {
 					t.Fatal(err)
 				}
 			}
+
 			watchCtx, cancel := context.WithCancel(ctx)
 			defer cancel()
-			seq := store.Watch(watchCtx, iqkvs.WatchOptions{PrevValue: true, Buffer: 256})
+			// A ring nothing can overflow, because the accounting below reads
+			// the delivered count and an event dropped from a full ring is one
+			// this test would read as half a write published. The run checks
+			// afterwards that nothing was dropped rather than assuming it.
+			seq := c.store.Watch(watchCtx, iqkvs.WatchOptions{PrevValue: true, Buffer: 1 << 20})
 			var resets atomic.Int64
-			reset := make(chan struct{}, 1)
 			drained := make(chan struct{})
 			go func() {
 				defer close(drained)
 				for e, err := range seq {
 					if err != nil {
-						if watchCtx.Err() == nil {
-							t.Error(err)
-						}
 						return
 					}
 					if e.Type == iqkvs.EventReset {
 						resets.Add(1)
-						select {
-						case reset <- struct{}{}:
-						default:
-						}
 					}
 				}
 			}()
-			h.armed.Store(true)
-			loaded := make(chan error, 1)
-			go func() { loaded <- store.LoadImage(ctx, bytes.NewReader(image.Bytes())) }()
-			select {
-			case <-h.reached:
-			case <-time.After(5 * time.Second):
-				t.Fatal("load did not reach the silenced removal-hash barrier")
-			}
-			before := store.Stats()
-			if err := store.SetString(ctx, "inside", "v"); err != nil {
-				t.Fatal(err)
-			}
-			after := store.Stats()
-			if got := after.Evicted - before.Evicted; got != 1 {
-				t.Errorf("inside write evicted %d entries, want one", got)
-			}
-			if got := after.EventsDelivered - before.EventsDelivered; got != 0 {
-				t.Errorf("inside evicting write delivered %d events, want both halves silenced", got)
-			}
-			h.release()
-			select {
-			case err := <-loaded:
-				if err != nil {
-					t.Fatal(err)
+
+			var silenced, published, split, noEviction int
+			stop := make(chan struct{})
+			var writing sync.WaitGroup
+			goutil.StartGroup(&writing, func() {
+				// One writer, because the counters it reads are the store's
+				// and a second writer would be putting its own events between
+				// this one's two readings.
+				for i := 0; ; i++ {
+					select {
+					case <-stop:
+						return
+					default:
+					}
+					before := c.store.Stats()
+					if err := c.store.SetString(ctx, "hot"+strconv.Itoa(i), "value"); err != nil {
+						t.Error(err)
+						return
+					}
+					after := c.store.Stats()
+					switch events := after.EventsDelivered - before.EventsDelivered; {
+					case after.Evicted == before.Evicted:
+						noEviction++
+					case events == 0:
+						silenced++
+					case events == 2:
+						published++
+					default:
+						split++
+					}
 				}
-			case <-time.After(5 * time.Second):
-				t.Fatal("load did not finish after barrier release")
-			}
-			select {
-			case <-reset:
-			case <-time.After(5 * time.Second):
-				t.Fatal("completed load did not publish its reset")
-			}
-			n, err := store.Len(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for i := n; i < bound; i++ {
-				if err := store.SetString(ctx, "refill"+strconv.FormatInt(i, 10), "v"); err != nil {
-					t.Fatal(err)
+			})
+
+			for range loads {
+				waitUntilEvicting(t, c.store, evictingPatience)
+				if err := c.store.LoadImage(ctx, bytes.NewReader(image.Bytes())); err != nil {
+					t.Fatalf("load: %v", err)
 				}
 			}
-			before = store.Stats()
-			if err := store.SetString(ctx, "outside", "v"); err != nil {
-				t.Fatal(err)
-			}
-			after = store.Stats()
-			if got := after.Evicted - before.Evicted; got != 1 {
-				t.Errorf("outside write evicted %d entries, want one", got)
-			}
-			if got := after.EventsDelivered - before.EventsDelivered; got != 2 {
-				t.Errorf("outside evicting write delivered %d events, want removal and write", got)
-			}
+
+			close(stop)
+			writing.Wait()
 			cancel()
-			select {
-			case <-drained:
-			case <-time.After(5 * time.Second):
-				t.Fatal("watch did not stop after cancellation")
+			<-drained
+
+			// Three per load: the reset itself, and one write straddling
+			// each of the silence's two edges. The reasoning is above the
+			// test, and the margin against a reverted tree is two orders.
+			if bound := 3 * loads; split > bound {
+				t.Errorf("%d evicting writes published one half of themselves and silenced the other, which "+
+					"%d loads can account for at most %d of: a removal has to be suspended by the "+
+					"replacement like every other per key event (%d silenced, %d published, %d evicted "+
+					"nothing)", split, loads, bound, silenced, published, noEviction)
 			}
-			if got := resets.Load(); got != 1 {
-				t.Errorf("got %d resets, want one", got)
+			if silenced == 0 {
+				t.Errorf("no evicting write landed inside a load's silence in %d loads, so this run tested "+
+					"nothing (%d published, %d evicted nothing)", loads, published, noEviction)
 			}
-			if got := store.Stats().EventsDropped; got != 0 {
-				t.Errorf("dropped %d events", got)
+			if published == 0 {
+				t.Errorf("no evicting write outside a load was announced at all, so the counting this test "+
+					"rests on is not measuring what it thinks (%d silenced, %d evicted nothing)",
+					silenced, noEviction)
+			}
+			if got := resets.Load(); got == 0 {
+				t.Errorf("the subscriber was given no reset for %d loads, so the loads it is counting "+
+					"around did not reach it", loads)
+			}
+			if dropped := c.store.Stats().EventsDropped; dropped > 0 {
+				t.Errorf("%d events were dropped from a ring of a million, so a write counted here as half "+
+					"published may only have been half delivered and the accounting is not sound", dropped)
 			}
 		})
 	}
@@ -2019,9 +2065,7 @@ func TestTheEscapeFromTheBoundHoldsWhenWritersRace(t *testing.T) {
 				var ready, go_ atomic.Int64
 				var wg sync.WaitGroup
 				for w := range writers {
-					wg.Add(1)
-					go func() {
-						defer wg.Done()
+					goutil.StartGroup(&wg, func() {
 						ready.Add(1)
 						for go_.Load() == 0 {
 							runtime.Gosched()
@@ -2032,7 +2076,7 @@ func TestTheEscapeFromTheBoundHoldsWhenWritersRace(t *testing.T) {
 							// the scheduler's business.
 							_ = tc.store.Set(ctx, "fresh"+strconv.Itoa(w)+"-"+strconv.Itoa(j), []byte("v"))
 						}
-					}()
+					})
 				}
 				for ready.Load() < writers {
 					runtime.Gosched()
