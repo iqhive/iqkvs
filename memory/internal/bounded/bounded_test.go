@@ -816,9 +816,7 @@ func TestGetTakesThePolicyOutOfTheShardUnderTheLock(t *testing.T) {
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
 	for range readers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for i := 0; ; i++ {
 				select {
 				case <-stop:
@@ -828,7 +826,7 @@ func TestGetTakesThePolicyOutOfTheShardUnderTheLock(t *testing.T) {
 				k := name(i % keys)
 				e.Get(e.Hash(k), k, 0)
 			}
-		}()
+		})
 	}
 
 	for range rounds {
@@ -865,9 +863,7 @@ func TestConcurrentReadsWritesAndEvictions(t *testing.T) {
 	var failures atomic.Int64
 
 	for w := range writers {
-		writeWG.Add(1)
-		go func() {
-			defer writeWG.Done()
+		writeWG.Go(func() {
 			for i := range rounds {
 				k := "k" + strconv.Itoa((w*rounds+i)%1024)
 				_, err := e.Update(e.Hash(k), k, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
@@ -878,12 +874,10 @@ func TestConcurrentReadsWritesAndEvictions(t *testing.T) {
 					return
 				}
 			}
-		}()
+		})
 	}
 	for range readers {
-		readWG.Add(1)
-		go func() {
-			defer readWG.Done()
+		readWG.Go(func() {
 			for {
 				select {
 				case <-stop:
@@ -902,7 +896,7 @@ func TestConcurrentReadsWritesAndEvictions(t *testing.T) {
 					}
 				}
 			}
-		}()
+		})
 	}
 
 	writeWG.Wait()
@@ -1865,9 +1859,7 @@ func TestTheFilterKeepsTheTableAndItsPolicyInStep(t *testing.T) {
 	})
 	var wg sync.WaitGroup
 	for w := range writers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			r := rand.New(rand.NewPCG(uint64(w), 1))
 			for i := range each {
 				k := "k" + strconv.Itoa(r.IntN(capacity*4))
@@ -1883,7 +1875,7 @@ func TestTheFilterKeepsTheTableAndItsPolicyInStep(t *testing.T) {
 						})
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	if err := e.CheckInvariantsForTest(); err != nil {

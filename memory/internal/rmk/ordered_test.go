@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-
 	ihash "github.com/iqhive/iqkvs/internal/hash"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 	"github.com/iqhive/iqkvs/memory/internal/engine/enginetest"
@@ -298,9 +297,7 @@ func TestAnOrderedRangeIsBytewiseWhileWritesAreInFlight(t *testing.T) {
 		unsorted atomic.Int64
 	)
 	for w := range 4 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			r := rand.New(rand.NewPCG(uint64(w), 7))
 			for {
 				select {
@@ -315,7 +312,7 @@ func TestAnOrderedRangeIsBytewiseWhileWritesAreInFlight(t *testing.T) {
 					del(t, tbl, k)
 				}
 			}
-		}()
+		})
 	}
 
 	for range 200 {

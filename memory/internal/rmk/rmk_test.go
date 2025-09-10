@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 	"github.com/iqhive/iqkvs/memory/internal/engine/enginetest"
 	"github.com/iqhive/iqkvs/memory/internal/pages"
@@ -355,9 +354,7 @@ func TestRangeNeverMissesAKeyThatWasPresentThroughout(t *testing.T) {
 	var writers, readers sync.WaitGroup
 
 	for w := range 4 {
-		writers.Add(1)
-		go func() {
-			defer writers.Done()
+		writers.Go(func() {
 			for i := range churn {
 				k := "churn/" + strconv.Itoa(w) + "/" + strconv.Itoa(i)
 				set(t, e, k, strings.Repeat("x", 64))
@@ -366,12 +363,10 @@ func TestRangeNeverMissesAKeyThatWasPresentThroughout(t *testing.T) {
 				set(t, e, "stable/"+strconv.Itoa(i%stable), strconv.Itoa(i))
 				del(t, e, k)
 			}
-		}()
+		})
 	}
 	for range 2 {
-		readers.Add(1)
-		go func() {
-			defer readers.Done()
+		readers.Go(func() {
 			for {
 				select {
 				case <-stop:
@@ -390,7 +385,7 @@ func TestRangeNeverMissesAKeyThatWasPresentThroughout(t *testing.T) {
 					return
 				}
 			}
-		}()
+		})
 	}
 
 	writers.Wait()

@@ -20,7 +20,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
 	"github.com/iqhive/iqkvs/memory/internal/arena"
@@ -1182,10 +1181,8 @@ func TestTwoLoadsAtOnceLeaveTheStoreHoldingOneWholeImage(t *testing.T) {
 
 		var wg sync.WaitGroup
 		errs := make([]error, 2)
-		wg.Add(1)
-		go func() { defer wg.Done(); errs[0] = target.LoadImage(ctx, bytes.NewReader(first)) }()
-		wg.Add(1)
-		go func() { defer wg.Done(); errs[1] = target.LoadImage(ctx, bytes.NewReader(second)) }()
+		wg.Go(func() { errs[0] = target.LoadImage(ctx, bytes.NewReader(first)) })
+		wg.Go(func() { errs[1] = target.LoadImage(ctx, bytes.NewReader(second)) })
 		wg.Wait()
 
 		for _, err := range errs {

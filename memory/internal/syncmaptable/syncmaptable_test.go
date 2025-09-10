@@ -71,9 +71,7 @@ func TestCountersStayExactUnderConcurrentWriters(t *testing.T) {
 		failures atomic.Int64
 	)
 	for w := range writers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for i := range perWriter {
 				k := "w" + strconv.Itoa(w) + "-" + strconv.Itoa(i)
 				if set(tbl, k, value, 0) != nil {
@@ -91,7 +89,7 @@ func TestCountersStayExactUnderConcurrentWriters(t *testing.T) {
 					return
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	if n := failures.Load(); n != 0 {
@@ -218,9 +216,7 @@ func TestRangeVisitsEveryKeyPresentThroughout(t *testing.T) {
 		failures atomic.Int64
 	)
 	for w := range 4 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for i := 0; ; i++ {
 				select {
 				case <-stop:
@@ -233,7 +229,7 @@ func TestRangeVisitsEveryKeyPresentThroughout(t *testing.T) {
 					return
 				}
 			}
-		}()
+		})
 	}
 
 	for range rounds {

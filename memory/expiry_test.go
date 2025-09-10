@@ -19,7 +19,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/clock"
-	"github.com/iqhive/iqkvs/internal/goutil"
 	ihash "github.com/iqhive/iqkvs/internal/hash"
 	"github.com/iqhive/iqkvs/memory/internal/arena"
 	"github.com/iqhive/iqkvs/memory/internal/bounded"
@@ -161,8 +160,7 @@ func watchExpiries(t *testing.T, s *store) (*expiryCollector, func()) {
 	seq := s.Watch(ctx, iqkvs.WatchOptions{Buffer: sweepWatchBuffer, PrevValue: true})
 
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() { defer wg.Done(); c.run(seq) }()
+	wg.Go(func() { c.run(seq) })
 
 	return c, func() {
 		cancel()
@@ -2041,7 +2039,7 @@ func TestNoOperationFindsAKeyAReadMissedAfterItsReading(t *testing.T) {
 					park := testhook.NewBarrier("expiry.deadline")
 					defer park.Close()
 					var wg sync.WaitGroup
-					goutil.StartGroup(&wg, func() { found = op.do(t, s) })
+					wg.Go(func() { found = op.do(t, s) })
 					park.Wait(1)
 					under.between()
 					park.Release()
@@ -2419,9 +2417,7 @@ func TestAFirstBurstOfExpiringWritesFilesEveryDeadlineItWrote(t *testing.T) {
 			var release, done sync.WaitGroup
 			release.Add(1)
 			for w := range writers {
-				done.Add(1)
-				go func() {
-					defer done.Done()
+				done.Go(func() {
 					release.Wait()
 					for i := range perWriter {
 						if err := s.SetTTL(ctx, key(w, i), []byte("v"), ttl); err != nil {
@@ -2429,7 +2425,7 @@ func TestAFirstBurstOfExpiringWritesFilesEveryDeadlineItWrote(t *testing.T) {
 							return
 						}
 					}
-				}()
+				})
 			}
 			release.Done()
 			done.Wait()
@@ -3621,14 +3617,12 @@ func TestALookDoesNotOutliveADeadlineWrittenWhileItWalked(t *testing.T) {
 			}
 
 			var wg sync.WaitGroup
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				parked.arm()
 				if err := s.SetTTL(ctx, "k0", []byte("v"), short); err != nil {
 					t.Error(err)
 				}
-			}()
+			})
 
 			<-parked.reached
 			if err := s.Set(ctx, "refused", []byte("v")); err == nil {
@@ -3753,13 +3747,11 @@ func TestAWriteThatLandsDuringALookTakesTheLooksAnswerAway(t *testing.T) {
 			defer park.Close()
 
 			var wg sync.WaitGroup
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				if err := s.SetTTL(ctx, "k0", []byte("v"), time.Millisecond); err != nil {
 					t.Error(err)
 				}
-			}()
+			})
 			park.Wait(1)
 
 			// The deadline is computed and the entry is not in the table, which
@@ -3862,13 +3854,11 @@ func TestALookThatFinishedWalkingDoesNotAnswerForAWriteThatLanded(t *testing.T) 
 	defer park.Close()
 
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		if err := s.Set(ctx, "refused", []byte("v")); err == nil {
 			t.Error("a full store of live entries took another one")
 		}
-	}()
+	})
 	park.Wait(1)
 
 	// The whole write, from the deadline to the entry to the accounting, while
@@ -3941,22 +3931,18 @@ func TestAWriteAndALookThatOverlapLeaveTheGateOnTheNearerDeadline(t *testing.T) 
 
 		start := make(chan struct{})
 		var wg sync.WaitGroup
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			<-start
 			if err := s.SetTTL(ctx, "k0", []byte("v"), short); err != nil {
 				t.Error(err)
 			}
-		}()
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		})
+		wg.Go(func() {
 			<-start
 			if err := s.Set(ctx, "refused", []byte("v")); err == nil {
 				t.Error("a full store of live entries took another one")
 			}
-		}()
+		})
 		close(start)
 		wg.Wait()
 

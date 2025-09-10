@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-
 	"github.com/iqhive/iqkvs/memory/internal/delta"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 	"github.com/iqhive/iqkvs/memory/internal/engine/enginetest"
@@ -297,9 +296,7 @@ func TestAKeyPresentThroughoutIsNeverMissed(t *testing.T) {
 
 	var writeErrs atomic.Int64
 	for w := range 4 {
-		writeWG.Add(1)
-		go func() {
-			defer writeWG.Done()
+		writeWG.Go(func() {
 			for i := range 2000 {
 				k := "churn" + strconv.Itoa(w) + "-" + strconv.Itoa(i%16)
 				var err error
@@ -313,13 +310,11 @@ func TestAKeyPresentThroughoutIsNeverMissed(t *testing.T) {
 					return
 				}
 			}
-		}()
+		})
 	}
 	h := tbl.Hash("stable")
 	for range 4 {
-		readWG.Add(1)
-		go func() {
-			defer readWG.Done()
+		readWG.Go(func() {
 			for {
 				select {
 				case <-stop:
@@ -336,7 +331,7 @@ func TestAKeyPresentThroughoutIsNeverMissed(t *testing.T) {
 					return
 				}
 			}
-		}()
+		})
 	}
 
 	writeWG.Wait()
@@ -374,9 +369,8 @@ func TestRangeDoesNotMissAKeyPresentThroughout(t *testing.T) {
 		readWG  sync.WaitGroup
 	)
 	stop := make(chan struct{})
-	writeWG.Add(1)
-	go func() {
-		defer writeWG.Done()
+
+	writeWG.Go(func() {
 		for i := range 4000 {
 			k := "churn" + strconv.Itoa(i%24)
 			var err error
@@ -390,10 +384,8 @@ func TestRangeDoesNotMissAKeyPresentThroughout(t *testing.T) {
 				return
 			}
 		}
-	}()
-	readWG.Add(1)
-	go func() {
-		defer readWG.Done()
+	})
+	readWG.Go(func() {
 		for {
 			select {
 			case <-stop:
@@ -414,7 +406,7 @@ func TestRangeDoesNotMissAKeyPresentThroughout(t *testing.T) {
 				}
 			}
 		}
-	}()
+	})
 
 	writeWG.Wait()
 	close(stop)

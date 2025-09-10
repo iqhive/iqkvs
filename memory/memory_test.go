@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
 )
@@ -593,9 +592,7 @@ func TestTwoBatchesCannotBothTakeTheLastPlace(t *testing.T) {
 		var wg sync.WaitGroup
 		start := make(chan struct{})
 		for w := range writers {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				items := make([]iqkvs.SetItem, each)
 				for i := range items {
 					items[i] = iqkvs.SetItem{
@@ -613,7 +610,7 @@ func TestTwoBatchesCannotBothTakeTheLastPlace(t *testing.T) {
 				default:
 					_ = s.AtomicSetMany(ctx, items)
 				}
-			}()
+			})
 		}
 		close(start)
 		wg.Wait()
@@ -1074,9 +1071,7 @@ func TestTheEntryBoundHoldsWhenWritersRace(t *testing.T) {
 			var ready, go_ atomic.Int64
 			var wg sync.WaitGroup
 			for w := range writers {
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
+				wg.Go(func() {
 					ready.Add(1)
 					for go_.Load() == 0 {
 						runtime.Gosched()
@@ -1088,7 +1083,7 @@ func TestTheEntryBoundHoldsWhenWritersRace(t *testing.T) {
 						// counters.
 						_ = s.Set(ctx, "racer"+strconv.Itoa(w)+"-"+strconv.Itoa(j), []byte("v"))
 					}
-				}()
+				})
 			}
 			for ready.Load() < writers {
 				runtime.Gosched()
@@ -1212,24 +1207,20 @@ func TestABatchAndTheWritersBesideItCannotCrossTheBound(t *testing.T) {
 				start := make(chan struct{})
 				var wg sync.WaitGroup
 				for w := range singles {
-					wg.Add(1)
-					go func() {
-						defer wg.Done()
+					wg.Go(func() {
 						<-start
 						for i := range each {
 							// Not asserted on, for the reason the racing test
 							// above gives.
 							_ = s.Set(ctx, "w"+strconv.Itoa(w)+"k"+strconv.Itoa(i), []byte("v"))
 						}
-					}()
+					})
 				}
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
+				wg.Go(func() {
 					items := boundItems(0, each)
 					<-start
 					_ = s.SetMany(ctx, items)
-				}()
+				})
 				close(start)
 				wg.Wait()
 
@@ -1545,19 +1536,14 @@ func TestABoundedStoreKeepsItsBoundAcrossEveryWholeStoreOperation(t *testing.T) 
 			var stop atomic.Bool
 			var wg sync.WaitGroup
 			for name, door := range doors {
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
+				wg.Go(func() {
 					for i := 0; !stop.Load(); i++ {
 						// Not asserted on: which writer got which place is the
 						// scheduler's business, and what the store ends up
 						// holding is asserted below.
 						_ = door(name + "-" + strconv.Itoa(round) + "-" + strconv.Itoa(i))
 					}
-				}()
-				wg.Add(1)
-				go
-
+				})
 				// The same door again, on one key of its own rather than on a
 				// fresh key each time, so that every door is exercised against
 				// a slot that is already occupied as well as against an empty
@@ -1568,29 +1554,24 @@ func TestABoundedStoreKeepsItsBoundAcrossEveryWholeStoreOperation(t *testing.T) 
 				// whose table always reported a slot empty passed on the tables
 				// whose walk is cheap, because nothing here ever wrote twice to
 				// one key.
-				func() {
-					defer wg.Done()
+				wg.Go(func() {
 					key := "resident-" + name + "-" + strconv.Itoa(round)
 					for !stop.Load() {
 						_ = door(key)
 						_ = s.Delete(ctx, key)
 					}
-				}()
+				})
 			}
-			wg.Add(1)
-			go
-
 			// One goroutine giving places back, so that the count is being
 			// moved in both directions while the store is replaced.
-			func() {
-				defer wg.Done()
+			wg.Go(func() {
 				for i := 0; !stop.Load(); i++ {
 					_ = s.DeleteMany(ctx, []string{
 						"Set-" + strconv.Itoa(round) + "-" + strconv.Itoa(i),
 						"image" + strconv.Itoa(i%bound),
 					})
 				}
-			}()
+			})
 
 			var failed error
 			for range runs {
@@ -1798,15 +1779,13 @@ func TestALoadWaitsForTheWritesInsideTheTableBeforeItWalks(t *testing.T) {
 						var stop atomic.Bool
 						var wg sync.WaitGroup
 						for w := range writers {
-							wg.Add(1)
-							go func() {
-								defer wg.Done()
+							wg.Go(func() {
 								for i := 0; !stop.Load(); i++ {
 									// Not asserted on: which writer got which
 									// place is the scheduler's business.
 									_ = s.Set(ctx, "racer"+strconv.Itoa(w)+"-"+strconv.Itoa(i), []byte("v"))
 								}
-							}()
+							})
 						}
 						err := s.LoadImage(ctx, bytes.NewReader(full))
 						stop.Store(true)

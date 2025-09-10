@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 )
 
@@ -320,9 +319,7 @@ func TestAnOrderedScanIsBytewiseWhileWritesAreInFlight(t *testing.T) {
 		failed atomic.Int64
 	)
 	for w := range 4 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for i := 0; ; i++ {
 				select {
 				case <-stop:
@@ -342,7 +339,7 @@ func TestAnOrderedScanIsBytewiseWhileWritesAreInFlight(t *testing.T) {
 					return
 				}
 			}
-		}()
+		})
 	}
 
 	incomplete := 0

@@ -136,13 +136,11 @@ func TestAMergeNeverHidesAKeyFromAConcurrentReader(t *testing.T) {
 		writeWG sync.WaitGroup
 	)
 	stop := make(chan struct{})
-	writeWG.Add(1)
-	go func() { defer writeWG.Done(); w.write(t, writes) }()
+
+	writeWG.Go(func() { w.write(t, writes) })
 
 	for range readers {
-		readWG.Add(1)
-		go func() {
-			defer readWG.Done()
+		readWG.Go(func() {
 			for {
 				select {
 				case <-stop:
@@ -161,7 +159,7 @@ func TestAMergeNeverHidesAKeyFromAConcurrentReader(t *testing.T) {
 					}
 				}
 			}
-		}()
+		})
 	}
 
 	writeWG.Wait()
@@ -201,13 +199,11 @@ func TestRangeSeesEveryKeyExactlyOnceWhileMergesRun(t *testing.T) {
 		writeWG   sync.WaitGroup
 	)
 	stop := make(chan struct{})
-	writeWG.Add(1)
-	go func() { defer writeWG.Done(); w.write(t, writes) }()
+
+	writeWG.Go(func() { w.write(t, writes) })
 
 	for range readers {
-		readWG.Add(1)
-		go func() {
-			defer readWG.Done()
+		readWG.Go(func() {
 			before := make([]int64, len(w.keys))
 			seen := make(map[string]string, len(w.keys))
 			count := make(map[string]int, len(w.keys))
@@ -241,7 +237,7 @@ func TestRangeSeesEveryKeyExactlyOnceWhileMergesRun(t *testing.T) {
 					}
 				}
 			}
-		}()
+		})
 	}
 
 	writeWG.Wait()
@@ -278,13 +274,11 @@ func TestASnapshotNeverShowsAValueOlderThanACompletedWrite(t *testing.T) {
 		writeWG sync.WaitGroup
 	)
 	stop := make(chan struct{})
-	writeWG.Add(1)
-	go func() { defer writeWG.Done(); w.write(t, writes) }()
+
+	writeWG.Go(func() { w.write(t, writes) })
 
 	for range readers {
-		readWG.Add(1)
-		go func() {
-			defer readWG.Done()
+		readWG.Go(func() {
 			before := make([]int64, len(w.keys))
 			for {
 				select {
@@ -308,7 +302,7 @@ func TestASnapshotNeverShowsAValueOlderThanACompletedWrite(t *testing.T) {
 				}
 				view.Release()
 			}
-		}()
+		})
 	}
 
 	writeWG.Wait()
@@ -355,9 +349,8 @@ func TestClearNeverResurrectsATombstonedKey(t *testing.T) {
 		writeWG     sync.WaitGroup
 	)
 	stop := make(chan struct{})
-	writeWG.Add(1)
-	go func() {
-		defer writeWG.Done()
+
+	writeWG.Go(func() {
 		for round := 1; round <= rounds; round++ {
 			for i := range ghosts {
 				set(t, e, ghost(round, i), "v")
@@ -374,12 +367,10 @@ func TestClearNeverResurrectsATombstonedKey(t *testing.T) {
 			buried.Store(int64(round))
 			e.Clear()
 		}
-	}()
+	})
 
 	for range readers {
-		readWG.Add(1)
-		go func() {
-			defer readWG.Done()
+		readWG.Go(func() {
 			for {
 				select {
 				case <-stop:
@@ -397,7 +388,7 @@ func TestClearNeverResurrectsATombstonedKey(t *testing.T) {
 					}
 				}
 			}
-		}()
+		})
 	}
 
 	writeWG.Wait()

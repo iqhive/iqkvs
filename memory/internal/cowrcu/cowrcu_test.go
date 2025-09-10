@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-
 	"github.com/iqhive/iqkvs/internal/rcu"
 	"github.com/iqhive/iqkvs/memory/internal/cowrcu"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
@@ -241,9 +240,8 @@ func starveOneShardRing(t *testing.T, tbl *cowrcu.Table) {
 	firstPinned, secondPinned := make(chan struct{}), make(chan struct{})
 	firstWrote := make(chan struct{})
 	var walkers sync.WaitGroup
-	walkers.Add(1)
-	go func() {
-		defer walkers.Done()
+
+	walkers.Go(func() {
 		once := true
 		tbl.Range(0, func(string, engine.Record) bool {
 			if !once {
@@ -261,16 +259,15 @@ func starveOneShardRing(t *testing.T, tbl *cowrcu.Table) {
 			set(t, tbl, "first-b", "v")
 			return false
 		})
-	}()
+	})
 
 	<-firstPinned
 	// A publication of this shard, so that the second walker pins a different
 	// generation from the first. Without it both walkers hold the same slot and
 	// the ring is never short of one.
 	set(t, tbl, "middle", "v")
-	walkers.Add(1)
-	go func() {
-		defer walkers.Done()
+
+	walkers.Go(func() {
 		once := true
 		tbl.Range(0, func(string, engine.Record) bool {
 			if !once {
@@ -284,7 +281,7 @@ func starveOneShardRing(t *testing.T, tbl *cowrcu.Table) {
 			set(t, tbl, "second", "v")
 			return false
 		})
-	}()
+	})
 
 	walked := make(chan struct{})
 	go func() {
@@ -358,19 +355,15 @@ func TestConcurrentReadersIteratorsAndWriters(t *testing.T) {
 	}
 
 	for w := range writers {
-		writeWG.Add(1)
-		go func() {
-			defer writeWG.Done()
+		writeWG.Go(func() {
 			for i := range rounds {
 				k := "k" + strconv.Itoa((w*rounds+i)%keys)
 				set(t, tbl, k, strconv.Itoa(i))
 			}
-		}()
+		})
 	}
 	for r := range readers {
-		readWG.Add(1)
-		go func() {
-			defer readWG.Done()
+		readWG.Go(func() {
 			for {
 				select {
 				case <-stop:
@@ -414,7 +407,7 @@ func TestConcurrentReadersIteratorsAndWriters(t *testing.T) {
 					view.Release()
 				}
 			}
-		}()
+		})
 	}
 
 	writeWG.Wait()

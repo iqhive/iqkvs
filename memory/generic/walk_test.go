@@ -63,9 +63,7 @@ func TestASnapshotIsOneInstantAcrossShards(t *testing.T) {
 		saw   atomic.Int64
 		wrote atomic.Int64
 	)
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		for n := 1; !stop.Load(); n++ {
 			if err := s.Set(first, n); err != nil {
 				return
@@ -75,7 +73,7 @@ func TestASnapshotIsOneInstantAcrossShards(t *testing.T) {
 			}
 			wrote.Store(int64(n))
 		}
-	}()
+	})
 
 	for range 20000 {
 		snap := s.Snapshot()
@@ -339,12 +337,10 @@ func TestASnapshotHoldsEveryLockUntilItHasThemAll(t *testing.T) {
 	defer unblock()
 
 	snapshotDone := make(chan struct{})
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		defer close(snapshotDone)
 		s.Snapshot().Release()
-	}()
+	})
 
 	// Wait until the collection has taken the writer's shard. Once it has, it
 	// cannot give it back before it reaches the shard this test is holding.
@@ -358,12 +354,10 @@ func TestASnapshotHoldsEveryLockUntilItHasThemAll(t *testing.T) {
 
 	writeDone := make(chan struct{})
 	var writeErr error
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		defer close(writeDone)
 		writeErr = s.Set(writerKey, 1)
-	}()
+	})
 
 	// The writer is not waiting for its own shard, which nothing else is
 	// writing to, and it is not waiting for an atomic load. It is waiting for a
@@ -464,13 +458,11 @@ func BenchmarkSnapshotUnderWrites(b *testing.B) {
 				var stop atomic.Bool
 				var wg sync.WaitGroup
 				if snapshotting {
-					wg.Add(1)
-					go func() {
-						defer wg.Done()
+					wg.Go(func() {
 						for !stop.Load() {
 							s.Snapshot().Release()
 						}
-					}()
+					})
 				}
 
 				b.ResetTimer()

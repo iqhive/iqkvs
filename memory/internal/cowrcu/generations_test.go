@@ -91,9 +91,7 @@ func TestTheCollectorCountIsCountedFromTheRings(t *testing.T) {
 	// anybody arranging it.
 	var wg sync.WaitGroup
 	for g := range 8 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for round := range 25 {
 				seen := 0
 				tbl.Range(0, func(string, engine.Record) bool {
@@ -105,7 +103,7 @@ func TestTheCollectorCountIsCountedFromTheRings(t *testing.T) {
 					return true
 				})
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	check(t, tbl, "after starvation,")

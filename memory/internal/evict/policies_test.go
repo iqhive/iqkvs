@@ -338,14 +338,12 @@ func TestAccessIsSafeAlongsideWrites(t *testing.T) {
 				stop atomic.Bool
 			)
 			for r := range uint64(readers) {
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
+				wg.Go(func() {
 					rng := rand.New(rand.NewPCG(r+1, 7))
 					for !stop.Load() {
 						p.Access(uint64(rng.IntN(64)))
 					}
-				}()
+				})
 			}
 
 			rng := rand.New(rand.NewPCG(99, 100))

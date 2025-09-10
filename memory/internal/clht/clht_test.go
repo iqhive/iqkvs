@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-
 	"github.com/iqhive/iqkvs/memory/internal/clht"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 	"github.com/iqhive/iqkvs/memory/internal/engine/enginetest"
@@ -83,9 +82,7 @@ func TestAKeyPresentThroughoutIsNeverLost(t *testing.T) {
 
 	// Enough distinct keys to force several generations while the readers run.
 	for w := range 4 {
-		churn.Add(1)
-		go func() {
-			defer churn.Done()
+		churn.Go(func() {
 			for i := range 12000 {
 				k := "w" + strconv.Itoa(w) + "-" + strconv.Itoa(i)
 				put(t, e, k, "v", 0)
@@ -93,13 +90,11 @@ func TestAKeyPresentThroughoutIsNeverLost(t *testing.T) {
 					del(t, e, "w"+strconv.Itoa(w)+"-"+strconv.Itoa(i-2))
 				}
 			}
-		}()
+		})
 	}
 
 	for range 4 {
-		look.Add(1)
-		go func() {
-			defer look.Done()
+		look.Go(func() {
 			for {
 				select {
 				case <-stop:
@@ -114,15 +109,12 @@ func TestAKeyPresentThroughoutIsNeverLost(t *testing.T) {
 					wrong.Add(1)
 				}
 			}
-		}()
+		})
 	}
-	look.Add(1)
-	go
 
 	// A walk must not miss it either, which is the harder half: the walk crosses
 	// generations mid-flight rather than restarting in the newest one.
-	func() {
-		defer look.Done()
+	look.Go(func() {
 		for {
 			select {
 			case <-stop:
@@ -143,7 +135,7 @@ func TestAKeyPresentThroughoutIsNeverLost(t *testing.T) {
 				miss.Add(1)
 			}
 		}
-	}()
+	})
 
 	churn.Wait()
 	close(stop)
@@ -279,9 +271,7 @@ func TestOverlappingBatchesDoNotDeadlock(t *testing.T) {
 		defer close(done)
 		var wg sync.WaitGroup
 		for _, order := range [][]string{keys, reversed} {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				for range 200 {
 					hs := make([]uint64, len(order))
 					for i, k := range order {
@@ -294,7 +284,7 @@ func TestOverlappingBatchesDoNotDeadlock(t *testing.T) {
 						return
 					}
 				}
-			}()
+			})
 		}
 		wg.Wait()
 	}()
@@ -314,9 +304,7 @@ func TestClearUnderConcurrentWrites(t *testing.T) {
 	var wg sync.WaitGroup
 	stop := make(chan struct{})
 	for w := range 4 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for i := 0; ; i++ {
 				select {
 				case <-stop:
@@ -325,7 +313,7 @@ func TestClearUnderConcurrentWrites(t *testing.T) {
 				}
 				put(t, e, "c"+strconv.Itoa(w)+"-"+strconv.Itoa(i%500), "v", 0)
 			}
-		}()
+		})
 	}
 	for range 20 {
 		e.Clear()
@@ -390,13 +378,11 @@ func TestSweepDoesNotForgetAnExpiryRecordedWhileItRuns(t *testing.T) {
 	var writers sync.WaitGroup
 	stop := make(chan struct{})
 	for w := range 4 {
-		writers.Add(1)
-		go func() {
-			defer writers.Done()
+		writers.Go(func() {
 			for i := range 4000 {
 				put(t, e, "e"+strconv.Itoa(w)+"-"+strconv.Itoa(i), "value", expired)
 			}
-		}()
+		})
 	}
 	sweeping := make(chan struct{})
 	go func() {
@@ -513,9 +499,8 @@ func TestAnAtomicBatchIsIndivisibleToWritersAndNotToReaders(t *testing.T) {
 		torn    atomic.Int64
 	)
 	stop := make(chan struct{})
-	writer.Add(1)
-	go func() {
-		defer writer.Done()
+
+	writer.Go(func() {
 		for gen := 1; ; gen++ {
 			select {
 			case <-stop:
@@ -530,16 +515,14 @@ func TestAnAtomicBatchIsIndivisibleToWritersAndNotToReaders(t *testing.T) {
 				return
 			}
 		}
-	}()
-	checker.Add(1)
+	})
 
 	// The locked reader. Its callback runs in the batch's own critical section,
 	// with every one of these buckets held, so it observes one instant. It runs
 	// a fixed number of times rather than until the probe below is satisfied,
 	// because the probe is satisfied within microseconds and a check that has
 	// not run is not a check.
-	go func() {
-		defer checker.Done()
+	checker.Go(func() {
 		seen := make([]string, width)
 		for range 20000 {
 			if _, err := e.UpdateMany(hs, keys, 0, func(i int, cur engine.Record, _, _ bool) (engine.Record, engine.Action, error) {
@@ -555,7 +538,7 @@ func TestAnAtomicBatchIsIndivisibleToWritersAndNotToReaders(t *testing.T) {
 				}
 			}
 		}
-	}()
+	})
 
 	// The lock-free reader. If the first and the last key hold different values
 	// while the first has not changed across the pair of reads, a batch is half

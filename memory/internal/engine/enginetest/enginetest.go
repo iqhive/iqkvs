@@ -1263,9 +1263,7 @@ func Run(t *testing.T, newTable Factory) {
 		var failures atomic.Int64
 
 		for w := range writers {
-			writeWG.Add(1)
-			go func() {
-				defer writeWG.Done()
+			writeWG.Go(func() {
 				for i := range rounds {
 					k := "k" + strconv.Itoa((w*rounds+i)%64)
 					_, err := e.Update(e.Hash(k), k, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
@@ -1276,12 +1274,10 @@ func Run(t *testing.T, newTable Factory) {
 						return
 					}
 				}
-			}()
+			})
 		}
 		for range readers {
-			readWG.Add(1)
-			go func() {
-				defer readWG.Done()
+			readWG.Go(func() {
 				for {
 					select {
 					case <-stop:
@@ -1300,7 +1296,7 @@ func Run(t *testing.T, newTable Factory) {
 						}
 					}
 				}
-			}()
+			})
 		}
 
 		writeWG.Wait()
@@ -1398,9 +1394,7 @@ func Run(t *testing.T, newTable Factory) {
 		stop := make(chan struct{})
 		var failed atomic.Int64
 		for w := range 4 {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				for i := 0; ; i++ {
 					select {
 					case <-stop:
@@ -1419,7 +1413,7 @@ func Run(t *testing.T, newTable Factory) {
 						return
 					}
 				}
-			}()
+			})
 		}
 		// The writers above touch only the "live-" family, so every "batch-"
 		// key is in the table for the whole of every walk below and a walk that

@@ -178,9 +178,7 @@ func TestConcurrentRangeWhileTheShardResizes(t *testing.T) {
 			stop := make(chan struct{})
 
 			for w := range 4 {
-				writeWG.Add(1)
-				go func() {
-					defer writeWG.Done()
+				writeWG.Go(func() {
 					for i := range 400 {
 						k := "w" + strconv.Itoa(w) + "-" + strconv.Itoa(i)
 						if _, err := e.Update(e.Hash(k), k, 0, set("v")); err != nil {
@@ -188,12 +186,10 @@ func TestConcurrentRangeWhileTheShardResizes(t *testing.T) {
 							return
 						}
 					}
-				}()
+				})
 			}
 			for range 4 {
-				readWG.Add(1)
-				go func() {
-					defer readWG.Done()
+				readWG.Go(func() {
 					seen := make(map[string]int)
 					for {
 						select {
@@ -219,7 +215,7 @@ func TestConcurrentRangeWhileTheShardResizes(t *testing.T) {
 							}
 						}
 					}
-				}()
+				})
 			}
 
 			writeWG.Wait()
@@ -249,9 +245,7 @@ func TestConcurrentWritersThroughAResize(t *testing.T) {
 			var wg sync.WaitGroup
 			var failures atomic.Int64
 			for w := range writers {
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
+				wg.Go(func() {
 					for i := range perWrite {
 						k := "w" + strconv.Itoa(w) + "-" + strconv.Itoa(i)
 						if _, err := e.Update(e.Hash(k), k, 0, set(k)); err != nil {
@@ -259,15 +253,13 @@ func TestConcurrentWritersThroughAResize(t *testing.T) {
 							return
 						}
 					}
-				}()
+				})
 			}
 			// A reader throughout, because under Cooperative a read is itself a
 			// write and must be safe against a resize in flight.
 			done := make(chan struct{})
 			var readWG sync.WaitGroup
-			readWG.Add(1)
-			go func() {
-				defer readWG.Done()
+			readWG.Go(func() {
 				for {
 					select {
 					case <-done:
@@ -282,7 +274,7 @@ func TestConcurrentWritersThroughAResize(t *testing.T) {
 						}
 					}
 				}
-			}()
+			})
 
 			wg.Wait()
 			close(done)

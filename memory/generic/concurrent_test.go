@@ -44,9 +44,7 @@ func TestConcurrentUseIsSafe(t *testing.T) {
 			// there.
 			var wg sync.WaitGroup
 			for w := range writers {
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
+				wg.Go(func() {
 					for i := range perGoroutine {
 						key := "w" + strconv.Itoa(w) + "-" + strconv.Itoa(i)
 						if err := s.Set(key, i); err != nil {
@@ -65,12 +63,10 @@ func TestConcurrentUseIsSafe(t *testing.T) {
 							s.Delete("w" + strconv.Itoa(w) + "-" + strconv.Itoa(i/2))
 						}
 					}
-				}()
+				})
 			}
 			for range readers {
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
+				wg.Go(func() {
 					for i := range perGoroutine {
 						s.Get("w0-" + strconv.Itoa(i))
 						for range s.All() {
@@ -79,21 +75,17 @@ func TestConcurrentUseIsSafe(t *testing.T) {
 						s.Len()
 						s.Stats()
 					}
-				}()
+				})
 			}
-			wg.Add(1)
-			go
-
 			// A goroutine doing nothing but moving time forward and sweeping,
 			// so that reclamation runs concurrently with all of the above
 			// rather than only after it.
-			func() {
-				defer wg.Done()
+			wg.Go(func() {
 				for range 200 {
 					clock.Advance(time.Millisecond)
 					s.Sweep()
 				}
-			}()
+			})
 			wg.Wait()
 
 			// Each key is written once and deleted at most once, by its own

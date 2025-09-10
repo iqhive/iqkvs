@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs/internal/clock"
-
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
 	"github.com/iqhive/iqkvs/memory/internal/memstats"
@@ -44,14 +43,12 @@ func TestMaxEntriesHoldsWhenWritersRace(t *testing.T) {
 				start := make(chan struct{})
 				var wg sync.WaitGroup
 				for w := range writers {
-					wg.Add(1)
-					go func() {
-						defer wg.Done()
+					wg.Go(func() {
 						<-start
 						if err := s.Set("k"+strconv.Itoa(w), w); err == nil {
 							accepted.Add(1)
 						}
-					}()
+					})
 				}
 				close(start)
 				wg.Wait()

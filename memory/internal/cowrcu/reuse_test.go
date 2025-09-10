@@ -131,19 +131,15 @@ func TestGuardedReadsSeeOneGenerationThroughout(t *testing.T) {
 	stop := make(chan struct{})
 
 	for w := range writers {
-		writeWG.Add(1)
-		go func() {
-			defer writeWG.Done()
+		writeWG.Go(func() {
 			for i := range rounds {
 				k := "k" + strconv.Itoa((w*rounds+i)%32)
 				setForTest(t, tbl, k, strconv.Itoa(i))
 			}
-		}()
+		})
 	}
 	for range readers {
-		readWG.Add(1)
-		go func() {
-			defer readWG.Done()
+		readWG.Go(func() {
 			var g rcu.Guard
 			for {
 				select {
@@ -165,7 +161,7 @@ func TestGuardedReadsSeeOneGenerationThroughout(t *testing.T) {
 					s.ring.Release(&g)
 				}
 			}
-		}()
+		})
 	}
 
 	writeWG.Wait()

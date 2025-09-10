@@ -27,9 +27,8 @@ func TestReadersOfOldGenerationsAreUnaffectedByAWriter(t *testing.T) {
 
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+
+	wg.Go(func() {
 		defer close(stop)
 
 		for i := range writes {
@@ -50,12 +49,10 @@ func TestReadersOfOldGenerationsAreUnaffectedByAWriter(t *testing.T) {
 			}
 			published.Store(next)
 		}
-	}()
+	})
 
 	for range readers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for {
 				select {
 				case <-stop:
@@ -93,7 +90,7 @@ func TestReadersOfOldGenerationsAreUnaffectedByAWriter(t *testing.T) {
 					}
 				}
 			}
-		}()
+		})
 	}
 
 	wg.Wait()
@@ -115,9 +112,7 @@ func TestConcurrentWritersFromOneGenerationDoNotShareTheirPages(t *testing.T) {
 		ids     [2]pages.ID
 	)
 	for i := range 2 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			v, err := base.With(7, entry(uint64(i)+90_000))
 			if err != nil {
 				t.Errorf("writer %d: %v", i, err)
@@ -129,7 +124,7 @@ func TestConcurrentWritersFromOneGenerationDoNotShareTheirPages(t *testing.T) {
 				return
 			}
 			results[i], ids[i] = next, id
-		}()
+		})
 	}
 	wg.Wait()
 
@@ -191,9 +186,7 @@ func TestSerialisedWritersAreNeverHandedAnIDTwice(t *testing.T) {
 	recorded := make([][]appended, writers)
 	var wg sync.WaitGroup
 	for w := range writers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for i := range appends {
 				seed := uint64(w*appends + i)
 
@@ -210,7 +203,7 @@ func TestSerialisedWritersAreNeverHandedAnIDTwice(t *testing.T) {
 				}
 				recorded[w] = append(recorded[w], appended{id: id, seed: seed})
 			}
-		}()
+		})
 	}
 	wg.Wait()
 

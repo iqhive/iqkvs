@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 	"github.com/iqhive/iqkvs/memory/internal/engine/enginetest"
 	"github.com/iqhive/iqkvs/memory/internal/hamt"
@@ -98,9 +97,7 @@ func TestAnOldRootKeepsReadingWhileTheTreeIsRewritten(t *testing.T) {
 	var failures atomic.Int64
 	stop := make(chan struct{})
 	for w := range 4 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for round := 0; ; round++ {
 				select {
 				case <-stop:
@@ -123,7 +120,7 @@ func TestAnOldRootKeepsReadingWhileTheTreeIsRewritten(t *testing.T) {
 					}
 				}
 			}
-		}()
+		})
 	}
 
 	// Read the old root over and over while all that goes on. Under -race this
@@ -330,9 +327,7 @@ func TestConcurrentReadersSeeWholeGenerations(t *testing.T) {
 	var bad atomic.Int64
 
 	for w := range 4 {
-		writers.Add(1)
-		go func() {
-			defer writers.Done()
+		writers.Go(func() {
 			for round := range 300 {
 				for i := w; i < keys; i += 4 {
 					key := "key" + strconv.Itoa(i)
@@ -342,12 +337,10 @@ func TestConcurrentReadersSeeWholeGenerations(t *testing.T) {
 					}
 				}
 			}
-		}()
+		})
 	}
 	for range 8 {
-		readers.Add(1)
-		go func() {
-			defer readers.Done()
+		readers.Go(func() {
 			for {
 				select {
 				case <-stop:
@@ -367,7 +360,7 @@ func TestConcurrentReadersSeeWholeGenerations(t *testing.T) {
 					}
 				}
 			}
-		}()
+		})
 	}
 
 	writers.Wait()

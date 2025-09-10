@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-
 	ihash "github.com/iqhive/iqkvs/internal/hash"
 	"github.com/iqhive/iqkvs/memory/internal/dir"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
@@ -96,9 +95,7 @@ func TestAnOldDirectoryKeepsReadingWhatItRead(t *testing.T) {
 			var writers sync.WaitGroup
 			stop := make(chan struct{})
 			for w := range 2 {
-				writers.Add(1)
-				go func() {
-					defer writers.Done()
+				writers.Go(func() {
 					for round := range 200 {
 						for i := range keys {
 							set(t, e, key(i), "round-"+strconv.Itoa(round))
@@ -108,14 +105,12 @@ func TestAnOldDirectoryKeepsReadingWhatItRead(t *testing.T) {
 						// already left behind.
 						set(t, e, "extra-"+strconv.Itoa(w)+"-"+strconv.Itoa(round), "v")
 					}
-				}()
+				})
 			}
 
 			var readers sync.WaitGroup
 			for range 4 {
-				readers.Add(1)
-				go func() {
-					defer readers.Done()
+				readers.Go(func() {
 					for {
 						select {
 						case <-stop:
@@ -126,7 +121,7 @@ func TestAnOldDirectoryKeepsReadingWhatItRead(t *testing.T) {
 							}
 						}
 					}
-				}()
+				})
 			}
 
 			writers.Wait()

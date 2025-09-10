@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 	"github.com/iqhive/iqkvs/memory/internal/engine/enginetest"
 	"github.com/iqhive/iqkvs/memory/internal/seqlock"
@@ -182,9 +181,7 @@ func TestReadsAreCorrectAndRetryWhileWritersRun(t *testing.T) {
 	// can only be one it wrote. Sharing the keys would make a different value
 	// legitimate and the visibility assertion below meaningless.
 	for w := range writers {
-		writeWG.Add(1)
-		go func() {
-			defer writeWG.Done()
+		writeWG.Go(func() {
 			for i := range rounds {
 				k := "k" + strconv.Itoa(w+writers*(i%(keys/writers)))
 				value := strconv.Itoa(w*rounds + i)
@@ -195,12 +192,10 @@ func TestReadsAreCorrectAndRetryWhileWritersRun(t *testing.T) {
 					stale.Add(1)
 				}
 			}
-		}()
+		})
 	}
 	for range readers {
-		readWG.Add(1)
-		go func() {
-			defer readWG.Done()
+		readWG.Go(func() {
 			for {
 				select {
 				case <-stop:
@@ -219,7 +214,7 @@ func TestReadsAreCorrectAndRetryWhileWritersRun(t *testing.T) {
 					}
 				}
 			}
-		}()
+		})
 	}
 
 	writeWG.Wait()
@@ -268,9 +263,7 @@ func TestSweepingDoesNotDisturbConcurrentReads(t *testing.T) {
 	var wrong atomic.Int64
 
 	for range 4 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for {
 				select {
 				case <-stop:
@@ -285,7 +278,7 @@ func TestSweepingDoesNotDisturbConcurrentReads(t *testing.T) {
 					}
 				}
 			}
-		}()
+		})
 	}
 
 	var reclaimed int
