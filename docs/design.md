@@ -194,3 +194,7 @@ Cover codec round trips and arbitrary bytes, parsers, ownership and cross-driver
 ## 32 Memcached
 
 Compare maintained-client and in-house protocol implementations on equivalent operations. Routing, expiry and counter encodings must be stated explicitly.
+
+## 33 Other backends
+
+Embedded and remote adapters are separate modules. Describe each backend by its actual schema and maturity; a candidate backend need not be implemented.

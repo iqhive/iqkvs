@@ -77,9 +77,10 @@ type Grammar struct {
 // Syntax renders the shape of the connection string on one line.
 func (g Grammar) Syntax() string {
 	var b strings.Builder
-	if len(g.Schemes) == 0 {
+	switch len(g.Schemes) {
+	case 0:
 		b.WriteString("<scheme>")
-	} else {
+	default:
 		b.WriteString(strings.Join(g.Schemes, "|"))
 	}
 	b.WriteString("://")

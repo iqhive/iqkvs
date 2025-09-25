@@ -2294,9 +2294,22 @@ func item13Module(t *testing.T, s Subject) {
 	}
 }
 
-// A publication check needs a defined input format before it can validate evidence.
+// item11Overhead holds the driver to publishing the benchmark item 11 asks for.
+//
+// The complaints are the item's own clauses, one failure each, so a report says
+// which half is missing rather than that the item failed. What was found is
+// logged whether or not anything is missing, because the value of this check to
+// a reader is the rows it names: an item that passes and says nothing sends
+// somebody looking for the figures by hand.
 func item11Overhead(t *testing.T, s Subject) {
-	t.Skip("overhead publication verification is not implemented")
+	published, complaints, err := CheckOverheadBenchmark(s.packageDir(), s.Tier)
+	if err != nil {
+		t.Fatalf("reading what this repository publishes about %s: %v", s.Name, err)
+	}
+	t.Logf("published overhead: %s", published.Describe())
+	for _, complaint := range complaints {
+		t.Error(complaint)
+	}
 }
 
 // item14Documentation checks the four things item 14 asks a driver to document.

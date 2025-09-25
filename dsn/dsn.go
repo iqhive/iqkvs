@@ -27,6 +27,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"sort"
 	"strconv"
@@ -35,6 +36,7 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
+	"github.com/iqhive/iqkvs/internal/driverutil"
 )
 
 // URL is a parsed connection string.
@@ -63,6 +65,38 @@ type URL struct {
 // String returns the connection string with credentials removed.
 func (u URL) String() string { return u.Raw }
 
+// GoString renders the same text for %#v.
+//
+// The verb asks for Go source, and the Go source for this value has the
+// password in it, so what it prints is the redacted string instead. It is kept
+// beside [URL.Format] because a caller may hold a URL behind a fmt.GoStringer
+// and ask it directly, and the two must not disagree.
+func (u URL) GoString() string { return u.Raw }
+
+// Format renders the redacted string under every verb a printer has.
+//
+// String answers %v, %s, %q, %x and %X and nothing else. Every other verb, %d
+// and %#v among them, made package fmt report a verb that did not suit the
+// value by walking its fields, and one of those fields is Password. A Formatter
+// is consulted first and for every verb, so this is where that is closed;
+// [driverutil.FormatRedacted] says what each verb then prints.
+func (u URL) Format(f fmt.State, verb rune) { driverutil.FormatRedacted(f, verb, u.Raw) }
+
+// LogValue renders the redacted string for log/slog.
+//
+// A handler is given the value rather than a string, and the JSON handler
+// marshals what it is given. Resolving to text first is what keeps the
+// password out of that handler's output, and every handler resolves.
+func (u URL) LogValue() slog.Value { return slog.StringValue(u.Raw) }
+
+// MarshalJSON renders the redacted string for encoding/json, which consults
+// none of the printing methods and would otherwise write every exported field,
+// Password among them.
+//
+// What is given up is a JSON round trip through this type, which nothing
+// needs: a connection string is kept as text and [Parse] reads it back.
+func (u URL) MarshalJSON() ([]byte, error) { return driverutil.RedactedJSON(u.Raw) }
+
 // PathSegments splits the path on "/", discarding empty pieces.
 func (u URL) PathSegments() []string {
 	var out []string
@@ -80,6 +114,9 @@ func (u URL) PathSegments() []string {
 // whatever is left over is a mistake in the caller's configuration: a
 // misspelling, a parameter meant for a different backend, or one that no longer
 // exists. Without tracking, all three are silent.
+//
+// A nil Params holds no parameters, so a URL built by hand with no Query reads
+// as a connection string with no query rather than panicking.
 type Params struct {
 	values map[string][]string
 	used   map[string]bool
@@ -96,6 +133,9 @@ func newParams(scheme string, values url.Values) *Params {
 
 // Has reports whether a parameter was given, and marks it read.
 func (p *Params) Has(name string) bool {
+	if p == nil {
+		return false
+	}
 	name = strings.ToLower(name)
 	p.used[name] = true
 	_, ok := p.values[name]
@@ -104,6 +144,9 @@ func (p *Params) Has(name string) bool {
 
 // String returns a string parameter.
 func (p *Params) String(name string) (string, bool) {
+	if p == nil {
+		return "", false
+	}
 	name = strings.ToLower(name)
 	p.used[name] = true
 	v, ok := p.values[name]
@@ -211,6 +254,9 @@ func (p *Params) invalid(name, value, want string) error {
 
 // Unused returns the parameters nothing read, in a stable order.
 func (p *Params) Unused() []string {
+	if p == nil {
+		return nil
+	}
 	var out []string
 	for k := range p.values {
 		if !p.used[k] {
@@ -224,6 +270,9 @@ func (p *Params) Unused() []string {
 // Known returns the parameters something read, in a stable order. It is what a
 // suggestion is drawn from.
 func (p *Params) Known() []string {
+	if p == nil {
+		return nil
+	}
 	out := make([]string, 0, len(p.used))
 	for k := range p.used {
 		out = append(out, k)
@@ -247,13 +296,22 @@ type UnknownParamError struct {
 
 // Error describes the unrecognised parameter and, where possible, what was
 // probably meant.
+//
+// The name is redacted before it is quoted. A parameter name has no business
+// holding a credential, which is exactly why one can: a connection string
+// mistyped badly enough puts its whole text, userinfo and all, where a name
+// belongs, and this message then carries the password into whatever logs it.
+// The driver's own fuzzer found that within seconds of being pointed at it.
 func (e *UnknownParamError) Error() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "iqkvs/dsn: %s: unknown parameter %q", e.Scheme, e.Name)
-	if e.Suggestion != "" {
+	fmt.Fprintf(&b, "iqkvs/dsn: %s: unknown parameter %q", e.Scheme, redactUnparsed(e.Name))
+	switch {
+	case e.Suggestion != "":
 		fmt.Fprintf(&b, "; did you mean %q?", e.Suggestion)
-	} else if len(e.Known) > 0 {
-		fmt.Fprintf(&b, "; this driver accepts: %s", strings.Join(e.Known, ", "))
+	default:
+		if len(e.Known) > 0 {
+			fmt.Fprintf(&b, "; this driver accepts: %s", strings.Join(e.Known, ", "))
+		}
 	}
 	return b.String()
 }
@@ -402,6 +460,9 @@ func ParseSize(s string) (int64, error) {
 // string that fails to parse is about to be logged.
 func Parse(raw string) (URL, error) {
 	redacted := Redact(raw)
+	// The error paths below quote a string that did not parse, so they take the
+	// conservative redaction rather than the URL-shaped one.
+	refused := redactUnparsed(raw)
 
 	// A connection string names a scheme and an authority. Without the "//",
 	// "host:6379" parses as the scheme "host" with the opaque part "6379",
@@ -409,15 +470,15 @@ func Parse(raw string) (URL, error) {
 	if !strings.Contains(raw, "://") {
 		return URL{}, fmt.Errorf(
 			"%w: %q is not a connection string; it needs a scheme, as in redis://%s",
-			iqkvs.ErrInvalidArgument, redacted, redacted)
+			iqkvs.ErrInvalidArgument, refused, refused)
 	}
 
 	u, err := url.Parse(raw)
 	if err != nil {
-		return URL{}, fmt.Errorf("%w: cannot parse %q", iqkvs.ErrInvalidArgument, redacted)
+		return URL{}, fmt.Errorf("%w: cannot parse %q", iqkvs.ErrInvalidArgument, refused)
 	}
 	if u.Scheme == "" {
-		return URL{}, fmt.Errorf("%w: %q has no scheme", iqkvs.ErrInvalidArgument, redacted)
+		return URL{}, fmt.Errorf("%w: %q has no scheme", iqkvs.ErrInvalidArgument, refused)
 	}
 
 	out := URL{
@@ -445,21 +506,68 @@ func Parse(raw string) (URL, error) {
 	return out, nil
 }
 
-// Redact removes the password from a connection string.
+// Redact removes the credential from a connection string.
 //
 // It works on the text rather than on a parsed URL, because the string most in
 // need of redacting is the one that failed to parse: that is exactly when it is
 // about to appear in an error message. A parser-based redaction returns such a
 // string unchanged, which is how a password reaches a log.
 func Redact(raw string) string {
-	// The authority begins after "//" and ends at the last "@" before the next
-	// "/", "?" or "#". Everything after the first ":" in it is the password.
-	start := strings.Index(raw, "//")
-	if start < 0 {
-		return raw
+	// Two rules, and which applies is decided by whether the string is a URL.
+	//
+	// In a URL the userinfo ends at the LAST "@" of the authority, not the
+	// first, which matters because a password may contain one: in
+	// "redis://user:pa@ss@host" the credential runs to the second. Scanning to
+	// the first left "ss" in the text. So where an authority can be found, the
+	// authority's own rule is used.
+	//
+	// Everything else gets the scan, from a colon to the next "@", repeated.
+	// The strings most in need of redacting are the ones that are not URLs, and
+	// each shape a boundary rule could not see was found by a fuzzer: a
+	// fragment marker before the "@", a bare "//" with no scheme, two
+	// credentials either side of the scheme, a doubled "://" whose authority
+	// reads as empty, and an "@" before the credential rather than after it.
+	// The scan has no boundary to be wrong about and errs towards removing too
+	// much, which is the right way round for text about to be logged.
+	// The authority's rule covers the authority. Anything after it gets the scan
+	// as well, because a string can carry a credential shape on both sides of
+	// one: redacting the authority and returning left the second whole.
+	start := 0
+	switch i := strings.Index(raw, "://"); {
+	case i >= 0:
+		start = i + 3
+	case strings.HasPrefix(raw, "//"):
+		// The relative reference of the URL grammar, which names an authority
+		// and no scheme. The fuzzer found it as a shape the boundary rule could
+		// not see, and it is an authority wherever it is found.
+		start = 2
 	}
-	rest := raw[start+2:]
+	if out, at, ok := redactAuthority(raw, start); ok {
+		return redactFrom(out, at)
+	}
+	return redactFrom(raw, start)
+}
 
+// redactAuthority replaces the password of a well-formed authority, reports
+// whether it found one, and says where the rest of the string begins.
+//
+// The authority begins at offset, which the caller puts after "://" where there
+// is a scheme and at the start of the string where there is none, and it ends at
+// the first "/", "?" or "#". The userinfo is what precedes its last "@", and the
+// password is what follows the first ":" of the userinfo. That is the URL
+// grammar, and applying it is what keeps a password containing "@" whole and a
+// query containing one untouched.
+//
+// A userinfo with no ":" in it has no password, and the whole of it is
+// replaced, because a scheme may read it as the credential; [Redact] says
+// which. A string with no "@" before the first "/" has no userinfo and falls
+// through to the scan, which is what leaves a bare host list whole. Text that
+// is not an address and has an "@" in that span is treated as an authority
+// anyway and loses everything before its last at sign, or between its first
+// colon and its last at sign, which is at least as much as the scan removed
+// from it and is the direction to err in for text about to be logged.
+func redactAuthority(raw string, offset int) (out string, resume int, ok bool) {
+	rest := raw[offset:]
 	end := len(rest)
 	for _, c := range []string{"/", "?", "#"} {
 		if i := strings.Index(rest, c); i >= 0 && i < end {
@@ -467,17 +575,60 @@ func Redact(raw string) string {
 		}
 	}
 	authority := rest[:end]
-
 	at := strings.LastIndex(authority, "@")
 	if at < 0 {
-		return raw
+		return raw, 0, false
 	}
-	userinfo := authority[:at]
-	colon := strings.Index(userinfo, ":")
+	colon := strings.Index(authority[:at], ":")
 	if colon < 0 {
+		// A userinfo with no password in it, which some schemes read as the
+		// credential itself, so the whole of it goes. An empty one has
+		// nothing to remove and falls through as it always did.
+		if at == 0 {
+			return raw, 0, false
+		}
+		head := raw[:offset] + "***"
+		return head + raw[offset+at:], len(head), true
+	}
+	head := raw[:offset+colon+1] + "***"
+	return head + raw[offset+at:], len(head), true
+}
+
+func redactUnparsed(raw string) string { return redactFrom(raw, 0) }
+
+// redactFrom replaces every credential-shaped run at or after start.
+//
+// A run is a colon and the next "@" after it, and everything between them goes.
+// Starting past the scheme is what lets the URL-shaped [Redact] fall back to
+// this without calling its own "://" a credential separator.
+func redactFrom(raw string, start int) string {
+	// Every run is replaced and not just the last, because a refused string can
+	// hold more than one: "0:=000000000@://:=000000000@" carries a credential
+	// shape on each side of the scheme marker, and redacting from the scheme
+	// onwards left the first of them whole.
+	var b strings.Builder
+	colon := -1
+	cut := 0
+	for i := start; i < len(raw); i++ {
+		switch raw[i] {
+		case ':':
+			if colon < 0 {
+				colon = i
+			}
+		case '@':
+			if colon < 0 {
+				continue
+			}
+			b.WriteString(raw[cut : colon+1])
+			b.WriteString("***")
+			cut, colon = i, -1
+		}
+	}
+	if cut == 0 {
 		return raw
 	}
-	return raw[:start+2+colon+1] + "***" + raw[start+2+at:]
+	b.WriteString(raw[cut:])
+	return b.String()
 }
 
 // Opener creates a store from a parsed connection string.
@@ -489,12 +640,15 @@ type Opener func(ctx context.Context, u URL) (iqkvs.Store, error)
 // in one binary from interfering, and what keeps the set of available schemes
 // from depending on which packages happened to be linked in.
 type Registry struct {
-	mu      sync.RWMutex
-	openers map[string]Opener
+	mu       sync.RWMutex
+	openers  map[string]Opener
+	grammars map[string]Grammar
 }
 
 // NewRegistry returns an empty registry.
-func NewRegistry() *Registry { return &Registry{openers: map[string]Opener{}} }
+func NewRegistry() *Registry {
+	return &Registry{openers: map[string]Opener{}, grammars: map[string]Grammar{}}
+}
 
 // Register adds a driver.
 //
@@ -528,6 +682,103 @@ func (r *Registry) MustRegister(scheme string, open Opener) {
 	if err := r.Register(scheme, open); err != nil {
 		panic(err.Error())
 	}
+}
+
+// RegisterGrammar adds a driver under every scheme its grammar names, and keeps
+// the grammar so that the registry can be asked what a scheme accepts.
+//
+// It exists because a tool that wants to print the usage of a scheme had
+// nothing to call. Every driver generates a DSNGrammar from its own Config, and
+// nothing outside each driver's own tests ever reached one: an Opener carries a
+// function and nothing else, so a tool's only alternative was a
+// scheme-to-grammar table of its own, which is exactly the mapping written
+// twice that the generator exists to prevent and which would have been the
+// first thing here to drift.
+//
+// The schemes come from the grammar rather than from a second argument, so a
+// driver restates nothing the generator already emits. A grammar naming no
+// scheme is refused, because a driver that registered one would be registering
+// nothing.
+//
+// Registering the same schemes with [Registry.Register] instead is still
+// supported and records no grammar; what a caller loses is [Registry.Grammar].
+func (r *Registry) RegisterGrammar(open Opener, g Grammar) error {
+	if len(g.Schemes) == 0 {
+		return fmt.Errorf("%w: a driver registered a grammar naming no scheme", iqkvs.ErrInvalidArgument)
+	}
+	for _, scheme := range g.Schemes {
+		if err := r.Register(scheme, open); err != nil {
+			return err
+		}
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.grammars == nil {
+		r.grammars = map[string]Grammar{}
+	}
+	for _, scheme := range g.Schemes {
+		r.grammars[strings.ToLower(scheme)] = g
+	}
+	return nil
+}
+
+// MustRegisterGrammar adds a driver and its grammar, and panics on failure.
+func (r *Registry) MustRegisterGrammar(open Opener, g Grammar) {
+	if err := r.RegisterGrammar(open, g); err != nil {
+		panic(err.Error())
+	}
+}
+
+// Grammar returns what a scheme accepts, and whether the scheme was registered
+// with one.
+//
+// A scheme registered through [Registry.Register] has an opener and no grammar,
+// which is reported as not found rather than as an empty grammar: an empty
+// grammar renders as a connection string taking no parameters, which is a
+// different claim from "this driver did not say".
+func (r *Registry) Grammar(scheme string) (Grammar, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	g, ok := r.grammars[strings.ToLower(scheme)]
+	return g, ok
+}
+
+// Grammars returns every grammar the registry holds, one per driver rather than
+// one per scheme, in the order of the first scheme each names.
+//
+// One per driver because a driver answering to four schemes registered one
+// grammar naming all four, and a tool printing it four times would be printing
+// the same paragraph four times.
+func (r *Registry) Grammars() []Grammar {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	seen := map[string]bool{}
+	out := make([]Grammar, 0, len(r.grammars))
+	for _, scheme := range r.schemesLocked() {
+		g, ok := r.grammars[scheme]
+		if !ok || len(g.Schemes) == 0 {
+			continue
+		}
+		first := strings.ToLower(g.Schemes[0])
+		if seen[first] {
+			continue
+		}
+		seen[first] = true
+		out = append(out, g)
+	}
+	return out
+}
+
+// schemesLocked is [Registry.Schemes] for a caller that already holds the lock.
+func (r *Registry) schemesLocked() []string {
+	out := make([]string, 0, len(r.openers))
+	for s := range r.openers {
+		out = append(out, s)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // Schemes returns the registered schemes, in order.
@@ -572,7 +823,7 @@ func (r *Registry) Open(ctx context.Context, raw string) (iqkvs.Store, error) {
 		case len(schemes) > 0:
 			msg += "; registered: " + strings.Join(schemes, ", ")
 		default:
-			msg += "; no drivers are registered, so import one's register package or register it explicitly"
+			msg += "; no drivers are registered, so register one with its Register function"
 		}
 		return nil, fmt.Errorf("%w: %s", iqkvs.ErrUnsupported, msg)
 	}

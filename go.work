@@ -8,6 +8,7 @@ use (
 	./codec/msgpack
 	./codec/proto
 	./dev
+	./driver/bbolt
 	./driver/memcached
 	./driver/mysql
 	./driver/postgres
