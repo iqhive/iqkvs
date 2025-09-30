@@ -241,6 +241,7 @@ func loaded() map[string]Suite {
 // campaign as it stands when it arrives, so a refusal names the same suite it
 // named before.
 func registerAll() {
+	registerBbolt()
 	registerBalsweep()
 	registerBatch()
 	registerEvict()

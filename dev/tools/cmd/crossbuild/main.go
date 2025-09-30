@@ -240,6 +240,12 @@ func modules(root string) ([]string, error) {
 		if dir == "./dev" || strings.HasPrefix(dir, "./dev/") {
 			return nil
 		}
+		// The examples module is not a library and is not in the compatibility
+		// manifest, which dev/release/cmd/compat skips it from by name for the
+		// same reason: nobody combines versions of a program that demonstrates
+		// the ones that are. Building it for every platform would be building
+		// the union of its dependencies' constraints against a list that exists
+		// to say what a consumer of this library can target.
 		if dir == "./examples" || strings.HasPrefix(dir, "./examples/") {
 			return nil
 		}

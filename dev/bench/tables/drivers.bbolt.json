@@ -1,0 +1,54 @@
+{
+  "kind": "overhead",
+  "results": "",
+  "title": "bbolt: the adapter against the library",
+  "description": "driver/bbolt against a program written against go.etcd.io/bbolt directly, each over a file of its own with syncing off, on one goroutine with values of sixty-four bytes. bbolt is linked into the process, so there is no wire and the four seam columns are dashes rather than zeros: nothing waited for a server, because there is none. What the difference prices is the driver's work on top of the same bbolt call: validating the key, the envelope a value is stored in, which carries its version and its expiry, the copy out of bbolt's page, and the store surface. The three timed columns do not subtract. Each arm's column is the median of that arm's own samples, and the difference column is the median of the differences the cell took between the two arms inside each sample, so read the difference for what the adapter cost and the arm columns for the scale it cost it against.",
+  "filter": {
+    "driver": "bbolt",
+    "val": "64",
+    "p": "1",
+    "topology": "standalone"
+  },
+  "rows": [
+    {
+      "label": "`driver/bbolt`, a read of a key that is there",
+      "raw": "go.etcd.io/bbolt",
+      "suite": "bbolt",
+      "benchmark": "BenchmarkBboltOverhead",
+      "filter": {
+        "op": "hit",
+        "keys": "1"
+      }
+    },
+    {
+      "label": "`driver/bbolt`, a read of a key that is not",
+      "raw": "go.etcd.io/bbolt",
+      "suite": "bbolt",
+      "benchmark": "BenchmarkBboltOverhead",
+      "filter": {
+        "op": "miss",
+        "keys": "1"
+      }
+    },
+    {
+      "label": "`driver/bbolt`, a write",
+      "raw": "go.etcd.io/bbolt",
+      "suite": "bbolt",
+      "benchmark": "BenchmarkBboltOverhead",
+      "filter": {
+        "op": "write",
+        "keys": "1"
+      }
+    },
+    {
+      "label": "`driver/bbolt`, a read of ten keys",
+      "raw": "go.etcd.io/bbolt",
+      "suite": "bbolt",
+      "benchmark": "BenchmarkBboltOverhead",
+      "filter": {
+        "op": "batch",
+        "keys": "10"
+      }
+    }
+  ]
+}

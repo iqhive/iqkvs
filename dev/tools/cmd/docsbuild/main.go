@@ -657,6 +657,7 @@ var known = map[string]string{
 	"namespace": modulePath + "/namespace",
 	"null":      modulePath + "/null",
 	"file":      modulePath + "/driver/file",
+	"bbolt":     modulePath + "/driver/bbolt",
 	"postgres":  modulePath + "/driver/postgres",
 	"mysql":     modulePath + "/driver/mysql",
 	"aead":      modulePath + "/codec/aead",
