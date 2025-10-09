@@ -3,6 +3,7 @@ package dsn_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -297,15 +298,34 @@ func FuzzParseNeverPanics(f *testing.F) {
 	f.Fuzz(func(t *testing.T, raw string) {
 		u, err := dsn.Parse(raw)
 		if err != nil {
-			// An error must never contain something that looks like a password.
-			if strings.Contains(raw, ":") && strings.Contains(raw, "@") {
-				if idx := strings.Index(raw, "@"); idx > 0 {
-					userinfo := raw[:idx]
-					if colon := strings.LastIndex(userinfo, ":"); colon >= 0 && colon+1 < len(userinfo) {
-						secret := userinfo[colon+1:]
-						if len(secret) > 6 && strings.Contains(err.Error(), secret) {
-							t.Fatalf("the parse error contains what may be a password")
-						}
+			// An error must never carry the password of the string it is
+			// about. Where the password is has to be worked out the way the
+			// string is shaped, and three earlier readings of it were each
+			// wrong about a different input the fuzzer then found.
+			//
+			// The authority begins after "://" where there is a scheme and at
+			// the start of the string where there is none, because a string
+			// with no scheme is not a URL and the whole of it may be
+			// userinfo. Reading across the scheme's own colon calls "//00000"
+			// a password in "0://00000@", which has none. The userinfo is what
+			// precedes the first "@" of that authority, and the password is
+			// what follows the last colon of the userinfo. A string with no
+			// colon there carries no password.
+			//
+			// The error is searched for the password in the position a
+			// password occupies rather than for its bare text, because
+			// redaction leaves the username alone and a username that happens
+			// to equal the password is not a leak.
+			authority := raw
+			if _, after, ok := strings.Cut(raw, "://"); ok {
+				authority = after
+			}
+			if at := strings.Index(authority, "@"); at > 0 {
+				userinfo := authority[:at]
+				if colon := strings.LastIndex(userinfo, ":"); colon >= 0 && colon+1 < len(userinfo) {
+					secret := userinfo[colon+1:]
+					if len(secret) > 6 && strings.Contains(err.Error(), ":"+secret+"@") {
+						t.Fatalf("the parse error contains what may be a password")
 					}
 				}
 			}
@@ -429,14 +449,76 @@ func TestRedactLeavesEverythingElseAlone(t *testing.T) {
 	for _, c := range []struct{ raw, want string }{
 		{"redis://user:secret@host:6379/0", "redis://user:***@host:6379/0"},
 		{"redis://host:6379", "redis://host:6379"},
-		{"redis://user@host:6379", "redis://user@host:6379"},
+
+		{"redis://user@host:6379", "redis://***@host:6379"},
 		// The string that most needs redacting is the one that failed to
 		// parse, because that is when it goes into an error message.
 		{"redis://user:secret@host:99999999/?x", "redis://user:***@host:99999999/?x"},
 		{"not a url at all", "not a url at all"},
+		// A password with an at sign in it, which is where the userinfo's own
+		// boundary rule differs from a scan: the userinfo runs to the last at
+		// sign of the authority and not the first.
+		{"redis://user:pa@ss@host:6379", "redis://user:***@host:6379"},
+
+		{"user:pa@ss@host:2379", "user:***@host:2379"},
+		{"user:secret@host:2379", "user:***@host:2379"},
+		// The relative reference of the URL grammar, which names an authority
+		// and no scheme.
+		{"//user:pa@ss@host:2379", "//user:***@host:2379"},
+		// A bare host list has no userinfo and keeps every character, because
+		// an address is what a reader of a startup log is looking for.
+		{"host:2379,host2:2379", "host:2379,host2:2379"},
+		// An authority with no userinfo falls through to the scan, and the
+		// scan has no boundary: a colon in the authority and an at sign in the
+		// path read as a credential and the span between them goes. That is the
+		// direction to err in for text about to be logged, and it is pinned
+		// here so that a reader who meets it in an error message knows it was
+		// decided rather than overlooked.
+		{"redis://host:6379/a@b", "redis://host:***@b"},
 	} {
 		if got := dsn.Redact(c.raw); got != c.want {
 			t.Errorf("Redact(%q) = %q, want %q", c.raw, got, c.want)
 		}
+	}
+}
+
+// TestALoneUserinfoIsRedacted is the rule for a userinfo with no password in
+// it: the whole of it is removed, wherever it appears.
+func TestALoneUserinfoIsRedacted(t *testing.T) {
+	const token = "s3cr3t-nats-token"
+	for i, c := range []struct{ raw, want string }{
+		{"nats://" + token + "@nats.example:4222/config", "nats://***@nats.example:4222/config"},
+		{"natss://" + token + "@a:4222,b:4222/config?name=x", "natss://***@a:4222,b:4222/config?name=x"},
+		// With no scheme, which is how a server list is written.
+		{token + "@nats.example:4222", "***@nats.example:4222"},
+		{"//" + token + "@nats.example:4222", "//***@nats.example:4222"},
+		// A token with an at sign in it runs to the last one of the authority.
+		{"nats://tok@en@host:4222", "nats://***@host:4222"},
+		// An empty userinfo has nothing to remove.
+		{"redis://@host:6379", "redis://@host:6379"},
+	} {
+		// Described rather than quoted, because what came back may be the
+		// token, and a test log is read by more people than a production log.
+		if got := dsn.Redact(c.raw); got != c.want {
+			t.Errorf("case %d: the redaction is %d bytes and is not the %d-byte %q expected; it still carries the token: %v",
+				i, len(got), len(c.want), c.want, strings.Contains(got, token))
+		}
+	}
+
+	u, err := dsn.Parse("nats://" + token + "@nats.example:4222/config")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for what, text := range map[string]string{
+		"URL.String": u.String(),
+		"%v":         fmt.Sprintf("%v", u),
+		"%#v":        fmt.Sprintf("%#v", u),
+	} {
+		if strings.Contains(text, token) {
+			t.Errorf("%s carries the %d-byte token in a rendering of %d bytes that is not printed here", what, len(token), len(text))
+		}
+	}
+	if _, err := dsn.Parse("://" + token + "@host"); err != nil && strings.Contains(err.Error(), token) {
+		t.Errorf("a parse error carries the %d-byte token, in a message of %d bytes that is not printed here", len(token), len(err.Error()))
 	}
 }
