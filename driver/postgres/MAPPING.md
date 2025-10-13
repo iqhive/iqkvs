@@ -68,6 +68,11 @@ ConsistentScanTimeout.
 Txn's function must reach the store only through its Tx: a write through the
 store itself to a key the transaction holds waits for the transaction.
 
+Touch, Persist, Increment and GetAndTouch move a key's version, as every
+write does. Revision is the write counter: one when a key is created, and one
+again when it is written after a delete or a lapse, as bbolt's revision starts
+again after a deletion; within one life it increases with every write.
+
 Liveness is judged by the server's clock, so clients whose clocks disagree
 still agree on which keys are live. A lapsed row is invisible to every read,
 scan and count, and stays in the table until a write reclaims it or a sweep

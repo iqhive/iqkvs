@@ -121,3 +121,7 @@ With the Go version in `.go-version`, run `go vet ./...` and `go test ./...` fro
 Separate codec modules provide authenticated encryption (`aead`), canonical CBOR,
 MessagePack and generated protobuf messages. Each module pins its own libraries;
 protobuf encoding uses the pinned decoder's recursion accounting.
+
+The `driver/bbolt` module provides transactional embedded storage over bbolt,
+with versioned records, expiry, scans and explicit owned or borrowed handles.
+The DSN registry can register a driver together with its generated grammar.
