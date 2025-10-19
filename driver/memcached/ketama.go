@@ -100,12 +100,11 @@ func (r *ketamaRing) pick(key string) int {
 	want := ketamaWord(digest[:4])
 	// The first point at or after the key's own position owns it, and a key
 	// past the last point wraps to the first, which is what makes it a ring.
-	for _, point := range r.points {
-		if point.hash >= want {
-			return point.index
-		}
+	i := sort.Search(len(r.points), func(i int) bool { return r.points[i].hash >= want })
+	if i == len(r.points) {
+		i = 0
 	}
-	return r.points[0].index
+	return r.points[i].index
 }
 
 // ketamaDigest is the hash the algorithm is defined in terms of.
