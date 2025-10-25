@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -72,14 +71,6 @@ func TestTheRepositoryPasses(t *testing.T) {
 		t.Fatal("no driver packages in the repository, which cannot be right")
 	}
 	for _, dir := range drivers {
-		// The native transport foundation precedes this package's portable
-		// Store adapter. Its complete wire checks run independently; apply
-		// the portable-driver checklist when the Store is introduced.
-		if filepath.Base(dir) == "memcached" {
-			if _, err := os.Stat(filepath.Join(dir, "memcached.go")); os.IsNotExist(err) {
-				continue
-			}
-		}
 		complaints, _ := check(dir)
 		for _, complaint := range complaints {
 			t.Errorf("%s: %s", dir, complaint)

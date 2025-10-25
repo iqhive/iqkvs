@@ -45,7 +45,7 @@ const (
 	// It is a separate value from [ProtocolMeta] so that a reader of a
 	// configuration can tell a caller who chose from one who did not. What it
 	// resolves to is this driver's decision and is recorded in the memcached protocol choice, and
-	// memcached protocol comparison is the measurement that would change it.
+	// B-MC-01 is the measurement that would change it.
 	ProtocolDefault Protocol = ""
 	// ProtocolMeta is the meta text protocol, mg, ms, md, ma and mn.
 	//

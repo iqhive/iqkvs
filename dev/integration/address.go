@@ -24,9 +24,9 @@ const (
 	// Redis7 is the older Redis in the support window, with keyspace
 	// notifications on and no persistence.
 	Redis7 Service = "redis7"
-	// Redis72 is the Redis 7.2 branch, with the append-only file on, so that a
+	// Redis8 is the newer Redis, with the append-only file on, so that a
 	// durability claim can be probed against a server that has one.
-	Redis72 Service = "redis72"
+	Redis8 Service = "redis8"
 	// RedisACL is a Redis whose default user is denied CONFIG, so that a probe
 	// which refuses to guess is held to a server that really refuses. It is
 	// also the one server in this file that refuses a credential, because a
@@ -36,8 +36,8 @@ const (
 	// Valkey8 is the fork, which shares the mapping and not the version
 	// numbering.
 	Valkey8 Service = "valkey8"
-	// Valkey7 provides a second fork release for cross-version checks.
-	Valkey7 Service = "valkey7"
+	// Valkey9 provides a second fork release for cross-version checks.
+	Valkey9 Service = "valkey9"
 	// RedisCluster1, RedisCluster2 and RedisCluster3 are the three nodes of the
 	// cluster, on this machine's own network namespace for the reason
 	// [PlacementHost] gives.
@@ -56,9 +56,9 @@ const (
 	// which two clients that hash differently put one key in two places.
 	Memcached2 Service = "memcached2"
 
-	Etcd35 Service = "etcd35"
+	Etcd36 Service = "etcd36"
 
-	Etcd34 Service = "etcd34"
+	Etcd37 Service = "etcd37"
 
 	EtcdC1 Service = "etcdc1"
 	// EtcdC2 is the second member of that cluster.
@@ -83,16 +83,16 @@ const (
 	// --- SQL: mysql-base
 	// MySQL84 is MySQL 8.4, with the self-signed certificate it generates.
 	MySQL84 Service = "mysql84"
-	// MariaDB114 is MariaDB 11.4.
-	MariaDB114 Service = "mariadb114"
+	// MariaDB118 is MariaDB 11.8.
+	MariaDB118 Service = "mariadb118"
 
 	// --- SQL: coverage
-	// MySQL9 is MySQL 9.0, the newest 9.x, with the self-signed certificate
+	// MySQL9 is MySQL 9.7, the newest 9.x, with the self-signed certificate
 	// it generates.
 	MySQL9 Service = "mysql9"
-	// MariaDB1011 is MariaDB 10.11, the newest 12.x.
-	MariaDB1011 Service = "mariadb1011"
-	// PgBouncer is PgBouncer 1.23 in transaction pooling mode with
+	// MariaDB12 is MariaDB 11.8.3, the newest 12.x.
+	MariaDB12 Service = "mariadb12"
+	// PgBouncer is the transaction-pooling endpoint with
 	// max_prepared_statements = 0, in front of Postgres17.
 	PgBouncer Service = "pgbouncer"
 )
@@ -174,17 +174,17 @@ func (s Service) Placement() Placement {
 // what every later test in the binary saw.
 func Services() []Service {
 	return []Service{
-		Redis7, Redis72, RedisACL, Valkey8, Valkey7,
+		Redis7, Redis8, RedisACL, Valkey8, Valkey9,
 		RedisCluster1, RedisCluster2, RedisCluster3, RedisClusterInit,
 		Memcached, Memcached2,
-		Etcd35, Etcd34, EtcdC1, EtcdC2, EtcdC3,
+		Etcd36, Etcd37, EtcdC1, EtcdC2, EtcdC3,
 		Toxiproxy, Bigtable,
 		// --- SQL: postgres-base
 		Postgres15, Postgres17,
 		// --- SQL: mysql-base
-		MySQL84, MariaDB114,
+		MySQL84, MariaDB118,
 		// --- SQL: coverage
-		MySQL9, MariaDB1011, PgBouncer,
+		MySQL9, MariaDB12, PgBouncer,
 	}
 }
 
@@ -291,11 +291,11 @@ func (s Service) hostPort() (int, bool) {
 	switch s {
 	case Redis7:
 		return 16379, true
-	case Redis72:
+	case Redis8:
 		return 16380, true
 	case Valkey8:
 		return 16381, true
-	case Valkey7:
+	case Valkey9:
 		return 16382, true
 	case RedisACL:
 		return 16383, true
@@ -309,9 +309,9 @@ func (s Service) hostPort() (int, bool) {
 		return 21211, true
 	case Memcached2:
 		return 21212, true
-	case Etcd35:
+	case Etcd36:
 		return 22379, true
-	case Etcd34:
+	case Etcd37:
 		return 22380, true
 	case EtcdC1:
 		return 22381, true
@@ -331,12 +331,12 @@ func (s Service) hostPort() (int, bool) {
 	// --- SQL: mysql-base
 	case MySQL84:
 		return 23384, true
-	case MariaDB114:
+	case MariaDB118:
 		return 23318, true
 	// --- SQL: coverage
 	case MySQL9:
 		return 23397, true
-	case MariaDB1011:
+	case MariaDB12:
 		return 23312, true
 	case PgBouncer:
 		return 25440, true
@@ -354,13 +354,13 @@ func (s Service) hostPort() (int, bool) {
 // does, and the check beside this file holds the pair to the compose file.
 func (s Service) containerPort() (int, bool) {
 	switch s {
-	case Redis7, Redis72, RedisACL, Valkey8, Valkey7:
+	case Redis7, Redis8, RedisACL, Valkey8, Valkey9:
 		return 6379, true
 	case RedisCluster1, RedisCluster2, RedisCluster3:
 		return s.hostPort()
 	case Memcached, Memcached2:
 		return 11211, true
-	case Etcd35, Etcd34, EtcdC1, EtcdC2, EtcdC3:
+	case Etcd36, Etcd37, EtcdC1, EtcdC2, EtcdC3:
 		return 2379, true
 	case Toxiproxy:
 		return 8474, true
@@ -370,10 +370,10 @@ func (s Service) containerPort() (int, bool) {
 	case Postgres15, Postgres17:
 		return 5432, true
 	// --- SQL: mysql-base
-	case MySQL84, MariaDB114:
+	case MySQL84, MariaDB118:
 		return 3306, true
 	// --- SQL: coverage
-	case MySQL9, MariaDB1011:
+	case MySQL9, MariaDB12:
 		return 3306, true
 	case PgBouncer:
 		return 5432, true

@@ -37,8 +37,8 @@ func TestResolveTakesTheComposePort(t *testing.T) {
 }
 
 func TestResolveTakesAnExplicitVariable(t *testing.T) {
-	addr, src, err := resolve(Redis72, env(map[string]string{
-		Redis72.AddressVar(): "127.0.0.1:7777",
+	addr, src, err := resolve(Redis8, env(map[string]string{
+		Redis8.AddressVar(): "127.0.0.1:7777",
 	}))
 	if err != nil {
 		t.Fatalf("an explicit loopback address was refused: %v", err)
