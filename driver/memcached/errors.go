@@ -251,6 +251,22 @@ func outOfMemory(text string) bool {
 	return strings.Contains(strings.ToLower(text), "out of memory")
 }
 
+// wrap turns a failure into the portable error, classifying it.
+//
+// isWrite is half of what decides whether a failure is ambiguous: a write that
+// was put on the wire and then lost its connection may have been applied, and
+// nothing in this repository retries such an operation on the caller's behalf.
+// The other half is whether the request reached the socket, which the failure
+// itself carries, so it is not a parameter: a caller that had to pass it would
+// be guessing at what only the transport knows, and the shared classifier's own
+// rule is that a driver which cannot tell must assume the worse.
+func (s *store) wrap(op iqkvs.Operation, err error, isWrite bool) error {
+	if err == nil {
+		return nil
+	}
+	return driverutil.Wrap(op, driverName, err, classify(err, isWrite, true))
+}
+
 // errUnsupportedByProtocol reports an operation the chosen protocol cannot
 // express.
 //
