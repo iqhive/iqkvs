@@ -270,6 +270,17 @@ func (s *store) LogValue() slog.Value { return slog.StringValue(s.String()) }
 // key material. [Config.Format] is the method that stands where this one was
 // said to, because a Config is a value with exported fields and a caller may
 // print one.
+//
+// What this method does buy is still worth having, and it is two things. The
+// verbs outside those six otherwise print this store's insides rather than its
+// description: the whole descriptor with its notes, the transport, the pool and
+// the addresses of what they hold. And it keeps the rule from resting on the
+// depth above, which an ordinary change could remove by flattening the shape
+// Open returns, with nothing in that change to say it was about a credential.
+// Package fmt consults a Formatter before either of the other two and for every
+// verb, so one method answers all of them; [driverutil.FormatRedacted] says
+// what each then prints, and TestEveryVerbRendersTheDescription fails if this
+// method is removed.
 func (s *store) Format(f fmt.State, verb rune) {
 	driverutil.FormatRedacted(f, verb, s.String())
 }

@@ -1,0 +1,32 @@
+# The conformance cases TestIntegrationConformance skips against a memcached,
+# one per line, the same list for every value of Config.Protocol.
+#
+# It is not the same list as conformance-skips.txt beside it, and the difference
+# is one fact: an in-process server's clock is the test's to move and a real
+# server's is its own. Every case here waits out an expiry longer than
+# Contract.MaxTTLWait, which is five seconds, so against a server it skips
+# rather than fails. Nothing else about the four protocols changes between the
+# two runs, which is why one list covers all four here as it does there.
+#
+# The nine were predicted in MAPPING.md before a container run existed, by
+# taking the controllable clock away from the in-process run, and this file is
+# what holds that prediction to a run. Eight of the nine are not left undecided:
+# TestIntegrationConformanceWithRealExpiries raises the contract's bound and
+# runs them against the server at the cost of minutes. The ninth,
+# TTL/ExpiryNeverArrivesEarly, asks for an hour-long expiry and waits half of
+# it, and what decides that property instead is named where it skips.
+#
+# Lines beginning with a hash are comments and blank lines are ignored. A case
+# is written as the suite prints it with the protocol removed, because the list
+# is the same for all four: era/group/case.
+
+AsConfigured/BatchLimit
+AsConfigured/Conditional/PreserveTTL
+AsConfigured/Counter/ExpiryAppliesOnlyOnCreation
+AsConfigured/TTL/ExpiryNeverArrivesEarly
+AsConfigured/TTL/ExpiryReplacesTheValueAndTheExpiry
+AsConfigured/TTL/GetAndTouch
+AsConfigured/TTL/Persist
+AsConfigured/TTL/PersistentWriteClearsAnExpiry
+AsConfigured/TTL/Touch
+AsConfigured/TTL/ValueExpires

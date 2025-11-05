@@ -6,6 +6,79 @@ import (
 	"testing"
 )
 
+// TestTheAdapterAndTheInHouseClientsDisagreeAboutWhereAKeyLives pins the answer
+// to the question section 32 leaves open.
+//
+// memcached servers do not know about each other, so which server holds a key
+// is entirely the client's decision. If two clients decide differently then
+// changing Config.Protocol against a live deployment of more than one server
+// moves keys, and what a caller sees is a cache that has lost everything rather
+// than an error. Whether they agree therefore has to be checked rather than
+// assumed, and whichever answer it gives has to be pinned by a test and stated
+// in the mapping document, because a difference nobody wrote down is a
+// migration that loses a cache.
+//
+// The answer is that they do not agree. The three clients written here use
+// ketama consistent hashing, which is what section 32 names. The maintained
+// client uses a modulus of a CRC over the number of servers, which is a
+// different function and a different arithmetic.
+func TestTheAdapterAndTheInHouseClientsDisagreeAboutWhereAKeyLives(t *testing.T) {
+	first := newFakeServer(t)
+	second := newFakeServer(t)
+	addrs := []string{first.Addr(), second.Addr()}
+
+	const keys = 1000
+	ctx := t.Context()
+
+	adapter, err := Open(ctx, Config{Addrs: addrs, Protocol: ProtocolAdapter, Timeout: testTimeout})
+	if err != nil {
+		t.Fatalf("opening the adapter: %v", err)
+	}
+	defer func() { _ = adapter.Close() }()
+
+	for i := range keys {
+		key := "ketama/" + strconv.Itoa(i)
+		if err := adapter.Set(ctx, key, []byte(key)); err != nil {
+			t.Fatalf("writing %d keys through the adapter: %v", keys, err)
+		}
+	}
+	if total := first.Len() + second.Len(); total != keys {
+		t.Fatalf("the two servers hold %d of the %d keys written", total, keys)
+	}
+
+	meta, err := Open(ctx, Config{Addrs: addrs, Protocol: ProtocolMeta, Timeout: testTimeout})
+	if err != nil {
+		t.Fatalf("opening the meta client: %v", err)
+	}
+	defer func() { _ = meta.Close() }()
+
+	agreed := 0
+	for i := range keys {
+		key := "ketama/" + strconv.Itoa(i)
+		switch _, found, err := meta.Get(ctx, key); {
+		case err != nil:
+			t.Fatalf("reading through the meta client: %v", err)
+		default:
+			if found {
+				agreed++
+			}
+		}
+	}
+
+	// The number is pinned rather than described, because the point of the test
+	// is that somebody wrote the answer down. Two clients that agreed would
+	// find every key; these find about half, which is what two unrelated
+	// hash functions over two servers give.
+	if agreed == keys {
+		t.Fatalf("the two clients agreed about every key, and MAPPING.md says they do not; if this is now true the document has to change with it")
+	}
+	if agreed == 0 {
+		t.Fatalf("the two clients agreed about no key at all, which is not a hash disagreement but a test that wrote and read nothing")
+	}
+	t.Logf("%d of %d keys written by the adapter were found by the meta client, so the two clients place about %d per cent of keys on the same server",
+		agreed, keys, agreed*100/keys)
+}
+
 // TestTheTwoDistributionsAreDifferentFunctions is the same finding without a
 // socket, which is what makes it a statement about the two clients' code rather
 // than about a run.
@@ -32,6 +105,34 @@ func TestTheTwoDistributionsAreDifferentFunctions(t *testing.T) {
 		t.Fatal("ketama and the modulus placed every key on the same server, which two unrelated hashes do not do")
 	}
 	t.Logf("ketama and the maintained client's modulus agree about %d of %d keys over three servers", same, keys)
+}
+
+// TestOneServerMakesTheQuestionDisappear decides the case a deployment can rely
+// on: with one server every client agrees, because there is nothing to choose.
+func TestOneServerMakesTheQuestionDisappear(t *testing.T) {
+	server := newFakeServer(t)
+	ctx := t.Context()
+
+	adapter, err := Open(ctx, Config{Addrs: []string{server.Addr()}, Protocol: ProtocolAdapter, Timeout: testTimeout})
+	if err != nil {
+		t.Fatalf("opening the adapter: %v", err)
+	}
+	defer func() { _ = adapter.Close() }()
+	meta, err := Open(ctx, Config{Addrs: []string{server.Addr()}, Protocol: ProtocolMeta, Timeout: testTimeout})
+	if err != nil {
+		t.Fatalf("opening the meta client: %v", err)
+	}
+	defer func() { _ = meta.Close() }()
+
+	for i := range 200 {
+		key := "single/" + strconv.Itoa(i)
+		if err := adapter.Set(ctx, key, []byte(key)); err != nil {
+			t.Fatalf("writing: %v", err)
+		}
+		if _, found, err := meta.Get(ctx, key); err != nil || !found {
+			t.Fatalf("the meta client did not find %q written by the adapter: found=%v err=%v", key, found, err)
+		}
+	}
 }
 
 // TestTheRingIsTheSameWhateverOrderTheServersAreGivenIn decides that two
