@@ -32,7 +32,8 @@
     },
     "driver/memcached": {
       "path": "github.com/iqhive/iqkvs/driver/memcached",
-      "requires_root": "v0.0.0"
+      "requires_root": "v0.0.0",
+      "tier": 1
     },
     "driver/mysql": {
       "path": "github.com/iqhive/iqkvs/driver/mysql",

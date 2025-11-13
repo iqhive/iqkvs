@@ -1,0 +1,33 @@
+{
+  "kind": "overhead",
+  "results": "",
+  "rows": [
+    {
+      "label": "`driver/memcached`, meta, the default",
+      "raw": "github.com/bradfitz/gomemcache",
+      "suite": "memcached",
+      "benchmark": "BenchmarkMemcachedOverhead",
+      "filter": {
+        "driver": "memcached-meta"
+      }
+    },
+    {
+      "label": "`driver/memcached`, adapter protocol",
+      "raw": "github.com/bradfitz/gomemcache",
+      "suite": "memcached",
+      "benchmark": "BenchmarkMemcachedOverhead",
+      "filter": {
+        "driver": "memcached-adapter"
+      }
+    }
+  ],
+  "title": "A single-key read, adapter against raw client",
+  "description": "One goroutine reading one key that is there, against a value of sixty-four bytes, on the single-server backends. One goroutine is the only width every one of these cells was swept at, because the etcd cells run no other, and a single key read is the operation with the least of the adapter hidden behind a round trip. The three timed columns do not subtract. Each arm's column is the median of that arm's own samples, and the difference column is the median of the differences the cell took between the two arms inside each sample; a median is not linear, so the three medians can each come from a different sample. Read the difference for what the adapter cost, because it is the only one of the three that pairs the arms, and read the arm columns for the scale it cost it against. Subtracting one arm column from the other gives a number no cell measured. The round trip column does not mean the same thing on every row. The etcd cells take it from the statistics handler their client is built with, so it is what the transport did and the cell refuses a pair whose arms disagree about it. The Redis and memcached cells charge one wait at the call site of each portable operation, because neither client library reports what it waited for, so both of their arms read one an operation whatever either of them sent, and the cell asserts nothing about the column on those rows. Those cells report it under a name beginning model-, which is how a raw file says the figure was charged rather than learned. The request column is reported and never asserted on any row, for the reason the pipelined cell exists.",
+  "filter": {
+    "op": "hit",
+    "keys": "1",
+    "val": "64",
+    "p": "1",
+    "topology": "standalone"
+  }
+}

@@ -45,6 +45,7 @@ field ProtocolError.Protocol Protocol
 field ServerError.Text string
 field UnknownCommandError.Protocol Protocol
 func (*ClientError) Error() (string)
+func (*Config) ApplyDSN(u dsn.URL) (error)
 func (*ProtocolError) Error() (string)
 func (*ProtocolError) Is(target error) (bool)
 func (*ServerError) Error() (string)
@@ -57,13 +58,45 @@ func (Config) MarshalJSON() ([]byte, error)
 func (Config) String() (string)
 func (Config) Validate() (error)
 func (Protocol) String() (string)
+func AdapterClient(s Store) (*memcache.Client, bool)
+func ConfigFromDSN(u dsn.URL) (Config, error)
+func DSNGrammar() (dsn.Grammar)
+func New(ctx context.Context, client *memcache.Client, cfg Config, opts ...Option) (Store, error)
+func Open(ctx context.Context, cfg Config, opts ...Option) (Store, error)
+func OpenDSN(ctx context.Context, u dsn.URL) (iqkvs.Store, error)
 func Protocols() ([]Protocol)
+func Register(r *dsn.Registry) (error)
 func WithAllowFlush() (Option)
 func WithKeyEncoding(e KeyEncoding) (Option)
 func WithLogger(l *slog.Logger) (Option)
 func WithProbe(probe bool) (Option)
 func WithProtocol(p Protocol) (Option)
 func WithTimeout(d time.Duration) (Option)
+method Store.Client() any
+method Store.FlushAll(ctx context.Context) error
+method Store.OpenConnections() int
+method Store.OperationDials() int
+method Store.ProbeReport() driverutil.ProbeReport
+method Store.Protocol() Protocol
+method Store.Reprobe(ctx context.Context) driverutil.ProbeReport
+method Store.Unwrap() any
+method Store.driverutil.EscapeHatch (embedded)
+method Store.iqkvs.AppendReader (embedded)
+method Store.iqkvs.BatchReader (embedded)
+method Store.iqkvs.BatchWriter (embedded)
+method Store.iqkvs.ConditionalWriter (embedded)
+method Store.iqkvs.Counter (embedded)
+method Store.iqkvs.ExpirationReader (embedded)
+method Store.iqkvs.GetToucher (embedded)
+method Store.iqkvs.ImmutableReader (embedded)
+method Store.iqkvs.Inspector (embedded)
+method Store.iqkvs.ManagedStore (embedded)
+method Store.iqkvs.Persister (embedded)
+method Store.iqkvs.Pinger (embedded)
+method Store.iqkvs.Sizer (embedded)
+method Store.iqkvs.StringWriter (embedded)
+method Store.iqkvs.TTLWriter (embedded)
+method Store.iqkvs.Toucher (embedded)
 type ClientError struct
 type Config struct
 type KeyEncoding string
@@ -71,5 +104,6 @@ type Option func(*Config)
 type Protocol string
 type ProtocolError struct
 type ServerError struct
+type Store interface
 type TLS = driverutil.TLS
 type UnknownCommandError struct
