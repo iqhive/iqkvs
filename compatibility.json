@@ -45,6 +45,10 @@
       "requires_root": "v0.0.0",
       "tier": 2
     },
+    "driver/redis": {
+      "path": "github.com/iqhive/iqkvs/driver/redis",
+      "requires_root": "v0.0.0"
+    },
     "legacy": {
       "path": "github.com/iqhive/iqkvs/legacy",
       "requires_root": "v0.0.0"

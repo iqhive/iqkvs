@@ -8,7 +8,7 @@
 // Each pinned image carries its human-readable tag in the comment line above
 // it; that comment is the source of truth for what to re-resolve.
 //
-//	# redis:7.2
+//	# redis:8.2
 //	image: redis@sha256:...
 //
 // Usage:

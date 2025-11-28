@@ -18,8 +18,9 @@ require (
 )
 
 require (
-	golang.org/x/sys v0.29.0 // indirect
-	golang.org/x/tools v0.12.1-0.20230815132531-74c255bcf846 // indirect
+	github.com/yuin/gopher-lua v1.1.1 // indirect
+	golang.org/x/sys v0.31.0 // indirect
+	golang.org/x/tools v0.31.0 // indirect
 )
 
 replace github.com/iqhive/iqkvs/driver/bbolt => ../driver/bbolt
@@ -27,7 +28,15 @@ replace github.com/iqhive/iqkvs/driver/bbolt => ../driver/bbolt
 require (
 	github.com/bradfitz/gomemcache v0.0.0-20250403213759-d7e81fcaebc2
 	github.com/iqhive/iqkvs/driver/memcached v0.0.0
-	golang.org/x/exp v0.0.0-20230817173708-d852ddb80c63
 )
 
 replace github.com/iqhive/iqkvs/driver/memcached => ../driver/memcached
+
+require (
+	github.com/alicebob/miniredis/v2 v2.35.0
+	github.com/iqhive/iqkvs/driver/redis v0.0.0
+	github.com/redis/rueidis v1.0.60
+	golang.org/x/exp v0.0.0-20230817173708-d852ddb80c63
+)
+
+replace github.com/iqhive/iqkvs/driver/redis => ../driver/redis

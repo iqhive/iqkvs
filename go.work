@@ -12,6 +12,7 @@ use (
 	./driver/memcached
 	./driver/mysql
 	./driver/postgres
+	./driver/redis
 	./legacy
 	./middleware/breaker
 	./middleware/failover
