@@ -183,6 +183,7 @@ list records neither a winner nor the completion of an experiment.
 | 34 | Compare-and-swap strategies and version-token contracts |
 | 35 | Memcached protocol and client comparisons |
 | 36 | Key and value storage layout, collector work and memory use |
+| 37 | Deletion semantics and synchronous or asynchronous reclamation |
 
 ## Platforms
 
@@ -200,3 +201,7 @@ Compare maintained-client and in-house protocol implementations on equivalent op
 ## 33 Other backends
 
 Embedded and remote adapters are separate modules. Describe each backend by its actual schema and maturity; a candidate backend need not be implemented.
+
+## 34 Redis
+
+Compare client implementations under equivalent semantics. Compare-and-swap and watch strategies must account for the server capabilities they require, transaction isolation and event loss.
