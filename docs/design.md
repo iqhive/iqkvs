@@ -184,6 +184,7 @@ list records neither a winner nor the completion of an experiment.
 | 35 | Memcached protocol and client comparisons |
 | 36 | Key and value storage layout, collector work and memory use |
 | 37 | Deletion semantics and synchronous or asynchronous reclamation |
+| 38 | Remote-client comparisons under equivalent semantics |
 
 ## Platforms
 
