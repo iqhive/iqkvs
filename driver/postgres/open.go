@@ -401,6 +401,10 @@ func checkMeta(m sqlkv.Meta, table string) (sqlkv.StoreTag, error) {
 // spec is this engine's description for the core, for a server of the given
 // server_version_num.
 func spec(c Config, version int) sqlkv.Spec {
+	swap := sqlkv.SwapLockedUpdateThenInsert
+	if version >= returningOld {
+		swap = sqlkv.SwapReturningOld
+	}
 	return sqlkv.Spec{
 		Engine:     sqlkv.EnginePostgres,
 		Driver:     driverName,
@@ -410,7 +414,7 @@ func spec(c Config, version int) sqlkv.Spec {
 		Write:      sqlkv.WriteAutocommit,
 		Clock:      sqlkv.ClockServerOffset,
 		Arrays:     sqlkv.ArrayNative,
-		Versions:   sqlkv.VersionSpec{Counter: sqlkv.CounterGuarded, Swap: sqlkv.SwapLockedUpdateThenInsert},
+		Versions:   sqlkv.VersionSpec{Counter: sqlkv.CounterGuarded, Swap: swap},
 		TTL:        sqlkv.TTLSpec{Sweep: sqlkv.SweepSkipLocked},
 		Txn:        txnSpec(),
 		Classify:   classify,

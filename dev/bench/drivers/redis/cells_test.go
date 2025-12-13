@@ -10,7 +10,7 @@ import (
 
 // Redis client comparison, the Redis client comparison.
 //
-// the driver contract states the sweep: Get, Set, MGET at ten and at a hundred, and a
+// Section 34 states the sweep: Get, Set, MGET at ten and at a hundred, and a
 // pipeline, against the raw client, over loopback, on a standalone node and on
 // a three-node cluster, at hit and at miss, at 64 B and 1 KiB, at one,
 // thirty-two and two hundred and fifty-six goroutines. That is the shape the

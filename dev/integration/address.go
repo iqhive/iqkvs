@@ -77,8 +77,8 @@ const (
 	// --- SQL: postgres-base
 	// Postgres15 is PostgreSQL 15, the oldest the driver supports, with no TLS.
 	Postgres15 Service = "postgres15"
-	// Postgres17 is PostgreSQL 17, the newest, with no TLS.
-	Postgres17 Service = "postgres17"
+	// Postgres18 is PostgreSQL 18, the newest, with no TLS.
+	Postgres18 Service = "postgres18"
 
 	// --- SQL: mysql-base
 	// MySQL84 is MySQL 8.4, with the self-signed certificate it generates.
@@ -92,8 +92,8 @@ const (
 	MySQL9 Service = "mysql9"
 	// MariaDB12 is MariaDB 11.8.3, the newest 12.x.
 	MariaDB12 Service = "mariadb12"
-	// PgBouncer is the transaction-pooling endpoint with
-	// max_prepared_statements = 0, in front of Postgres17.
+	// PgBouncer is PgBouncer 1.25 in transaction pooling mode with
+	// max_prepared_statements = 0, in front of Postgres18.
 	PgBouncer Service = "pgbouncer"
 )
 
@@ -180,7 +180,7 @@ func Services() []Service {
 		Etcd36, Etcd37, EtcdC1, EtcdC2, EtcdC3,
 		Toxiproxy, Bigtable,
 		// --- SQL: postgres-base
-		Postgres15, Postgres17,
+		Postgres15, Postgres18,
 		// --- SQL: mysql-base
 		MySQL84, MariaDB118,
 		// --- SQL: coverage
@@ -326,7 +326,7 @@ func (s Service) hostPort() (int, bool) {
 	// --- SQL: postgres-base
 	case Postgres15:
 		return 25415, true
-	case Postgres17:
+	case Postgres18:
 		return 25418, true
 	// --- SQL: mysql-base
 	case MySQL84:
@@ -367,7 +367,7 @@ func (s Service) containerPort() (int, bool) {
 	case Bigtable:
 		return 8086, true
 	// --- SQL: postgres-base
-	case Postgres15, Postgres17:
+	case Postgres15, Postgres18:
 		return 5432, true
 	// --- SQL: mysql-base
 	case MySQL84, MariaDB118:

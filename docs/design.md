@@ -139,6 +139,10 @@ A new default needs a supporting measurement. Provisional machine results cannot
 
 Exercise cancellation, network ambiguity and concurrent histories with explicit accounting. A reset after a request may leave its outcome unknown.
 
+## 31 Fuzz targets
+
+Cover codec round trips and arbitrary bytes, parsers, ownership and cross-driver differential behavior. Retain crashers and verify that the operation under study actually executes.
+
 ## Conformance criteria
 
 These criteria define questions to investigate. An implementation choice must
@@ -190,10 +194,6 @@ list records neither a winner nor the completion of an experiment.
 
 The library targets 64-bit platforms. Big-endian builds must preserve stored
 image portability. Any reference-machine result must state its measurement conditions and limitations.
-
-## 31 Fuzz targets
-
-Cover codec round trips and arbitrary bytes, parsers, ownership and cross-driver differential behavior. Retain crashers and verify that the operation under study actually executes.
 
 ## 32 Memcached
 

@@ -87,7 +87,7 @@ func expiryFor(op iqkvs.Operation, ttl time.Duration, required bool) (int64, err
 // read issues the single-key GET both read shapes are built on.
 //
 // It is one function because Get and Append read the same key with the same
-// command, and the driver contract's client-side cache applies to that read rather than
+// command, and section 34's client-side cache applies to that read rather than
 // to a method name. Two single-key reads of one key that went to different
 // places would disagree with each other, which a caller has no way to reason
 // about. GetMany stays uncached: it is one MGET rather than a key at a time,

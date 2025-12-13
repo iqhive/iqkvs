@@ -75,15 +75,34 @@ func reclaim(v, exp string) string {
 		`FROM (SELECT ` + sqlLapsed + ` AS lapsed) AS c)`
 }
 
+// returningOld is the first server_version_num whose RETURNING can name old,
+// PostgreSQL 18.
+const returningOld = 180000
+
 // statements is this engine's text for the catalogue, for a server of the
 // given server_version_num. Every key and value is bound as bytes, never as
 // text, which pgx would send in text format.
 func statements(version int) []sqlkv.Statement {
-	return append(base(), swapStatements()...)
+	return append(base(), swapStatements(version)...)
 }
 
-// swapStatements locks the row before rewriting it so concurrent swaps see each other's values.
-func swapStatements() []sqlkv.Statement {
+// swapStatements is Swap's text: on PostgreSQL 18 Set's upsert returning the
+// row it replaced, and before it a rewrite of the row a locking CTE holds,
+// returning what it replaced. The CTE's row is the latest version once the
+// lock is held, so a concurrent Swap's value is seen and never lost; without
+// the lock, as a plain subquery, CTE or RETURNING (SELECT ...), it is read
+// from a snapshot taken before the wait, and writes are lost. The concurrent Swap test exercises that case. On 18 the conflict arm restarts the write
+// counter at one on a row it judged lapsed, and an insert starts it there,
+// so a counter above one says the row replaced was live, as the arm judged
+// it.
+func swapStatements(version int) []sqlkv.Statement {
+	if version >= returningOld {
+		return []sqlkv.Statement{{ID: sqlkv.StmtSwap, SQL: `INSERT INTO {t} AS t (k, v, life, ver, exp) ` +
+			`VALUES (@k, @v, @life, 1, ` + sqlNewExp + `) ` +
+			`ON CONFLICT (k) DO UPDATE SET ` + reclaim(`EXCLUDED.v`, `CASE WHEN @expmode::int = 2 THEN `+
+			`CASE WHEN c.lapsed THEN NULL ELSE t.exp END WHEN @expmode::int = 1 THEN `+sqlDL+` ELSE NULL END`) +
+			` RETURNING old.v, CASE WHEN new.ver > 1 THEN 1 ELSE 0 END::bigint`}}
+	}
 	return []sqlkv.Statement{{ID: sqlkv.StmtSwapLocked, SQL: `WITH l AS MATERIALIZED ` +
 		`(SELECT k, v, exp FROM {t} WHERE k = @k FOR NO KEY UPDATE), ` +
 		`o AS MATERIALIZED (SELECT k, v, exp, (exp IS NULL OR exp > ` + sqlClockNow + `) AS live FROM l) ` +

@@ -640,7 +640,7 @@ func (c Config) clientOption() (rueidis.ClientOption, error) {
 		// retry class in the error, and a client that retried underneath would
 		// make that class describe something that had already happened twice.
 		DisableRetry: true,
-		// Client-side caching is opt-in per the driver contract, and leaving the
+		// Client-side caching is opt-in per section 34, and leaving the
 		// library's cache on while nothing uses it costs memory per connection
 		// for nothing.
 		DisableCache: c.ClientSideCacheTTL <= 0,

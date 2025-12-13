@@ -44,9 +44,9 @@ func (v Variant) Hot(name string) bool {
 	return false
 }
 
-// Variants returns an engine's variants: SQLite; PostgreSQL 17 and 15 on
+// Variants returns an engine's variants: SQLite; PostgreSQL 18 and 15 on
 // pgx (Open and New over pgx's database/sql driver alike, as far as replay
-// and arrays go) and PostgreSQL 17 on lib/pq; MySQL and MariaDB through Open,
+// and arrays go) and PostgreSQL 18 on lib/pq; MySQL and MariaDB through Open,
 // whose sessions are READ COMMITTED, and through New.
 func Variants(e sqlkv.Engine) []Variant {
 	base := FakeSpec(e)
@@ -71,16 +71,18 @@ func Variants(e sqlkv.Engine) []Variant {
 		// fake lends its own.
 		return []Variant{with("sqlite", SQLiteStatements(), nil, Options{ReplaySafe: true}, sqlkv.SQLDBOptions{Lends: true})}
 	case sqlkv.EnginePostgres:
-		pg17 := append(PostgresStatements(), sqlkv.StmtSwapLocked)
+		pg18 := append(PostgresStatements(), sqlkv.StmtSwap)
+		pg15 := append(PostgresStatements(), sqlkv.StmtSwapLocked)
+		swapLocked := func(sp *sqlkv.Spec) { sp.Versions.Swap = sqlkv.SwapLockedUpdateThenInsert }
 		textArrays := func(sp *sqlkv.Spec) { sp.Arrays = sqlkv.ArrayTextLiteral }
 		return []Variant{
 			// Open's native pgx executor lends pgx's buffer.
-			with("postgres17", pg17, nil, Options{ReplaySafe: true}, sqlkv.SQLDBOptions{Lends: true}),
-			with("postgres15", pg17, nil, Options{ReplaySafe: true}, sqlkv.SQLDBOptions{Lends: true}),
+			with("postgres18", pg18, nil, Options{ReplaySafe: true}, sqlkv.SQLDBOptions{Lends: true}),
+			with("postgres15", pg15, swapLocked, Options{ReplaySafe: true}, sqlkv.SQLDBOptions{Lends: true}),
 			// lib/pq returns driver.ErrBadConn after a statement was sent,
 			// so the executor is told the pool is not replay-safe and pins
 			// every write.
-			with("postgres17-libpq", pg17, textArrays, Options{ReplaySafe: false}, sqlkv.SQLDBOptions{}),
+			with("postgres18-libpq", pg18, textArrays, Options{ReplaySafe: false}, sqlkv.SQLDBOptions{}),
 		}
 	case sqlkv.EngineMySQL:
 		x := sqlkv.SQLDBOptions{
@@ -131,7 +133,8 @@ func SQLiteStatements() []sqlkv.StmtID {
 }
 
 // PostgresStatements are the statements driver/postgres supplies on every
-// server it supports. The variants add the locked Swap statement.
+// server it supports; Swap's is the server's own, StmtSwap from PostgreSQL
+// 18 and StmtSwapLocked before it.
 func PostgresStatements() []sqlkv.StmtID {
 	return []sqlkv.StmtID{
 		sqlkv.StmtPing, sqlkv.StmtMeta, sqlkv.StmtGet, sqlkv.StmtSet, sqlkv.StmtDelete, sqlkv.StmtClock,

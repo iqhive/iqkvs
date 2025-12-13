@@ -361,6 +361,8 @@ func (s *store) Close() error {
 		return nil
 	}
 
+	// the instrumentation attachment's fourth lifecycle event. See driver/redis's for why it arrived
+	// two phases after the other three.
 	if s.cfg.Logger != nil {
 		s.cfg.Logger.Info("closed a memcached store",
 			"driver", driverName,

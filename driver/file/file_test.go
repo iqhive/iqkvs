@@ -671,6 +671,16 @@ func dsnPath(dir string) string {
 
 // describeTheLog says where a captured log carries a text, without writing the
 // log out.
+//
+// It is the answer driver/redis's describeRendering gives for a rendering,
+// given here for a log and for the same reason. The failure below fires exactly
+// when the log holds the key or the value a caller gave the store, so a message
+// that quoted the log would be publishing them by construction, and the error-classification contract
+// puts a caller's key and value in the class a credential is in: a test log is
+// read by more people than a production one, so the rule does not stop at a
+// driver. What a reader is left with is which of the two was found, where it
+// was found and how long the log came out, which is enough to run the case
+// again and read the log themselves.
 func describeTheLog(logged, forbidden string) string {
 	return fmt.Sprintf("at byte %d of the %d it holds, and the log is not printed here",
 		strings.Index(logged, forbidden), len(logged))

@@ -25,7 +25,7 @@ type server struct{ name, addrVar string }
 
 // servers are the servers the tests run against.
 func servers() []server {
-	return []server{{"pg15", "IQKVS_POSTGRES15_ADDR"}, {"pg17", "IQKVS_POSTGRES17_ADDR"}}
+	return []server{{"pg15", "IQKVS_POSTGRES15_ADDR"}, {"pg18", "IQKVS_POSTGRES18_ADDR"}}
 }
 
 // each runs fn against every server whose address is set, under IQKVS_IT.

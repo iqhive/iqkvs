@@ -113,7 +113,7 @@ const benchQuietGap = harness.SuiteTimeout
 type library string
 
 const (
-	// rueidisLibrary is the first of the two clients the driver contract names, which
+	// rueidisLibrary is the first of the two clients section 34 names, which
 	// driver/redis adapts.
 	rueidisLibrary library = "rueidis"
 	goredisLibrary library = "goredis"

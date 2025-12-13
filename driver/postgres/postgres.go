@@ -17,6 +17,7 @@ import (
 const pgxVersion = "v5.7.2"
 
 // Store is a PostgreSQL-backed key-value store over one table.
+//
 type Store struct {
 	core       *sqlkv.Store
 	pool       *pgxpool.Pool
@@ -109,7 +110,7 @@ func (s *Store) descriptor() iqkvs.Descriptor {
 		Support:        map[iqkvs.Capability]iqkvs.SupportLevel{},
 		Probed:         s.probed,
 		Notes: []string{
-			"every operation is one autocommit statement, but Swap, an UPDATE of the row a locking " +
+			"every operation is one autocommit statement, but Swap before PostgreSQL 18, an UPDATE of the row a locking " +
 				"CTE holds and, for a key with no row, an INSERT; Increment is one guarded upsert with RETURNING, and only a value " +
 				"its guard refuses is read under SELECT ... FOR UPDATE to say why; GetMany and DeleteMany are one statement over an array of keys, and " +
 				"SetMany is one pgx batch (Open) or one transaction (New)",

@@ -28,7 +28,8 @@
 // Scan and Keys in byte order, keyset paged; DeletePrefix; GetMany, SetMany
 // and DeleteMany, and AtomicSetMany and AtomicDeleteMany; Txn, at
 // snapshot-read isolation; consistent scans; Len, Bytes and Clear; Ping.
-// Added after it: Swap (a locked rewrite with an insert for a missing row), GetAndTouch, CompareAndSwapValue, Revision, LenPrefix, and View
+// Added after it: Swap (one statement on PostgreSQL 18, a locked rewrite
+// before it), GetAndTouch, CompareAndSwapValue, Revision, LenPrefix, and View
 // through Open. Watches are not in v1 and the descriptor does not offer them.
 //
 // # Transport security
@@ -59,18 +60,18 @@
 // transaction may run on a different server connection, so a statement
 // prepared on one is not there on the next. PgBouncer 1.21 and later track
 // protocol-level prepared statements when max_prepared_statements is above
-// zero, and the default ExecMode,
+// zero (it is 200 by default in 1.25), and the default ExecMode,
 // cache_statement, works through them unchanged. With max_prepared_statements
 // = 0, or an older PgBouncer, set ExecMode to exec, which prepares nothing
 // that outlives its statement: cache_statement fails at Open there with a
 // prepared-statement error (SQLSTATE 42P05). New over a borrowed pool sends
 // what the caller's pool sends: pgx's stdlib with QueryExecModeExec works.
-// Set max_prepared_statements = 0 to exercise transaction pooling
+// The suites run through PgBouncer 1.25 with max_prepared_statements = 0
 // (IQKVS_POSTGRES_PGBOUNCER_ADDR). Session pooling needs nothing.
 //
 // # Backend version window
 //
-// PostgreSQL 15 to 17. Open and New read server_version_num and refuse a
+// PostgreSQL 15 to 18. Open and New read server_version_num and refuse a
 // server older than 15.
 //
 // # Unsupported capabilities

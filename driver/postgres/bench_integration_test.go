@@ -15,13 +15,13 @@ import (
 
 // BenchmarkAgainstPgx runs the store and pgx's own pool, doing the least the
 // same operation needs, over the same table shape, against the server
-// IQKVS_POSTGRES17_ADDR names. The raw arm checks no deadline and keeps no
+// IQKVS_POSTGRES18_ADDR names. The raw arm checks no deadline and keeps no
 // version beyond a counter, so the difference is what the store's semantics
 // cost.
 func BenchmarkAgainstPgx(b *testing.B) {
-	addr := os.Getenv("IQKVS_POSTGRES17_ADDR")
+	addr := os.Getenv("IQKVS_POSTGRES18_ADDR")
 	if os.Getenv("IQKVS_IT") == "" || addr == "" {
-		b.Skip("set IQKVS_IT=1 and IQKVS_POSTGRES17_ADDR")
+		b.Skip("set IQKVS_IT=1 and IQKVS_POSTGRES18_ADDR")
 	}
 	ctx := context.Background()
 	s := open(b, addr, nil)
@@ -172,6 +172,31 @@ func BenchmarkAgainstPgx(b *testing.B) {
 			got, err := pgx.CollectRows(rows, pgx.RowToStructByPos[struct{ K, V []byte }])
 			if err != nil || len(got) != 100 {
 				b.Fatal(err, len(got))
+			}
+		}
+	})
+	// Swap, GetAndTouch, Txn and the atomic batches, each against the least
+	// the raw pool does for the same: Swap is Set's upsert returning the row
+	// it replaced (PostgreSQL 18, which the server named here is);
+	// GetAndTouch one UPDATE returning the value; Txn a SERIALIZABLE
+	// transaction that reads one key and writes another; AtomicSetMany one
+	// upsert over arrays; AtomicDeleteMany a READ COMMITTED transaction that
+	// locks the keys' rows in key order and deletes them. The deletes put
+	// their rows back first with the timer stopped.
+	b.Run("Swap/store", func(b *testing.B) {
+		for b.Loop() {
+			if _, found, err := s.Swap(ctx, "k042", []byte("value"), iqkvs.WriteOptions{}); err != nil || !found {
+				b.Fatal(found, err)
+			}
+		}
+	})
+	b.Run("Swap/raw", func(b *testing.B) {
+		var old []byte
+		for b.Loop() {
+			if err := pool.QueryRow(ctx, q(`INSERT INTO %s AS t (k, v, life, ver) VALUES ($1, $2, 1, 1) `+
+				`ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v, ver = t.ver + 1 RETURNING old.v`),
+				[]byte("k042"), []byte("value")).Scan(&old); err != nil {
+				b.Fatal(err)
 			}
 		}
 	})

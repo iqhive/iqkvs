@@ -40,6 +40,8 @@ const (
 	// subquery, then INSERT ON CONFLICT DO NOTHING, bounded by RMWAttempts
 	// (PostgreSQL 15 to 17).
 	SwapLockedUpdateThenInsert
+	// SwapReturningOld is the upsert with RETURNING old (PostgreSQL 18).
+	SwapReturningOld
 	// SwapLockingRMW is SELECT FOR UPDATE and a write, in one READ
 	// COMMITTED transaction, retried after a lost insert race or a deadlock
 	// up to RMWAttempts (MySQL and MariaDB).

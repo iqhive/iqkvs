@@ -2,7 +2,7 @@
 driver: postgres
 tier: 2
 backend: PostgreSQL over its wire protocol, through pgx v5's native connection (pgxpool and pgconn) for Open and through database/sql for New over a borrowed pool; one table and its meta table in a schema of the caller's database
-backend_versions: PostgreSQL 15, 16 and 17, and hosted services that pass the same checks; the pgx version this module's go.mod requires is recorded for each release in compatibility.json
+backend_versions: PostgreSQL 15, 16, 17 and 18, and hosted services that pass the same checks; the pgx version this module's go.mod requires is recorded for each release in compatibility.json
 maintainer: "@iqhive/iqkvs-core"
 security_plan: ../../SECURITY.md
 probed: true
@@ -32,7 +32,7 @@ refusal of something the store advertises fails.
 | version | GetVersioned, CompareAndSwap, CompareAndDelete, Revision | the row's life (63 random bits drawn at creation and at every reclaim) and write counter, with the store's tag, as the token; CAS is one `UPDATE ... WHERE life AND ver` on a live row, locked first as Replace's; Revision is the write counter, `SELECT ver` of a live row | native | Support[version] |
 | value_cas | CompareAndSwapValue | one `UPDATE ... WHERE k AND v = old` on a live row, locked first as Replace's, the value compared byte for byte; an absent or lapsed key matches nothing | native | Support[value_cas] |
 | counter | Increment | one `INSERT ... ON CONFLICT DO UPDATE ... WHERE` guard `RETURNING v`: a lapsed row is reset to the delta with a fresh life, a live row's value has the delta added only when it is canonical decimal text of an int64 and the sum is one (the guard is held to `ParseCounter` by a differential test); a value the guard refuses is left alone and read under `SELECT ... FOR UPDATE` to report why | native | CounterEncoding |
-| swap | Swap | an `UPDATE ... FROM` a locking CTE of the row, returning what it replaced, and when the key has no row an `INSERT ... ON CONFLICT`, the round run again after a lost insert race, up to RMWAttempts; a lapsed row counts as absent | emulated-strong | Support[swap] |
+| swap | Swap | on PostgreSQL 18, Set's upsert with `RETURNING old.v`, one statement; on 15 to 17, an `UPDATE ... FROM` a locking CTE of the row, returning what it replaced, and when the key has no row an `INSERT ... ON CONFLICT`, the round run again after a lost insert race, up to RMWAttempts; a lapsed row counts as absent | native (PostgreSQL 18 and later) or emulated-strong (PostgreSQL 15 to 17) | Support[swap] |
 | scan | Scan, Keys | keyset pages over the primary key, live rows only, each page read before it is yielded | native | Scan.Ordered |
 | ordered_scan | Scan with Start, End or Reverse | `ORDER BY k` or `k DESC` over bytea keys, which compare bytewise | native | Ordering |
 | len | Len | `count(*)` of live rows, O(n) | native | Support[exact_len] |

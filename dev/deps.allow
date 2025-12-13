@@ -1,6 +1,9 @@
+github.com/alicebob/miniredis/v2
 github.com/bradfitz/gomemcache
 github.com/iqhive/iqkvs
 github.com/iqhive/iqkvs/driver/bbolt
 github.com/iqhive/iqkvs/driver/memcached
+github.com/iqhive/iqkvs/driver/redis
+github.com/redis/rueidis
 go.etcd.io/bbolt
 golang.org/x/exp

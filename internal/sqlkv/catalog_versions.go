@@ -58,6 +58,10 @@ const (
 	// UPDATE ... RETURNING). An engine without it composes GetAndTouch from
 	// StmtTouch and StmtGet in one write transaction.
 	StmtGetAndTouch StmtID = 163
+	// StmtSwap is Set's upsert, its deadline by @expmode, returning the row
+	// it replaced, the value and whether it was live, or no previous value
+	// when it inserted: SwapReturningOld (PostgreSQL 18's RETURNING old).
+	StmtSwap StmtID = 164
 	// StmtSwapLocked rewrites an existing row, locked by a FOR UPDATE
 	// subquery, returning the value it replaced and whether that was live;
 	// no row when the key has none: SwapLockedUpdateThenInsert (PostgreSQL
@@ -90,7 +94,7 @@ func versionCatalog() []CatalogEntry {
 		{ID: StmtRevision, Name: "revision", Rows: true},
 		{ID: StmtCompareAndSwapValue, Name: "compare_and_swap_value", Write: true},
 		{ID: StmtGetAndTouch, Name: "get_and_touch", Write: true, Rows: true},
-
+		{ID: StmtSwap, Name: "swap", Write: true, Rows: true},
 		{ID: StmtSwapLocked, Name: "swap_locked", Write: true, Rows: true},
 		{ID: StmtGetTouched, Name: "get_touched", Rows: true},
 	}

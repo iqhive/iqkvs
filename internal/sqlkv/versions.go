@@ -503,6 +503,8 @@ func drained(st Stmt, read func(st Stmt)) (found bool, err error) {
 // absent: it is reclaimed with a fresh life and a write counter of one, and
 // PreserveTTL keeps no deadline from it. The strategy is the engine's:
 //
+//   - SwapReturningOld (PostgreSQL 18) is Set's upsert returning the row it
+//     replaced, one statement;
 //   - SwapLockedUpdateThenInsert (PostgreSQL 15 to 17) rewrites an existing
 //     row locked by a FOR UPDATE subquery, returning what it replaced, and
 //     when there is no row inserts with StmtCreate; an insert that loses to
@@ -526,6 +528,12 @@ func (s *Store) Swap(ctx context.Context, key string, value []byte, o iqkvs.Writ
 		found bool
 	)
 	switch s.spec.Versions.Swap {
+	case SwapReturningOld:
+		err = s.write(ctx, op, func(c Conn, at Instant) error {
+			var err error
+			prev, found, _, err = s.swapStatement(c, at, StmtSwap, key, value, mode, ms)
+			return err
+		})
 	case SwapLockedUpdateThenInsert:
 		prev, found, err = s.swapLocked(ctx, key, value, mode, ms)
 	default:
@@ -562,6 +570,8 @@ func (s *Store) Swap(ctx context.Context, key string, value []byte, o iqkvs.Writ
 // canSwap reports whether the engine supplies what its swap strategy needs.
 func (s *Store) canSwap() bool {
 	switch s.spec.Versions.Swap {
+	case SwapReturningOld:
+		return s.Has(StmtSwap)
 	case SwapLockedUpdateThenInsert:
 		return s.Has(StmtSwapLocked, StmtCreate)
 	case SwapGoRMW, SwapLockingRMW:
@@ -571,7 +581,7 @@ func (s *Store) canSwap() bool {
 	}
 }
 
-// swapStatement runs the locked rewrite and returns the replaced
+// swapStatement runs StmtSwap or StmtSwapLocked, which return the replaced
 // row's value and whether it was live; row is false when the statement
 // returned none, which StmtSwapLocked does for a key with no row.
 func (s *Store) swapStatement(c Conn, at Instant, id StmtID, key string, value []byte, mode ExpMode, ms int64,

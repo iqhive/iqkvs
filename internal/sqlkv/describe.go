@@ -39,7 +39,11 @@ func (s *Store) Describe(d *iqkvs.Descriptor) {
 		// Revision, the write counter, rides on the version bit.
 		add(iqkvs.Native, iqkvs.CapVersion)
 	}
-	if s.canSwap() {
+	switch {
+	case !s.canSwap():
+	case s.spec.Versions.Swap == SwapReturningOld:
+		add(iqkvs.Native, iqkvs.CapSwap)
+	default:
 		// A locked read and a write in one transaction, or a locked
 		// rewrite with an insert arm that a lost race runs again.
 		add(iqkvs.EmulatedStrong, iqkvs.CapSwap)
