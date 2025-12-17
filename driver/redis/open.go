@@ -273,6 +273,8 @@ func borrowedFields() []string {
 		"ClientSideCacheTTL",
 		"ScanBatchSize",
 		"MaxKeysPerRequest",
+		"CAS",
+		"Versioning",
 		"Logger",
 	}
 }

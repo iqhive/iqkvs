@@ -2,6 +2,7 @@ package redis
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"strings"
 
@@ -30,7 +31,11 @@ const (
 // unknown; that is a correctly locked-down deployment rather than a failure,
 // and the store it opens is usable.
 func (s *Store) diagnostics() []driverutil.Diagnostic {
-	return []driverutil.Diagnostic{
+	// The compare-and-swap strategies add their own, and only the mode that
+	// needs one issues it: a diagnostic is a command on somebody's server, and
+	// a store that will never call a function has no business asking whether
+	// one is loaded.
+	return append([]driverutil.Diagnostic{
 		{
 			Name: "CONFIG GET " + settingAppendOnly + " " + settingAppendFsync + " " + settingSave,
 			// Whether the data outlives the process is what the persistence
@@ -49,10 +54,11 @@ func (s *Store) diagnostics() []driverutil.Diagnostic {
 		},
 		{
 			Name: "CONFIG GET " + settingNotifyEvents,
-			// It decides the watch capability, which this checkpoint does not
-			// implement. The command is issued now because the setting is part
-			// of what an operator needs to see in the probe's report, and
-			// because a watch added later must not change what Open asks for.
+			// It decides the watch capability, and the capability is claimed
+			// only where this answers that the server publishes the keyspace
+			// channel with the events this driver reads. The store [Open]
+			// returns has no watch whatever it says; what the answer decides is
+			// whether [OpenWatching] can build one at all.
 			Run: s.probeNotifications,
 		},
 		{
@@ -68,11 +74,12 @@ func (s *Store) diagnostics() []driverutil.Diagnostic {
 			Name: "FUNCTION LIST",
 			// Redis Functions are a server capability rather than a
 			// configuration parameter, which is why they are a separate
-			// command. Nothing in this checkpoint uses them; criterion
-			// criterion 34 chooses between the compare-and-swap strategies that do.
+			// command. What uses the answer is the function mode of criterion 34,
+			// which asks for its own library by name in a diagnostic of its
+			// own; this one reports whether the server has functions at all.
 			Run: s.probeFunctions,
 		},
-	}
+	}, s.casDiagnostics()...)
 }
 
 // probePersistence reads the persistence settings and turns them into the
@@ -170,9 +177,30 @@ func (s *Store) probeValueLimit(ctx context.Context, d *iqkvs.Descriptor) (map[s
 }
 
 // probeNotifications reads the keyspace notification configuration, which is
-// what a watch would need.
+// what a watch is built from.
+//
+// The answer is recorded on every path, including the two that leave the
+// capability unknown. A store whose probe was refused must not be able to build
+// a watch, and the only way to be sure of that is for the refusal to be written
+// down: an absent record read as a no would be a watch advertised on the
+// strength of nobody having asked.
 func (s *Store) probeNotifications(ctx context.Context, _ *iqkvs.Descriptor) (map[string]string, error) {
-	return s.configGet(ctx, settingNotifyEvents)
+	fields, err := s.configGet(ctx, settingNotifyEvents)
+	if err == nil {
+		s.recordNotifications(notifyAnswered, fields[settingNotifyEvents])
+		return fields, nil
+	}
+	if errors.As(err, new(*driverutil.DeniedError)) {
+		// The server declined to say, which an access control list does and a
+		// proxy without the command does. Both are working servers this driver
+		// has no answer from.
+		s.recordNotifications(notifyRefused, "")
+		return nil, err
+	}
+	// Something else went wrong, and the advice for it is not the advice for a
+	// refusal.
+	s.recordNotifications(notifyUnreadable, "")
+	return nil, err
 }
 
 // probeFunctions reports whether the server has Redis Functions.

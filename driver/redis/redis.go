@@ -39,6 +39,19 @@ const (
 // the commands it sends or something the probe read at Open, and anything it
 // could not read is published as unknown rather than assumed.
 type Store struct {
+	// cfg is held behind a pointer rather than by value, and that is the whole
+	// of what keeps this store's credentials out of a log.
+	//
+	// Package fmt walks a struct by reflection and will not call String,
+	// GoString, Format or LogValue on anything it reached through an
+	// unexported field, because such a value cannot be turned back into an
+	// interface. So a store keeping its configuration by value prints every
+	// character of it, credential included, the first time anybody writes %v
+	// of the store, and no method on Config and no method on the password's
+	// own type can prevent it. A pointer below the top level is printed as an
+	// address, so there is nothing here to render.
+	// [driverutil.KeepConfig] is where the rule is written down, and the
+	// driver report printing check is what fails if this becomes a value again.
 	cfg    *Config
 	client rueidis.Client
 	desc   iqkvs.Descriptor
@@ -61,6 +74,19 @@ type Store struct {
 	// capability is unknown.
 	probe driverutil.ProbeReport
 
+	// notify is what the probe learnt about keyspace notifications, which
+	// decides whether a watching store can be built at all. It is written by
+	// every probe, including the ones [Store.Reprobe] issues on a live store,
+	// which is why the answers in it are atomic rather than plain fields.
+	notify notifyReadiness
+
+	// casProbe is what the probe learnt for the compare-and-swap strategy the
+	// configuration selected, which is nothing at all for a store that selected
+	// none. It is read by the constructor that builds the strategy and written
+	// by every probe, including the ones [Store.Reprobe] issues on a live store,
+	// which is why the answers in it are atomic rather than plain fields.
+	casProbe casReadiness
+
 	closed atomic.Bool
 	// closing serialises Close with itself, so that a second call neither
 	// closes a borrowed client nor releases an owned one twice.
@@ -73,6 +99,52 @@ type Store struct {
 // lifetime, including after Close: everything server-dependent in it was
 // settled by the probe at Open, and nothing here reads the server again.
 func (s *Store) Descriptor() iqkvs.Descriptor { return s.desc }
+
+// String describes the store without the part of its configuration a log must
+// not carry.
+//
+// It exists because of one path through package fmt. A verb that means nothing
+// for a pointer is reported by printing the value the verb did not suit, and
+// that report starts the walk again from the top, where a pointer is followed
+// rather than shown as an address. So holding the configuration behind a
+// pointer is not on its own enough: Store has to be able to answer for itself.
+//
+// It is the text rather than the whole of the answer. Package fmt asks a
+// Stringer for %v, %s, %q, %x and %X and nothing else, so [Store.Format] is what
+// carries this text to the verbs that took the path above.
+//
+// It reports the effective configuration and who owns the client, which is what
+// somebody printing a store is looking for.
+func (s *Store) String() string {
+	return driverutil.RenderStore(driverName, s.cfg.String(), s.own)
+}
+
+// GoString renders the same text for %#v.
+//
+// The verb asks for Go source and there is no Go source for a live store, so
+// what it prints is the description. It is kept beside [Store.Format] because a
+// caller may hold this store behind a fmt.GoStringer and ask it directly, and
+// because the two must not disagree about what a safe description is.
+func (s *Store) GoString() string { return s.String() }
+
+// LogValue renders the same text for log/slog.
+//
+// A handler is handed the store itself rather than a string, and the JSON
+// handler marshals what it was handed rather than formatting it, so String
+// alone leaves that handler walking the struct.
+func (s *Store) LogValue() slog.Value { return slog.StringValue(s.String()) }
+
+// Format renders the same description under every verb a printer has.
+//
+// It is the method that decides this type. String answers five verbs and
+// GoString one, and every verb outside those six took the path String describes
+// and printed the configuration behind the pointer in full, the password with
+// it. Package fmt consults a Formatter before either of the others and for
+// every verb, so this is where the rule that a credential reaches no log is
+// kept; [driverutil.FormatRedacted] says what each verb then prints.
+func (s *Store) Format(f fmt.State, verb rune) {
+	driverutil.FormatRedacted(f, verb, s.String())
+}
 
 // Client returns the rueidis client this store issues its commands through.
 //
@@ -126,6 +198,19 @@ func (s *Store) Close() error {
 	if s.closed.Swap(true) {
 		return nil
 	}
+	// the instrumentation attachment says a driver accepts a logger for open, health check, probe
+	// outcome and close, and for a long time the first three arrived as the
+	// attributes of one line at open while the fourth arrived nowhere. This is
+	// the fourth. driver/file is the shape it follows, being the only store in
+	// the tree that had one.
+	if s.cfg.Logger != nil {
+		s.cfg.Logger.Info("closed a redis store",
+			"driver", driverName,
+			"addresses", len(s.cfg.Addrs),
+			"cluster", s.cfg.Cluster,
+			"client", s.own.String())
+	}
+
 	// The client's Close blocks until its pending calls finish, so the flag is
 	// set first: an operation that arrives while this is running is refused
 	// rather than issued into a client that is going away.
@@ -268,30 +353,3 @@ var (
 	_ iqkvs.Inspector         = (*Store)(nil)
 	_ driverutil.EscapeHatch  = (*Store)(nil)
 )
-
-func (s *Store) String() string {
-	return driverutil.RenderStore(driverName, s.cfg.String(), s.own)
-}
-
-func (s *Store) GoString() string { return s.String() }
-
-// LogValue renders the same text for log/slog.
-//
-// A handler is handed the store itself rather than a string, and the JSON
-// handler marshals what it was handed rather than formatting it, so String
-// alone leaves that handler walking the struct.
-
-func (s *Store) LogValue() slog.Value { return slog.StringValue(s.String()) }
-
-// Format renders the same description under every verb a printer has.
-//
-// It is the method that decides this type. String answers five verbs and
-// GoString one, and every verb outside those six took the path String describes
-// and printed the configuration behind the pointer in full, the password with
-// it. Package fmt consults a Formatter before either of the others and for
-// every verb, so this is where the rule that a credential reaches no log is
-// kept; [driverutil.FormatRedacted] says what each verb then prints.
-
-func (s *Store) Format(f fmt.State, verb rune) {
-	driverutil.FormatRedacted(f, verb, s.String())
-}

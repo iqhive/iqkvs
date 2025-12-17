@@ -253,6 +253,19 @@ type Config struct {
 	// expiries needs. Zero leaves the client library's own default.
 	PoolSize int `dsn:"poolsize"`
 
+	// CAS selects which of the five compare-and-swap strategies [OpenCAS]
+	// builds, and is criterion 34. It is not a connection-string
+	// parameter: the strategies change what is stored and which capabilities
+	// survive, so choosing one belongs in Go where a reviewer sees it beside
+	// the code that depends on it.
+	CAS CASMode `dsn:"-"`
+
+	// Versioning asks for a version token, which is what turns a
+	// value-conditioned swap into a version-conditioned one. It changes the
+	// representation, so it is opt-in, and the native mode refuses it because
+	// the server keeps no version to report.
+	Versioning bool `dsn:"-"`
+
 	// Logger receives the lifecycle events: opening, what the probe found, and
 	// closing. It never receives a key, a value or a credential.
 	Logger *slog.Logger `dsn:"-"`

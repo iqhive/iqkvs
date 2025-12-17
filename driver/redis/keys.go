@@ -1,76 +1,36 @@
 package redis
 
 import (
-	"strings"
-
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/driverutil"
+	"github.com/iqhive/iqkvs/internal/rediswire"
 )
 
+// Why it is shared. The slot decides which keys may travel in one command, so
+// it decides how many requests a batch becomes and which node each of them
+// reaches. Two drivers that grouped a batch differently would hold two
+// different conversations with the server for one call, and Redis client comparison compares
+// its two arms on the request count, the connection count, the wire bytes and
+// the round trips, so such a pair would fail that cell rather than publish two
+// numbers that are not about the same work.
+
 // hashSlots is how many slots a Redis cluster divides its key space into.
-const hashSlots = 16384
+const hashSlots = rediswire.HashSlots
 
 // slotOf returns the cluster slot a key belongs to.
-//
-// It is computed here rather than taken from the client library because the
-// library's own function is not exported, and because this driver has to refuse
-// a cross-slot batch before it builds the command: the library's builder panics
-// on a batch that spans slots, so a driver that asked it would learn the answer
-// by crashing.
-//
-// The rule is the cluster design's. A key containing a non-empty run
-// between the first "{" and the next "}" is hashed on that run alone, which is
-// how a caller puts two keys in one slot deliberately; anything else is hashed
-// whole.
-func slotOf(key string) uint16 {
-	_, rest, tagged := strings.Cut(key, "{")
-	if !tagged {
-		return crc16(key) % hashSlots
-	}
-	tag, _, closed := strings.Cut(rest, "}")
-	if !closed || tag == "" {
-		// No closing brace, or an empty tag. Both hash the whole key, which is
-		// what keeps "{}" and "{" from all landing in one slot.
-		return crc16(key) % hashSlots
-	}
-	return crc16(tag) % hashSlots
-}
+func slotOf(key string) uint16 { return rediswire.SlotOf(key) }
 
-// crc16 is the XMODEM cyclic redundancy check the cluster design names.
-//
-// It is computed a bit at a time rather than from a lookup table, because a
-// package-level table is forbidden here and building one per call would cost
-// more than the eight shifts a byte costs. A key is short, and this runs once
-// per key in a batch rather than once per byte of a value.
-func crc16(s string) uint16 {
-	var crc uint16
-	for i := range len(s) {
-		crc ^= uint16(s[i]) << 8
-		for range 8 {
-			if crc&0x8000 != 0 {
-				crc = crc<<1 ^ 0x1021
-				continue
-			}
-			crc <<= 1
-		}
-	}
-	return crc
-}
+// crc16 is the XMODEM cyclic redundancy check the cluster design names,
+// which is what a slot is computed with.
+func crc16(s string) uint16 { return rediswire.CRC16(s) }
+
+// globEscape turns a literal prefix into a pattern that matches it and nothing
+// else, because MATCH takes a glob and a caller's prefix is not one.
+func globEscape(literal string) string { return rediswire.GlobEscape(literal) }
 
 // sameSlot reports whether every key belongs to one slot, and is what an
 // indivisible multi-key write is allowed over.
-func sameSlot(keys []string) bool {
-	if len(keys) < 2 {
-		return true
-	}
-	first := slotOf(keys[0])
-	for _, key := range keys[1:] {
-		if slotOf(key) != first {
-			return false
-		}
-	}
-	return true
-}
+func sameSlot(keys []string) bool { return rediswire.SameSlot(keys) }
 
 // requireOneScope refuses a multi-key write that cannot be indivisible.
 //
@@ -109,30 +69,6 @@ func (*crossSlotError) Error() string {
 // Unwrap makes the refusal recognisable as a caller mistake.
 func (*crossSlotError) Unwrap() error { return iqkvs.ErrInvalidArgument }
 
-// globEscape turns a literal prefix into a pattern that matches it and nothing
-// else.
-//
-// MATCH takes a glob, and a caller's prefix is not one. A prefix containing "*"
-// would otherwise enumerate half the keyspace, and one containing "[" would
-// either match nothing or fail, which is worse than either: it looks like an
-// empty namespace.
-func globEscape(literal string) string {
-	if !strings.ContainsAny(literal, `*?[]\`) {
-		return literal
-	}
-	var b strings.Builder
-	b.Grow(len(literal) + 8)
-	for i := range len(literal) {
-		switch c := literal[i]; c {
-		case '*', '?', '[', ']', '\\':
-			b.WriteByte('\\')
-			b.WriteByte(c)
-		default:
-			b.WriteByte(c)
-		}
-	}
-	return b.String()
-}
-
-// matchPattern is the MATCH argument for an enumeration of one prefix.
-func matchPattern(prefix string) string { return globEscape(prefix) + "*" }
+// matchPattern is the MATCH argument for an enumeration of one prefix, escaped
+// so that a literal prefix matches itself and nothing else.
+func matchPattern(prefix string) string { return rediswire.MatchPattern(prefix) }

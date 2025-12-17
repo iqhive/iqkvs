@@ -8,6 +8,7 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/driverutil"
+	"github.com/iqhive/iqkvs/internal/rediswire"
 )
 
 // GetMany reads several keys in one operation.
@@ -393,42 +394,13 @@ func (s *Store) executed(op iqkvs.Operation, commands int, exec rueidis.RedisRes
 // groupBySlot returns the positions of the keys, grouped so that every group
 // can be one command and no group is larger than one request carries.
 //
-// Outside a cluster there is one group per chunk, because one server owns every
-// key. Inside one there is a group per slot, because a command reaches the node
-// that owns its keys and a command whose keys are on two nodes reaches neither.
+// The arithmetic is [rediswire.GroupBySlot], because the grouping is what a
+// batch looks like on the wire: how many requests it becomes, which node each
+// of them reaches, and therefore how many round trips the caller pays for. Both
+// Redis drivers read one copy of it so that the same call is the same
+// conversation with the server whichever client library is underneath.
 func (s *Store) groupBySlot(keys []string) [][]int {
-	limit := s.cfg.MaxKeysPerRequest
-	if !s.cfg.Cluster {
-		chunks := driverutil.Chunk(len(keys), limit)
-		groups := make([][]int, 0, len(chunks))
-		for _, chunk := range chunks {
-			group := make([]int, 0, chunk[1]-chunk[0])
-			for at := chunk[0]; at < chunk[1]; at++ {
-				group = append(group, at)
-			}
-			groups = append(groups, group)
-		}
-		return groups
-	}
-
-	bySlot := make(map[uint16][]int, len(keys))
-	order := make([]uint16, 0, len(keys))
-	for at, key := range keys {
-		slot := slotOf(key)
-		if _, seen := bySlot[slot]; !seen {
-			order = append(order, slot)
-		}
-		bySlot[slot] = append(bySlot[slot], at)
-	}
-
-	var groups [][]int
-	for _, slot := range order {
-		positions := bySlot[slot]
-		for _, chunk := range driverutil.Chunk(len(positions), limit) {
-			groups = append(groups, positions[chunk[0]:chunk[1]])
-		}
-	}
-	return groups
+	return rediswire.GroupBySlot(keys, s.cfg.Cluster, s.cfg.MaxKeysPerRequest)
 }
 
 // msetCommands builds the MSET form of a batch, and reports false when the

@@ -30,7 +30,8 @@ type connections struct {
 // newConnections returns an empty set.
 func newConnections() *connections { return &connections{open: map[net.Conn]struct{}{}} }
 
-// dial wraps a dial function so that what it returns is counted.
+// dial wraps a dial function so that what it returns is counted, and what it
+// fails with is marked as a failure from before any request was written.
 //
 // It is a wrapper rather than a dialler of its own because the client library
 // decides how to dial: the address, the timeouts, the keep-alive and the
@@ -42,7 +43,7 @@ func (c *connections) dial(
 	return func(ctx context.Context, address string, dialer *net.Dialer, config *tls.Config) (net.Conn, error) {
 		conn, err := inner(ctx, address, dialer, config)
 		if err != nil {
-			return nil, err
+			return nil, &dialError{err: err}
 		}
 		return c.track(conn), nil
 	}
