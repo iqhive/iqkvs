@@ -74,6 +74,30 @@ func TestEveryRemovalUsesTheConfiguredCommand(t *testing.T) {
 				})
 			}
 
+			t.Run("CompareAndSwapStore", func(t *testing.T) {
+				// A compare-and-swap store is a different store over the same
+				// configuration, and its removals go through the same line. The
+				// programs it runs are not part of this: a program is cached by
+				// the text of its source, so a text that varied with this flag
+				// would be two programs rather than one, and the mapping
+				// document says which removals are the program's.
+				subject := casSubject{mode: CASSidecar, versioning: true}
+				cas := subject.openCASWith(t, h, row.opts...)
+				if err := cas.Set(ctx, "swapped", []byte("v")); err != nil {
+					t.Fatalf("seeding the compare-and-swap store: %v", err)
+				}
+				recorder.take()
+				if err := cas.Delete(ctx, "swapped"); err != nil {
+					t.Fatalf("removing through the compare-and-swap store: %v", err)
+				}
+				arrived := commandNames(recorder.take())
+				if !slices.Contains(arrived, row.want) {
+					t.Errorf("the compare-and-swap store received %v, and this configuration removes with %s", arrived, row.want)
+				}
+				if slices.Contains(arrived, row.never) {
+					t.Errorf("the compare-and-swap store received %s, which this configuration does not use: %v", row.never, arrived)
+				}
+			})
 		})
 	}
 }

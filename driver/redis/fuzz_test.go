@@ -24,6 +24,8 @@ func FuzzDSN(f *testing.F) {
 	f.Add("rediss", "a.example:6380,b.example:6380", "", "3", "")
 	f.Add("redis-cluster", "a:6379,b:6379,c:6379", "acl-user", "", "scanbatch=64")
 	f.Add("redis-sentinel", "s1:26379,s2:26379", "", "mymaster", "dialtimeout=2s")
+	f.Add("rediss-sentinel", "s1.example:26380", "acl-user", "mymaster", "")
+	f.Add("rediss-cluster", "a.example:6380,b.example:6380", "", "", "readfromreplicas=true")
 	f.Add("redis", "", "", "", "shrads=256")
 	f.Add("redis", "[::1]:6379", "u", "0", "allowemptykey=1&allowflush=yes")
 	f.Add("redis", "localhost", "u", "notanumber", "")
@@ -68,13 +70,21 @@ func FuzzDSN(f *testing.F) {
 			t.Fatalf("the password decided whether the connection string parsed: %v against %v", ok, otherOK)
 		}
 		if withMarker != withOther {
-			t.Fatalf("the rendering depends on the password:\n%s\n%s", withMarker, withOther)
+			// Neither rendering is printed. They differ because one of them is
+			// a function of the password, so whichever of the two a reader
+			// would want is the one that carries it, and the lengths are what
+			// says whether the difference is the whole credential or one byte
+			// of it.
+			t.Fatalf("the rendering depends on the password: the two came out %d and %d bytes long and first differ at byte %d, and neither is printed here",
+				len(withMarker), len(withOther), firstDifference(withMarker, withOther))
 		}
 		if strings.Contains(withMarker, marker) {
-			t.Fatalf("the password reached text a caller reads: %s", withMarker)
+			t.Fatalf("the password reached text a caller reads; %s",
+				describeRendering("the connection string and the configuration rendered together", withMarker))
 		}
 		if ok && !strings.Contains(withMarker, driverutil.RedactedText) {
-			t.Fatalf("a password was set and nothing was redacted: %s", withMarker)
+			t.Fatalf("a password was set and nothing was redacted; %s",
+				renderingFor("the connection string and the configuration rendered together", withMarker, marker))
 		}
 	})
 }
@@ -111,10 +121,12 @@ func FuzzConfigRendering(f *testing.F) {
 		}
 		withSecret, withOther := build(secret), build(string(replacement))
 		if withSecret != withOther {
-			t.Fatalf("the rendering depends on the password:\n%s\n%s", withSecret, withOther)
+			t.Fatalf("the rendering depends on the password: the two came out %d and %d bytes long and first differ at byte %d, and neither is printed here",
+				len(withSecret), len(withOther), firstDifference(withSecret, withOther))
 		}
 		if secret != "" && !strings.Contains(withSecret, driverutil.RedactedText) {
-			t.Fatalf("a password was set and nothing was redacted: %s", withSecret)
+			t.Fatalf("a password was set and nothing was redacted; %s",
+				renderingFor("Config.String()", withSecret, secret))
 		}
 	})
 }

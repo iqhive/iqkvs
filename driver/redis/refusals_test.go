@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/errutil"
 )
 
 // TestAnUnimplementedInterfaceIsAbsent checks the explicit-capability rule from the side a
@@ -137,7 +136,7 @@ func TestCrossSlotAtomicBatchIsRefusedByName(t *testing.T) {
 	if !errors.Is(err, iqkvs.ErrInvalidArgument) {
 		t.Fatalf("a cross-slot atomic batch returned %v, want an invalid-argument error", err)
 	}
-	if _, ok := errutil.AsType[*crossSlotError](err); !ok {
+	if !errors.As(err, new(*crossSlotError)) {
 		t.Errorf("the refusal cannot be told from any other invalid argument: %v", err)
 	}
 	if !strings.Contains(err.Error(), "hash slot") {

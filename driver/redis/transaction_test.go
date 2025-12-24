@@ -10,7 +10,6 @@ import (
 	"github.com/redis/rueidis"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/errutil"
 )
 
 // scriptedExec answers MULTI and EXEC in place of the emulator.
@@ -140,7 +139,7 @@ func TestAPartiallyAppliedTransactionCarriesTheServersOwnRefusal(t *testing.T) {
 	if err == nil {
 		t.Fatal("a transaction one of whose commands was refused was reported as success")
 	}
-	if _, ok := errutil.AsType[*rueidis.RedisError](err); !ok {
+	if !errors.As(err, new(*rueidis.RedisError)) {
 		t.Errorf("the server's own refusal did not survive: %v", err)
 	}
 	if !strings.Contains(err.Error(), "every item or none") {

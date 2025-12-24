@@ -78,10 +78,11 @@ func TestSetCarriesTheModifiersTheMappingClaims(t *testing.T) {
 // TestDeleteIsUnlink pins criterion 37's one call site.
 //
 // UNLINK returns as soon as the key is unlinked from the keyspace and frees the
-// value elsewhere; DEL frees it before returning. Which is faster depends on the
-// size of the value, which is what criterion 37 measures. The point of the single call
-// site is that the answer changes one line and is inherited by DeleteMany and by
-// Clear, so this pins what that line currently says.
+// value elsewhere; DEL frees it before returning. Which of the two a deployment
+// wants depends on the size of its values, which is what criterion 37 measures, so the
+// command is a setting and this pins what the setting's default sends.
+// deletecommand_test.go drives the other value of it, and drives every removal
+// this driver performs rather than this one.
 func TestDeleteIsUnlink(t *testing.T) {
 	h := newHarness(t, configAnswers, defaultSettings())
 	store := h.open(t)

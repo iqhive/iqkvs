@@ -1,12 +1,12 @@
 package redis
 
 import (
-	"github.com/alicebob/miniredis/v2"
 	"log/slog"
 	"net"
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/rueidis"
 
 	"github.com/iqhive/iqkvs"
@@ -40,22 +40,6 @@ func TestDriverReport(t *testing.T) {
 		Factory: h.factory(),
 		Conformance: []kvtest.Option{
 			kvtest.WithClock(clock{server: h.server}),
-			// Item 4's Typed nesting needs it, and this driver is the first
-			// store to reach the reason. The toolkit's typed wrapper is
-			// instantiated over []byte, and its CompareAndSwap then has
-			// exactly the portable signature, so the wrapper satisfies
-			// CompareAndSwapper whatever the store beneath it does. A driver
-			// that claims no version, which this one does not until criterion 34 is
-			// settled, therefore produces a nesting whose method set advertises
-			// a capability its descriptor does not. That is the second of the
-			// two cases this option is documented for, a wrapper that must
-			// satisfy an interface it forwards conditionally, and it is the
-			// wrapper's shape rather than anything this driver decides.
-			//
-			// It costs the nested runs their descriptor-consistency check, so
-			// TestNestedConformance beside this runs the three nestings that do
-			// not need the option without it.
-			kvtest.AllowDeclaredUnsupported(),
 		},
 		// An in-process Redis is a backend: it listens on a socket, answers the
 		// protocol and can be made to fail. It is not the pinned server the
@@ -74,6 +58,26 @@ func TestDriverReport(t *testing.T) {
 			Covers:  "the shared connection-string parser this driver's grammar is read by",
 		}},
 		ReportPath: "testdata/driver-report.txt",
+		Evidence: []kvtest.Evidence{
+			{
+				Item:   9,
+				By:     "TestTheExampleImportsNothingACallerCannotImport",
+				Passed: true,
+				Note:   "it decides that every import in the package's runnable example is one a program outside this repository may write, which the compiler cannot decide here because this package sits under the import path whose internals it would reach; it is also why Config now names its transport security type, which the example could not otherwise write in a composite literal",
+			},
+			{
+				Item:   9,
+				By:     "TestTheExampleShowsWhatASecureConfigurationNeeds",
+				Passed: true,
+				Note:   "it reads the example's source and decides that transport security is on, that the field which turns verification off is not in it, that the three bounds are set, that a strict Require is called before the store is used, that the enumeration carries a limit and that the credential is not a literal; whether the example is one a person should copy is still a judgement nobody mechanises",
+			},
+			{
+				Item:   15,
+				By:     "TestTheWatchingStoreIsWhatTheDocumentSays and TestTheNativeColumnOfTheCASTableIsWhatArrives",
+				Passed: true,
+				Note:   "the toolkit's gate holds the document to one running store, and this driver has three: the tables for the compare-and-swap stores and for the watching store are held to those stores by the driver's own gates, in both directions and against the commands that arrive",
+			},
+		},
 	})
 }
 
@@ -107,12 +111,96 @@ func (h *harness) construction(tb testing.TB) *kvtest.Construction {
 			}.String()
 		},
 		Secrets:     []string{reportPassword},
-		Printed:     printedValues,
 		Logged:      loggedLifecycle,
+		Printed:     printedValues,
 		Unreachable: unreachableStore,
 		// Open dials under one bound and then pings and probes under another,
 		// so the whole of it is twice the number the configuration names.
 		Bound: 2 * unreachableBound,
+	}
+}
+
+// reportConfig is a configuration carrying every credential the report looks
+// for, for the checks that print one.
+func reportConfig(addr string) Config {
+	return Config{
+		Addrs:               []string{addr},
+		Username:            reportUsername,
+		Password:            reportPassword,
+		Name:                "driver-report",
+		DialTimeout:         time.Second,
+		HealthTimeout:       time.Second,
+		PipelineConnections: 1,
+	}
+}
+
+// loggedLifecycle opens a store with a logger against a server that wants the
+// credential, and closes it.
+//
+// Against a real server rather than with the health check disabled, because the
+// records this decides are the ones a working store writes: the open line
+// carries the probe's outcome and the close line is written by a store that had
+// something to close. A configuration nothing ever authenticated with would
+// leave the check looking for a credential the driver never held.
+//
+// A nil logger means the store is opened with none, which is the half that
+// decides the telemetry contract's defaults clause.
+func loggedLifecycle(tb testing.TB, logger *slog.Logger) error {
+	tb.Helper()
+	server := miniredis.RunT(tb)
+	server.RequireUserAuth(reportUsername, reportPassword)
+
+	cfg := reportConfig(server.Addr())
+	cfg.Logger = logger
+	store, err := Open(tb.Context(), cfg)
+	if err != nil {
+		return err
+	}
+	return store.Close()
+}
+
+// printedValues are the values this driver builds that somebody may print.
+//
+// The store is opened rather than assembled, because the check exists for what
+// a caller holds: a caller holds what Open returned and prints that. The server
+// wants the password, so the store really did authenticate with it and really
+// is carrying it, which is what makes the check mean anything; a store built
+// from a configuration with no password in it would pass this whatever the
+// driver did.
+//
+// The configuration goes in beside it with the transport security material set,
+// because that is the other credential a Config carries and it is the one a
+// struct printer renders as a list of numbers rather than as text.
+func printedValues(tb testing.TB) []kvtest.Printable {
+	tb.Helper()
+	server := miniredis.RunT(tb)
+	server.RequireUserAuth(reportUsername, reportPassword)
+
+	store, err := Open(tb.Context(), reportConfig(server.Addr()))
+	if err != nil {
+		tb.Fatalf("opening a store against a server that wants the password: %v", err)
+	}
+	tb.Cleanup(func() { _ = store.Close() })
+
+	cfg := reportConfig("redis.example:6379")
+	cfg.TLS = driverutil.TLS{
+		Enabled:       true,
+		ServerName:    "redis.example",
+		ClientCertPEM: []byte(reportPassword),
+		ClientKeyPEM:  []byte(reportPassword),
+	}
+	return []kvtest.Printable{
+		{Name: "TheStore", Value: store},
+		// The same store from inside somebody else's type, where a printer
+		// stops asking a value to describe itself and walks it instead. It is
+		// the case the store's own String cannot cover and the pointer can.
+		{Name: "TheStoreInsideAnotherType", Value: kvtest.Hidden(store)},
+		{Name: "TheConfiguration", Value: cfg},
+		{Name: "TheTransportSecurity", Value: cfg.TLS},
+		{Name: "TheDescriptor", Value: store.Descriptor()},
+		{Name: "TheDescriptorInsideAnotherType", Value: kvtest.Hidden(store.Descriptor())},
+		{Name: "TheProbeReport", Value: store.ProbeReport()},
+		{Name: "TheProbeReportInsideAnotherType", Value: kvtest.Hidden(store.ProbeReport())},
 	}
 }
 
@@ -226,63 +314,4 @@ func (h *harness) borrowed(tb testing.TB) (iqkvs.Store, func() bool) {
 		return client.Do(tb.Context(), client.B().Ping().Build()).Error() == nil
 	}
 	return store, usable
-}
-
-func reportConfig(addr string) Config {
-	return Config{
-		Addrs:               []string{addr},
-		Username:            reportUsername,
-		Password:            reportPassword,
-		Name:                "driver-report",
-		DialTimeout:         time.Second,
-		HealthTimeout:       time.Second,
-		PipelineConnections: 1,
-	}
-}
-
-func printedValues(tb testing.TB) []kvtest.Printable {
-	tb.Helper()
-	server := miniredis.RunT(tb)
-	server.RequireUserAuth(reportUsername, reportPassword)
-
-	store, err := Open(tb.Context(), reportConfig(server.Addr()))
-	if err != nil {
-		tb.Fatalf("opening a store against a server that wants the password: %v", err)
-	}
-	tb.Cleanup(func() { _ = store.Close() })
-
-	cfg := reportConfig("redis.example:6379")
-	cfg.TLS = driverutil.TLS{
-		Enabled:       true,
-		ServerName:    "redis.example",
-		ClientCertPEM: []byte(reportPassword),
-		ClientKeyPEM:  []byte(reportPassword),
-	}
-	return []kvtest.Printable{
-		{Name: "TheStore", Value: store},
-		// The same store from inside somebody else's type, where a printer
-		// stops asking a value to describe itself and walks it instead. It is
-		// the case the store's own String cannot cover and the pointer can.
-		{Name: "TheStoreInsideAnotherType", Value: kvtest.Hidden(store)},
-		{Name: "TheConfiguration", Value: cfg},
-		{Name: "TheTransportSecurity", Value: cfg.TLS},
-		{Name: "TheDescriptor", Value: store.Descriptor()},
-		{Name: "TheDescriptorInsideAnotherType", Value: kvtest.Hidden(store.Descriptor())},
-		{Name: "TheProbeReport", Value: store.ProbeReport()},
-		{Name: "TheProbeReportInsideAnotherType", Value: kvtest.Hidden(store.ProbeReport())},
-	}
-}
-
-func loggedLifecycle(tb testing.TB, logger *slog.Logger) error {
-	tb.Helper()
-	server := miniredis.RunT(tb)
-	server.RequireUserAuth(reportUsername, reportPassword)
-
-	cfg := reportConfig(server.Addr())
-	cfg.Logger = logger
-	store, err := Open(tb.Context(), cfg)
-	if err != nil {
-		return err
-	}
-	return store.Close()
 }

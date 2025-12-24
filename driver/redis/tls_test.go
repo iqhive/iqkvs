@@ -75,6 +75,48 @@ func secureServer(tb testing.TB) (*miniredis.Miniredis, []byte) {
 	return mr, rootPEM
 }
 
+// TestTheSentinelsAreDialledAsTheMasterIs: the client library dials the
+// sentinels with the sentinel option's own TLS configuration and dialer, not
+// the client's, so a store whose configuration said TLS reached its sentinels
+// in plaintext, with the password, until the driver copied both across.
+func TestTheSentinelsAreDialledAsTheMasterIs(t *testing.T) {
+	_, rootPEM := selfSigned(t)
+	cfg := Config{
+		Addrs:          []string{"s1:26379", "s2:26379"},
+		SentinelMaster: "mymaster",
+		DialTimeout:    3 * time.Second,
+		KeepAlive:      7 * time.Second,
+		TLS:            driverutil.TLS{Enabled: true, ServerName: serverName, RootCAPEM: rootPEM},
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("a sentinel configuration with TLS was refused: %v", err)
+	}
+	option, err := cfg.normalise().clientOption()
+	if err != nil {
+		t.Fatalf("building the client option: %v", err)
+	}
+	if option.TLSConfig == nil {
+		t.Fatal("the master connection has no TLS configuration")
+	}
+	if option.Sentinel.TLSConfig != option.TLSConfig {
+		t.Error("the sentinels are not dialled with the TLS configuration the master is")
+	}
+	if option.Sentinel.Dialer.Timeout != option.Dialer.Timeout || option.Sentinel.Dialer.KeepAlive != option.Dialer.KeepAlive {
+		t.Errorf("the sentinels are dialled with a timeout of %v and a keep-alive of %v, the master with %v and %v",
+			option.Sentinel.Dialer.Timeout, option.Sentinel.Dialer.KeepAlive, option.Dialer.Timeout, option.Dialer.KeepAlive)
+	}
+
+	// Without TLS neither is secured, which is what the configuration says.
+	cfg.TLS = driverutil.TLS{}
+	option, err = cfg.normalise().clientOption()
+	if err != nil {
+		t.Fatalf("building the client option: %v", err)
+	}
+	if option.TLSConfig != nil || option.Sentinel.TLSConfig != nil {
+		t.Error("a configuration without TLS produced a TLS configuration")
+	}
+}
+
 // TestTransportSecurityEndToEnd runs this driver's transport configuration
 // through a real handshake.
 //

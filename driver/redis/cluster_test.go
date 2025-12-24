@@ -1,10 +1,10 @@
 package redis
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/errutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/namespace"
 )
@@ -106,7 +106,7 @@ func TestClusterModeRefusesACrossSlotIndivisibleBatch(t *testing.T) {
 
 	spread := []iqkvs.SetItem{{Key: "one", Value: []byte("1")}, {Key: "two", Value: []byte("2")}}
 	err := store.AtomicSetMany(ctx, spread)
-	if _, ok := errutil.AsType[*crossSlotError](err); !ok {
+	if !errors.As(err, new(*crossSlotError)) {
 		t.Fatalf("a cross-slot indivisible batch returned %v, want the refusal a hash tag fixes", err)
 	}
 	for _, item := range spread {

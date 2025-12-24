@@ -116,6 +116,71 @@ func run(ctx context.Context) error {
 	return nil
 }
 
+// ExampleOpenWatching subscribes to the changes another process makes.
+//
+// It is here rather than in the example above because a subscription is a
+// different store: the capability depends on the server's own
+// notify-keyspace-events, so a store with a Watch is one whose probe found the
+// server publishing, and a caller who cannot have one is told at construction
+// rather than left with a feed that never fires.
+//
+// It is not run, because running it needs a Redis with notifications on.
+func ExampleOpenWatching() {
+	ctx := context.Background()
+	if err := follow(ctx); err != nil {
+		log.Printf("the changes could not be followed: %v", err)
+	}
+}
+
+// follow is that example's body.
+func follow(ctx context.Context) error {
+	store, err := redis.OpenWatching(ctx, redis.Config{
+		Addrs:         []string{"redis.example:6380"},
+		TLS:           redis.TLS{Enabled: true, ServerName: "redis.example"},
+		Username:      environment("REDIS_USERNAME"),
+		Password:      environment("REDIS_PASSWORD"),
+		DialTimeout:   250 * time.Millisecond,
+		HealthTimeout: 2 * time.Second,
+		WriteTimeout:  5 * time.Second,
+	})
+	if err != nil {
+		// A server whose operator has not turned notifications on refuses here,
+		// naming the setting. That is the whole reason this is a constructor of
+		// its own rather than a method that sometimes delivers nothing.
+		return err
+	}
+	defer func() { _ = store.Close() }()
+
+	// The subscription ends when this context does, and nothing of this
+	// driver's is still running when the loop returns.
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+
+	for event, err := range store.Watch(ctx, iqkvs.WatchOptions{Prefix: "session/", WithValues: true}) {
+		if err != nil {
+			return err
+		}
+		switch event.Type {
+		case iqkvs.EventLagged:
+			// This consumer is slower than the rate of change and lost the
+			// oldest events. What a program does about it is read the keys that
+			// matter again, because the feed cannot replay them.
+			log.Printf("%d changes were lost before they reached this program", event.Dropped)
+		case iqkvs.EventResyncRequired:
+			// The subscription was re-established after a gap. Nothing was
+			// delivered while it was down and the server kept none of it.
+			log.Print("the subscription was re-established, so this program's picture is stale")
+		case iqkvs.EventDelete, iqkvs.EventExpire, iqkvs.EventEvict:
+			log.Printf("%s is gone: %v", event.Key, event.Type)
+		default:
+			// The value is a read this driver made after the event arrived, so
+			// it is what the key holds now rather than what it held then.
+			log.Printf("%s is %d bytes", event.Key, len(event.Value))
+		}
+	}
+	return nil
+}
+
 // environment reads a credential from the process's environment.
 //
 // It is a function rather than a literal because the example is code a reader
