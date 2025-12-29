@@ -92,29 +92,21 @@ func GroupBySlot(keys []string, cluster bool, maxPerRequest int) [][]int {
 		return groups
 	}
 
-	type bucket struct {
-		slot      uint16
-		positions []int
-	}
-	var buckets []bucket
-	for i, key := range keys {
+	bySlot := make(map[uint16][]int, len(keys))
+	order := make([]uint16, 0, len(keys))
+	for at, key := range keys {
 		slot := SlotOf(key)
-		found := false
-		for j := range buckets {
-			if buckets[j].slot == slot {
-				buckets[j].positions = append(buckets[j].positions, i)
-				found = true
-				break
-			}
+		if _, seen := bySlot[slot]; !seen {
+			order = append(order, slot)
 		}
-		if !found {
-			buckets = append(buckets, bucket{slot: slot, positions: []int{i}})
-		}
+		bySlot[slot] = append(bySlot[slot], at)
 	}
+
 	var groups [][]int
-	for _, bucket := range buckets {
-		for _, chunk := range driverutil.Chunk(len(bucket.positions), maxPerRequest) {
-			groups = append(groups, bucket.positions[chunk[0]:chunk[1]])
+	for _, slot := range order {
+		positions := bySlot[slot]
+		for _, chunk := range driverutil.Chunk(len(positions), maxPerRequest) {
+			groups = append(groups, positions[chunk[0]:chunk[1]])
 		}
 	}
 	return groups
