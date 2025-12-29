@@ -5,6 +5,12 @@
 # Documentation is excluded on purpose: a comment change is not an API change.
 #
 # Regenerate with: go run ./dev/tools/cmd/apisnapshot --update --pkg ./driver/redis --out dev/gates/api-driver-redis.txt
+const CASEnvelope
+const CASFunction
+const CASNative
+const CASOff CASMode
+const CASSidecar
+const CASTransaction
 const DefaultMaxKeysPerRequest = 1024
 const DefaultPort = "6379"
 const DefaultScanBatchSize = 256
@@ -14,10 +20,17 @@ const SchemeClusterTLS = "rediss-cluster"
 const SchemeSentinel = "redis-sentinel"
 const SchemeSentinelTLS = "rediss-sentinel"
 const SchemeTLS = "rediss"
+field CASMetrics.Retries int64
+field CASMetrics.RoundTrips int64
+field CASMetrics.ScriptReloads int64
+field CASMetrics.StoredBytes int64
+field CASMetrics.ValueBytes int64
+field CASMetrics.Writes int64
 field Config.Addrs []string
 field Config.AllowEmptyKey bool
 field Config.AllowFlush bool
 field Config.BlockingDelete bool
+field Config.CAS CASMode
 field Config.ClientName string
 field Config.ClientSideCacheTTL time.Duration
 field Config.Cluster bool
@@ -38,7 +51,14 @@ field Config.ScanBatchSize int
 field Config.SentinelMaster string
 field Config.TLS driverutil.TLS
 field Config.Username string
+field Config.Versioning bool
 field Config.WriteTimeout time.Duration
+field WatchMetrics.Delivered int64
+field WatchMetrics.Dropped int64
+field WatchMetrics.Resubscribes int64
+field WatchMetrics.ValueMisses int64
+field WatchMetrics.ValueReads int64
+field WatchingStore.*Store (embedded)
 func (*Config) ApplyDSN(u dsn.URL) (error)
 func (*Store) Append(ctx context.Context, key string, dst []byte) ([]byte, bool, error)
 func (*Store) AtomicDeleteMany(ctx context.Context, keys []string) (error)
@@ -79,26 +99,50 @@ func (*Store) String() (string)
 func (*Store) Swap(ctx context.Context, key string, value []byte, o iqkvs.WriteOptions) ([]byte, bool, error)
 func (*Store) Touch(ctx context.Context, key string, ttl time.Duration) (bool, error)
 func (*Store) Unwrap() (rueidis.Client)
+func (*WatchingStore) Close() (error)
+func (*WatchingStore) Descriptor() (iqkvs.Descriptor)
+func (*WatchingStore) Watch(ctx context.Context, o iqkvs.WatchOptions) (iter.Seq2[iqkvs.Event, error])
+func (*WatchingStore) WatchMetrics() (WatchMetrics)
+func (CASMode) String() (string)
 func (Config) Format(f fmt.State, verb rune)
 func (Config) GoString() (string)
 func (Config) LogValue() (slog.Value)
 func (Config) MarshalJSON() ([]byte, error)
 func (Config) String() (string)
 func (Config) Validate() (error)
+func CASModes() ([]CASMode)
 func ConfigFromDSN(u dsn.URL) (Config, error)
 func DSNGrammar() (dsn.Grammar)
+func FunctionLibrary() (string)
 func New(ctx context.Context, client rueidis.Client, cfg Config, opts ...Option) (*Store, error)
+func NewCAS(ctx context.Context, client rueidis.Client, cfg Config, opts ...Option) (CASStore, error)
+func NewWatching(ctx context.Context, client rueidis.Client, cfg Config, opts ...Option) (*WatchingStore, error)
 func Open(ctx context.Context, cfg Config, opts ...Option) (*Store, error)
+func OpenCAS(ctx context.Context, cfg Config, opts ...Option) (CASStore, error)
 func OpenDSN(ctx context.Context, u dsn.URL) (iqkvs.Store, error)
+func OpenWatching(ctx context.Context, cfg Config, opts ...Option) (*WatchingStore, error)
 func Register(r *dsn.Registry) (error)
 func WithAllowEmptyKey() (Option)
 func WithAllowFlush() (Option)
 func WithBlockingDelete() (Option)
+func WithCAS(mode CASMode) (Option)
 func WithClientSideCache(ttl time.Duration) (Option)
 func WithLogger(l *slog.Logger) (Option)
 func WithProbe(probe bool) (Option)
 func WithReadFromReplicas() (Option)
+func WithVersioning() (Option)
+method CASStore.Client() rueidis.Client
+method CASStore.Metrics() CASMetrics
+method CASStore.Mode() CASMode
+method CASStore.iqkvs.Inspector (embedded)
+method CASStore.iqkvs.ManagedStore (embedded)
+method CASStore.iqkvs.ValueCompareAndSwapper (embedded)
+type CASMetrics struct
+type CASMode uint8
+type CASStore interface
 type Config struct
 type Option func(*Config)
 type Store struct
 type TLS = driverutil.TLS
+type WatchMetrics struct
+type WatchingStore struct
