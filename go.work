@@ -9,6 +9,7 @@ use (
 	./codec/proto
 	./dev
 	./driver/bbolt
+	./driver/goredis
 	./driver/memcached
 	./driver/mysql
 	./driver/postgres

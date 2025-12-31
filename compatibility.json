@@ -30,6 +30,10 @@
       "path": "github.com/iqhive/iqkvs/driver/bbolt",
       "requires_root": "v0.0.0"
     },
+    "driver/goredis": {
+      "path": "github.com/iqhive/iqkvs/driver/goredis",
+      "requires_root": "v0.0.0"
+    },
     "driver/memcached": {
       "path": "github.com/iqhive/iqkvs/driver/memcached",
       "requires_root": "v0.0.0",
