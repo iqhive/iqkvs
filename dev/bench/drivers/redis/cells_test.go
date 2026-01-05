@@ -8,7 +8,7 @@ import (
 	"github.com/iqhive/iqkvs/dev/integration"
 )
 
-// Redis client comparison, the Redis client comparison.
+// B-RD-01, the Redis client comparison.
 //
 // Section 34 states the sweep: Get, Set, MGET at ten and at a hundred, and a
 // pipeline, against the raw client, over loopback, on a standalone node and on
@@ -49,7 +49,7 @@ func driverName(lib library) string { return benchDriver + "-" + string(lib) }
 // are for: a skip nobody can check is a sweep that stays half-run because its
 // excuse was true once.
 func benchTopologies() []string {
-	return []string{harness.RemoteStandalone}
+	return []string{harness.RemoteStandalone, harness.RemoteCluster}
 }
 
 // They are read from the integration package rather than written as addresses
@@ -71,11 +71,7 @@ func benchCells() []harness.RemoteParams {
 	out := make([]harness.RemoteParams, 0,
 		len(libraries())*harness.RemoteCellCount(len(benchTopologies()), len(harness.RemoteParallelism())))
 	for _, lib := range libraries() {
-		for _, cell := range harness.RemoteCells(driverName(lib), benchTopologies()) {
-			if cell.Parallel == 1 {
-				out = append(out, cell)
-			}
-		}
+		out = append(out, harness.RemoteCells(driverName(lib), benchTopologies())...)
 	}
 	return out
 }

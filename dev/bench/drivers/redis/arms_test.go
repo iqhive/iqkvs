@@ -10,16 +10,17 @@ import (
 	"testing"
 	"time"
 
+	goredisclient "github.com/redis/go-redis/v9"
 	"github.com/redis/rueidis"
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/dev/bench/harness"
-
+	"github.com/iqhive/iqkvs/driver/goredis"
 	"github.com/iqhive/iqkvs/driver/redis"
 	"github.com/iqhive/iqkvs/internal/rediswire"
 )
 
-// The four arms of Redis client comparison.
+// The four arms of B-RD-01.
 //
 // Two of them are client libraries driven directly and two are this
 // repository's adapters over them. A cell pairs one library's raw arm with the
@@ -116,11 +117,12 @@ const (
 	// rueidisLibrary is the first of the two clients section 34 names, which
 	// driver/redis adapts.
 	rueidisLibrary library = "rueidis"
+	// goredisLibrary is the second, which driver/goredis adapts.
 	goredisLibrary library = "goredis"
 )
 
 // libraries returns the two, in the order every sweep runs them.
-func libraries() []library { return []library{rueidisLibrary} }
+func libraries() []library { return []library{rueidisLibrary, goredisLibrary} }
 
 // seamDialer is the dialler every client of this suite is built with, and it
 // is where two of the four figures of section 10 are counted.
@@ -249,16 +251,49 @@ func newRueidisClient(ctx context.Context, d *seamDialer, servers serverSet) (ru
 // newGoredisClient builds the second client library the way both arms of a
 // go-redis cell use it.
 //
-
-// The cluster cells are built with the library's cluster constructor rather
-// than its single-server one, because the single-server client holds one
-// address and answers a command about a key another node owns with the
-// redirection rather than with the value.
-
-// The slot map is re-read on a redirection whatever this says, so what
-// the interval decides is only whether the client also re-reads it on a
-// timer while the family is holding it. [benchQuietGap] says why that
-// traffic is kept out of a cell's window.
+// The options that are set rather than left are the ones driver/goredis settles
+// and for the same reasons: retries off, because a retried write is an
+// ambiguous write, and the caller's context honoured, because otherwise the
+// bound on an operation is the client's own read timeout.
+func newGoredisClient(ctx context.Context, d *seamDialer, servers serverSet) (goredisclient.UniversalClient, error) {
+	dial := func(ctx context.Context, network, address string) (net.Conn, error) {
+		return d.dial(ctx, network, address)
+	}
+	pool := goredisPoolPerServer(servers)
+	if !servers.Cluster {
+		client := goredisclient.NewClient(&goredisclient.Options{
+			Addr:                  servers.seeds()[0],
+			MaxRetries:            -1,
+			ContextTimeoutEnabled: true,
+			ReadTimeout:           benchTimeout,
+			WriteTimeout:          benchTimeout,
+			PoolSize:              pool,
+			Dialer:                dial,
+		})
+		return goredisReady(ctx, client, pool)
+	}
+	// The cluster cells are built with the library's cluster constructor rather
+	// than its single-server one, because the single-server client holds one
+	// address and answers a command about a key another node owns with the
+	// redirection rather than with the value.
+	slots, err := compatClusterSlots(ctx, dial, servers.seeds()[0])
+	if err != nil {
+		return nil, err
+	}
+	return goredisReady(ctx, goredisclient.NewClusterClient(&goredisclient.ClusterOptions{
+		Addrs:                 servers.seeds(),
+		MaxRetries:            -1,
+		ContextTimeoutEnabled: true,
+		ReadTimeout:           benchTimeout,
+		WriteTimeout:          benchTimeout,
+		PoolSize:              pool,
+		Dialer:                dial,
+		// The older client has no reload-interval option. These benchmark
+		// arms share a fixed snapshot of the isolated cluster's topology,
+		// so background discovery cannot enter one timed arm alone.
+		ClusterSlots: slots,
+	}), pool)
+}
 
 // goredisPoolPerServer is how many connections this library's client may hold
 // to each server it reaches.
@@ -271,6 +306,10 @@ func newRueidisClient(ctx context.Context, d *seamDialer, servers serverSet) (ru
 // total near the count on [benchPoolSize] and keeps the widest cells of the
 // sweep meeting more callers than connections, which is the behaviour those
 // cells exist to measure.
+func goredisPoolPerServer(servers serverSet) int {
+	nodes := max(len(servers.Addrs), 1)
+	return (benchPoolSize + nodes - 1) / nodes
+}
 
 // goredisReady answers with the client once it has reached the server, or
 // closes it and answers with why it could not.
@@ -281,6 +320,17 @@ func newRueidisClient(ctx context.Context, d *seamDialer, servers serverSet) (ru
 // a dial inside the timed region puts a handshake in the middle of a
 // measurement of an operation and leaves the connection count saying how long
 // the arm ran rather than how wide its pool is.
+func goredisReady(ctx context.Context, client goredisclient.UniversalClient, perServer int) (goredisclient.UniversalClient, error) {
+	if err := client.Ping(ctx).Err(); err != nil {
+		_ = client.Close()
+		return nil, err
+	}
+	if err := goredisOpenThePool(ctx, client, perServer); err != nil {
+		_ = client.Close()
+		return nil, err
+	}
+	return client, nil
+}
 
 // goredisOpenThePool takes every connection of every pool at once and speaks on
 // each of them.
@@ -298,9 +348,35 @@ func newRueidisClient(ctx context.Context, d *seamDialer, servers serverSet) (ru
 // and returned it would open one connection whatever the pool's width. The
 // handles are released once all of them are held, which returns the connections
 // to the pool with the handshake behind them.
-
-// Every master, because a cluster client keeps a pool for each node and
-// the cell's keys reach all of them.
+func goredisOpenThePool(ctx context.Context, client goredisclient.UniversalClient, perServer int) error {
+	hold := func(ctx context.Context, node *goredisclient.Client) error {
+		held := make([]*goredisclient.Conn, 0, perServer)
+		defer func() {
+			for _, conn := range held {
+				_ = conn.Close()
+			}
+		}()
+		for range perServer {
+			conn := node.Conn()
+			if err := conn.Ping(ctx).Err(); err != nil {
+				_ = conn.Close()
+				return err
+			}
+			held = append(held, conn)
+		}
+		return nil
+	}
+	switch c := client.(type) {
+	case *goredisclient.ClusterClient:
+		// Every master, because a cluster client keeps a pool for each node and
+		// the cell's keys reach all of them.
+		return c.ForEachMaster(ctx, hold)
+	case *goredisclient.Client:
+		return hold(ctx, c)
+	default:
+		return errNoPool
+	}
+}
 
 // errNoPool reports a client this suite built and cannot ask for its pool,
 // which is a client the arm's connection count would be a guess about.
@@ -495,28 +571,88 @@ func (c *rueidisRawConn) Counts() harness.RemoteCounts { return c.counts }
 var errMisalignedPipeline = errors.New("redisbench: a pipeline answered a different number of commands from the number it was given")
 
 // goredisRawArm is the second client library, driven directly.
-
-// cluster is whether the servers this arm opened are a cluster, which is
-// what decides how a batch is packed into requests.
+type goredisRawArm struct {
+	client goredisclient.UniversalClient
+	seam   *seamDialer
+	// cluster is whether the servers this arm opened are a cluster, which is
+	// what decides how a batch is packed into requests.
+	cluster bool
+}
 
 // newGoredisRawArm opens the client against the servers the cell names.
+func newGoredisRawArm(ctx context.Context, servers serverSet) (harness.RemoteClient, error) {
+	seam := newSeamDialer()
+	client, err := newGoredisClient(ctx, seam, servers)
+	if err != nil {
+		return nil, err
+	}
+	return &goredisRawArm{client: client, seam: seam, cluster: servers.Cluster}, nil
+}
 
 // Conn returns the handle one goroutine of the cell uses.
+func (a *goredisRawArm) Conn() harness.RemoteConn {
+	return &goredisRawConn{client: a.client, cluster: a.cluster}
+}
 
 // Transport returns what this arm's client opened and carried.
+func (a *goredisRawArm) Transport() harness.RemoteTransport { return a.seam.transport() }
 
 // Close releases the client this arm opened.
+func (a *goredisRawArm) Close() error { return a.client.Close() }
 
 // goredisRawConn is one goroutine's handle on the second client library.
-
-// cluster is whether a batch has to be grouped by slot before it is sent.
+type goredisRawConn struct {
+	client goredisclient.UniversalClient
+	counts harness.RemoteCounts
+	// cluster is whether a batch has to be grouped by slot before it is sent.
+	cluster bool
+}
 
 // Get reads one key.
+func (c *goredisRawConn) Get(ctx context.Context, key string) (int, bool, error) {
+	value, err := c.client.Get(ctx, key).Result()
+	c.counts.Requests++
+	c.counts.RoundTrips++
+	switch {
+	case errors.Is(err, goredisclient.Nil):
+		return 0, false, nil
+	case err != nil:
+		return 0, false, err
+	}
+	return len(value), true, nil
+}
 
 // Set writes one key.
+func (c *goredisRawConn) Set(ctx context.Context, key string, value []byte) error {
+	err := c.client.Set(ctx, key, value, 0).Err()
+	c.counts.Requests++
+	c.counts.RoundTrips++
+	return err
+}
 
 // GetMany reads several keys in one request, and in one request per node when
 // the cell is on a cluster.
+func (c *goredisRawConn) GetMany(ctx context.Context, keys []string) (int, int, error) {
+	if c.cluster {
+		return c.getManyBySlot(ctx, keys)
+	}
+	values, err := c.client.MGet(ctx, keys...).Result()
+	c.counts.Requests++
+	c.counts.RoundTrips++
+	if err != nil {
+		return 0, 0, err
+	}
+	found, bytes := 0, 0
+	for _, value := range values {
+		text, ok := value.(string)
+		if !ok {
+			continue
+		}
+		found++
+		bytes += len(text)
+	}
+	return found, bytes, nil
+}
 
 // getManyBySlot reads a batch whose keys belong to more than one node, for the
 // reason the same method on the other library's handle gives.
@@ -525,10 +661,77 @@ var errMisalignedPipeline = errors.New("redisbench: a pipeline answered a differ
 // client sends several commands with one wait, and each of them carries the
 // keys of one slot. The limit is this driver's own default, because the adapter
 // arm of the same cell is opened with it.
+func (c *goredisRawConn) getManyBySlot(ctx context.Context, keys []string) (int, int, error) {
+	groups := rediswire.GroupBySlot(keys, true, goredis.DefaultMaxKeysPerRequest)
+	pipe := c.client.Pipeline()
+	commands := make([]*goredisclient.SliceCmd, 0, len(groups))
+	for _, group := range groups {
+		grouped := make([]string, len(group))
+		for i, at := range group {
+			grouped[i] = keys[at]
+		}
+		commands = append(commands, pipe.MGet(ctx, grouped...))
+	}
+	_, err := pipe.Exec(ctx)
+	c.counts.Requests += uint64(len(commands))
+	c.counts.RoundTrips++
+	if err != nil && !errors.Is(err, goredisclient.Nil) {
+		return 0, 0, err
+	}
+	found, bytes := 0, 0
+	for i, cmd := range commands {
+		values, cmdErr := cmd.Result()
+		if cmdErr != nil {
+			return 0, 0, cmdErr
+		}
+		if len(values) != len(groups[i]) {
+			return 0, 0, errMisalignedPipeline
+		}
+		for _, value := range values {
+			text, ok := value.(string)
+			if !ok {
+				continue
+			}
+			found++
+			bytes += len(text)
+		}
+	}
+	return found, bytes, nil
+}
 
 // Pipeline reads several keys as several requests sent together.
+func (c *goredisRawConn) Pipeline(ctx context.Context, keys []string) (int, int, error) {
+	pipe := c.client.Pipeline()
+	commands := make([]*goredisclient.StringCmd, len(keys))
+	for i, key := range keys {
+		commands[i] = pipe.Get(ctx, key)
+	}
+	replies, err := pipe.Exec(ctx)
+	c.counts.Requests += uint64(len(commands))
+	c.counts.RoundTrips++
+	if err != nil && !errors.Is(err, goredisclient.Nil) {
+		return 0, 0, err
+	}
+	if len(replies) != len(keys) {
+		return 0, 0, errMisalignedPipeline
+	}
+	found, bytes := 0, 0
+	for _, cmd := range commands {
+		value, cmdErr := cmd.Result()
+		if errors.Is(cmdErr, goredisclient.Nil) {
+			continue
+		}
+		if cmdErr != nil {
+			return 0, 0, cmdErr
+		}
+		found++
+		bytes += len(value)
+	}
+	return found, bytes, nil
+}
 
 // Counts returns what this handle counted at the seam.
+func (c *goredisRawConn) Counts() harness.RemoteCounts { return c.counts }
 
 // adapterArm is one of the two drivers, opened over the client its cell's raw
 // arm is built from.
@@ -586,7 +789,17 @@ func newAdapterArmChunkedAt(ctx context.Context, lib library, servers serverSet,
 			return nil, err
 		}
 		return &adapterArm{store: store, seam: seam, client: func() error { client.Close(); return nil }}, nil
-
+	case goredisLibrary:
+		client, err := newGoredisClient(ctx, seam, servers)
+		if err != nil {
+			return nil, err
+		}
+		store, err := goredis.New(ctx, client, goredis.Config{Name: adapterName, MaxKeysPerRequest: maxKeysPerRequest})
+		if err != nil {
+			_ = client.Close()
+			return nil, err
+		}
+		return &adapterArm{store: store, seam: seam, client: client.Close}, nil
 	default:
 		return nil, errNoSuchLibrary
 	}
@@ -595,7 +808,7 @@ func newAdapterArmChunkedAt(ctx context.Context, lib library, servers serverSet,
 // adapterName is what either driver's store calls itself, which is the suite
 // the rows belong to rather than the driver, since the driver is in the row's
 // name already.
-const adapterName = "redis-client-comparison"
+const adapterName = "B-RD-01"
 
 // errNoSuchLibrary reports a cell naming a client library this suite does not
 // have, which is a cell list and a fixture that disagree.
@@ -707,7 +920,8 @@ func newRawArm(ctx context.Context, lib library, servers serverSet) (harness.Rem
 	switch lib {
 	case rueidisLibrary:
 		return newRueidisRawArm(ctx, servers)
-
+	case goredisLibrary:
+		return newGoredisRawArm(ctx, servers)
 	default:
 		return nil, errNoSuchLibrary
 	}
@@ -916,4 +1130,17 @@ func benchArms(tb testing.TB) *armCache {
 		}
 	})
 	return arms
+}
+
+// compatClusterSlots snapshots a fixed verification cluster before timing.
+// This is benchmark configuration only; production adapters retain their own
+// native discovery behaviour. Both measured arms call this same constructor.
+func compatClusterSlots(ctx context.Context, dial func(context.Context, string, string) (net.Conn, error), address string) (func(context.Context) ([]goredisclient.ClusterSlot, error), error) {
+	client := goredisclient.NewClient(&goredisclient.Options{Addr: address, MaxRetries: -1, ContextTimeoutEnabled: true, Dialer: dial, PoolSize: 1, ReadTimeout: benchTimeout, WriteTimeout: benchTimeout})
+	defer client.Close()
+	slots, err := client.ClusterSlots(ctx).Result()
+	if err != nil {
+		return nil, err
+	}
+	return func(context.Context) ([]goredisclient.ClusterSlot, error) { return slots, nil }, nil
 }

@@ -232,7 +232,7 @@ type Config struct {
 	// of a pipeline, so the pool is what decides how many calls proceed at
 	// once; rueidis multiplexes many calls over a few connections instead.
 	// That is the deepest difference between the two libraries and it is why
-	// Redis client comparison exists, so the setting is named after what this library does
+	// B-RD-01 exists, so the setting is named after what this library does
 	// rather than after what the other one calls it.
 	PoolSize int `dsn:"poolsize"`
 

@@ -14,7 +14,7 @@ import (
 // Why it is shared. The slot decides which keys may travel in one command, so
 // it decides how many requests a batch becomes and which node each of them
 // reaches. Two drivers that grouped a batch differently would hold two
-// different conversations with the server for one call, and Redis client comparison compares
+// different conversations with the server for one call, and B-RD-01 compares
 // its arms on the request count, the connection count, the wire bytes and the
 // round trips, so such a pair would fail that cell rather than publish two
 // numbers that are not about the same work.

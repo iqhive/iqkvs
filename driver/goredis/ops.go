@@ -41,7 +41,7 @@ type setOptions struct {
 // The order of the modifiers is the other Redis driver's order, which is the
 // order the command's own documentation lists them in. It does not have to be
 // that order for the server to accept it, and it does have to be one order for
-// the two drivers to be sending the same command: Redis client comparison compares its arms on
+// the two drivers to be sending the same command: B-RD-01 compares its arms on
 // the bytes that went over the wire, and two spellings of one SET are two
 // different numbers of bytes for the same work.
 //

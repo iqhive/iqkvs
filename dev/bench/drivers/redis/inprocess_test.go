@@ -10,13 +10,13 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/dev/bench/harness"
-
+	"github.com/iqhive/iqkvs/driver/goredis"
 	"github.com/iqhive/iqkvs/driver/redis"
 )
 
 // What this suite can decide with no container running.
 //
-// Every cell of Redis client comparison needs a Redis and no container is running, so the
+// Every cell of B-RD-01 needs a Redis and no container is running, so the
 // benchmark skips and nothing in it has ever executed. That is the state a
 // green condition nobody can demonstrate ends in, and the plan's section 8
 // asks for the opposite: that an overhead cell is shown to fail when its two
@@ -148,7 +148,8 @@ func rawArmLibrary(c harness.RemoteClient) library {
 	switch armBehind(c).(type) {
 	case *rueidisRawArm:
 		return rueidisLibrary
-
+	case *goredisRawArm:
+		return goredisLibrary
 	default:
 		return ""
 	}
@@ -164,7 +165,8 @@ func adapterArmLibrary(c harness.RemoteClient) library {
 	switch arm.store.(type) {
 	case *redis.Store:
 		return rueidisLibrary
-
+	case *goredis.Store:
+		return goredisLibrary
 	default:
 		return ""
 	}
@@ -318,6 +320,9 @@ func batchCellOf(t *testing.T, lib library) harness.RemoteParams {
 // difference there would be the worst defect this change could introduce, since
 // it would show in no row and in no gate.
 
+// TestTheFamilyOpensOneClientPerColumnRatherThanOnePerCell decides the property
+// that keeps this suite inside the machine's ephemeral ports.
+//
 // The framework calls a cell's body again for every step of an iteration ramp
 // and again for every repeat, and this suite has a cell for every operation,
 // value size and width on each of four columns. A family that opened a client
@@ -329,7 +334,88 @@ func batchCellOf(t *testing.T, lib library) harness.RemoteParams {
 // It also decides the other half, which is that the family does not hold every
 // column's client at once: a server accepts a bounded number of connections, and
 // the clients of a column are released when the sweep reaches the next.
+func TestTheFamilyOpensOneClientPerColumnRatherThanOnePerCell(t *testing.T) {
+	addr := inProcessRedis(t)
+	ctx := t.Context()
+	arms := benchArms(t)
+	servers := standaloneAt(addr)
+	lib := libraries()[0]
 
+	var raw, store harness.RemoteClient
+	cells := 0
+	for _, p := range inProcessCells() {
+		if libraryOf(p) != lib {
+			continue
+		}
+		cells++
+		f := benchFixture(arms, lib, servers)
+		gotRaw, err := f.Raw(ctx)
+		if err != nil {
+			t.Fatalf("opening the raw arm of %s: %v", p.Name(), err)
+		}
+		gotStore, err := f.Adapter(ctx)
+		if err != nil {
+			t.Fatalf("opening the adapter arm of %s: %v", p.Name(), err)
+		}
+		if raw == nil {
+			raw, store = gotRaw, gotStore
+			continue
+		}
+		if gotRaw != raw {
+			t.Fatalf("%s was handed a second client of %s, so the family opens one per cell", p.Name(), lib)
+		}
+		if gotStore != store {
+			t.Fatalf("%s was handed a second store over %s, so the family opens one per cell", p.Name(), lib)
+		}
+		// What the shape does at the end of every call it makes, which must
+		// leave the client the next cell is about to be measured on open.
+		if err := gotRaw.Close(); err != nil {
+			t.Fatalf("the shape closing the raw arm of %s: %v", p.Name(), err)
+		}
+		if err := gotStore.Close(); err != nil {
+			t.Fatalf("the shape closing the adapter arm of %s: %v", p.Name(), err)
+		}
+	}
+	if cells < 2 {
+		t.Fatalf("the sweep has %d cell(s) on one column here, which is too few to decide that two of them share a client", cells)
+	}
+	if _, _, err := raw.Conn().Get(ctx, harness.MakeKey(0, harness.RemoteKeyLen)); err != nil {
+		t.Errorf("the client the family keeps could not be read after the cells closed their arms: %v", err)
+	}
+
+	if _, err := arms.rawClient(ctx, libraries()[1], servers); err != nil {
+		t.Fatalf("opening the client of the next column: %v", err)
+	}
+	if _, _, err := raw.Conn().Get(ctx, harness.MakeKey(0, harness.RemoteKeyLen)); err == nil {
+		t.Error("the client of the column the sweep has left still answers, so the family holds every column's client at once")
+	}
+}
+
+// driftingArm is a kept arm whose client reports one more connection from a
+// stated reading of its transport onwards.
+//
+// It is how a cached arm is shown breaking the first of the shape's rules about
+// connections, which is that they are opened and proved before the timer starts
+// and that the count does not move while it runs. The arm underneath is one the
+// family keeps, so what the cell refuses is a cached arm rather than a stand-in
+// of one.
+//
+// The reading it starts to rise from is the shape's own order: the shape reads
+// the transport once before it works the handles, once after each round until
+// the count settles, once more before it starts the timer and once after the
+// loop. [readingsBeforeTheLoop] is that order counted, the test asserts how many
+// readings actually happened, and a shape that read the transport a different
+// number of times therefore fails this test rather than passing it quietly.
+type driftingArm struct {
+	client harness.RemoteClient
+	// readings is how many times the shape has read the transport, and after is
+	// the reading from which the count starts to rise.
+	readings int
+	after    int
+}
+
+// Conn returns the handle the arm underneath gives, since what drifts here is
+// the transport and not the work.
 func (a *driftingArm) Conn() harness.RemoteConn { return a.client.Conn() }
 
 // Transport answers with what the client opened until the stated reading, and
@@ -511,60 +597,4 @@ func inProcessCellOf(t *testing.T, lib library, op harness.RemoteOp) harness.Rem
 	}
 	t.Fatalf("the sweep has no %s cell for %s", op, lib)
 	return harness.RemoteParams{}
-}
-
-type driftingArm struct {
-	client          harness.RemoteClient
-	readings, after int
-}
-
-func TestTheFirstClientColumnReusesItsArms(t *testing.T) {
-	addr := inProcessRedis(t)
-	ctx := t.Context()
-	arms := benchArms(t)
-	servers := standaloneAt(addr)
-	lib := libraries()[0]
-
-	var raw, store harness.RemoteClient
-	cells := 0
-	for _, p := range inProcessCells() {
-		if libraryOf(p) != lib {
-			continue
-		}
-		cells++
-		f := benchFixture(arms, lib, servers)
-		gotRaw, err := f.Raw(ctx)
-		if err != nil {
-			t.Fatalf("opening the raw arm of %s: %v", p.Name(), err)
-		}
-		gotStore, err := f.Adapter(ctx)
-		if err != nil {
-			t.Fatalf("opening the adapter arm of %s: %v", p.Name(), err)
-		}
-		if raw == nil {
-			raw, store = gotRaw, gotStore
-			continue
-		}
-		if gotRaw != raw {
-			t.Fatalf("%s was handed a second client of %s, so the family opens one per cell", p.Name(), lib)
-		}
-		if gotStore != store {
-			t.Fatalf("%s was handed a second store over %s, so the family opens one per cell", p.Name(), lib)
-		}
-		// What the shape does at the end of every call it makes, which must
-		// leave the client the next cell is about to be measured on open.
-		if err := gotRaw.Close(); err != nil {
-			t.Fatalf("the shape closing the raw arm of %s: %v", p.Name(), err)
-		}
-		if err := gotStore.Close(); err != nil {
-			t.Fatalf("the shape closing the adapter arm of %s: %v", p.Name(), err)
-		}
-	}
-	if cells < 2 {
-		t.Fatalf("the sweep has %d cell(s) on one column here, which is too few to decide that two of them share a client", cells)
-	}
-	if _, _, err := raw.Conn().Get(ctx, harness.MakeKey(0, harness.RemoteKeyLen)); err != nil {
-		t.Errorf("the client the family keeps could not be read after the cells closed their arms: %v", err)
-	}
-
 }
