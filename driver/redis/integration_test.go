@@ -43,7 +43,12 @@ import (
 // can hold is the skip and the namespace. What is missing is the refusal of an
 // address that came from neither the compose file nor an explicit variable.
 const (
-	integrationEnabled    = "IQKVS_IT"
+	integrationEnabled = "IQKVS_IT"
+	// integrationServersVar names the servers the table runs against, as
+	// name=host:port pairs separated by commas, so that a failure says which
+	// server produced it rather than which position in a list. It is the same
+	// variable driver/goredis reads, because the two drivers are one store
+	// reached two ways and the stack they run against is one stack.
 	integrationServersVar = "IQKVS_REDIS_SERVERS"
 	// integrationClusterVar names the seeds of a three-node cluster. It is
 	// separate because a cluster is a different deployment rather than another
@@ -289,6 +294,11 @@ func integrationCountPrefix(ctx context.Context, store *Store, prefix string) (i
 }
 
 // realExpiriesVar turns on the conformance run that waits for real expiries.
+//
+// It is the same variable driver/goredis reads, for the reason the server list
+// is one variable rather than two: the two drivers are one store reached two
+// ways, and an operator who has decided to spend the minutes has decided it
+// about the store rather than about a client library.
 const realExpiriesVar = "IQKVS_REDIS_REAL_EXPIRIES"
 
 // realExpiryWait is how long that run will wait for one expiry.

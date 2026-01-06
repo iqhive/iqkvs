@@ -514,6 +514,11 @@ func (n *nativeCAS) drop(context.Context, string, int64) (bool, error) {
 	return false, nil
 }
 
+// The programs the script and function strategies run are a wire format rather
+// than an implementation detail, so they live in [rediswire] where both Redis
+// drivers read one copy of them. What is here is the spelling this package's
+// own code uses.
+//
 // Why the text is shared and not only the behaviour. A server caches a program
 // under the digest of its source, so two drivers whose text differed by a byte
 // would be two entries in that cache for one program, and two functions
@@ -543,6 +548,9 @@ func scriptsFor(rep casRepresentation) casScripts {
 	}
 }
 
+// functionLibraryName is what the library is loaded under, and what the probe
+// asks the server for. It is the project's name rather than a driver's because
+// both Redis drivers run the same programs.
 const functionLibraryName = rediswire.FunctionLibraryName
 
 // FunctionLibrary returns the Redis Functions library the function mode calls.
@@ -551,6 +559,11 @@ const functionLibraryName = rediswire.FunctionLibraryName
 // store in that mode will open. It is not loaded by the constructor because
 // loading it is provisioning, and the read-only diagnostics rule forbids a library from changing
 // a server it was merely asked to talk to.
+//
+// It is the same text for both Redis drivers, under the same library name, so
+// an operator who has loaded it for one has loaded it for the other. That is
+// deliberate: two libraries with the same functions under different names would
+// be two deployments to keep in step.
 func FunctionLibrary() string { return rediswire.FunctionLibrary() }
 
 // casAnswer is what the probe learnt about one thing a strategy needs.
@@ -886,6 +899,12 @@ type casSwap struct {
 	expiry     int64
 	keepExpiry bool
 }
+
+// The version key the sidecar representation keeps beside a caller's key is a
+// wire format rather than an implementation detail, so its name is computed in
+// [rediswire] where both Redis drivers read one copy of the rule. A store
+// written through one driver is readable through the other only if both compute
+// the same name for it, and a name computed twice is a name that drifts.
 
 // companionKey is the version key kept beside a caller's key.
 func companionKey(key string) string { return rediswire.CompanionKey(key) }

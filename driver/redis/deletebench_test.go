@@ -43,6 +43,14 @@ const deletePoolSize = 16
 // the benchmark criteria's criterion is latency by value size and the cells report it,
 // which is what makes the absence visible rather than assumed.
 //
+// It is kept because a claim that two commands cost a caller the same is worth
+// a row a reader can check, and because the axis would come back if the thing
+// being removed changed: a value whose free effort exceeded the server's
+// threshold, meaning an aggregate past its compact encoding, is the case UNLINK
+// exists for, and it is not a value any call of this driver can create. The
+// integration table holds that against the pinned servers, in
+// TestIntegrationUnlinkDefersNoValueThisDriverWrites.
+//
 // The server here is the in-process one, which frees a value the way Go frees
 // anything and has no background thread at all, so it can no more produce the
 // deferred case than the pinned servers can for a string. What these cells are

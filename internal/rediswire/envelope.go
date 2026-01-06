@@ -5,6 +5,10 @@ import (
 	"strings"
 )
 
+// The envelope is the wire format the envelope strategy stores, and it is a
+// format rather than an implementation detail: both Redis drivers write the
+// same bytes, and a value one driver wrote is read by the other.
+//
 // It is `iq1|<ver>|payload`: a tag naming the format and its version, the
 // key's version in decimal, and then the caller's bytes, which are not escaped
 // or encoded in any way. Nothing separates the payload from the version except

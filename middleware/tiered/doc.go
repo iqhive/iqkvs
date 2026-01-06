@@ -444,6 +444,19 @@
 // these errors, so a caller reads the kind and [iqkvs.IsAmbiguous] rather than
 // matching a sentinel.
 //
+// The refusals the redis and goredis drivers know to clear do not drop a write
+// either. They classify NOREPLICAS, MISCONF, BUSY, LOADING, READONLY,
+// MASTERDOWN, CLUSTERDOWN, TRYAGAIN and a server at its connection limit, each
+// a refusal the server makes before running the command, as unavailable and to
+// be retried after a pause, and a write L2 refuses with one of them waits for
+// the next flush. So does a write the memcached driver's server refuses
+// because it is out of memory, over the text, meta and binary protocols, which
+// the driver classifies as full and to be retried after a pause: a server
+// started with -M gives that reply to a Set while it is full, and takes the
+// same Set once items have been deleted to give it room. Every flush while the
+// condition lasts fails with L2's error, as for any failure that leaves a
+// write waiting.
+//
 // Whatever the driver, a refusal it classifies with any retry class but never,
 // or as one that may have taken effect, whatever its kind, leaves the write
 // waiting, served from L1, and the next flush sends it again. Sending it again

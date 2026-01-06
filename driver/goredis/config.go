@@ -195,6 +195,14 @@ type Config struct {
 	// storing values through this driver should expect no difference between
 	// them at any size.
 	//
+	// The difference UNLINK exists for needs a value whose free effort exceeds
+	// the server's threshold, which means an aggregate that has grown past its
+	// compact encoding, and nothing this driver sends creates one; a server
+	// with lazyfree-lazy-user-del turned on removes the difference from the
+	// other end, because there DEL already behaves as UNLINK does.
+	// TestIntegrationUnlinkDefersNoValueThisDriverWrites is what would fail if
+	// a server changed the threshold under a value this driver does write.
+	//
 	// The default is UNLINK, and it is the same default the other Redis driver
 	// has, because the choice is a property of the server rather than of the
 	// client library and a deployment that moved between the drivers must not

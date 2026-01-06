@@ -191,6 +191,18 @@ type Config struct {
 	// design names, and on the servers this repository pins there is no
 	// difference for it to find.
 	//
+	// The difference UNLINK exists for needs a value whose free effort exceeds
+	// the server's threshold, which means an aggregate that has grown past its
+	// compact encoding; a deployment that puts one in this keyspace through the
+	// escape hatch is the case where this setting begins to matter, and
+	// TestIntegrationUnlinkDefersNoValueThisDriverWrites is what would fail if
+	// a server changed the threshold under a value this driver does write. A
+	// server with lazyfree-lazy-user-del turned on is the case where the
+	// setting stops mattering altogether, because there DEL already behaves as
+	// UNLINK does. The default is UNLINK because it is the command most Redis
+	// advice names and because a keyspace that later holds an aggregate wants
+	// the deferring one, rather than because it costs a caller here less.
+	//
 	// It is one line for the whole driver: DeleteMany, AtomicDeleteMany and the
 	// unlink half of DeletePrefix all issue whichever command this selects. The
 	// programs a compare-and-swap store runs are not affected, because a

@@ -320,6 +320,11 @@ func ScriptsFor(rep Representation) Scripts {
 
 // FunctionLibraryName is what the library is loaded under, and what a probe
 // asks the server for.
+//
+// It is the project's name rather than a driver's because both Redis drivers
+// run the same programs: a library loaded for one is the library the other
+// calls, and two libraries with the same functions under different names would
+// be two deployments to keep in step.
 const FunctionLibraryName = "iqkvs"
 
 // FunctionLibrary returns the Redis Functions library the function mode calls.

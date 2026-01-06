@@ -198,6 +198,15 @@ func (s *Store) Delete(ctx context.Context, key string) error {
 // Config.BlockingDelete rather than this line is what settles it for a
 // deployment: it asks for DEL and the default is UNLINK.
 //
+// What would make a difference appear is a value whose free effort exceeds the
+// server's threshold, which means an aggregate that has grown past its compact
+// encoding, and no command this driver sends creates one. A key of another type
+// reaching this keyspace through the escape hatch is removed by whichever
+// command this builds, so a deployment that puts one there is the case to
+// revisit. TestIntegrationUnlinkDefersNoValueThisDriverWrites holds the claim
+// against the pinned servers, so a server whose threshold changes fails there
+// rather than leaving this sentence standing.
+//
 // The single call site is the point. Delete, DeleteMany, AtomicDeleteMany and
 // the removal half of DeletePrefix all come through here, so a deployment that
 // chooses the other command chooses it everywhere rather than in the operation

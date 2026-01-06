@@ -310,6 +310,14 @@
 //
 // # The six schemes, and why a program may register only one driver
 //
+// Both Redis drivers answer to redis, rediss, redis-sentinel, rediss-sentinel,
+// redis-cluster and rediss-cluster. The design gives Redis the first
+// four, the other two are the sentinel and cluster shapes with transport
+// security on, and it says nothing about two drivers sharing them, and checkpoint 3.3 chose rather than invented: a
+// connection string names a backend, so "redis://" must mean one driver in one
+// process, and a program that registers both drivers in one registry is
+// telling the registry two different things about one scheme.
+//
 // That is a programming error and it fails loudly. [Register] returns the
 // registry's own error naming the scheme already taken rather than letting
 // whichever driver was registered first quietly win. A program registers one

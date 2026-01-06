@@ -24,6 +24,15 @@ func envelopeLookalike(version int64, payload string) string {
 // TestAPlainValueShapedLikeAnEnvelopeIsReadAsOne pins the reverse direction of
 // the cross-driver promise.
 //
+// The promise both Redis drivers publish is symmetrical and its stated boundary
+// was not. One direction is harmless and was written down: a key the envelope
+// strategy wrote is read by a plain store as the bytes that are stored, which is
+// what they are. The other direction is this one, and it is reinterpretation
+// rather than opacity: a caller's own value that begins with the tag, a positive
+// canonical decimal and a bar is what an envelope looks like, so an envelope
+// store reads it as a payload at that version and a caller is handed part of
+// their own value back.
+//
 // Nothing here is a defect in the decoder. The guards are what make an envelope
 // recognisable at all, and the same guards are what make a value shaped like one
 // indistinguishable from one; no rule over these bytes can separate them,

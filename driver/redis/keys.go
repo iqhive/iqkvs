@@ -6,6 +6,11 @@ import (
 	"github.com/iqhive/iqkvs/internal/rediswire"
 )
 
+// The cluster slot arithmetic is a wire format rather than an implementation
+// detail, so it lives in [rediswire] where both Redis drivers read one copy of
+// it. What is here is the spelling this package's own code uses, and the
+// refusal that follows from it.
+//
 // Why it is shared. The slot decides which keys may travel in one command, so
 // it decides how many requests a batch becomes and which node each of them
 // reaches. Two drivers that grouped a batch differently would hold two
