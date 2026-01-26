@@ -24,7 +24,10 @@ without a test going red, which is the only property that makes a document like
 this worth writing. What neither of them checks is the prose under the tables,
 which is a reader's job.
 
-This driver uses rueidis.
+Two drivers ship for this backend and neither is deprecated. This one is over
+rueidis; `driver/goredis` is over go-redis, and the mapping below is the same
+mapping expressed against a second client library rather than a second opinion
+about what the commands should be.
 
 ## What the front matter's `probed: true` means here
 
@@ -220,7 +223,8 @@ holder read. A caller who writes one through `Client()` has written into the
 driver's own space, and nothing here can refuse that.
 
 The envelope is `iq1|<ver>|payload` and is a wire format rather than an
-implementation detail. A value another client wrote is reported as having no
+implementation detail: checkpoint 3.3 moves it into one place and `driver/goredis`
+writes the same bytes. A value another client wrote is reported as having no
 version of its own, and no comparison matches it, because this driver cannot say
 what state a value it did not write is in.
 
@@ -662,7 +666,12 @@ which statements only a container reaches, because a percentage of statements
 names no statement; a reader who needs that wants `go test -coverprofile` and
 not this paragraph.
 
-
+Neither figure sets a pass threshold. Section 3 names
+eighty per cent as a target for a driver rather than as a floor a build may fail
+on, the machine these were measured on is a container on a shared host, and a
+number a build refuses to go below is a number people write tests for rather
+than against. `driver/goredis` records its own figure the same way in its own
+mapping document, measured in the same run of the same stack.
 
 ### What the three-node cluster decided
 
@@ -670,7 +679,7 @@ not this paragraph.
 
 | What the cluster decided | How |
 |---|---|
-| The slot arithmetic is the protocol's | `CLUSTER KEYSLOT` is asked for fourteen keys, including an empty tag, an unclosed tag, a tag containing braces, two tags in one key and bytes above the ASCII range, and the cluster's answer is compared with `internal/rediswire`'s. Batch grouping uses that copy of the slot arithmetic. |
+| The slot arithmetic is the protocol's | `CLUSTER KEYSLOT` is asked for fourteen keys, including an empty tag, an unclosed tag, a tag containing braces, two tags in one key and bytes above the ASCII range, and the cluster's answer is compared with `internal/rediswire`'s. Both Redis drivers read that one copy, so this is the arithmetic both of them group batches with. |
 | A command reaches the node that owns its key | Keys are written through the cluster store and then read from each node with cluster mode off. Exactly one node answers each key and the others answer `MOVED`, and the node that answered is compared with the one the cluster's own `CLUSTER SHARDS` puts that slot on. |
 | A redirection is followed, and what one looks like when it is not | The cluster store reads every one of those keys without error. The plain store pointed at a single node reports the redirection instead, and it arrives as `KindNotAvailable` with `RetryImmediate`, which is the classification a synthetic error was previously held to. |
 | A batch is grouped by slot and put back in the caller's order | `SetMany`, `GetMany` and `DeleteMany` over keys interleaved across the three nodes, so that consecutive positions in the caller's slice are usually on different nodes. A regrouping that returned each node's answers in the order the nodes replied fails on the first such batch. |
@@ -747,7 +756,10 @@ the run prints on a passing row as well as on a failing one.
 | an authentication failure | the stack's `redisacl` server refusing a user it has never heard of | `invalid`, `never`, not ambiguous, not safe to retry, reported at `open`, and the error does not carry the password that was refused |
 | a backend restart | the proxy disabled under a call in flight and enabled again | `unavailable`, `unsafe`, ambiguous, over an end of file |
 
-
+`driver/goredis` is a subject of the same run, and the kind, the retry class and
+the ambiguity it reports are the same in every row. Where the answer is reported
+is not: that client library opens a connection when it is first used, so it
+reports at the write what this one reports at `open`.
 
 The first row is why the run exists. It failed when this driver first became a
 subject of it: every write site passes the safe assumption, that the request was

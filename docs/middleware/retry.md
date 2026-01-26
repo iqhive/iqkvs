@@ -120,9 +120,29 @@ decides. A batch that applied nothing is retried like any other write.
 
 ## Check that nothing underneath is retrying too
 
-Two retry layers multiply each other's attempts, producing a schedule nobody
-designed. Check the underlying client's retry policy before adding a retry
-wrapper.
+Two retry layers multiply each other's attempts, and the result is a schedule
+nobody designed. Both Redis drivers turn their client's own retries off when
+they open a connection, so a store this library opened retries once, here.
+
+A borrowed client is the case to watch. `driver/goredis` publishes what the
+client it was handed was configured with:
+
+```go
+import (
+	"context"
+
+	"github.com/iqhive/iqkvs/driver/goredis"
+	"github.com/iqhive/iqkvs/middleware/retry"
+	goredislib "github.com/redis/go-redis/v9"
+)
+
+client := goredislib.NewClient(&goredislib.Options{Addr: "cache:6379"})
+store, err := goredis.New(context.Background(), client, goredis.Config{})
+if err == nil {
+	_ = store.RetryPolicy() // what the borrowed client does on its own
+	_ = retry.Wrap(store)   // and what this adds on top of it
+}
+```
 
 ## What it costs when nothing fails
 

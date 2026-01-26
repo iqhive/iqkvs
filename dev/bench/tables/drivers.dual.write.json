@@ -1,0 +1,33 @@
+{
+  "kind": "overhead",
+  "results": "",
+  "rows": [
+    {
+      "label": "`driver/redis` (rueidis)",
+      "raw": "github.com/redis/rueidis",
+      "suite": "redis",
+      "benchmark": "BenchmarkRedisOverhead",
+      "filter": {
+        "driver": "redis-rueidis"
+      }
+    },
+    {
+      "label": "`driver/goredis` (go-redis)",
+      "raw": "github.com/redis/go-redis/v9",
+      "suite": "redis",
+      "benchmark": "BenchmarkRedisOverhead",
+      "filter": {
+        "driver": "redis-goredis"
+      }
+    }
+  ],
+  "title": "A single-key write, adapter against raw client",
+  "description": "Both Redis adapters against their own raw clients on the same isolated standalone server. The full campaign also contains the cluster and parallel cells. Difference is the median of paired differences; arm columns are medians. The round-trip columns are call-site models, while bytes and opened connections are counted at the socket seam.",
+  "filter": {
+    "op": "write",
+    "keys": "1",
+    "val": "64",
+    "p": "1",
+    "topology": "standalone"
+  }
+}
