@@ -2017,6 +2017,13 @@ func (s *suite) testDeclaredDefaultExpiry(t *testing.T) {
 	}
 }
 
+// A store may publish the most operations it accepts in one batch, and there
+// are two honest answers to a batch larger than that. A store may refuse it,
+// which is what a caller's own guard does when it is given a limit to enforce.
+// Or it may split it, which is what a divisible batch is for: driver/etcd
+// publishes the cluster's transaction limit and carries a longer SetMany out as
+// several transactions, and the published number is then what one transaction
+// holds rather than what one call accepts.
 //
 // What is not honest is accepting the batch and doing part of it, so this asks
 // for one of the two and checks the work either way. An indivisible batch is

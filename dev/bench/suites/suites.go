@@ -147,6 +147,15 @@ type Suite struct {
 	// and the cell budget, and is still run by name. What it does not do is
 	// spend the ceiling that pays for the measurements of the memory engines.
 	Backend string
+	// These are recorded only where the container stack is meant to be up,
+	// because a suite listed here may be one whose cells fall back to a server
+	// of their own making where it is not: the two etcd suites of the etcd lease strategy
+	// prepare against an etcd inside the benchmark process on a machine with no
+	// container, and recording the cluster's digests for such a run would name
+	// three servers the run never spoke to. The runner decides it from the
+	// variable that says the stack is meant to be up, which is the one those
+	// cells read first.
+	//
 	// It is a declaration rather than a reading from the run, in the same sense
 	// as the digest beside it: what it records is what the registration says
 	// its cells dial. What holds it to the cells is a test in each driver's
@@ -241,6 +250,7 @@ func loaded() map[string]Suite {
 // campaign as it stands when it arrives, so a refusal names the same suite it
 // named before.
 func registerAll() {
+	registerEtcd()
 	registerRedis()
 	registerMemcached()
 	registerBbolt()

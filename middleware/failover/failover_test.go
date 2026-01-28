@@ -18,7 +18,7 @@ import (
 func pair(t *testing.T, opts ...failover.Option) (*failover.Store, *kvtest.Faulty, *kvtest.Faulty, *clock.Fake) {
 	t.Helper()
 
-	fake := clock.NewFake(time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC))
+	fake := clock.NewFake(time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC))
 	primary := kvtest.NewFaulty(kvtest.NewFake(kvtest.FakeOptions{}), kvtest.FaultConfig{})
 	secondary := kvtest.NewFaulty(kvtest.NewFake(kvtest.FakeOptions{}), kvtest.FaultConfig{})
 	store := failover.Wrap(primary, secondary, append([]failover.Option{
@@ -386,7 +386,7 @@ func TestACallTheCallerSpoiltSpendsNoRecoveryPing(t *testing.T) {
 // not each ping it in turn. The primary here ends the caller's context itself
 // before it answers the ping, so the test does not depend on timing.
 func TestAPingWhoseContextEndsWhileItIsMadeIsSpent(t *testing.T) {
-	fake := clock.NewFake(time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC))
+	fake := clock.NewFake(time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC))
 	faulty := kvtest.NewFaulty(kvtest.NewFake(kvtest.FakeOptions{}), kvtest.FaultConfig{})
 	primary := &endsItsPing{Faulty: faulty}
 	secondary := kvtest.NewFaulty(kvtest.NewFake(kvtest.FakeOptions{}), kvtest.FaultConfig{})

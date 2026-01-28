@@ -103,6 +103,13 @@ func (byteCodec) Identity() bool { return true }
 // transformingBytes is a codec over bytes that changes them and can be undone,
 // which is what makes a second typed nesting possible at all.
 //
+// The rules the codec contract states are about a codec that transforms, and every driver
+// reached the typed nesting through the identity codec above, where the drop
+// set is empty and none of those rules is exercised. A reversible transform
+// over bytes gives a typed store that is still an iqkvs.Store, so the portable
+// suite runs over it and the rules are decided in front of Redis, memcached and
+// etcd rather than in front of a map in the same package as the rule.
+//
 // The transform is its own inverse and adds no length, which keeps it out of
 // the way of the limits the suite checks: what is being decided here is what
 // the wrapper drops, not what a particular encoding costs.

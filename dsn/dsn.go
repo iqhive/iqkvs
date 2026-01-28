@@ -532,6 +532,13 @@ func Redact(raw string) string {
 	// The authority's rule covers the authority. Anything after it gets the scan
 	// as well, because a string can carry a credential shape on both sides of
 	// one: redacting the authority and returning left the second whole.
+	//
+	// A string with no scheme is offered to the authority's rule too, because a
+	// backend's endpoint list is written that way: etcd takes user:pass@host:2379
+	// with no scheme in front of it, and the scan cut such a string at the first
+	// "@" and left the tail of a password containing one in the host. Where
+	// there is no scheme the authority starts at the beginning, which is where
+	// the userinfo of such a string starts.
 	start := 0
 	switch i := strings.Index(raw, "://"); {
 	case i >= 0:

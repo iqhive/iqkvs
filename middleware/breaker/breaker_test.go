@@ -25,7 +25,7 @@ import (
 func under(t *testing.T, opts ...breaker.Option) (*breaker.Store, *kvtest.Faulty, *clock.Fake) {
 	t.Helper()
 
-	fake := clock.NewFake(time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC))
+	fake := clock.NewFake(time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC))
 	faulty := kvtest.NewFaulty(kvtest.NewFake(kvtest.FakeOptions{}), kvtest.FaultConfig{})
 	store := breaker.Wrap(faulty, append([]breaker.Option{
 		breaker.Failures(3),
@@ -637,7 +637,7 @@ func TestAProbeTheCallerSpoiltDecidesNothing(t *testing.T) {
 // backend answered has found out that the backend is back, even if the
 // caller's context ended as the answer came, so it closes the breaker.
 func TestAProbeTheBackendAnsweredClosesItWhateverItsContext(t *testing.T) {
-	fake := clock.NewFake(time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC))
+	fake := clock.NewFake(time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC))
 	faulty := kvtest.NewFaulty(kvtest.NewFake(kvtest.FakeOptions{}), kvtest.FaultConfig{})
 	late := &endsItsCaller{Faulty: faulty}
 	store := breaker.Wrap(late,
@@ -682,7 +682,7 @@ func TestAProbeTheBackendAnsweredClosesItWhateverItsContext(t *testing.T) {
 func TestAContextThatEndsWhileTheCallIsMadeDecidesNothing(t *testing.T) {
 	build := func(t *testing.T) (*breaker.Store, *kvtest.Faulty, *clock.Fake, *endsItsCaller) {
 		t.Helper()
-		fake := clock.NewFake(time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC))
+		fake := clock.NewFake(time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC))
 		faulty := kvtest.NewFaulty(kvtest.NewFake(kvtest.FakeOptions{}), kvtest.FaultConfig{})
 		late := &endsItsCaller{Faulty: faulty}
 		store := breaker.Wrap(late, breaker.Failures(3), breaker.Window(time.Minute),
@@ -1228,7 +1228,7 @@ func TestAWalkBegunInHalfOpenCountsAFailureYieldedOnceAProbeHasClosedIt(t *testi
 	for _, via := range []string{"Keys", "Scan"} {
 		t.Run(via, func(t *testing.T) {
 			ctx := t.Context()
-			fake := clock.NewFake(time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC))
+			fake := clock.NewFake(time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC))
 			faulty := kvtest.NewFaulty(kvtest.NewFake(kvtest.FakeOptions{}), kvtest.FaultConfig{})
 			inner := &failsEveryWalk{Faulty: faulty, failures: []func() error{walkFailed}}
 			store := breaker.Wrap(inner, breaker.Failures(1), breaker.Window(time.Minute),
@@ -1329,7 +1329,7 @@ func TestAWalkThatFailsThroughAClosedBreakerCountsItsFirstFailure(t *testing.T) 
 			for _, via := range []string{"Keys", "Scan"} {
 				t.Run(via+" "+tc.name+" "+how, func(t *testing.T) {
 					ctx := t.Context()
-					fake := clock.NewFake(time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC))
+					fake := clock.NewFake(time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC))
 					faulty := kvtest.NewFaulty(kvtest.NewFake(kvtest.FakeOptions{}), kvtest.FaultConfig{})
 					inner := &failsEveryWalk{Faulty: faulty, failures: tc.failures}
 					store := breaker.Wrap(inner, breaker.Failures(3), breaker.Window(time.Minute),
@@ -1380,7 +1380,7 @@ func TestAWalkThatFailsThroughAClosedBreakerCountsItsFirstFailure(t *testing.T) 
 func TestAWalksFailureIsJudgedWhenItIsYielded(t *testing.T) {
 	for _, via := range []string{"Get", "Keys", "Scan"} {
 		t.Run(via, func(t *testing.T) {
-			fake := clock.NewFake(time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC))
+			fake := clock.NewFake(time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC))
 			faulty := kvtest.NewFaulty(kvtest.NewFake(kvtest.FakeOptions{}), kvtest.FaultConfig{})
 			inner := &failsEveryWalk{Faulty: faulty, failures: []func() error{walkFailed}}
 			store := breaker.Wrap(inner, breaker.Failures(3), breaker.Window(time.Minute),
@@ -1447,7 +1447,7 @@ func TestAWalkWhoseContextHasEndedWhenItFailsIsNotCounted(t *testing.T) {
 	for _, via := range []string{"Keys", "Scan"} {
 		for _, when := range []string{"before it is called", "while it is made"} {
 			t.Run(via+" ended "+when, func(t *testing.T) {
-				fake := clock.NewFake(time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC))
+				fake := clock.NewFake(time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC))
 				faulty := kvtest.NewFaulty(kvtest.NewFake(kvtest.FakeOptions{}), kvtest.FaultConfig{})
 				inner := &endsItsWalker{Faulty: faulty}
 				store := breaker.Wrap(inner, breaker.Failures(3), breaker.Window(time.Minute),
@@ -1654,7 +1654,7 @@ func TestNewIteratorIsJudgedAsACallAndItsIteratorIsNot(t *testing.T) {
 
 	t.Run("failures its iterator reports are not counted", func(t *testing.T) {
 		ctx := t.Context()
-		fake := clock.NewFake(time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC))
+		fake := clock.NewFake(time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC))
 		faulty := kvtest.NewFaulty(kvtest.NewFake(kvtest.FakeOptions{}), kvtest.FaultConfig{})
 		store := breaker.Wrap(&failsEveryNext{Faulty: faulty}, breaker.Failures(3), breaker.Window(time.Minute),
 			breaker.Cooldown(30*time.Second), breaker.WithClock(fake))
@@ -1683,7 +1683,7 @@ func TestNewIteratorIsJudgedAsACallAndItsIteratorIsNot(t *testing.T) {
 
 func TestANewIteratorThatMakesNoCallIsNotTheProbe(t *testing.T) {
 	ctx := t.Context()
-	fake := clock.NewFake(time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC))
+	fake := clock.NewFake(time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC))
 	faulty := kvtest.NewFaulty(kvtest.NewFake(kvtest.FakeOptions{}), kvtest.FaultConfig{})
 	store := breaker.Wrap(namespace.Prefix(faulty, "ns"), breaker.Failures(3), breaker.Window(time.Minute),
 		breaker.Cooldown(30*time.Second), breaker.WithClock(fake))
@@ -1735,7 +1735,7 @@ func TestAnEmptyBatchIsNotTheProbe(t *testing.T) {
 	for name, call := range batchCalls() {
 		t.Run(name, func(t *testing.T) {
 			ctx := t.Context()
-			fake := clock.NewFake(time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC))
+			fake := clock.NewFake(time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC))
 			faulty := kvtest.NewFaulty(kvtest.NewFake(kvtest.FakeOptions{}), kvtest.FaultConfig{})
 			store := breaker.Wrap(&answersAnEmptyBatchItself{Faulty: faulty}, breaker.Failures(3),
 				breaker.Window(time.Minute), breaker.Cooldown(30*time.Second), breaker.WithClock(fake))
@@ -1832,7 +1832,7 @@ func TestAnEmptyBatchThatFailsIsCountedAsAFailedCallIs(t *testing.T) {
 	for _, tc := range cases {
 		for name, call := range batchCalls() {
 			t.Run(tc.name+"/"+name, func(t *testing.T) {
-				fake := clock.NewFake(time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC))
+				fake := clock.NewFake(time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC))
 				faulty := kvtest.NewFaulty(kvtest.NewFake(kvtest.FakeOptions{}), kvtest.FaultConfig{})
 				store := breaker.Wrap(&answersAnEmptyBatchItself{Faulty: faulty, fails: tc.fails},
 					breaker.Failures(3), breaker.Window(time.Minute), breaker.Cooldown(30*time.Second),
@@ -2308,7 +2308,7 @@ func firstFailure[V any](seq iter.Seq2[V, error]) error {
 func underAHeldProbe(t *testing.T) (*breaker.Store, *kvtest.Faulty, *clock.Fake, *holdsItsProbe) {
 	t.Helper()
 
-	fake := clock.NewFake(time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC))
+	fake := clock.NewFake(time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC))
 	faulty := kvtest.NewFaulty(kvtest.NewFake(kvtest.FakeOptions{}), kvtest.FaultConfig{})
 	gate := make(chan struct{})
 	held := &holdsItsProbe{

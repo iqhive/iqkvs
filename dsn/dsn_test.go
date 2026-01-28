@@ -459,7 +459,10 @@ func TestRedactLeavesEverythingElseAlone(t *testing.T) {
 		// boundary rule differs from a scan: the userinfo runs to the last at
 		// sign of the authority and not the first.
 		{"redis://user:pa@ss@host:6379", "redis://user:***@host:6379"},
-
+		// The same string with no scheme, which is how a backend's endpoint
+		// list is written: etcd takes a bare authority. A rule that needed the
+		// scheme to find the authority left "ss@host" in the rendered endpoint,
+		// which is the tail of the password.
 		{"user:pa@ss@host:2379", "user:***@host:2379"},
 		{"user:secret@host:2379", "user:***@host:2379"},
 		// The relative reference of the URL grammar, which names an authority

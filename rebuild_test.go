@@ -354,6 +354,11 @@ func TestIntersectTakesTheCoarsestExpiry(t *testing.T) {
 	})
 }
 
+// The maximum follows intersectLimits' convention: the smallest positive
+// value, with zero meaning no known limit. No store in the root module
+// publishes a maximum, and the ones that do, etcd and memcached, are modules
+// of their own that the root does not import, so the maxima here are set on
+// the live descriptors rather than published by them.
 func TestIntersectTakesTheSmallestPositiveMaximumExpiry(t *testing.T) {
 	mem, fs := liveMemory(t, memory.Config{}), liveFile(t)
 

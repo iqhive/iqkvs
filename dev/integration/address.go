@@ -55,11 +55,12 @@ const (
 	// Memcached2 is the second one. Two servers are the smallest deployment in
 	// which two clients that hash differently put one key in two places.
 	Memcached2 Service = "memcached2"
-
+	// Etcd36 is the older etcd in the support window.
 	Etcd36 Service = "etcd36"
-
+	// Etcd37 is the newer etcd.
 	Etcd37 Service = "etcd37"
-
+	// EtcdC1, EtcdC2 and EtcdC3 are the three members of the etcd cluster, so
+	// that a claim about a quorum is made against one.
 	EtcdC1 Service = "etcdc1"
 	// EtcdC2 is the second member of that cluster.
 	EtcdC2 Service = "etcdc2"
@@ -90,7 +91,7 @@ const (
 	// MySQL9 is MySQL 9.7, the newest 9.x, with the self-signed certificate
 	// it generates.
 	MySQL9 Service = "mysql9"
-	// MariaDB12 is MariaDB 11.8.3, the newest 12.x.
+	// MariaDB12 is MariaDB 12.3, the newest 12.x.
 	MariaDB12 Service = "mariadb12"
 	// PgBouncer is PgBouncer 1.25 in transaction pooling mode with
 	// max_prepared_statements = 0, in front of Postgres18.
@@ -203,7 +204,7 @@ const AllowNonLocalVar = "IQKVS_IT_ALLOW_NONLOCAL"
 
 // composeFile is where the addresses come from, named in refusals so that the
 // reader of one knows which file to look in.
-const composeFile = "the integration endpoint configuration"
+const composeFile = "dev/integration/compose.yml"
 
 // dialTimeout bounds a reachability check. A container that has not answered in
 // this long is not up, and a test that waits longer reports the same thing

@@ -337,6 +337,15 @@ func remoteStandIn(b *testing.B) harness.RemoteFixture {
 		// figure two arms compute from one formula agrees with itself whatever
 		// either did, so the fixture says so, the cell asserts nothing about
 		// it, and the column it is printed in is named for the model it is.
+		//
+		// The round trips are counted underneath the store surface instead, in
+		// [remoteWire], which both arms reach: the raw arm drives it directly
+		// and the adapter arm reaches it through the wrapper being measured, so
+		// a wrapper that turned one portable call into two calls on the wire
+		// would count two here and the cell would refuse the pair. That is what
+		// the shape asks a fixture before it asserts on the column, so this one
+		// answers yes, and the apparatus's own family exercises the assertion
+		// the etcd suite relies on rather than only the two that cannot make it.
 		Seam: harness.RemoteSeam{RoundTripsObserved: true},
 	}
 }

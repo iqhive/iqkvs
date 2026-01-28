@@ -13,6 +13,14 @@ import (
 // TypedCapabilityRules runs the rules the codec contract states about a value
 // transformer, over whatever store the factory builds.
 //
+// The rules were checked once, against a map written beside the wrapper in the
+// same package as the rule, so what they decided was that the code agreed with
+// a list somebody typed next to it. They are checked here instead because a
+// rule about what a backend can no longer do is a rule about a backend: a
+// transforming codec over bytes is still a codec whose typed store is an
+// [iqkvs.Store], so this runs in front of Redis, memcached and etcd as well as
+// in front of the in-memory engines.
+//
 // Each capability is decided twice, once through a codec that changes nothing
 // and once through one that changes every byte, because what the rule says is
 // that the transformation is what costs the capability. A store that does not

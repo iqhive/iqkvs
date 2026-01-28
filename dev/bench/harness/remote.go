@@ -654,6 +654,16 @@ type RemoteSeam struct {
 	// different numbers of connections hold different pools, and that is the
 	// difference the comparison exists to catch.
 	//
+	// Two things make it the wrong question, and the etcd cells meet both. A
+	// client spread over a cluster dials a member when a key routes there and
+	// not before, so an arm that touched two members ends with two and one that
+	// touched three ends with three. And an arm that counts what its transport
+	// dialled, rather than what it holds open, counts a redial: a server that
+	// closes an idle connection makes the next call dial again, the count rises
+	// by one on whichever arm it happened to, and nothing about the pools has
+	// changed. One campaign produced both, on standalone and on cluster cells,
+	// with the arms disagreeing in each direction on neighbouring rows.
+	//
 	// What is lost by setting it is worth saying: on such a cell the pool is
 	// compared by nothing, and the cell rests on the round trips, the bytes and
 	// the counts of portable operations instead.

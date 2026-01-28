@@ -1,5 +1,10 @@
 // Package iqkvs is a capability-aware key-value storage library for Go.
 //
+// One small portable interface covers in-process engines, Redis and Valkey,
+// memcached, etcd, embedded stores and cloud stores. Optional capability
+// interfaces cover everything beyond that, and a store implements exactly what
+// it can honour rather than everything a caller might ask for.
+//
 // # Status
 //
 // Pre-v1. The API is frozen only after the bake-offs described in

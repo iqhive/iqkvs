@@ -1796,6 +1796,14 @@ func TestTheRoundTripColumnSaysWhetherTheArmsLearnedIt(t *testing.T) {
 
 // TestACellWhoseArmsChargeTheirRoundTripsAssertsNothingAboutThem decides that
 // the gate cited as evidence is the gate that can fail.
+//
+// The two halves are one rule seen from both sides. Where a fixture says its
+// arms learned the figure, an adapter that waits again for every operation is
+// refused, which is the etcd suite and the reason its cells declare it. Where a
+// fixture says its arms charged it, the same divergence is accepted, because
+// the only way two such arms could differ is if one of them counted its own
+// call sites wrongly, and a gate that can only catch that is not evidence about
+// any adapter.
 func TestACellWhoseArmsChargeTheirRoundTripsAssertsNothingAboutThem(t *testing.T) {
 	p := RemoteParams{Driver: "d", Topology: RemoteStandalone, Op: RemoteHit, Keys: 1, ValueLen: 64, Parallel: 1}
 	w := RemoteWitness{{Key: "a", Found: true, Bytes: p.ValueLen}}

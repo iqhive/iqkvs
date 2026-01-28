@@ -69,6 +69,17 @@ type Construction struct {
 	// PrintsASecret is every value this driver hands a caller that prints a
 	// credential and that nothing in this repository can stop.
 	//
+	// It exists because one of them is real. A driver's escape hatch returns
+	// the client library's own type, and a client library may keep its
+	// credentials in exported fields: go.etcd.io/etcd/client/v3 keeps the user
+	// name and the password it authenticated with in Client.Username and
+	// Client.Password, and a printer walking that struct writes both. No method
+	// in this repository can change that, because the type belongs to somebody
+	// else, and the three ways out are all worse than saying so: returning
+	// something that is not the native client defeats the hatch, clearing the
+	// fields breaks the library's own re-authentication, and saying nothing is
+	// how the leak stayed unnoticed.
+	//
 	// So a driver names such a value here and the check drives it the opposite
 	// way round: it requires the leak to still be there. A run that finds the
 	// credential gone fails, which is how the day the library stops keeping it
