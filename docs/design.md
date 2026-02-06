@@ -190,6 +190,9 @@ list records neither a winner nor the completion of an experiment.
 | 37 | Deletion semantics and synchronous or asynchronous reclamation |
 | 38 | Remote-client comparisons under equivalent semantics |
 | 39 | Remote watch strategies and event-loss handling |
+| 40 | Version tokens and numeric revisions |
+| 41 | etcd lease strategies and expiry guarantees |
+| 42 | Bounded multi-key read strategies |
 
 ## Platforms
 
