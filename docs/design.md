@@ -210,3 +210,7 @@ Embedded and remote adapters are separate modules. Describe each backend by its 
 ## 34 Redis
 
 Compare client implementations under equivalent semantics. Compare-and-swap and watch strategies must account for the server capabilities they require, transaction isolation and event loss.
+
+## 35 etcd
+
+Publish revision, compaction, transaction and lease semantics. Compare lease allocation and bounded multi-key read strategies without weakening expiry guarantees.
