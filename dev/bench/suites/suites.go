@@ -134,6 +134,9 @@ type Suite struct {
 	// than the members that a campaign runs, because running both would run
 	// the members' cells twice. A member is never itself a composite.
 	Members []string
+	// Backend names the container a suite's cells cannot run without, as the
+	// service is spelled in dev/integration/compose.yml.
+	//
 	// It keeps the suite out of the default campaign's ceiling without making
 	// it a suite nobody runs, which is a third thing from the two below it. A
 	// driver suite is a release obligation for a Tier 1 driver and its cells
@@ -147,6 +150,9 @@ type Suite struct {
 	// and the cell budget, and is still run by name. What it does not do is
 	// spend the ceiling that pays for the measurements of the memory engines.
 	Backend string
+	// Dials names the other services of dev/integration/compose.yml a suite's
+	// cells open when the stack is up, beside the one Backend names.
+	//
 	// These are recorded only where the container stack is meant to be up,
 	// because a suite listed here may be one whose cells fall back to a server
 	// of their own making where it is not: the two etcd suites of the etcd lease strategy
@@ -451,6 +457,10 @@ func (s Suite) check() error {
 	return nil
 }
 
+// Services returns every service of dev/integration/compose.yml this suite's
+// cells open, the backend first and the rest in the order the registration
+// lists them.
+//
 // It is here rather than in the runner because the two fields are this
 // package's rule and a caller that joined them itself would be free to join
 // them differently. The order is stated so that two manifests of one campaign

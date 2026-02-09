@@ -44,6 +44,9 @@ import (
 //
 //	iqkvs-bench run -suite redis -out <directory>
 
+// benchRedisService is the service in dev/integration/compose.yml that every
+// Redis suite here names, which is the Redis 8.2 image pinned there by digest.
+//
 // One constant rather than four spellings, because a suite that named a service
 // the file does not define would be a suite the runner cannot start, and four
 // chances to mistype it is three too many.

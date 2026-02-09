@@ -1,0 +1,7 @@
+github.com/iqhive/iqkvs
+go.etcd.io/etcd/api/v3
+go.etcd.io/etcd/client/v3
+go.etcd.io/etcd/server/v3
+go.uber.org/goleak
+go.uber.org/zap
+google.golang.org/grpc

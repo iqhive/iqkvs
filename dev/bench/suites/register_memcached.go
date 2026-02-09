@@ -115,7 +115,8 @@ func registerMemcached() {
 			{Cells: memcachedOverheadSerialCells(), Setups: 1, Setup: memcachedSetup},
 			{Cells: memcachedOverheadParallelCells(), Setups: harness.RampRuns, Setup: memcachedSetup},
 		},
-
+		// The service in dev/integration/compose.yml, which is the memcached
+		// 1.6 image pinned there by digest.
 		Backend: "memcached",
 		Provides: []string{
 			// the memcached protocol choice's bench list names it, and the decision's criterion is

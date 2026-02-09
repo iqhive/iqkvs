@@ -1,0 +1,79 @@
+name: iqkvs-base
+services:
+  etcd36:
+    # quay.io/coreos/etcd:v3.6.6
+    image: quay.io/coreos/etcd@sha256:ea8a4698f22200bf0322fd8ed6e0b106a3107db649bd61f654e1a9fc14d9a17e
+    command:
+      - /usr/local/bin/etcd
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://127.0.0.1:2379
+    ports: ["22379:2379"]
+    healthcheck:
+      test: ["CMD", "etcdctl", "endpoint", "health"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  etcdc1:
+    # quay.io/coreos/etcd:v3.6.6
+    image: quay.io/coreos/etcd@sha256:ea8a4698f22200bf0322fd8ed6e0b106a3107db649bd61f654e1a9fc14d9a17e
+    command:
+      - /usr/local/bin/etcd
+      - --name=etcdc1
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://127.0.0.1:22381
+      - --listen-peer-urls=http://0.0.0.0:2380
+      - --initial-advertise-peer-urls=http://etcdc1:2380
+      - --initial-cluster=etcdc1=http://etcdc1:2380,etcdc2=http://etcdc2:2380,etcdc3=http://etcdc3:2380
+      - --initial-cluster-state=new
+      - --initial-cluster-token=iqkvs-etcd-cluster
+    ports: ["22381:2379"]
+    healthcheck:
+      test: ["CMD", "etcdctl", "endpoint", "health"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  etcdc2:
+    # quay.io/coreos/etcd:v3.6.6
+    image: quay.io/coreos/etcd@sha256:ea8a4698f22200bf0322fd8ed6e0b106a3107db649bd61f654e1a9fc14d9a17e
+    command:
+      - /usr/local/bin/etcd
+      - --name=etcdc2
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://127.0.0.1:22382
+      - --listen-peer-urls=http://0.0.0.0:2380
+      - --initial-advertise-peer-urls=http://etcdc2:2380
+      - --initial-cluster=etcdc1=http://etcdc1:2380,etcdc2=http://etcdc2:2380,etcdc3=http://etcdc3:2380
+      - --initial-cluster-state=new
+      - --initial-cluster-token=iqkvs-etcd-cluster
+    ports: ["22382:2379"]
+    healthcheck:
+      test: ["CMD", "etcdctl", "endpoint", "health"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  etcdc3:
+    # quay.io/coreos/etcd:v3.6.6
+    image: quay.io/coreos/etcd@sha256:ea8a4698f22200bf0322fd8ed6e0b106a3107db649bd61f654e1a9fc14d9a17e
+    command:
+      - /usr/local/bin/etcd
+      - --name=etcdc3
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://127.0.0.1:22383
+      - --listen-peer-urls=http://0.0.0.0:2380
+      - --initial-advertise-peer-urls=http://etcdc3:2380
+      - --initial-cluster=etcdc1=http://etcdc1:2380,etcdc2=http://etcdc2:2380,etcdc3=http://etcdc3:2380
+      - --initial-cluster-state=new
+      - --initial-cluster-token=iqkvs-etcd-cluster
+    ports: ["22383:2379"]
+    healthcheck:
+      test: ["CMD", "etcdctl", "endpoint", "health"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  # Fault injection: the driver tests drive this to cut connections before a
+  # request is sent (not ambiguous) and after it is sent (ambiguous), which is
+  # the distinction the error model rests on.

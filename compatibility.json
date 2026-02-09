@@ -32,7 +32,8 @@
     },
     "driver/etcd": {
       "path": "github.com/iqhive/iqkvs/driver/etcd",
-      "requires_root": "v0.0.0"
+      "requires_root": "v0.0.0",
+      "tier": 1
     },
     "driver/goredis": {
       "path": "github.com/iqhive/iqkvs/driver/goredis",
