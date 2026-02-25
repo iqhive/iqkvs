@@ -205,6 +205,11 @@ func (ix *index) exported(path string) (map[string]bool, bool) {
 		}
 	}
 	if !isPackage {
+		// A directory with no Go file of its own is not a package,
+		// and treating it as an empty one would report every name in
+		// it as missing. A package that exports nothing is a package
+		// all the same: dev/bench/drivers/etcd holds only benchmarks
+		// and exports no name at all, and it is a real import path.
 		ix.cache[path] = nil
 		return nil, false
 	}

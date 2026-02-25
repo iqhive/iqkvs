@@ -43,6 +43,16 @@ func driverName(lib library) string { return benchDriver + "-" + string(lib) }
 
 // benchTopologies is the arrangement these cells run against.
 //
+// Section 34's sweep names two, a standalone node and a three-node cluster,
+// and the stack publishes both: dev/integration/compose.yml defines the three
+// nodes and the job that joins them, and [integration.RedisCluster1] and the
+// two beside it are the services this suite resolves them through. So both
+// halves of the sweep run, and what a cluster cell differs in is the
+// arrangement rather than whether anybody built the arm for it: the client is
+// told it is speaking to a cluster, so it learns which node owns which slot,
+// and a batch is grouped by slot before it is sent, because one command reaches
+// one node.
+//
 // This half of the sweep skipped until now, and the reason it printed was that
 // the cluster was not in the compose file. That reason was read back from the
 // file rather than trusted, which is what [clusterNodes] and the test beside it
@@ -52,6 +62,9 @@ func benchTopologies() []string {
 	return []string{harness.RemoteStandalone, harness.RemoteCluster}
 }
 
+// clusterNodes are the services of dev/integration/compose.yml a cluster cell
+// opens, which are the three nodes section 34's sweep names.
+//
 // They are read from the integration package rather than written as addresses
 // here, so that a suite claiming to reach a cluster reaches the one the stack
 // defines and a node whose port moved moves here with it.
@@ -197,6 +210,10 @@ func (s serverSet) seeds() []string {
 // same condition: short runs skip remote measurements, and a
 // stack that is not meant to be up is the ordinary case on a machine with no
 // container, which the integration package's own skip makes.
+//
+// The cluster no longer skips. It is in dev/integration/compose.yml, the
+// integration package names its three nodes, and the arms below open a client
+// that knows it is one, so what used to be a reason is now a topology.
 func benchServers(tb testing.TB, topology string) serverSet {
 	tb.Helper()
 	if testing.Short() {
@@ -210,6 +227,9 @@ func benchServers(tb testing.TB, topology string) serverSet {
 	return serverSet{Addrs: addrs, Cluster: topology == harness.RemoteCluster}
 }
 
+// benchServices names the services in dev/integration/compose.yml one topology
+// is made of.
+//
 // A cluster cell takes all three nodes rather than one of them, because a
 // client holding one node's address learns the slot map from that node and a
 // row named for a cluster that was taken through a single address would be a

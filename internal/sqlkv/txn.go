@@ -21,6 +21,10 @@ type txnState struct{}
 // stopTxn stops whatever the transaction group started, which is nothing.
 func (s *Store) stopTxn() { _ = s.txnState }
 
+// Txn's pause between attempts: a jittered interval that starts at a
+// millisecond and doubles to 64, as driver/etcd's does. A conflict between
+// connections to an engine resolves in milliseconds, not in the microseconds
+// internal/backoff's own base is for.
 const (
 	txnBackoffBase  = time.Millisecond
 	txnBackoffSteps = 6

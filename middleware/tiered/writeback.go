@@ -811,6 +811,17 @@ func (s *Store) makeRoomFor(ctx context.Context, key string, w pendingWrite) (r 
 // publishes; an expiry longer than the longest L2 publishes
 // ([iqkvs.TTLDescriptor.Max]); or an expiry where L2 takes none.
 //
+// A key or a value is refused with the error [driverutil.ValidateKey] and
+// [driverutil.ValidateValue] give, naming L2's driver and the write's own
+// operation, as the drivers that check what they are sent with them refuse
+// it, a delete's key included: invalid and never to be retried. An expiry
+// beyond L2's longest is refused the same way, wrapping [iqkvs.ErrInvalidTTL],
+// as driver/etcd, which publishes one, refuses it, and after the key and the
+// value, which is the order that driver checks them in, so that a write
+// beyond more than one of them is refused for what write-through is refused
+// for over it. An expiry where L2 takes none is refused first, with this
+// store's unsupported error, which is what write-through gives for it before
+// L2 is asked anything.
 //
 // Acknowledged, such a write was refused at the flush: where L2 refused it
 // for good the flush dropped it and reported it to whichever call made that

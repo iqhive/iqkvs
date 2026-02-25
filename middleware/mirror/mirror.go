@@ -272,7 +272,11 @@ func spreadOverTwo(floor iqkvs.Descriptor) map[iqkvs.Capability]iqkvs.SupportLev
 		iqkvs.CapScan, iqkvs.CapWatch, iqkvs.CapClear, iqkvs.CapFlush,
 		iqkvs.CapPrefixDelete,
 	} {
-
+		// ApplyRebuild panics on a downgrade of something that is not there,
+		// rather than ignoring it, which is why this asks first. It panics on
+		// a raise too, and a capability a member publishes as Unknown, as the
+		// Redis and etcd drivers publish Bytes, is weaker than EmulatedWeak:
+		// such a capability keeps its level, which is already no promise.
 		if floor.Capabilities.Has(c) && floor.SupportFor(c) > iqkvs.EmulatedWeak {
 			weakened[c] = iqkvs.EmulatedWeak
 		}

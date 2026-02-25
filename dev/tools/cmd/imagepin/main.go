@@ -13,7 +13,7 @@
 //
 // Usage:
 //
-//	go run ./dev/tools/cmd/imagepin path/to/compose.yml
+//	go run ./dev/tools/cmd/imagepin dev/integration/compose.yml
 package main
 
 import (

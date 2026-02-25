@@ -466,8 +466,9 @@ enumeration of it, and this backend has none: its protocols offer no listing a
 client may rely on, this store therefore implements no `Scan` and no prefix
 removal, and `Len` is the server's own item count, which covers every key on the
 server rather than this run's prefix and would answer the same number whether or
-not this run left anything behind. This driver cannot count keys under its own prefix, so the
-assertion is unavailable here. What takes its place is the
+not this run left anything behind. Both Redis drivers scan their own prefix and
+`driver/etcd` counts under its own; this driver can do neither, and the
+assertion is impossible here rather than omitted. What takes its place is the
 prefix being unique: an abandoned key of one run is unreachable by the next, and
 a memcached entry is cache the server reclaims under memory pressure in a
 container started for the run, so the keyspace this driver leaves behind is

@@ -173,7 +173,17 @@ one, and no rule over the stored bytes can tell them apart.
 
 ## What the pinned containers decided
 
-
+The tables in `integration_test.go` have run against the four servers
+`dev/integration/compose.yml` pins, which are Redis 7.4, Redis 8.2, Valkey 8.1
+and Valkey 9.1: the conformance suite unnested and through the four nestings
+the driver report's fourth item names, the probe reading each server's own
+configuration, and the sweep that leaves a shared server as it was found and is
+now read back rather than trusted. The four nestings come from
+`kvtest.Nestings`, which runs all four from one call; they used to be three
+written out by hand, and the one that was not written out was the typed one,
+which is the failure mode a single call exists to prevent. The tables in `integrationcluster_test.go` have run
+against the three-node cluster it pins and the one in `integrationacl_test.go`
+against the Redis whose access control list denies `CONFIG`.
 
 The expiry cases are not in an ordinary integration run, and it is worth
 spelling out rather than reading off a skip count. The suite moves an injected

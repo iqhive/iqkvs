@@ -638,6 +638,13 @@ func TestTheFamilyOpensOnePoolPerColumnRatherThanOnePerCell(t *testing.T) {
 // assertion of section 8 from the failing side, which is the half the
 // closing audit found missing for this driver.
 //
+// The Redis and etcd packages each show their cell refusing a pair by opening
+// one arm with a configuration the other does not have. This one cannot: the
+// two figures such a change would move are the bytes and the round trips, and
+// this fixture declares both unobserved, so a pair whose arms sent different
+// traffic is accepted. What a memcached pair can be refused on is the
+// connection count, and until now nothing drove even that.
+//
 // Both halves are decided, because the second is the narrowing and a narrowing
 // nobody can check is a sentence. The count that does refuse is shown
 // refusing, with the message naming it; the two that do not are shown not
@@ -718,6 +725,10 @@ func pairWithTheSameConversation(seam harness.RemoteSeam) harness.RemoteOverhead
 	}
 }
 
+// TestACellRefusesArmsConfiguredDifferently is the same assertion driven
+// through the whole shape rather than through the comparison alone, which is
+// what the Redis and etcd packages each carry and this one did not.
+//
 // The configuration changed is the one this fixture can be refused on: the raw
 // arm is opened with a pool wider than the cell, so the two arms run the same
 // operations and hold their conversations over different numbers of

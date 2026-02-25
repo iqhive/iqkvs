@@ -1,0 +1,24 @@
+{
+  "kind": "overhead",
+  "results": "",
+  "rows": [
+    {
+      "label": "`driver/etcd`",
+      "raw": "go.etcd.io/etcd/client/v3",
+      "suite": "etcdoverhead",
+      "benchmark": "BenchmarkEtcdOverhead",
+      "filter": {
+        "driver": "etcd"
+      }
+    }
+  ],
+  "title": "A single-key read, adapter against raw client",
+  "description": "The etcd adapter against its raw client on the same isolated standalone server. The full campaign includes a quorum cluster. The difference is the median of paired differences, and the arm columns are medians. RPC waits come from transport statistics; framed bytes are a model.",
+  "filter": {
+    "op": "hit",
+    "keys": "1",
+    "val": "64",
+    "p": "1",
+    "topology": "standalone"
+  }
+}

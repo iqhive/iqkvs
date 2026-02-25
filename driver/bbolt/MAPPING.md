@@ -1,3 +1,13 @@
+---
+driver: bbolt
+tier: 2
+backend: go.etcd.io/bbolt, an embedded B+tree in one file, linked into the process
+backend_versions: the go.etcd.io/bbolt version this module's go.mod requires, recorded for each release in compatibility.json
+maintainer: "@iqhive/iqkvs-core"
+security_plan: ../../SECURITY.md
+probed: true
+---
+
 # Conformance mapping: driver/bbolt
 
 What each portable operation becomes in bbolt, how well bbolt does it, and what

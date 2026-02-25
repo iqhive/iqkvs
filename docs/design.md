@@ -143,6 +143,10 @@ Exercise cancellation, network ambiguity and concurrent histories with explicit 
 
 Cover codec round trips and arbitrary bytes, parsers, ownership and cross-driver differential behavior. Retain crashers and verify that the operation under study actually executes.
 
+## 32 Memcached
+
+Compare maintained-client and in-house protocol implementations on equivalent operations. Routing, expiry and counter encodings must be stated explicitly.
+
 ## Conformance criteria
 
 These criteria define questions to investigate. An implementation choice must
@@ -198,10 +202,6 @@ list records neither a winner nor the completion of an experiment.
 
 The library targets 64-bit platforms. Big-endian builds must preserve stored
 image portability. Any reference-machine result must state its measurement conditions and limitations.
-
-## 32 Memcached
-
-Compare maintained-client and in-house protocol implementations on equivalent operations. Routing, expiry and counter encodings must be stated explicitly.
 
 ## 33 Other backends
 

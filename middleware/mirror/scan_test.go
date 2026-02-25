@@ -115,6 +115,9 @@ func TestMembersOrderedDifferentlyRefuseARange(t *testing.T) {
 	}, map[string]iqkvs.ScanOptions{"a consistent scan": {Consistent: true, Limit: 10}})
 }
 
+// resumable is a store with a resumable enumeration, standing in for a driver
+// such as etcd, which publishes one: the reference fake publishing
+// Scan.Resumable and reading a cursor as the key its walk resumes after.
 type resumable struct{ *kvtest.Fake }
 
 func (r resumable) Descriptor() iqkvs.Descriptor {

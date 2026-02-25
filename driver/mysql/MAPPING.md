@@ -2,7 +2,7 @@
 driver: mysql
 tier: 2
 backend: MySQL and MariaDB over the MySQL protocol, through github.com/go-sql-driver/mysql and database/sql; one InnoDB table and its meta table in a database of the caller's server
-backend_versions: MySQL 8.4 and 9.x and MariaDB 11.8.x; the go-sql-driver version this module's go.mod requires is recorded for each release in compatibility.json
+backend_versions: MySQL 8.4 and 9.x and MariaDB 11.8 and 12.x; the go-sql-driver version this module's go.mod requires is recorded for each release in compatibility.json
 maintainer: "@iqhive/iqkvs-core"
 security_plan: ../../SECURITY.md
 probed: true

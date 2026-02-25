@@ -535,7 +535,7 @@ func identify(ctx context.Context, db *sql.DB) (flavour, string, error) {
 	}
 	if !ok {
 		return 0, "", driverutil.Invalid(iqkvs.OpOpen, driverName, fmt.Errorf(
-			"%w: mysql: the server reports version %q; this driver runs on MySQL 8.4 and 9 and MariaDB 11.8",
+			"%w: mysql: the server reports version %q; this driver runs on MySQL 8.4 and 9 and MariaDB 11.8 and 12",
 			iqkvs.ErrInvalidArgument, version))
 	}
 	return fl, version, nil

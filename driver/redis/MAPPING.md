@@ -561,7 +561,13 @@ in the table below rather than claimed as checked.
 
 ## What the pinned containers decided
 
-
+The tables in `integration_test.go` have run against the four servers
+`dev/integration/compose.yml` pins, which are Redis 7.4, Redis 8.2, Valkey 8.1
+and Valkey 9.1; the tables in `integrationcluster_test.go` against the
+three-node cluster it pins; and the tables in `integrationacl_test.go` against
+the Redis whose access control list denies `CONFIG`. What follows is what those
+runs settled and nothing wider: a deployment the stack does not carry is still
+in the table after it.
 
 The expiry cases are not in an ordinary integration run, and the skip count is
 worth spelling out rather than reading off a summary. The suite moves an
@@ -675,7 +681,13 @@ mapping document, measured in the same run of the same stack.
 
 ### What the three-node cluster decided
 
-
+`integrationcluster_test.go` runs against the cluster
+`dev/integration/compose.yml` pins, which is three primaries covering all
+16384 slots and announcing addresses a client outside the compose network can
+reach. Every claim below was unfalsifiable before it existed, because the
+in-process runs put a cluster client in front of one server that owns every
+slot: a driver that sent every command to its first seed, or grouped a batch by
+the wrong key, or followed no redirection at all, passed all of them.
 
 | What the cluster decided | How |
 |---|---|

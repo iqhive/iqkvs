@@ -32,7 +32,7 @@ func TestTheStackDefinesTheNodesTheClusterCellsOpen(t *testing.T) {
 	defined := integration.Services()
 	for _, node := range nodes {
 		if !slices.Contains(defined, node) {
-			t.Errorf("the cluster cells open %q and the integration service registry defines no such service", node)
+			t.Errorf("the cluster cells open %q and dev/integration/compose.yml defines no such service", node)
 		}
 	}
 	if len(slices.Compact(slices.Clone(nodes))) != len(nodes) {

@@ -71,6 +71,18 @@ func integrationAddresses(tb testing.TB) []string {
 // made a case that requires a key to be absent meet the key the case before it
 // had created.
 //
+// A prefix per store, so that two runs against one server do not read each
+// other's keys and so that a failure leaves only its own behind. That prefix is
+// the whole of the cleanup this driver can offer, and the clause the other
+// drivers in this phase discharge cannot be discharged here. It asks for the
+// prefix to be asserted empty when the test ends, and an assertion that a
+// prefix is empty is an enumeration of it: the Redis drivers scan, the etcd
+// driver counts under its prefix, and memcached does neither. Its protocols
+// offer no listing a client may rely on, this store therefore implements no
+// Scan and no prefix removal, and Len is the server's own item count, which
+// covers every key on the server rather than this run's prefix and would
+// answer the same number whether or not this run left anything behind.
+//
 // What is not left behind is a growing keyspace, which is the reason the
 // absence is tolerable here and would not be on a durable backend. A memcached
 // entry is cache: the server reclaims it under memory pressure and the

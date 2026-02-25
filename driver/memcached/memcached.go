@@ -261,6 +261,18 @@ func (s *store) LogValue() slog.Value { return slog.StringValue(s.String()) }
 
 // Format renders the same description under every verb a printer has.
 //
+// What it is not is what keeps a credential out of a log for this type. The
+// comment that said so was wrong in both halves and is worth replacing rather
+// than deleting, because the mechanism it got wrong is real elsewhere. A verb
+// outside the six String and GoString answer is reported by printing the
+// operand, and that report restarts the walk from the top, so the first pointer
+// it meets is followed rather than shown as an address. In the sibling etcd
+// driver that first pointer is the configuration, and removing the method there
+// really does print the password. Here it is not: [Open] returns a metaStore or
+// a versionedStore, each of which holds this type behind a pointer of its own,
+// so the report is spent on that pointer and the configuration below it is
+// printed as an address.
+//
 // That depth is the whole of the argument, and the sentence that used to follow
 // it was false. A store of this driver can be carrying a credential: it keeps a
 // [*Config], a Config carries [driverutil.TLS]'s ClientKeyPEM, and this

@@ -444,6 +444,27 @@
 // these errors, so a caller reads the kind and [iqkvs.IsAmbiguous] rather than
 // matching a sentinel.
 //
+// Because the flush takes the driver's classification as given, a driver that
+// classifies as never to be retried a refusal that clears has the flush drop,
+// and report, acknowledged writes L2 would take once it had cleared. The
+// refusals of that kind known in this repository, from the etcd, redis,
+// goredis and memcached drivers, are now classified otherwise, as below.
+//
+// A flush made while an etcd L2's quota is exhausted drops nothing for the
+// quota. The etcd driver classifies the refusal of a write it sent as full and
+// ambiguous, with a retry class of unsafe, because etcd applies the write that
+// crosses the quota and then gives it the same refusal as the writes it
+// refuses unapplied; and it classifies the refusal of the lease a write with
+// an expiry needs, which it asks for before sending the write, as full, not
+// ambiguous and to be retried after a pause, because that write certainly was
+// not stored. Neither is a refusal for good, so each waiting Set, with an
+// expiry or without, waits, and the next flush sends it again, which stores it
+// whether or not etcd had. etcd takes deletes meanwhile, so a waiting Delete is
+// written. Every flush fails with L2's error while the quota is exhausted, and
+// so does every operation that flushes before it asks L2, and Close, and a
+// write that reaches the limit is told that it may have taken effect; once an
+// operator gives the cluster room, the next flush writes what was waiting.
+//
 // The refusals the redis and goredis drivers know to clear do not drop a write
 // either. They classify NOREPLICAS, MISCONF, BUSY, LOADING, READONLY,
 // MASTERDOWN, CLUSTERDOWN, TRYAGAIN and a server at its connection limit, each

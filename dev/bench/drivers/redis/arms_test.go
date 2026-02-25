@@ -59,6 +59,17 @@ import (
 // cross the socket in either direction. Neither is a literal and neither is a
 // formula, which is what makes the cell's comparison of them between the two
 // arms an agreement rather than an identity.
+//
+// The counting costs one atomic addition per read and per write on the socket,
+// which is on the measured path. It is there because the alternative is a
+// figure both arms compute from one model in this file, and a model cannot
+// disagree with itself: section 10 asks for the bytes a remote store put on
+// the wire, and a number this file made up is not them. That is the same
+// argument the round trip column loses, which is why it is a reporting column
+// here and an asserted one only in the etcd suite, whose client can be asked. What section 9
+// forbids is a shared counter the cell's own work is accumulated in, and the
+// requests, the round trips and the payload are still counted per goroutine
+// with no synchronisation at all.
 
 // benchTimeout is the per-operation bound every arm is opened with.
 //

@@ -739,6 +739,9 @@ func (p *plainStore) Delete(_ context.Context, key string) error {
 	return nil
 }
 
+// unknownLevels is a fake whose descriptor publishes the capabilities it
+// names at Unknown, as the Redis and etcd drivers publish Bytes: present, and
+// promising nothing about how well.
 type unknownLevels struct {
 	*kvtest.Fake
 	unknown iqkvs.Capability
@@ -832,6 +835,15 @@ const refusedBeforeTheAcknowledgement = "a write whose key is beyond L2's key li
 	"no empty key, a delete included, or whose value is beyond L2's value limit, or whose expiry is longer " +
 	"than L2's longest or where L2 takes none, is refused before it is acknowledged"
 
+// driverLikeL2 is a fake that checks what it is sent as the drivers in this
+// repository that publish limits do, before anything else: a key empty where
+// it offers no empty key, then a key beyond its key limit, a delete's
+// included, then a value beyond its value limit, each refused as invalid,
+// never to be retried and naming its driver. kvtest.Fake checks a written
+// value's key and value limits and neither an empty key nor a delete's key.
+// Where longest is set, it publishes that as the longest expiry it takes and
+// refuses a longer one after the key and the value, as driver/etcd does:
+// invalid, never to be retried, wrapping ErrInvalidTTL.
 type driverLikeL2 struct {
 	*kvtest.Fake
 	longest  time.Duration
@@ -975,6 +987,11 @@ func (f *failingL2) Set(ctx context.Context, key string, value []byte) error {
 	return f.Fake.Set(ctx, key, value)
 }
 
+// clearingL2 is a fake that refuses every write with err while err is set, as
+// a server refuses writes for as long as a condition lasts that then clears:
+// Redis refusing with NOREPLICAS, MISCONF or BUSY, etcd once its quota is
+// exhausted, memcached out of memory. It refuses a Set of the value bad for
+// good whatever err is.
 type clearingL2 struct {
 	*kvtest.Fake
 	bad string

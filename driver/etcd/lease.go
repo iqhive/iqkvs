@@ -962,11 +962,11 @@ var errLeaseEnded = errors.New("the lease the write carries ended, by running ou
 // than events being dropped, so there is no lagged event here and
 // WatchOptions.Buffer is unread. And it is subject to compaction: a resumption
 // from a revision the cluster has discarded arrives as an
-// [iqkvs.EventResyncRequired] with Compacted set, which is the driver contract's
+// [iqkvs.EventResyncRequired] with Compacted set, which is section 35's
 // answer.
 //
 // Section 7 gives EventReset for a subscription that cannot continue, and
-// the driver contract gives EventResyncRequired for a compaction. This driver follows
+// section 35 gives EventResyncRequired for a compaction. This driver follows
 // 9.4, because [iqkvs.Event.Compacted] exists for exactly this case and a
 // consumer that branches on it would never see it if the event were a reset.
 // The mapping document records that this is a choice between two sentences of

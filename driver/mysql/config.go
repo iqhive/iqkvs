@@ -474,6 +474,9 @@ func (c Config) GoString() string { return driverutil.Render(c) }
 // not marshal the struct and its password.
 func (c Config) LogValue() slog.Value { return slog.StringValue(driverutil.Render(c)) }
 
+// Format renders the same text under every verb a printer has, for the
+// reason driver/etcd's Config gives: every verb a Stringer does not answer
+// would otherwise print the struct, password and all.
 func (c Config) Format(f fmt.State, verb rune) {
 	driverutil.FormatRedacted(f, verb, driverutil.Render(c))
 }

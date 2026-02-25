@@ -250,6 +250,16 @@ func loggedLifecycle(tb testing.TB, logger *slog.Logger, certPEM, keyPEM []byte)
 
 // printedValues are the values this driver builds that somebody may print.
 //
+// The list is what the check drives and there is nothing else it drives, which
+// is why it is longer than the store and its configuration. The native client
+// the escape hatch returns and an error a caller prints when a call is refused
+// are both values this driver hands out, and both were outside the list until a
+// reader observed that the report's sentence was wider than its check. The
+// client is in it rather than declared unprotectable, which is the difference
+// between this driver and the etcd one: three of the four variants' clients are
+// this package's own types, and the fourth belongs to a library that keeps
+// nothing to leak.
+//
 // The store is opened rather than assembled, because the check exists for what
 // a caller holds. It is opened without its health check, which is the one way
 // to hold a store carrying a client certificate without a server that speaks

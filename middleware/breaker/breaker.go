@@ -281,6 +281,15 @@ func (s *Store) run(ctx context.Context, op iqkvs.Operation, call func() error) 
 
 // batch makes a batch call of n keys or items as [Store.run] makes any call,
 // except that a batch with nothing in it is never the probe.
+//
+// The redis, goredis and etcd drivers answer every batch method with nothing
+// in it without asking the backend, and so does the memcached driver for
+// GetMany, SetMany and DeleteMany, the batch methods it has, so such a batch
+// returns no error while the backend is down. As the
+// probe it closed the breaker over that backend. It is decided as
+// [Store.Scan] is instead: refused while the breaker is open and while a probe
+// is in flight, let through otherwise, and a failure it returns is counted
+// as a failed call's is while the breaker is closed.
 func (s *Store) batch(ctx context.Context, op iqkvs.Operation, n int, call func() error) error {
 	if n > 0 {
 		return s.run(ctx, op, call)

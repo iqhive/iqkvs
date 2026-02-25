@@ -8,6 +8,9 @@ import (
 	"github.com/iqhive/iqkvs/middleware/sharded"
 )
 
+// unknownLevels is a fake whose descriptor publishes the capabilities it
+// names at Unknown, as the Redis and etcd drivers publish Bytes: present, and
+// promising nothing about how well.
 type unknownLevels struct {
 	*kvtest.Fake
 	unknown iqkvs.Capability
@@ -23,6 +26,10 @@ func (u unknownLevels) Descriptor() iqkvs.Descriptor {
 	return d
 }
 
+// A capability a store publishes at Unknown is weaker than the EmulatedWeak
+// this wrapper weakens what it spreads to, so it keeps its level. Weakening it
+// anyway is a raise, which the rebuild refuses with a panic, so building the
+// wrapper over a Redis or etcd store panicked.
 func TestAnUnknownLevelKeepsItsLevel(t *testing.T) {
 	const unknown = iqkvs.CapBytes | iqkvs.CapScan | iqkvs.CapWatch | iqkvs.CapClear | iqkvs.CapFlush
 	member := func() unknownLevels {

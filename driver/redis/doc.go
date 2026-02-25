@@ -167,6 +167,15 @@
 // event arrived, which can read a value written after the change the event
 // described.
 //
+// None of that is what a watch means everywhere. driver/etcd's subscription is
+// revisioned and resumable: every change carries a revision, a subscriber can
+// resume from one it has seen, and the cluster tells it when the history it
+// asked for has been compacted. This one carries no revision, resumes from
+// nothing and has no history to compact, and the two are the same interface
+// with different tiers in the descriptor. A caller who branches on the word
+// watch rather than on [iqkvs.WatchDescriptor.Tier] has treated a hint that
+// something changed as a record of what did.
+//
 // The capability is advertised only where the probe confirmed it. The store is
 // a different type from the one [Open] returns for that reason: a caller's type
 // assertion is then the truth rather than a method that yields nothing against

@@ -29,6 +29,13 @@ import (
 // command to the wrong node, or followed no redirection at all would pass every
 // one of them.
 //
+// The cluster in dev/integration/compose.yml is what makes the difference
+// visible, and the visible difference is a MOVED reply. Each of these tables
+// asks its question in a way that a single node cannot answer by accident: the
+// keys are chosen so that they land on different nodes, and the node holding
+// each one is established by asking each node directly rather than by reading a
+// topology this driver also reads.
+//
 // One thing these tables deliberately do not do is change the cluster. Moving a
 // slot would decide the last two claims the scan descriptor makes, MayMiss and
 // MayDuplicate, and it would also reconfigure a deployment that this process
@@ -271,6 +278,13 @@ func integrationClusterNodes(tb testing.TB, seeds []string) map[string]*Store {
 
 // TestIntegrationTheClusterMappingHolds runs the portable contract against the
 // three-node cluster.
+//
+// It is the clause 3.3c owed and could not discharge, because the cluster it
+// was written for was not in dev/integration/compose.yml. The suite is the same
+// one every other backend runs, and what makes it worth running again here is
+// that a cluster refuses things a single node accepts: a multi-key command
+// whose keys are not in one slot, and any command sent to the node that does
+// not own its key.
 //
 // Two things about it are not what they were when it was written, and both were
 // found by running it.

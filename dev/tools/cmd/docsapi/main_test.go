@@ -44,16 +44,16 @@ func TestCheckSample(t *testing.T) {
 }
 
 func TestAnEmptyPackageIsStillAPackage(t *testing.T) {
-	// internal/docsapifixture exports no name at all: its code is all
+	// dev/bench/drivers/etcd exports no name at all: its code is all
 	// benchmarks. Reporting it as no package would fail any page that
 	// imports a package like it, for its effect or its documentation.
 	ix := newIndex(repoRoot)
-	names, ok := ix.exported("github.com/iqhive/iqkvs/internal/docsapifixture")
+	names, ok := ix.exported("github.com/iqhive/iqkvs/dev/bench/drivers/etcd")
 	if !ok {
-		t.Fatal("internal/docsapifixture was not recognised as a package")
+		t.Fatal("dev/bench/drivers/etcd was not recognised as a package")
 	}
 	if len(names) != 0 {
-		t.Errorf("internal/docsapifixture exports %d name(s), want none", len(names))
+		t.Errorf("dev/bench/drivers/etcd exports %d name(s), want none", len(names))
 	}
 }
 

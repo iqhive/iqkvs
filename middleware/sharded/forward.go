@@ -623,6 +623,14 @@ func (s *Store) refuseScan(ctx context.Context, o iqkvs.ScanOptions) error {
 // them, a limited range is an arbitrary part of it, and a reverse walk
 // reverses each member and not the whole. Ranges and reverse walks used to be
 // passed to every member and the parts concatenated.
+//
+// A cursor is refused because the descriptor says the enumeration cannot be
+// resumed, and it cannot: a cursor belongs to the store that produced it, this
+// one hands none out, and one cursor is not a position in N members. It used
+// to be passed to each member in turn, and a member that can resume, as etcd
+// can, read it as a position in its own keys, so the answer was the members'
+// readings of a token at most one of them had issued, concatenated, or ended
+// at the first member that refused it.
 func unservable(o iqkvs.ScanOptions) bool {
 	return o.Consistent || o.Direction == iqkvs.Reverse || o.Start != "" || o.End != "" || o.Cursor != ""
 }

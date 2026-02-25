@@ -139,7 +139,7 @@ func TestWatchResumesFromAVersion(t *testing.T) {
 	}
 }
 
-// TestWatchReportsCompactionAsItsOwnEvent decides the driver contract's answer rather
+// TestWatchReportsCompactionAsItsOwnEvent decides section 35's answer rather
 // than section 7's, which is a choice between two sentences of the
 // design and is recorded as one in the mapping document.
 func TestWatchReportsCompactionAsItsOwnEvent(t *testing.T) {

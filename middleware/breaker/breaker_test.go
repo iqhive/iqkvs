@@ -1731,6 +1731,19 @@ func TestANewIteratorThatMakesNoCallIsNotTheProbe(t *testing.T) {
 	}
 }
 
+// TestAnEmptyBatchIsNotTheProbe: the redis, goredis and etcd drivers answer a
+// GetMany, SetMany, DeleteMany, AtomicSetMany or AtomicDeleteMany with nothing
+// in it without asking the backend, and the memcached driver an empty GetMany,
+// so such a batch returns no error whether or not the backend is up. The store
+// underneath here answers an empty batch itself in the same way and passes
+// every other call to a partitioned fault injector. Once the breaker has
+// opened and the cooldown is spent, each empty batch must return no error and
+// leave the breaker half-open, and of the three Gets after it only the first
+// may reach the store, as the probe, which reopens the breaker. As the probe,
+// an empty batch closed the breaker over the partitioned store, and every Get
+// after it reached that store. Once the cooldown is spent again and the store
+// is healed, the same batch with one key in it must be the probe, reach the
+// store and close the breaker.
 func TestAnEmptyBatchIsNotTheProbe(t *testing.T) {
 	for name, call := range batchCalls() {
 		t.Run(name, func(t *testing.T) {
@@ -1938,6 +1951,10 @@ func totalCalls(faulty *kvtest.Faulty) int {
 	return n
 }
 
+// answersAnEmptyBatchItself answers a batch with nothing in it without calling
+// the fault injector, as the redis, goredis and etcd drivers answer one without
+// calling the backend, and passes every other batch to it. It answers an empty
+// batch with fails, which is nil unless a test sets it.
 type answersAnEmptyBatchItself struct {
 	*kvtest.Faulty
 	fails error

@@ -225,7 +225,7 @@ func TestTheRegistrationDeclaresEveryServiceTheCellsOpen(t *testing.T) {
 	for _, topology := range benchTopologies() {
 		for _, svc := range benchServices(topology) {
 			if !slices.Contains(integration.Services(), svc) {
-				t.Errorf("the cells open %s, which the integration service registry does not define", svc)
+				t.Errorf("the cells open %s, which dev/integration/compose.yml does not define", svc)
 			}
 			opened[string(svc)] = true
 		}

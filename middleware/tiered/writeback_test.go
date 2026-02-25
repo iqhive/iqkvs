@@ -365,6 +365,16 @@ func TestAWaitingWriteL1ExpiredWithinItsResolutionStaysAbsent(t *testing.T) {
 // value written or in a delete; a value beyond the value limit L2 publishes;
 // an expiry longer than the longest L2 publishes; or an expiry where L2 takes
 // none.
+//
+// L1 took it, the tier acknowledged it, and L2 refused it at the flush: every
+// later flush failed with L2's error, and so did every operation that flushes
+// before it asks L2, or, once the flush dropped such a refusal, the drop was
+// reported to whichever call made that flush. The write is now refused
+// before anything is written, with the error write-through gets from the
+// same L2, which checks the key and then the value before the expiry, as
+// driver/etcd does: invalid, never to be retried, wrapping the same sentinel
+// and naming L2's driver. An expiry where L2 takes none is refused with the
+// unsupported error write-through gives it, which names the tier.
 func TestAWriteL2CannotHoldIsRefusedBeforeItIsAcknowledged(t *testing.T) {
 	const longest = time.Hour
 	noEmptyKey := func(o kvtest.FakeOptions) iqkvs.Store {
@@ -436,6 +446,8 @@ func TestAWriteL2CannotHoldIsRefusedBeforeItIsAcknowledged(t *testing.T) {
 			accepted: 1,
 		},
 		{
+			// As driver/etcd and driver/memcached, which offer no empty key,
+			// refuse one.
 			name:  "AnEmptyKeyWhereL2TakesNone",
 			write: func(ctx context.Context, s *tiered.Store) error { return s.Set(ctx, "", []byte("v")) },
 			want:  iqkvs.ErrInvalidKey,
@@ -449,6 +461,8 @@ func TestAWriteL2CannotHoldIsRefusedBeforeItIsAcknowledged(t *testing.T) {
 			l2:    noEmptyKey,
 		},
 		{
+			// As driver/etcd publishes the longest lease its cluster grants
+			// and refuses a longer expiry as invalid, never to be retried.
 			name: "AnExpiryBeyondL2sLongest",
 			write: func(ctx context.Context, s *tiered.Store) error {
 				return s.SetTTL(ctx, "k", []byte("v"), longest+time.Second)
@@ -687,7 +701,16 @@ func TestAWaitingWriteL2RefusesForGoodIsDropped(t *testing.T) {
 			want: errServerRefused, kind: iqkvs.KindInternal,
 		},
 		{
-
+			// Full and never to be retried, as a driver says of a store that
+			// will not take the write however long it waits. None of the
+			// refusals this repository's drivers know to clear is classified
+			// so: redis's and goredis's NOREPLICAS, MISCONF and BUSY are
+			// unavailable and memcached's out of memory is full, each to be
+			// retried after a pause, and etcd's exhausted quota is full and
+			// ambiguous for a write it sent and full and to be retried after
+			// a pause for one whose lease it was refused, which
+			// TestAWaitingWriteWhoseRefusalMayClearWaitsUntilL2TakesIt shows
+			// leave the write waiting.
 			name: "Full",
 			err: &iqkvs.OpError{
 				Operation: iqkvs.OpSet, Driver: "refusing", Kind: iqkvs.KindCapacity,
@@ -907,7 +930,10 @@ func TestAWaitingWriteWhoseRefusalMayClearWaitsUntilL2TakesIt(t *testing.T) {
 			Ambiguous: true, Err: errServerRefused,
 		}})
 	}
-
+	// The refusals this repository's drivers know to clear, as they classify
+	// them: redis's and goredis's NOREPLICAS, MISCONF, BUSY and the rest;
+	// memcached out of memory; etcd's exhausted quota for a write it sent,
+	// which etcd may have applied; and for a write whose lease it refused.
 	refusals = append(refusals,
 		refusal{"RedisRefusalThatClears", &iqkvs.OpError{
 			Operation: iqkvs.OpSet, Driver: "clearing", Kind: iqkvs.KindNotAvailable,

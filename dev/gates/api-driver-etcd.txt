@@ -1,0 +1,174 @@
+# Exported API of ./driver/etcd, recorded by dev/tools/cmd/apisnapshot.
+#
+# A diff here is an API change. Before v1 that is allowed and expected; the
+# point is that it is visible in review rather than discovered downstream.
+# Documentation is excluded on purpose: a comment change is not an API change.
+#
+# Regenerate with: go run ./dev/tools/cmd/apisnapshot --update --pkg ./driver/etcd --out dev/gates/api-driver-etcd.txt
+const BackendVersions = "etcd 3.6"
+const BatchReadConcurrent BatchReadMode
+const BatchReadTransaction BatchReadMode
+const DefaultBatchConcurrency = 8
+const DefaultCASAttempts = 8
+const DefaultMaxKeysPerRequest = 128
+const DefaultMaxRequestBytes = 1536 * 1024
+const DefaultMaxTxnOps = 128
+const DefaultMinLeaseTTL = 2 * time.Second
+const DefaultPort = "2379"
+const DefaultScanBatchSize = 256
+const LeaseBucketed LeaseStrategy
+const LeaseDedicated LeaseStrategy
+const LeaseHybrid LeaseStrategy
+const LeaseProvided LeaseStrategy
+const LeaseResolution = time.Second
+const LeaseReuseExact LeaseStrategy
+const MaxLeaseLife = 9_000_000_000 * time.Second
+const PrefixSeparator = "/"
+const Scheme = "etcd"
+const SchemeTLS = "etcds"
+field Config.AllowFlush bool
+field Config.AutoSyncInterval time.Duration
+field Config.BatchConcurrency int
+field Config.BatchReads BatchReadMode
+field Config.CASAttempts int
+field Config.ClockSkewBound time.Duration
+field Config.DialTimeout time.Duration
+field Config.DisableHealthCheck bool
+field Config.Endpoints []string
+field Config.HealthTimeout time.Duration
+field Config.KeepAlive time.Duration
+field Config.KeepAliveTimeout time.Duration
+field Config.LeaseBucket time.Duration
+field Config.LeaseHybridThreshold time.Duration
+field Config.LeaseID int64
+field Config.Leases LeaseStrategy
+field Config.Logger *slog.Logger
+field Config.MaxKeysPerRequest int
+field Config.MaxRequestBytes int64
+field Config.MaxTxnOps int
+field Config.MinLeaseTTL time.Duration
+field Config.Name string
+field Config.Password string
+field Config.Prefix string
+field Config.ProbeServer *bool
+field Config.RejectOldCluster bool
+field Config.ScanBatchSize int
+field Config.Serializable bool
+field Config.TLS driverutil.TLS
+field Config.Username string
+field LeaseChoice.Attach int64
+field LeaseChoice.Claimed time.Duration
+field LeaseChoice.Grant bool
+field LeaseChoice.GrantTTL time.Duration
+field LeaseChoice.Refusal string
+field LeaseRequest.Bucket time.Duration
+field LeaseRequest.Candidate LeaseState
+field LeaseRequest.Margin time.Duration
+field LeaseRequest.MinTTL time.Duration
+field LeaseRequest.Now time.Time
+field LeaseRequest.ProvidedID int64
+field LeaseRequest.Requested time.Duration
+field LeaseRequest.Strategy LeaseStrategy
+field LeaseRequest.Threshold time.Duration
+field LeaseState.ID int64
+field LeaseState.Known bool
+field LeaseState.ReadAt time.Time
+field LeaseState.Remaining time.Duration
+func (*Config) ApplyDSN(u dsn.URL) (error)
+func (*Enumeration) Cursor() (string)
+func (*Enumeration) Entries() (iter.Seq2[iqkvs.ScanEntry, error])
+func (*Enumeration) Revision() (int64)
+func (*Store) Append(ctx context.Context, key string, dst []byte) ([]byte, bool, error)
+func (*Store) AtomicDeleteMany(ctx context.Context, keys []string) (error)
+func (*Store) AtomicSetMany(ctx context.Context, items []iqkvs.SetItem) (error)
+func (*Store) Bytes(ctx context.Context) (int64, error)
+func (*Store) Clear(ctx context.Context) (error)
+func (*Store) Client() (*clientv3.Client)
+func (*Store) Close() (error)
+func (*Store) CompareAndDelete(ctx context.Context, key string, expected iqkvs.Version) (bool, error)
+func (*Store) CompareAndSwap(ctx context.Context, key string, expected iqkvs.Version, replacement []byte, o iqkvs.WriteOptions) (bool, iqkvs.Version, error)
+func (*Store) Create(ctx context.Context, key string, value []byte, o iqkvs.WriteOptions) (bool, error)
+func (*Store) Delete(ctx context.Context, key string) (error)
+func (*Store) DeleteMany(ctx context.Context, keys []string) (error)
+func (*Store) DeletePrefix(ctx context.Context, prefix string) (error)
+func (*Store) Descriptor() (iqkvs.Descriptor)
+func (*Store) Enumerate(ctx context.Context, o iqkvs.ScanOptions) (*Enumeration)
+func (*Store) Exists(ctx context.Context, key string) (bool, error)
+func (*Store) Expiration(ctx context.Context, key string) (iqkvs.ExpirationInfo, error)
+func (*Store) Features() (iqkvs.FeatureSet)
+func (*Store) Format(f fmt.State, verb rune)
+func (*Store) Get(ctx context.Context, key string) ([]byte, bool, error)
+func (*Store) GetAndTouch(ctx context.Context, key string, ttl time.Duration) ([]byte, bool, error)
+func (*Store) GetMany(ctx context.Context, keys []string, dst []iqkvs.GetResult) ([]iqkvs.GetResult, error)
+func (*Store) GetString(ctx context.Context, key string) (string, bool, error)
+func (*Store) GetVersioned(ctx context.Context, key string) (iqkvs.VersionedValue, bool, error)
+func (*Store) GoString() (string)
+func (*Store) Increment(ctx context.Context, key string, delta int64, ttl time.Duration) (int64, error)
+func (*Store) Keys(ctx context.Context, o iqkvs.ScanOptions) (iter.Seq2[string, error])
+func (*Store) Len(ctx context.Context) (int64, error)
+func (*Store) LenPrefix(ctx context.Context, prefix string) (int64, error)
+func (*Store) LogValue() (slog.Value)
+func (*Store) NativeClient() (any)
+func (*Store) NewIterator(ctx context.Context, o iqkvs.ScanOptions) (iqkvs.Iterator, error)
+func (*Store) OpenConnections() (int)
+func (*Store) Persist(ctx context.Context, key string) (bool, error)
+func (*Store) Ping(ctx context.Context) (error)
+func (*Store) Prefix() (string)
+func (*Store) ProbeReport() (driverutil.ProbeReport)
+func (*Store) Replace(ctx context.Context, key string, value []byte, o iqkvs.WriteOptions) (bool, error)
+func (*Store) Reprobe(ctx context.Context) (driverutil.ProbeReport)
+func (*Store) Revision(ctx context.Context, key string) (uint64, bool, error)
+func (*Store) Scan(ctx context.Context, o iqkvs.ScanOptions) (iter.Seq2[iqkvs.ScanEntry, error])
+func (*Store) Set(ctx context.Context, key string, value []byte) (error)
+func (*Store) SetMany(ctx context.Context, items []iqkvs.SetItem) (error)
+func (*Store) SetString(ctx context.Context, key, value string) (error)
+func (*Store) SetTTL(ctx context.Context, key string, value []byte, ttl time.Duration) (error)
+func (*Store) SetWithOptions(ctx context.Context, key string, value []byte, o iqkvs.WriteOptions) (error)
+func (*Store) String() (string)
+func (*Store) Swap(ctx context.Context, key string, value []byte, o iqkvs.WriteOptions) ([]byte, bool, error)
+func (*Store) Touch(ctx context.Context, key string, ttl time.Duration) (bool, error)
+func (*Store) Txn(ctx context.Context, fn func(iqkvs.Tx) error) (error)
+func (*Store) TxnWithOptions(ctx context.Context, o iqkvs.TxnOptions, fn func(iqkvs.Tx) error) (error)
+func (*Store) Unwrap() (*clientv3.Client)
+func (*Store) Watch(ctx context.Context, o iqkvs.WatchOptions) (iter.Seq2[iqkvs.Event, error])
+func (BatchReadMode) String() (string)
+func (Config) Format(f fmt.State, verb rune)
+func (Config) GoString() (string)
+func (Config) LogValue() (slog.Value)
+func (Config) MarshalJSON() ([]byte, error)
+func (Config) String() (string)
+func (Config) Validate() (error)
+func (LeaseState) RemainingAt(now time.Time) (time.Duration)
+func (LeaseStrategy) String() (string)
+func ChooseLease(req LeaseRequest) (LeaseChoice)
+func ConfigFromDSN(u dsn.URL) (Config, error)
+func DSNGrammar() (dsn.Grammar)
+func LeaseInvariant(req LeaseRequest, choice LeaseChoice) (error)
+func New(ctx context.Context, client *clientv3.Client, cfg Config, opts ...Option) (*Store, error)
+func Open(ctx context.Context, cfg Config, opts ...Option) (*Store, error)
+func OpenDSN(ctx context.Context, u dsn.URL) (iqkvs.Store, error)
+func Register(r *dsn.Registry) (error)
+func RequiredLife(req LeaseRequest) (time.Duration)
+func WithAllowFlush() (Option)
+func WithBatchReads(mode BatchReadMode) (Option)
+func WithLeases(strategy LeaseStrategy) (Option)
+func WithLogger(l *slog.Logger) (Option)
+func WithMinLeaseTTL(d time.Duration) (Option)
+func WithPrefix(prefix string) (Option)
+func WithProbe(probe bool) (Option)
+func WithProvidedLease(id int64) (Option)
+func WithSerializableReads() (Option)
+func WithServerLimits(maxTxnOps int, maxRequestBytes int64) (Option)
+type BatchReadMode string
+type Config struct
+type Enumeration struct
+type LeaseChoice struct
+type LeaseRequest struct
+type LeaseState struct
+type LeaseStrategy string
+type Option func(*Config)
+type Store struct
+type TLS = driverutil.TLS
+var ErrCompacted
+var ErrExpiryNotKept
+var ErrNoLease
