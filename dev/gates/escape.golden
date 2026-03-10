@@ -79,6 +79,7 @@ descriptor.go: what + ", and it does not advertise " + unless escapes to heap
 errors.go: "kind(" + ~r0 + ")" escapes to heap
 errors.go: "operation(" + ~r0 + ")" escapes to heap
 errors.go: "retry(" + ~r0 + ")" escapes to heap
+errors.go: &errors.errorString{...} escapes to heap
 errors.go: &wrappedError{...} escapes to heap
 errors.go: e.msg + ": " + e.err.Error() escapes to heap
 errors.go: string(b) escapes to heap
@@ -176,7 +177,7 @@ memory/config.go: "Engine is " + EngineKind.String(kind) escapes to heap
 memory/config.go: "Eviction " + ~r0 + " is not one of EvictionPolicies()" escapes to heap
 memory/config.go: "Eviction is " + ~r0 + " but Engine is " + EngineKind.String(kind) + ", which never discards an entry, so the policy would choose nothing " + "and the bound would be kept by refusing instead" escapes to heap
 memory/config.go: "Eviction is " + ~r0 + " but MaxEntries is zero, so there is no bound for the policy to keep" escapes to heap
-memory/config.go: "EvictionSeed is " + strconv.FormatUint(c.EvictionSeed, 10) + ", but " + Config.engineIs(c, kind) + ", which never discards an entry, so it builds no eviction policy " + "and no admission filter and there is nothing for a seed to seed; a s... + "bounded mode, which Eviction and MaxEntries select" escapes to heap
+memory/config.go: "EvictionSeed is " + ~r0 + ", but " + Config.engineIs(c, kind) + ", which never discards an entry, so it builds no eviction policy " + "and no admission filter and there is nothing for a seed to seed; a s... + "bounded mode, which Eviction and MaxEntries select" escapes to heap
 memory/config.go: "Expiration.Sweeper " + ~r0 + " is not one of SweeperStrategies()" escapes to heap
 memory/config.go: "Expiration.Sweeper is " + ~r0 + " but Expiration.Disabled is set, so nothing in this store expires an... + "nothing for a strategy to reclaim" escapes to heap
 memory/config.go: "MaxShardEntries is " + ~r0 + ", and a segment holding more than " + ~r0 + " entries is already the whole cost of a write, so this store keeps a... + "many entries in a segment" escapes to heap
@@ -214,6 +215,7 @@ memory/descriptor.go: map[iqkvs.Capability]iqkvs.SupportLevel{} escapes to heap
 memory/descriptor.go: s.cfg.Name + ": " + implementation escapes to heap
 memory/dsn.go: "balanced" escapes to heap
 memory/dsn.go: "readmostly" escapes to heap
+memory/dsn.go: &errors.errorString{...} escapes to heap
 memory/dsn.go: cfg.Front escapes to heap
 memory/engines.go: "memory: no table is wired for " + EngineKind.String(kind) escapes to heap
 memory/engines.go: "memory: the bounded table was built without an eviction callback; an... escapes to heap
@@ -251,6 +253,7 @@ memory/getmany.go: make([]bool, 32) escapes to heap
 memory/getmany.go: make([]engine.Record, 32) escapes to heap
 memory/getmany.go: make([]uint64, 32) escapes to heap
 memory/image.go: &arena.Arena{...} escapes to heap
+memory/image.go: &errors.errorString{...} escapes to heap
 memory/image.go: &iqkvs.OpError{...} escapes to heap
 memory/image.go: 16777215 escapes to heap
 memory/image.go: append escapes to heap
@@ -271,6 +274,7 @@ memory/image.go: shown[:64] + "..." escapes to heap
 memory/image.go: size escapes to heap
 memory/image.go: string(bytes) escapes to heap
 memory/image.go: what escapes to heap
+memory/imagefile.go: &errors.errorString{...} escapes to heap
 memory/imagefile_mmap.go: func literal escapes to heap
 memory/imagefile_mmap.go: syscall.Errno(19) escapes to heap
 memory/imagefile_mmap.go: syscall.Errno(22) escapes to heap
@@ -302,6 +306,7 @@ memory/internal/swiss/swiss.go: "iqkvs: swiss: no free slot, so the load bound h
 memory/internal/swiss/swiss.go: &swiss.Table[go.shape.struct { Val string; Ver uint64; Exp int64 }]{...} escapes to heap
 memory/internal/swiss/swiss.go: append escapes to heap
 memory/internal/swiss/swiss.go: make([]swiss.group, swiss.groups) escapes to heap
+memory/memory.go: &errors.errorString{...} escapes to heap
 memory/memory.go: &iqkvs.OpError{...} escapes to heap
 memory/memory.go: &store{...} escapes to heap
 memory/memory.go: ([]byte)(r.Val) escapes to heap

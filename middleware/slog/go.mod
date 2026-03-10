@@ -1,6 +1,6 @@
 module github.com/iqhive/iqkvs/middleware/slog
 
-go 1.25.0
+go 1.26.0
 
 // Local base input, not a historical public release.
 require github.com/iqhive/iqkvs v0.0.0

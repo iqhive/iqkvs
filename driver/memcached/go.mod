@@ -1,6 +1,6 @@
 module github.com/iqhive/iqkvs/driver/memcached
 
-go 1.25.0
+go 1.26.0
 
 // Pin the root dependency to the release this module is built with.
 require (

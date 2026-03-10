@@ -163,6 +163,19 @@
 // credential reaches no log holds everywhere this driver's own types go and
 // stops at the hatch.
 //
+// Nothing here can close it. A Format method only answers for a type its own
+// package declares, and this type is somebody else's. The three things that
+// look like fixes are each worse than the warning: returning a wrapper instead
+// of the client is not an escape hatch, because the point of one is the native
+// API; clearing the two exported fields after Open breaks the client's own
+// re-authentication, which reads them again whenever its token is refused, and
+// would not touch the copy in the configuration anyway; and a client built
+// without the credential is a second client that cannot authenticate and is not
+// the one this store issues its requests through. So the leak is documented,
+// and TestTheEscapeHatchStillPrintsItsCredential holds both halves of it to
+// being real: the day go.etcd.io stops keeping the credential where a printer
+// reaches it, that test fails and this paragraph comes out.
+//
 // A caller who wants to log something about the client logs the store, which
 // renders itself redacted under every verb, or [Store.ProbeReport], or
 // [Config.String]. A caller who needs the client's own endpoints logs

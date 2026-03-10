@@ -109,8 +109,7 @@ func checkInvokersCoverTheCore(t *testing.T) {
 	for _, inv := range AuditInvokers() {
 		have[inv.Op] = true
 	}
-	for methodIndex, methodCount := 0, reflect.TypeFor[*sqlkv.Store]().NumMethod(); methodIndex < methodCount; methodIndex++ {
-		m := reflect.TypeFor[*sqlkv.Store]().Method(methodIndex)
+	for m := range reflect.TypeFor[*sqlkv.Store]().Methods() {
 		if name := m.Name; !notOperations[name] && !have[name] {
 			t.Errorf("item 17: the core operation %s has no invoker in AuditInvokers", name)
 		}

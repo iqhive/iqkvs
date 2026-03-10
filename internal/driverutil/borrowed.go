@@ -3,8 +3,6 @@ package driverutil
 import (
 	"reflect"
 	"slices"
-
-	"github.com/iqhive/iqkvs/internal/goutil"
 )
 
 // RefuseUnreadFields refuses every configuration field a store over a borrowed
@@ -80,25 +78,20 @@ func refuseUnread(driver string, v reflect.Value, prefix string, read []string) 
 // refusal naming a field a caller cannot set would tell them nothing they could
 // act on.
 func hasExportedField(t reflect.Type) bool {
-	fieldType := t
-	for fieldIndex, fieldCount := 0, fieldType.NumField(); fieldIndex < fieldCount;
-
-	// fieldIsSet reports whether a caller put something in a field.
-	//
-	// Length rather than zeroness for the three kinds that have one, so that a
-	// caller who wrote an empty slice to say "nothing" is not told they configured
-	// a dial. An array is compared as a whole, because an array of zeroes has a
-	// length and is still nothing.
-	fieldIndex++ {
-		f := fieldType.Field(fieldIndex)
+	for f := range t.Fields() {
 		if f.PkgPath == "" {
 			return true
 		}
 	}
-
 	return false
 }
 
+// fieldIsSet reports whether a caller put something in a field.
+//
+// Length rather than zeroness for the three kinds that have one, so that a
+// caller who wrote an empty slice to say "nothing" is not told they configured
+// a dial. An array is compared as a whole, because an array of zeroes has a
+// length and is still nothing.
 func fieldIsSet(v reflect.Value) bool {
 	switch v.Kind() {
 	case reflect.Slice, reflect.Map, reflect.String:
@@ -128,7 +121,7 @@ func fieldIsSet(v reflect.Value) bool {
 //
 // The copy is this package's own, so a caller who keeps mutating the Config
 // they passed changes nothing the store reads.
-func KeepConfig[T any](cfg T) *T { return goutil.New(cfg) }
+func KeepConfig[T any](cfg T) *T { return new(cfg) }
 
 // RenderStore renders a store for a printer.
 //

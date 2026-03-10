@@ -174,6 +174,19 @@ func (s *Store) Features() iqkvs.FeatureSet { return s.features }
 // what this driver deliberately does not wrap: the member API, authentication,
 // maintenance, elections and locks. What comes back is the client itself, so a
 // caller who closes it has closed this store's connection too.
+//
+// Do not print what this returns. *clientv3.Client keeps the user name and the
+// password it authenticated with in its exported Username and Password fields,
+// and keeps the configuration it was built from, credential and all, by value
+// in an unexported one, which package fmt prints just as readily. So a printer
+// walking it writes the credential in full under every verb and through
+// log/slog, and nothing in this repository can prevent that: the type belongs
+// to go.etcd.io and a Format method answers only for a type its own package
+// declares. The store itself, [Store.ProbeReport] and [Config.String] all
+// render redacted and are what a caller logs instead. doc.go's escape hatch
+// section says why the alternatives are worse, and
+// TestTheEscapeHatchStillPrintsItsCredential fails if this ever stops being
+// true.
 func (s *Store) Client() *clientv3.Client { return s.client }
 
 // Unwrap returns the same client, under the name the design uses for a

@@ -5,8 +5,6 @@ import (
 	"sync"
 
 	"github.com/vmihailenco/msgpack/v5"
-
-	"github.com/iqhive/iqkvs/internal/goutil"
 )
 
 // shallow reports whether no value of type t can be written nested deeper
@@ -71,7 +69,7 @@ func holdsInterface(t reflect.Type, seen map[reflect.Type]bool) bool {
 	case reflect.Map:
 		return holdsInterface(t.Key(), seen) || holdsInterface(t.Elem(), seen)
 	case reflect.Struct:
-		for f := range goutil.Fields(t) {
+		for f := range t.Fields() {
 			if (f.IsExported() || f.Anonymous) && holdsInterface(f.Type, seen) {
 				return true
 			}
@@ -136,7 +134,7 @@ func nestingOf(t reflect.Type, seen map[reflect.Type]bool) (int, bool) {
 		return max(k, v) + 1, kok && vok
 	case reflect.Struct:
 		deepest := 0
-		for f := range goutil.Fields(t) {
+		for f := range t.Fields() {
 			if !f.IsExported() && !f.Anonymous {
 				continue
 			}
