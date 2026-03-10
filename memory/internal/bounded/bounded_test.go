@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/goutil"
 	ihash "github.com/iqhive/iqkvs/internal/hash"
 	"github.com/iqhive/iqkvs/memory/internal/bounded"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
@@ -135,7 +134,7 @@ func pointerWords(typ reflect.Type) int {
 		return typ.Len() * pointerWords(typ.Elem())
 	case reflect.Struct:
 		n := 0
-		for f := range goutil.Fields(typ) {
+		for f := range typ.Fields() {
 			n += pointerWords(f.Type)
 		}
 		return n

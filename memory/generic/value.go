@@ -3,8 +3,6 @@ package generic
 import (
 	"reflect"
 	"strconv"
-
-	"github.com/iqhive/iqkvs/internal/goutil"
 )
 
 // TypeDescriptor reports what one type costs the garbage collector.
@@ -136,7 +134,7 @@ func countPointers(t reflect.Type, path string) (int, string) {
 
 	case reflect.Struct:
 		total, first := 0, ""
-		for f := range goutil.Fields(t) {
+		for f := range t.Fields() {
 			n, where := countPointers(f.Type, path+"."+f.Name)
 			total += n
 			if first == "" && n > 0 {

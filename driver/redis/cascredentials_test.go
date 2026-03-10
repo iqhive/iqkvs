@@ -294,8 +294,7 @@ func assertEveryServerReachingMethodIsWalked(t *testing.T, store CASStore, calls
 	exempt := casMethodsThatReachNoServer()
 
 	shape := reflect.TypeOf(store)
-	for methodIndex := 0; methodIndex < shape.NumMethod(); methodIndex++ {
-		method := shape.Method(methodIndex)
+	for method := range shape.Methods() {
 		name := method.Name
 		if walked[name] {
 			continue

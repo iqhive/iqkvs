@@ -6,7 +6,6 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 )
 
@@ -90,7 +89,7 @@ func pointerWords(ty reflect.Type) int {
 		return 2
 	case reflect.Struct:
 		n := 0
-		for f := range goutil.Fields(ty) {
+		for f := range ty.Fields() {
 			n += pointerWords(f.Type)
 		}
 		return n

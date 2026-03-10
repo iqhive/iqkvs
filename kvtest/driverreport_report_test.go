@@ -341,8 +341,7 @@ func TestEveryBlockingSurfaceIsInTheTable(t *testing.T) {
 		if !out[1].Bool() {
 			continue
 		}
-		for methodIndex := 0; methodIndex < surface.NumMethod(); methodIndex++ {
-			method := surface.Method(methodIndex)
+		for method := range surface.Methods() {
 			if method.Type.NumIn() == 0 || method.Type.In(0) != context {
 				continue
 			}

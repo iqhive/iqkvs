@@ -4,14 +4,14 @@ package main
 import (
 	"flag"
 	"fmt"
+
+	"iter"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
 	"strings"
-
-	"github.com/iqhive/iqkvs/internal/sequtil"
 )
 
 const (
@@ -165,7 +165,7 @@ func checkIdentifiers(entries []entry) error {
 func parse(front string) entry {
 	var e entry
 
-	advance, finish := sequtil.Pull(strings.
+	advance, finish := iter.Pull(strings.
 		SplitSeq(front, "\n"))
 	defer finish()
 	for {

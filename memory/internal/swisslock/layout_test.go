@@ -5,7 +5,6 @@ import (
 	"testing"
 	"unsafe"
 
-	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 	"github.com/iqhive/iqkvs/memory/internal/swiss"
 )
@@ -55,7 +54,7 @@ func pointerWords(t reflect.Type) int {
 		return 2
 	case reflect.Struct:
 		n := 0
-		for f := range goutil.Fields(t) {
+		for f := range t.Fields() {
 			n += pointerWords(f.Type)
 		}
 		return n
@@ -85,9 +84,7 @@ func TestGCPointersPerEntryMatchesTheLayout(t *testing.T) {
 		entryName string
 		groupName string
 	)
-	fieldType := tableType
-	for fieldIndex, fieldCount := 0, fieldType.NumField(); fieldIndex < fieldCount; fieldIndex++ {
-		f := fieldType.Field(fieldIndex)
+	for f := range tableType.Fields() {
 		if f.Type.Kind() != reflect.Slice {
 			continue
 		}
@@ -118,14 +115,11 @@ func hasStringField(t reflect.Type) bool {
 	if t.Kind() != reflect.Struct {
 		return false
 	}
-	fieldType2 := t
-	for fieldIndex2, fieldCount2 := 0, fieldType2.NumField(); fieldIndex2 < fieldCount2; fieldIndex2++ {
-		f := fieldType2.Field(fieldIndex2)
+	for f := range t.Fields() {
 		if f.Type.Kind() == reflect.String {
 			return true
 		}
 	}
-
 	return false
 }
 

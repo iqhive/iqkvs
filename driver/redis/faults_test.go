@@ -225,7 +225,7 @@ func aWriteWhoseHandshakeIsRefused(t *testing.T) error {
 		DialTimeout:        time.Second,
 		HealthTimeout:      time.Second,
 		DisableHealthCheck: true,
-		ProbeServer:        func() *bool { value := false; return &value }(),
+		ProbeServer:        new(false),
 	})
 	if err != nil {
 		t.Fatalf("opening a store over transport security: %v", err)

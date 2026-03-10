@@ -14,7 +14,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/clock"
-
 	"github.com/iqhive/iqkvs/internal/hash"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
@@ -736,16 +735,11 @@ func TestEveryFieldOfMemoryConfigIsRefusedOrDeliberatelyHonoured(t *testing.T) {
 	}
 
 	cfgType := reflect.TypeFor[memory.Config]()
-	fieldType := cfgType
-	for fieldIndex, fieldCount := 0, fieldType.
-
-		// A caller cannot set one, so this store cannot be asked to honour
-		// it. There are none today; this is here so that adding one does
-		// not fail the test for the wrong reason.
-		NumField(); fieldIndex < fieldCount; fieldIndex++ {
-		f := fieldType.Field(fieldIndex)
+	for f := range cfgType.Fields() {
 		if !f.IsExported() {
-
+			// A caller cannot set one, so this store cannot be asked to honour
+			// it. There are none today; this is here so that adding one does
+			// not fail the test for the wrong reason.
 			continue
 		}
 		if _, ok := byName[f.Name]; !ok {
@@ -756,7 +750,6 @@ func TestEveryFieldOfMemoryConfigIsRefusedOrDeliberatelyHonoured(t *testing.T) {
 				"caller set that the store never reads.", f.Name)
 		}
 	}
-
 	for name := range byName {
 		if _, ok := cfgType.FieldByName(name); !ok {
 			t.Errorf("there is a rule for a field %s that memory.Config has not got, so it is a "+
@@ -791,9 +784,7 @@ func TestEveryFieldOfMemoryConfigIsRefusedOrDeliberatelyHonoured(t *testing.T) {
 				}
 			}
 		}
-		fieldType2 := f.Type
-		for fieldIndex2, fieldCount2 := 0, fieldType2.NumField(); fieldIndex2 < fieldCount2; fieldIndex2++ {
-			nf := fieldType2.Field(fieldIndex2)
+		for nf := range f.Type.Fields() {
 			if !nf.IsExported() || reached[nf.Name] {
 				continue
 			}
@@ -802,7 +793,6 @@ func TestEveryFieldOfMemoryConfigIsRefusedOrDeliberatelyHonoured(t *testing.T) {
 				"nothing here exercises is a field the caller can set and the store need never read.",
 				r.field, r.field, nf.Name)
 		}
-
 	}
 
 	for _, forEngine := range []memory.EngineKind{memory.EngineCOW, memory.EngineStriped} {

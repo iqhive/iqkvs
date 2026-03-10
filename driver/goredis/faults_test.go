@@ -16,7 +16,6 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/driverutil"
-	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/kvtest"
 )
 
@@ -273,7 +272,7 @@ func aWriteWhoseHandshakeIsRefused(t *testing.T) error {
 		DialTimeout:        time.Second,
 		HealthTimeout:      time.Second,
 		DisableHealthCheck: true,
-		ProbeServer:        goutil.New(false),
+		ProbeServer:        new(false),
 		PoolSize:           1,
 	})
 	if err != nil {

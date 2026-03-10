@@ -15,7 +15,6 @@ import (
 	"github.com/iqhive/iqkvs/driver/file"
 	"github.com/iqhive/iqkvs/dsn"
 	"github.com/iqhive/iqkvs/emulate"
-	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/namespace"
 )
@@ -24,7 +23,7 @@ import (
 func open(t testing.TB, adjust ...func(*file.Config)) *file.Store {
 	t.Helper()
 
-	cfg := file.Config{Dir: t.TempDir(), Sync: goutil.New(false)}
+	cfg := file.Config{Dir: t.TempDir(), Sync: new(false)}
 	for _, fn := range adjust {
 		fn(&cfg)
 	}
@@ -491,12 +490,12 @@ func TestKeysWithAwkwardCharacters(t *testing.T) {
 }
 
 func TestDescriptorMatchesConfiguration(t *testing.T) {
-	syncing := open(t, func(c *file.Config) { c.Sync = goutil.New(true) })
+	syncing := open(t, func(c *file.Config) { c.Sync = new(true) })
 	if got := syncing.Descriptor().Durability; got != iqkvs.Fsynced {
 		t.Errorf("Durability with Sync on = %v", got)
 	}
 
-	buffered := open(t, func(c *file.Config) { c.Sync = goutil.New(false) })
+	buffered := open(t, func(c *file.Config) { c.Sync = new(false) })
 	d := buffered.Descriptor()
 	if d.Durability != iqkvs.OSBuffered {
 		t.Errorf("Durability with Sync off = %v", d.Durability)

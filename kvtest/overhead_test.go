@@ -44,9 +44,9 @@ func overheadTree(tb testing.TB) string {
 		}
 	}
 
-	write("go.work", "go 1.25.0\n\nuse (\n\t.\n\t./driver/example\n)\n")
-	write("go.mod", "module example.test/kv\n\ngo 1.25.0\n")
-	write("driver/example/go.mod", "module example.test/kv/driver/example\n\ngo 1.25.0\n\nrequire example.test/client v1.0.0\n")
+	write("go.work", "go 1.26.0\n\nuse (\n\t.\n\t./driver/example\n)\n")
+	write("go.mod", "module example.test/kv\n\ngo 1.26.0\n")
+	write("driver/example/go.mod", "module example.test/kv/driver/example\n\ngo 1.26.0\n\nrequire example.test/client v1.0.0\n")
 	write("compatibility.json", `{"root":"v0.3.0","modules":{"driver/example":{"path":"example.test/kv/driver/example","requires_root":"v0.3.0"}}}`)
 	write("dev/bench/results/v0.3.0/refbox-amd64/summary.json", "{}")
 	write("dev/bench/tables/drivers.read.json", `{

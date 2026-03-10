@@ -56,6 +56,8 @@ package main
 
 import (
 	"fmt"
+	"iter"
+
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -67,8 +69,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-
-	"github.com/iqhive/iqkvs/internal/sequtil"
 )
 
 const modulePath = "github.com/iqhive/iqkvs"
@@ -415,7 +415,7 @@ func uses(body string) string {
 	// it there is an undefined identifier rather than a use.
 	var topLevel []string
 
-	advance, finish := sequtil.Pull(strings.
+	advance, finish := iter.Pull(strings.
 		SplitSeq(body, "\n"))
 	defer finish()
 	for {
@@ -541,7 +541,7 @@ func boundBy(body string, includeParams bool) map[string]bool {
 	names := map[string]bool{}
 	add := func(list string) {
 
-		advance2, finish2 := sequtil.Pull(strings.
+		advance2, finish2 := iter.Pull(strings.
 			SplitSeq(list, ","))
 		defer finish2()
 		for {
@@ -744,7 +744,7 @@ var generatedRe = regexp.MustCompile(`docsbuildwork[/\\]b(\d+)[/\\]block\.go:(\d
 func attribute(out, work string, blocks []block) []string {
 	var problems []string
 
-	advance3, finish3 := sequtil.Pull(strings.
+	advance3, finish3 := iter.Pull(strings.
 		SplitSeq(strings.TrimSpace(out), "\n"))
 	defer finish3()
 	for {

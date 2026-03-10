@@ -105,12 +105,9 @@ func TestAggregatesCostTheSumOfTheirParts(t *testing.T) {
 		}](),
 	} {
 		var sum int
-		fieldType := typ
-		for fieldIndex, fieldCount := 0, fieldType.NumField(); fieldIndex < fieldCount; fieldIndex++ {
-			f := fieldType.Field(fieldIndex)
+		for f := range typ.Fields() {
 			sum += describe(f.Type).Pointers
 		}
-
 		if got := describe(typ).Pointers; got != sum {
 			t.Errorf("%s costs %d, and its fields cost %d between them", typ, got, sum)
 		}

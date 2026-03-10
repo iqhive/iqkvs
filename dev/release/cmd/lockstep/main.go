@@ -19,7 +19,9 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+
 	"io/fs"
+	"iter"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,8 +29,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-
-	"github.com/iqhive/iqkvs/internal/sequtil"
 )
 
 // rootPath is the root module's import path, which every other module in the
@@ -501,7 +501,7 @@ func build(root string, m module, rootDir string) []string {
 func withoutRepositorySums(sum []byte) []byte {
 	var b strings.Builder
 
-	advance, finish := sequtil.Pull(strings.
+	advance, finish := iter.Pull(strings.
 		SplitSeq(string(sum), "\n"))
 	defer finish()
 	for {
@@ -585,7 +585,7 @@ func rootTags(root string) ([]string, error) {
 	}
 	var tags []string
 
-	advance2, finish2 := sequtil.Pull(strings.
+	advance2, finish2 := iter.Pull(strings.
 		SplitSeq(strings.TrimSpace(string(out)), "\n"))
 	defer finish2()
 	for {

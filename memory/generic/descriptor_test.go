@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/goutil"
 	"github.com/iqhive/iqkvs/kvtest"
 	"github.com/iqhive/iqkvs/memory"
 	"github.com/iqhive/iqkvs/memory/generic"
@@ -315,7 +314,7 @@ func referenceFields(t reflect.Type, path string) []string {
 		return referenceFields(t.Elem(), path+"[]")
 	case reflect.Struct:
 		var found []string
-		for f := range goutil.Fields(t) {
+		for f := range t.Fields() {
 			found = append(found, referenceFields(f.Type, path+"."+f.Name)...)
 		}
 		return found

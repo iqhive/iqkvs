@@ -3,8 +3,6 @@ package seqlock
 import (
 	"reflect"
 	"testing"
-
-	"github.com/iqhive/iqkvs/internal/goutil"
 )
 
 // gcPointers counts the words the garbage collector has to trace in a value of
@@ -29,7 +27,7 @@ func gcPointers(t reflect.Type) float64 {
 		return float64(t.Len()) * gcPointers(t.Elem())
 	case reflect.Struct:
 		var n float64
-		for f := range goutil.Fields(t) {
+		for f := range t.Fields() {
 			n += gcPointers(f.Type)
 		}
 		return n
@@ -89,22 +87,18 @@ func TestTheReadPathSharesNoCacheLineWithAWrite(t *testing.T) {
 	read := map[string]bool{"seq": true, "tab": true}
 
 	var readLimit uintptr
-	fieldType := st
-	for fieldIndex, fieldCount := 0, fieldType.NumField(); fieldIndex < fieldCount; fieldIndex++ {
-		f := fieldType.Field(fieldIndex)
+	for f := range st.Fields() {
 		if read[f.Name] {
 			if end := f.Offset + f.Type.Size(); end > readLimit {
 				readLimit = end
 			}
 		}
 	}
-
 	if readLimit == 0 {
 		t.Fatal("neither field the read path touches was found, so this test is checking nothing")
 	}
-	fieldType2 := st
-	for fieldIndex2, fieldCount2 := 0, fieldType2.NumField(); fieldIndex2 < fieldCount2; fieldIndex2++ {
-		f := fieldType2.Field(fieldIndex2)
+
+	for f := range st.Fields() {
 		if read[f.Name] || f.Name == "_" {
 			continue
 		}
@@ -113,7 +107,6 @@ func TestTheReadPathSharesNoCacheLineWithAWrite(t *testing.T) {
 				f.Name, f.Offset)
 		}
 	}
-
 	if readLimit > cacheLine {
 		t.Errorf("the read path spans %d bytes, which is more than one cache line", readLimit)
 	}
