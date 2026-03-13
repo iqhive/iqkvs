@@ -6,6 +6,27 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each
 module in this repository is versioned and tagged independently; entries name
 the module when the change is not in the root.
 
+## [0.7.0] - 2026-03-25
+### Added
+
+- Extend memory engines with managed writers, layout controls and measured
+  alternatives; add fault, ownership and composition checks.
+- Add retry, circuit-breaker, loader, failover, mirror, shard and tiered
+  middleware, plus shared SQL execution and PostgreSQL and MySQL adapters.
+- Add memcached, bbolt, Redis and etcd adapters and their conformance suites.
+- Add compression and binary codecs, observability and benchmark campaigns.
+
+### Changed
+
+- Adopt Go 1.26 after the intervening Go toolchain upgrades.
+- Keep performance defaults provisional and distinguish partition-scoped
+  atomicity from global multi-key atomicity.
+
+### Notes
+
+- Repository foundations and portable core
+  contracts were established in 2023 and are not new in this release.
+
 ## [0.6.0] - 2024-02-01
 ### Added
 
