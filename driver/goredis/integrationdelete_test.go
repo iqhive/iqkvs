@@ -16,7 +16,7 @@ import (
 // deleteProbeValueBytes is the size of the value the delete table removes
 // through this driver.
 //
-// It is Redis deletion's large size, because the claim being pinned is that the
+// It is B-RD-02's large size, because the claim being pinned is that the
 // freeing of a value this driver writes does not follow the size of it, and a
 // small value would leave a reader wondering whether a larger one behaved
 // differently.

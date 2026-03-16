@@ -117,7 +117,7 @@ func TestIntegrationUnlinkDefersNoValueThisDriverWrites(t *testing.T) {
 					t.Cleanup(func() { _ = removing.Close() })
 
 					key := row + "string-" + command.name
-					// The size is Redis deletion's large one, because the claim being
+					// The size is B-RD-02's large one, because the claim being
 					// pinned is that the freeing does not follow the size and a
 					// small value would leave a reader wondering whether a
 					// larger one behaved differently.

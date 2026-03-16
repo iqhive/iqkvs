@@ -105,7 +105,7 @@
 // [OpenCAS] returns a store whose compare-and-swap is one of the five
 // strategies of criterion 34, named by [WithCAS]. [WithVersioning] asks
 // for a version token as well as the value comparison every mode has. No
-// default is promoted: criterion 34 is decided from Redis compare-and-swap, whose criterion is the
+// default is promoted: criterion 34 is decided from B-RD-03, whose criterion is the
 // fewest round trips among the strategies that pass conformance everywhere, and
 // the campaign that counts the round trips on a deployment has not been run.
 // What "everywhere" names is a list rather than a hope: against the servers the
@@ -207,7 +207,7 @@
 // thread by the object's free effort rather than by the bytes it holds: a
 // string's free effort is one however long the string is, and every value
 // written here is a string, so both commands free in the thread that answered.
-// A caller should expect no difference at either of the sizes Redis deletion measures.
+// A caller should expect no difference at either of the sizes B-RD-02 measures.
 //
 // What would bring a difference back is a value whose free effort exceeds the
 // server's threshold, which means an aggregate that has grown past its compact

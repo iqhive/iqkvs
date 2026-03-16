@@ -13,7 +13,7 @@ import (
 	"github.com/iqhive/iqkvs/driver/redis"
 )
 
-// Redis deletion, the suite criterion 37 is decided from.
+// B-RD-02, the suite criterion 37 is decided from.
 //
 // The two commands remove the same key and differ in which thread frees the
 // value. A server picks that thread by the object's free effort rather than by
@@ -211,7 +211,7 @@ func deletePoolKeys(prefix string) []string {
 // prefix each asked for.
 func deletePoolPrefix(prefix string) string { return prefix + "k" }
 
-// deleteParams is one cell of Redis deletion.
+// deleteParams is one cell of B-RD-02.
 type deleteParams struct {
 	// Blocking selects DEL rather than UNLINK, which is what
 	// redis.WithBlockingDelete asks the driver for.
@@ -256,7 +256,7 @@ func (p deleteParams) Options() []redis.Option {
 // commands, at the two value sizes, through the two call sites.
 const redisDeleteSweepWidth = 2 * 2 * 2
 
-// deleteCells returns every cell of Redis deletion, in the order the benchmark runs
+// deleteCells returns every cell of B-RD-02, in the order the benchmark runs
 // them.
 //
 // The command is the outer loop, so that the two rows a reader compares are
@@ -275,7 +275,7 @@ func deleteCells() []deleteParams {
 	return out
 }
 
-// BenchmarkRedisDeleteCommand is Redis deletion.
+// BenchmarkRedisDeleteCommand is B-RD-02.
 //
 // It is named for the command rather than for the operation, and differently
 // from the benchmark of the same criterion inside the driver module, so
@@ -478,7 +478,7 @@ func deleteSeed(ctx context.Context, b *testing.B, client rueidis.Client, master
 	}
 }
 
-// seed is the wall clock a cell of Redis deletion may spend refilling its pool: what
+// seed is the wall clock a cell of B-RD-02 may spend refilling its pool: what
 // its registration declares in a campaign, and no bound otherwise.
 func (h budgets) seed(valueLen int) time.Duration {
 	if h == campaignBudgets {

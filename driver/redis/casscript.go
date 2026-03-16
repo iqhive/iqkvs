@@ -545,7 +545,7 @@ func (s *scriptCAS) readWritten(op iqkvs.Operation, result rueidis.RedisResult) 
 //
 // The envelope pays it in the value and the sidecar pays it in a second key,
 // whose name and whose contents are both storage the caller did not ask for.
-// Reporting both under one number is what lets Redis compare-and-swap put the two strategies
+// Reporting both under one number is what lets B-RD-03 put the two strategies
 // in one column.
 func (s *scriptCAS) overheadFor(key string, version int64) int {
 	switch s.rep {

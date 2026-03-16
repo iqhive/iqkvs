@@ -15,7 +15,7 @@ import (
 	"github.com/iqhive/iqkvs/driver/redis"
 )
 
-// Redis watch delivery, the suite criterion 39 is measured with.
+// B-RD-04, the suite criterion 39 is measured with.
 //
 // criterion 39 is which of two sources a watch is built on, and the two are not two
 // implementations of one thing. Keyspace notifications are a feed: the server
@@ -156,7 +156,7 @@ const (
 const watchBestEffortNote = "both sources are best-effort and neither is presented as a revisioned watch: a notification is lost while the " +
 	"subscription is down and carries no value, and an invalidation carries no type and is never sent for a key this connection has not read"
 
-// watchParams is one cell of Redis watch delivery.
+// watchParams is one cell of B-RD-04.
 type watchParams struct {
 	// Source is which of criterion 39's two the cell measures.
 	Source string
@@ -175,7 +175,7 @@ func (p watchParams) Buffer() int {
 	return watchAmpleBuffer
 }
 
-// watchCells returns every cell of Redis watch delivery, in the order the benchmark runs
+// watchCells returns every cell of B-RD-04, in the order the benchmark runs
 // them.
 func watchCells() []watchParams {
 	return []watchParams{
@@ -186,7 +186,7 @@ func watchCells() []watchParams {
 	}
 }
 
-// BenchmarkRedisWatchSource is Redis watch delivery.
+// BenchmarkRedisWatchSource is B-RD-04.
 func BenchmarkRedisWatchSource(b *testing.B) {
 	for _, p := range watchCells() {
 		b.Run(p.Name(), func(b *testing.B) {

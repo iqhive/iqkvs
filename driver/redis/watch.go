@@ -166,7 +166,7 @@ var (
 // WatchMetrics is what one watching store's subscriptions have done.
 //
 // They are counted at this driver's own seam rather than read from the server,
-// because what Redis watch delivery measures is the difference between what the backend
+// because what B-RD-04 measures is the difference between what the backend
 // published and what a caller received, and the two numbers have to come from
 // the two sides of this driver to be worth comparing.
 type WatchMetrics struct {
@@ -397,7 +397,7 @@ func (w *WatchingStore) Descriptor() iqkvs.Descriptor { return w.desc }
 
 // WatchMetrics reports what this store's subscriptions have delivered and lost.
 //
-// It is what Redis watch delivery records beside the latency, and it is how a caller finds
+// It is what B-RD-04 records beside the latency, and it is how a caller finds
 // out that their consumer is too slow for the rate of change: dropped events
 // are reported to the subscriber that lost them as a lagged event, and this is
 // the running total across every subscription.

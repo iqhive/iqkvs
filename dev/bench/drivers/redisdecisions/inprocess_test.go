@@ -29,12 +29,12 @@ import (
 //
 // What it does not do is produce a figure anybody may publish. An emulator in
 // this process is not the pinned server a campaign measures: it frees a value
-// the way Go frees anything, so a timing Redis deletion took against it would be a
+// the way Go frees anything, so a timing B-RD-02 took against it would be a
 // figure about a garbage collector rather than about either command; it answers
-// none of the administrative commands a probe asks, so two of Redis compare-and-swap's five
+// none of the administrative commands a probe asks, so two of B-RD-03's five
 // candidates refuse to open against it; and it publishes no keyspace
 // notification of its own, so the one below is made to publish for the sake of
-// driving Redis watch delivery's cells and is a script rather than a server. Nothing here
+// driving B-RD-04's cells and is a script rather than a server. Nothing here
 // reads a timing, and that includes the ones a cell reads about itself: a cell
 // driven here is held to none of the figures declared for the pinned server
 // that a campaign holds it to, for the reasons [budgets] gives.
@@ -96,7 +96,7 @@ func inProcessRedis(tb testing.TB, notifying bool) string {
 // sent as well as the address.
 //
 // The record is how a check reaches the axis a cell is named for. A row of
-// Redis deletion carries a command and a call site in its name, and neither is visible
+// B-RD-02 carries a command and a call site in its name, and neither is visible
 // in the cell's result: the two commands remove the same key and answer the
 // same reply, and the batch removal and the prefix removal remove the same keys
 // and leave the server in the same state. What separates them is what went over
@@ -255,7 +255,7 @@ func (l *commandLog) enumerations(prefix string) int {
 // written reports how long the value a key was stored with was, and whether the
 // server was sent one for that key at all.
 //
-// It is how the value size in a row of Redis deletion is read back. The size is in the
+// It is how the value size in a row of B-RD-02 is read back. The size is in the
 // name of the row and in nothing the result shows: one value is written in the
 // setup and the server copies the whole pool from it, so a cell seeded at the
 // other size removes keys of the other size and still reports a transfer rate
@@ -359,7 +359,7 @@ func scriptConfig(tb testing.TB, mr *miniredis.Miniredis, notifying bool) {
 //
 // The emulator has the publish and subscribe machinery and does not generate a
 // notification from a write, so without this a subscription against it delivers
-// nothing and the cells of Redis watch delivery would look like a total loss at the backend.
+// nothing and the cells of B-RD-04 would look like a total loss at the backend.
 // What this buys is that the cell's own apparatus runs: the subscription is
 // established, the ground truth in the keys comes back through the server, the
 // arithmetic that separates this driver's dropped events from the changes nobody
@@ -452,7 +452,7 @@ func deleteOtherCommand(command string) string {
 	return "DEL"
 }
 
-// TestEveryDeleteCellRunsAgainstAnInProcessServer drives every cell of Redis deletion,
+// TestEveryDeleteCellRunsAgainstAnInProcessServer drives every cell of B-RD-02,
 // and holds each one to the three axes its own name carries.
 //
 // A cell of this family stops its own clock, seeds through the escape hatch,
@@ -461,7 +461,7 @@ func deleteOtherCommand(command string) string {
 // one, which is what this does for each of the eight.
 //
 // Running it is not enough on its own, and this is the one error in a published
-// comparison that no reader can detect. All three axes of Redis deletion are in the
+// comparison that no reader can detect. All three axes of B-RD-02 are in the
 // name of the row and in nothing else a reader sees: the two commands answer
 // alike, the two call sites leave the server alike, and the value size reaches
 // the row through the rate the cell computes from its own parameter rather than
@@ -523,7 +523,7 @@ func TestEveryDeleteCellRunsAgainstAnInProcessServer(t *testing.T) {
 	}
 }
 
-// checkDeleteValueSize holds one cell of Redis deletion to the bytes its row is
+// checkDeleteValueSize holds one cell of B-RD-02 to the bytes its row is
 // computed from.
 //
 // A row of this suite reports a rate, and the rate is the value size in the
@@ -664,7 +664,7 @@ func TestTheDeleteChecksDoNotDependOnHowFastTheServerAnswers(t *testing.T) {
 // TestADeleteCellFailsWhenTheServerNeverHeldItsPool drives the check that
 // reads a reply, from the side that fails.
 //
-// This is the hole this package had. Every other check a cell of Redis deletion makes
+// This is the hole this package had. Every other check a cell of B-RD-02 makes
 // about itself is read from what the server was sent, and a cell whose pool was
 // never created sends the same commands as one whose pool was there: COPY
 // answers nought without an error when the source is missing, and a batch
@@ -705,7 +705,7 @@ func TestADeleteCellFailsWhenTheServerNeverHeldItsPool(t *testing.T) {
 	}
 }
 
-// inProcessCASCells returns the cells of Redis compare-and-swap whose strategy needs nothing
+// inProcessCASCells returns the cells of B-RD-03 whose strategy needs nothing
 // deployed.
 //
 // The other two are the subject of
@@ -729,7 +729,7 @@ func inProcessCASCells() []casParams {
 // TestEveryPortableStrategyRunsAgainstAnInProcessServer drives the three
 // candidates that run on any server, at both contention levels.
 //
-// It also holds each of them to the axis Redis compare-and-swap exists to price. What criterion 34 is
+// It also holds each of them to the axis B-RD-03 exists to price. What criterion 34 is
 // about is the cost of keeping a version, so every strategy that can keep one is
 // asked for one, and a run that forgot to ask would report an overhead of
 // nothing for every candidate but the native one. That table would look like an
@@ -770,7 +770,7 @@ func TestEveryPortableStrategyRunsAgainstAnInProcessServer(t *testing.T) {
 }
 
 // TestTheCASChecksDoNotDependOnHowFastTheServerAnswers drives one cell of
-// Redis compare-and-swap against a server that is slow to answer the probe a store opens
+// B-RD-03 against a server that is slow to answer the probe a store opens
 // with, both as a campaign runs it and as the checks in this file run it.
 //
 // TestEveryPortableStrategyRunsAgainstAnInProcessServer held these cells to the
@@ -824,7 +824,7 @@ func TestTheCASChecksDoNotDependOnHowFastTheServerAnswers(t *testing.T) {
 // TestEveryPortableStrategyOpensTheStoreItIsNamedFor decides two axes at the
 // seam rather than in the figure.
 //
-// The first is the strategy, which is what Redis compare-and-swap compares and what every row
+// The first is the strategy, which is what B-RD-03 compares and what every row
 // of it is named by. A cell chooses its strategy in one place, the options it
 // opens with, and nothing downstream of that reads the choice back: five cells
 // that all opened the same store would run, seed, swap, sweep and report, and
@@ -944,7 +944,7 @@ func TestTheCensusOfAServerThatRunsEverythingClaimsNoGap(t *testing.T) {
 // The guard is what makes the contention in a row's name a claim about what the
 // run did rather than a parameter nobody reads back, and until this it was the
 // one check in these suites that nothing could see. Two things hid it. The cells
-// of Redis compare-and-swap count their iterations with b.N, so a failure they report after the
+// of B-RD-03 count their iterations with b.N, so a failure they report after the
 // framework's first calibration iteration is discarded with the benchmark's
 // output and the run still reports the count it reached; and the loop those
 // cells are driven at here is shorter than the floor the guard speaks above, so
@@ -1119,7 +1119,7 @@ func TestTheWatchCellsRunAgainstANotifyingServer(t *testing.T) {
 }
 
 // TestTheWatchChecksDoNotDependOnHowFastTheServerAnswers drives one feed cell
-// of Redis watch delivery against servers whose notifications are late, both as a campaign
+// of B-RD-04 against servers whose notifications are late, both as a campaign
 // runs it and as the checks in this file run it.
 //
 // A campaign holds a feed cell to two figures about the pinned server beside

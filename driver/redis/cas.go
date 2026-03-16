@@ -154,7 +154,7 @@ type CASStore interface {
 	// in a mode that keeps a version the version is not maintained for it.
 	Client() rueidis.Client
 
-	// Metrics reports what the strategy has cost so far, which is what Redis compare-and-swap
+	// Metrics reports what the strategy has cost so far, which is what B-RD-03
 	// records beside throughput.
 	Metrics() CASMetrics
 }

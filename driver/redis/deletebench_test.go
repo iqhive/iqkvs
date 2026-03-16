@@ -30,7 +30,7 @@ const (
 // already had one of those and it made an ordinary test run unrunnable.
 const deletePoolSize = 16
 
-// BenchmarkRedisDelete is Redis deletion, the suite criterion 37 is decided
+// BenchmarkRedisDelete is B-RD-02, the suite criterion 37 is decided
 // from.
 //
 // The two commands remove the same key and differ in which thread frees the
@@ -130,14 +130,14 @@ func benchmarkDelete(b *testing.B, size int, blocking bool) {
 	b.StopTimer()
 }
 
-// TestTheDeleteBenchmarkDrivesBothCommandsAtBothSizes holds Redis deletion to the
+// TestTheDeleteBenchmarkDrivesBothCommandsAtBothSizes holds B-RD-02 to the
 // shape criterion 37 needs from it.
 //
 // A comparison between two commands that ran one of them is not a comparison,
 // and a table that reports one size cannot say that the figures do not move
 // with the size, which is what criterion 37 turned out to be about. Both are decided by
 // running the benchmark and reading the cells it printed, for the same reason
-// Redis compare-and-swap's fairness clause is: a check that walked the list the cells are built
+// B-RD-03's fairness clause is: a check that walked the list the cells are built
 // from would be comparing that list with itself.
 func TestTheDeleteBenchmarkDrivesBothCommandsAtBothSizes(t *testing.T) {
 	cells := benchmarkCells(t, "^BenchmarkRedisDelete$")
@@ -145,7 +145,7 @@ func TestTheDeleteBenchmarkDrivesBothCommandsAtBothSizes(t *testing.T) {
 		for _, blocking := range []bool{false, true} {
 			cell := "BenchmarkRedisDelete/" + deleteCellName(size, blocking)
 			if !ranCell(cells, cell) {
-				t.Errorf("Redis deletion printed no %s cell, so criterion 37 would be decided from a table with a row missing: it ran %v", cell, cells)
+				t.Errorf("B-RD-02 printed no %s cell, so criterion 37 would be decided from a table with a row missing: it ran %v", cell, cells)
 			}
 		}
 	}

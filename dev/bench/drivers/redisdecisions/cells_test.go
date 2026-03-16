@@ -30,7 +30,7 @@ import (
 // them compares is two or five ways of doing something against one server, and
 // running each comparison three times over would triple a campaign for a
 // difference between servers that none of the three criteria is computed from.
-// Redis compare-and-swap's criterion is the exception, because it names servers beyond the
+// B-RD-03's criterion is the exception, because it names servers beyond the
 // three; what the suite does about that is record what it did not reach rather
 // than answer without them, and the record is read off the server the census
 // opened rather than written down here. So this constant is the one service the
@@ -43,7 +43,7 @@ const benchBackend = integration.Redis8
 // It is the identifier of the suite rather than the name of the driver, because
 // the driver is in the package path already and the thing a reader of a failure
 // wants is which measurement was being taken.
-const benchStoreName = "redis-strategies"
+const benchStoreName = "B-RD-02/03/04"
 
 // The bounds every store here is opened with.
 //
@@ -67,8 +67,8 @@ const (
 // What it does not do is make a skip visible. The framework prints a skipped
 // sub-benchmark only when the run is chatty, and the runner of a campaign is
 // not: a cell that skips leaves no name, no reason and no line in the raw file,
-// which is how the first campaign published three of Redis compare-and-swap's five candidates
-// and three of Redis watch delivery's four cells with nothing anywhere saying what was
+// which is how the first campaign published three of B-RD-03's five candidates
+// and three of B-RD-04's four cells with nothing anywhere saying what was
 // missing. So what a run owes about the measurements it did not take is carried
 // by the cells that did run, in what they log.
 //
@@ -87,7 +87,7 @@ const (
 //
 // It takes the interface rather than the benchmark type because the decisions
 // this package makes about its server are taken by tests as well as by cells:
-// what a run of Redis compare-and-swap records as untested is derived from what the server
+// what a run of B-RD-03 records as untested is derived from what the server
 // answered about itself, and a test of that derivation that reached a backend by
 // another route would be a test of a configuration no cell runs.
 func benchAddress(tb testing.TB) string {
@@ -98,7 +98,7 @@ func benchAddress(tb testing.TB) string {
 // benchAddressOf is the same for a service no cell of this package dials.
 //
 // It exists for one thing, which is the only question here that is about a
-// deployment rather than about a cell: what a run of Redis compare-and-swap records as
+// deployment rather than about a cell: what a run of B-RD-03 records as
 // untested is derived from what the server it opened answered, and a test of
 // that derivation which only ever saw one server could not tell an observation
 // from a constant. So the test points the census at a second service of the
@@ -210,9 +210,9 @@ func processSalt() int { return os.Getpid() }
 //
 // A campaign does, in four places, and each figure there is a claim about that
 // server rather than about the cell. Every setup runs under the harness's guard,
-// whose budget is a share of the cell budget; a cell of Redis deletion is held to the
+// whose budget is a share of the cell budget; a cell of B-RD-02 is held to the
 // seeding its registration declares as the cell's wait; and a feed cell of
-// Redis watch delivery gives its subscription a bound set inside its setup's share to deliver
+// B-RD-04 gives its subscription a bound set inside its setup's share to deliver
 // anything at all, and drains for the wait its registration declares. A cell
 // that passes one of them shows a declaration wrong, which is what holding it is
 // for.
@@ -220,8 +220,8 @@ func processSalt() int { return os.Getpid() }
 // The checks in inprocess_test.go hold a cell to none of them. Their server is
 // an emulator in this process, which does not do the work those figures price,
 // and on a shared runner the wall clock there measures the other processes as
-// much as the cell. Holding Redis deletion's seeding failed the coverage job, and
-// holding the setup guard failed Redis compare-and-swap's cells on a processor that was
+// much as the cell. Holding B-RD-02's seeding failed the coverage job, and
+// holding the setup guard failed B-RD-03's cells on a processor that was
 // busy enough. What those checks decide is a cell's wiring, which no
 // duration is about, so a wait there ends on what it is waiting for, and
 // [wiringPatience] only stops an emulator that will never answer from hanging
@@ -265,7 +265,7 @@ const (
 const wiringPatience = 30 * time.Second
 
 // setup runs the preparation of a cell the iteration ramp repeats, which is a
-// cell of Redis compare-and-swap: under the harness's guard in a campaign, and unguarded
+// cell of B-RD-03: under the harness's guard in a campaign, and unguarded
 // otherwise.
 //
 // The cell's name is passed to the guard because a test that drives a cell runs
@@ -277,7 +277,7 @@ func (h budgets) setup(b *testing.B, cell string, prepare func()) {
 }
 
 // setupOnce runs the preparation of a cell that prepares once, which is a cell
-// of Redis deletion or Redis watch delivery, in the same way.
+// of B-RD-02 or B-RD-04, in the same way.
 func (h budgets) setupOnce(b *testing.B, cell string, prepare func()) {
 	b.Helper()
 	h.guard(b, cell, prepare, harness.SetupOnceNamed)

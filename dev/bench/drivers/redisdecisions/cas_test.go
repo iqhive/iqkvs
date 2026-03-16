@@ -16,7 +16,7 @@ import (
 	"github.com/iqhive/iqkvs/driver/redis"
 )
 
-// Redis compare-and-swap, the suite criterion 34 is decided from.
+// B-RD-03, the suite criterion 34 is decided from.
 //
 // Its criterion is not throughput first. The design asks for the fewest
 // round trips among the strategies that pass conformance everywhere, in that
@@ -74,7 +74,7 @@ const (
 // increment is decimal, so a value read back is one a person can read.
 const casSeed = "0"
 
-// casParams is one cell of Redis compare-and-swap.
+// casParams is one cell of B-RD-03.
 type casParams struct {
 	// Mode is the strategy the store is opened with.
 	Mode redis.CASMode
@@ -104,7 +104,7 @@ func (p casParams) Options() []redis.Option {
 	return opts
 }
 
-// casCells returns every cell of Redis compare-and-swap, in the order the benchmark runs them.
+// casCells returns every cell of B-RD-03, in the order the benchmark runs them.
 //
 // The strategies are the outer loop and come from the driver rather than from a
 // list here, so that a sixth candidate is measured by this suite the moment it
@@ -480,7 +480,7 @@ const casCallerWaitNote = "a round trip counted here is a wait by one of this ce
 const casScriptCacheNote = "the reload figure here is what a warm server produced; the recovery path is driven by the driver module's own " +
 	"script-cache benchmark, because SCRIPT FLUSH empties the cache of every client of a shared server"
 
-// BenchmarkRedisCASStrategy is Redis compare-and-swap.
+// BenchmarkRedisCASStrategy is B-RD-03.
 //
 // The census is taken by the first cell that reaches a server and read by the
 // rest, and every cell prints it. A strategy that will not open here makes its

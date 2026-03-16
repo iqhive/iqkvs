@@ -345,7 +345,7 @@ func TestTheFunctionModeRefusesAServerWithoutTheLibrary(t *testing.T) {
 // TestTheFunctionLibraryIsTheSameProgramsAsTheScripts is what makes candidate
 // (c) a comparison of delivery rather than of algorithm.
 //
-// If the library carried its own copy of the logic, the two rows of Redis compare-and-swap
+// If the library carried its own copy of the logic, the two rows of B-RD-03
 // would differ by whatever the two copies had drifted into. It carries the same
 // bytes, and this is what holds it to that.
 func TestTheFunctionLibraryIsTheSameProgramsAsTheScripts(t *testing.T) {

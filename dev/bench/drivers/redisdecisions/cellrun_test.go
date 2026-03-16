@@ -195,7 +195,7 @@ func TestARunIsReadBackFromTheBenchmarkAndNotFromItsCount(t *testing.T) {
 		}
 	}
 
-	// The shape of Redis compare-and-swap's cells, which count with b.N because their work is
+	// The shape of B-RD-03's cells, which count with b.N because their work is
 	// spread over goroutines: the framework runs the body again for every larger
 	// count of the ramp, and the count it reports is the last one it reached.
 	late := runCell(func(b *testing.B) {

@@ -187,7 +187,7 @@ type Config struct {
 	// however long the string is, and every value this driver writes is a
 	// string, so both commands free in the thread that answered and a caller
 	// storing values through this driver should expect no difference between
-	// them at any size. Redis deletion measures the pair at the two sizes the
+	// them at any size. B-RD-02 measures the pair at the two sizes the
 	// design names, and on the servers this repository pins there is no
 	// difference for it to find.
 	//
