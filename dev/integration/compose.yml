@@ -77,3 +77,28 @@ services:
   # Fault injection: the driver tests drive this to cut connections before a
   # request is sent (not ambiguous) and after it is sent (ambiguous), which is
   # the distinction the error model rests on.
+
+  redis8:
+    # redis:8.2.1
+    image: redis@sha256:5fa2edb1e408fa8235e6db8fab01d1afaaae96c9403ba67b70feceb8661e8621
+    ports: ["127.0.0.1:16379:6379"]
+
+  rediscluster1:
+    # redis:8.2.1
+    image: redis@sha256:5fa2edb1e408fa8235e6db8fab01d1afaaae96c9403ba67b70feceb8661e8621
+    ports: ["127.0.0.1:16381:6379"]
+
+  rediscluster2:
+    # redis:8.2.1
+    image: redis@sha256:5fa2edb1e408fa8235e6db8fab01d1afaaae96c9403ba67b70feceb8661e8621
+    ports: ["127.0.0.1:16382:6379"]
+
+  rediscluster3:
+    # redis:8.2.1
+    image: redis@sha256:5fa2edb1e408fa8235e6db8fab01d1afaaae96c9403ba67b70feceb8661e8621
+    ports: ["127.0.0.1:16383:6379"]
+
+  memcached:
+    # memcached:1.6.39
+    image: memcached@sha256:462fa779babc9b64a235a69dd843cb79fb3591f229ee1f3ff6cb2ca058d8a759
+    ports: ["127.0.0.1:11211:11211"]

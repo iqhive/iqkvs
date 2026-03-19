@@ -1,0 +1,71 @@
+{
+  "schema": 3,
+  "verified": "2026-03-07",
+  "note": "Comparison inventory for standard-library baselines. Adapter identifiers and semantics define the comparison scope; performance conclusions require retained benchmark results.",
+  "competitors": [
+    {
+      "name": "map+RWMutex",
+      "module": "std",
+      "version": "std",
+      "released": "std",
+      "class": "baseline",
+      "adapter": "rwmutexmap",
+      "structure": "one Go map behind one read-write mutex",
+      "derivation": "map[string][]byte: the key's string data pointer and the value's slice data pointer.",
+      "semantics": {
+        "read_side_shared_writes": true,
+        "alloc_on_get": false,
+        "copy_on_read": false,
+        "gc_pointers_per_entry": 2
+      }
+    },
+    {
+      "name": "striped map+Mutex",
+      "module": "std",
+      "version": "std",
+      "released": "std",
+      "class": "baseline",
+      "adapter": "stripedmutexmap",
+      "structure": "sixty-four Go maps, one plain mutex each, stripe selected by a hash of the key",
+      "derivation": "map[string][]byte per stripe, as for the unsharded baseline.",
+      "semantics": {
+        "read_side_shared_writes": true,
+        "alloc_on_get": false,
+        "copy_on_read": false,
+        "gc_pointers_per_entry": 2
+      }
+    },
+    {
+      "name": "striped map+RWMutex",
+      "module": "std",
+      "version": "std",
+      "released": "std",
+      "class": "baseline",
+      "adapter": "stripedrwmutexmap",
+      "structure": "the same sixty-four maps under read-write mutexes, which is the striped baseline with one line changed",
+      "derivation": "map[string][]byte per stripe, as for the unsharded baseline.",
+      "semantics": {
+        "read_side_shared_writes": true,
+        "alloc_on_get": false,
+        "copy_on_read": false,
+        "gc_pointers_per_entry": 2
+      }
+    },
+    {
+      "name": "sync.Map",
+      "module": "std",
+      "version": "std",
+      "released": "std",
+      "class": "baseline",
+      "adapter": "syncmap",
+      "structure": "the standard library's concurrent map, a lock-free hash trie with a mutex on the slow path",
+      "derivation": "Not counted. The standard library replaced this structure wholesale within the versions this repository builds under, and a figure that changes with the toolchain is not a structural fact about the library; this repository does not pin a count it cannot check.",
+      "semantics": {
+        "read_side_shared_writes": false,
+        "alloc_on_get": false,
+        "copy_on_read": false
+      }
+    }
+  ],
+  "raw_clients": []
+}

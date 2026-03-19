@@ -4,5 +4,10 @@
 /docs/benchmarks/
 /dev/experiments/**/RESULT.md
 
+
+/benchstat.md
+
+/.benchstat.md.tmp*
+
 # Driver acceptance reports are local test output.
 /driver/*/testdata/driver-report*.txt
