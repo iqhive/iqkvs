@@ -81,6 +81,14 @@
       "path": "github.com/iqhive/iqkvs/middleware/mirror",
       "requires_root": "v0.0.0"
     },
+    "middleware/otel": {
+      "path": "github.com/iqhive/iqkvs/middleware/otel",
+      "requires_root": "v0.0.0"
+    },
+    "middleware/prometheus": {
+      "path": "github.com/iqhive/iqkvs/middleware/prometheus",
+      "requires_root": "v0.0.0"
+    },
     "middleware/retry": {
       "path": "github.com/iqhive/iqkvs/middleware/retry",
       "requires_root": "v0.0.0"

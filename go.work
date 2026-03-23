@@ -20,6 +20,8 @@ use (
 	./middleware/failover
 	./middleware/loader
 	./middleware/mirror
+	./middleware/otel
+	./middleware/prometheus
 	./middleware/retry
 	./middleware/sharded
 	./middleware/slog

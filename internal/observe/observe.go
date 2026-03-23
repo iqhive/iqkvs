@@ -1,6 +1,16 @@
 // Package observe is the one instrumented wrapper the three telemetry modules
 // share.
 //
+// the telemetry contract gives the library one observability contract and section 13 gives
+// it three modules to publish that contract through: middleware/otel,
+// middleware/prometheus and middleware/slog. Each of them needs the same
+// wrapper, and a wrapper here is not a struct with an embedded store; it
+// re-implements every optional interface by hand, resolved through a
+// [iqkvs.FeatureSet] cached at wrap time, because a wrapper that embeds
+// silently advertises capabilities it does not forward. That is checkpoint
+// 4.1a's defect, and nothing could see it in namespace until a driver arrived
+// that had transactions.
+//
 // Written three times it would be three chances to make that mistake, and three
 // places for the span names and the result classification to drift apart. So it
 // is written once, here, where all three modules reach it and none of them
