@@ -1,0 +1,29 @@
+# Exported API of ./middleware/prometheus, recorded by dev/tools/cmd/apisnapshot.
+#
+# A diff here is an API change. Before v1 that is allowed and expected; the
+# point is that it is visible in review rather than discovered downstream.
+# Documentation is excluded on purpose: a comment change is not an API change.
+#
+# Regenerate with: go run ./dev/tools/cmd/apisnapshot --update --pkg ./middleware/prometheus --out dev/gates/api-middleware-prometheus.txt
+const DefaultBacklogTimeout = 2 * time.Second
+const Namespace = "iqkvs"
+field Options.BacklogTimeout time.Duration
+field Options.BatchBuckets []float64
+field Options.Buckets []float64
+field Options.ExpirationBacklog bool
+field Options.SanitizeKey func(string) string
+field Options.Spans observe.SpanMode
+func (*Metrics) Collect(ch chan<- prometheus.Metric)
+func (*Metrics) Describe(ch chan<- *prometheus.Desc)
+func (*Metrics) Wrap(store iqkvs.Store) (iqkvs.Store)
+func (*Metrics) WrapInstance(store iqkvs.Store, instance string) (iqkvs.Store)
+func New(reg prometheus.Registerer, opts ...Option) (*Metrics, error)
+func WithBacklogTimeout(d time.Duration) (Option)
+func WithBatchBuckets(b []float64) (Option)
+func WithBuckets(b []float64) (Option)
+func WithExpirationBacklog() (Option)
+func WithKeySanitizer(fn func(string) string) (Option)
+func Wrap(store iqkvs.Store, reg prometheus.Registerer, opts ...Option) (iqkvs.Store, error)
+type Metrics struct
+type Option func(*Options)
+type Options struct
