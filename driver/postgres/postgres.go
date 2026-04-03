@@ -17,7 +17,6 @@ import (
 const pgxVersion = "v5.7.2"
 
 // Store is a PostgreSQL-backed key-value store over one table.
-//
 type Store struct {
 	core       *sqlkv.Store
 	pool       *pgxpool.Pool

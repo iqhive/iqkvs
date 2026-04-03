@@ -13,7 +13,6 @@ import (
 
 // Store is a MySQL- or MariaDB-backed key-value store over one table in one
 // database.
-//
 type Store struct {
 	core      *sqlkv.Store
 	db        *sql.DB

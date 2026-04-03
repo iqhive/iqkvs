@@ -2,8 +2,6 @@
 // semantic implementation of the iqkvs contract over a table of keys, run
 // from constant statements each engine writes in its own dialect.
 //
-//
-//
 // # The layout every engine shares
 //
 // A store is one table of five columns and a one-row meta table beside it:

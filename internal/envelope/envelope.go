@@ -1,6 +1,13 @@
 // Package envelope is the record format the embedded drivers store their values
 // in.
 //
+// bbolt and Pebble store bytes under bytes and nothing else. The portable model
+// needs three things neither backend has: a version a later write can be
+// conditioned on, a version that does not repeat when a key is deleted and
+// written again, and an expiry. All three live in a small header in front of
+// the value, written once here rather than once per driver, because two
+// drivers each writing their own is two formats and one of them wrong.
+//
 // The layout is fixed-width and big-endian, so a record written on one
 // architecture reads on another:
 //

@@ -1080,6 +1080,10 @@ func (u *unansweringL1) Delete(ctx context.Context, key string) error {
 	}
 }
 
+// flushCountingL2 is refusingL2 counting the calls made to its own Flush, as
+// an L2 that holds what it is sent until it is flushed, such as pebble with
+// NoSync on, whose Flush forces its write-ahead log to disk. Its Flush fails
+// with flushErr where that is set.
 type flushCountingL2 struct {
 	*refusingL2
 	flushes  atomic.Int32
