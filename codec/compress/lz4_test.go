@@ -79,10 +79,6 @@ func TestLZ4ReadsWhatTheLibraryWrites(t *testing.T) {
 	}
 	for name, src := range lz4Shapes(t) {
 		want, err := lz4Read(src)
-		// The older library stops at the first frame; the format contract still joins both fixture payloads.
-		if name == "two frames, one after next" {
-			want = bytes.Repeat([]byte("session data, which compresses well "), 3000)
-		}
 		if err != nil {
 			t.Fatalf("%s: the library cannot read what it wrote: %v", name, err)
 		}

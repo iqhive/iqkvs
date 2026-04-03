@@ -91,28 +91,17 @@ func (t lz4Transform) Reverse(dst, src []byte) ([]byte, error) {
 	if err := lz4Whole(src); err != nil {
 		return dst, err
 	}
-	// The released reader consumes one frame. Walk and reset between frames so
-	// that concatenated input retains the same bounded decoding contract.
-	zr := lz4.NewReader(nil)
+	zr := lz4.NewReader(bytes.NewReader(src))
 	defer zr.Reset(nil)
+	r := io.LimitReader(zr, int64(t.limit)+1)
+
 	out := bytes.NewBuffer(dst)
-	var total int64
-	for len(src) > 0 {
-		length, err := lz4FirstFrame(src)
-		if err != nil {
-			return dst, err
-		}
-		zr.Reset(bytes.NewReader(src[:length]))
-		n, err := out.ReadFrom(io.LimitReader(zr, int64(t.limit)-total+1))
-		zr.Reset(nil)
-		total += n
-		if err != nil {
-			return dst, corrupt("the LZ4 frame could not be read", err)
-		}
-		if total > int64(t.limit) {
-			return dst, codec.ErrTooLarge
-		}
-		src = src[length:]
+	n, err := out.ReadFrom(r)
+	switch {
+	case err != nil:
+		return dst, corrupt("the LZ4 frame could not be read", err)
+	case n > int64(t.limit):
+		return dst, codec.ErrTooLarge
 	}
 	return out.Bytes(), nil
 }
@@ -131,75 +120,71 @@ func (lz4Transform) Name() string { return "lz4" }
 // the content size if the flags say there is one, and the header checksum; a
 // dictionary identifier is not read, by it or by the reader.
 func lz4Whole(src []byte) error {
+	const (
+		frameMagic  = 0x184d2204
+		legacyMagic = 0x184c2102
+		// The format frees the low four bits of a skippable frame's magic
+		// number, 0x184d2a50 to 0x184d2a5f, but the reader underneath ignores
+		// the low eight, and the walk matches the reader.
+		skippableMagic = 0x184d2a50 >> 8
+	)
+	cut := corrupt("the LZ4 value stops before its frame does", nil)
 	if len(src) == 0 {
-		return corrupt("the LZ4 value stops before its frame does", nil)
+		return cut
 	}
 	for len(src) > 0 {
-		n, err := lz4FirstFrame(src)
-		if err != nil {
-			return err
+		if len(src) < 4 {
+			return cut
 		}
-		src = src[n:]
+		switch magic := binary.LittleEndian.Uint32(src); {
+		case magic == legacyMagic:
+			return nil
+		case magic>>8 == skippableMagic:
+			if len(src) < 8 {
+				return cut
+			}
+			n, rest := binary.LittleEndian.Uint32(src[4:8]), src[8:]
+			if int64(n) > int64(len(rest)) {
+				return cut
+			}
+			src = rest[n:]
+		case magic == frameMagic:
+			if len(src) < 7 {
+				return cut
+			}
+			flags := src[4]
+			i := 7 // the magic number, the flags, the block size and the header checksum
+			if flags&0x08 != 0 {
+				i += 8 // the content size
+			}
+			for {
+				if len(src)-i < 4 {
+					return cut
+				}
+				length := binary.LittleEndian.Uint32(src[i:])
+				i += 4
+				if length == 0 { // the end mark
+					break
+				}
+				n := int64(length & 0x7fffffff) // the high bit says the block is stored uncompressed
+				if flags&0x10 != 0 {
+					n += 4 // the block's checksum
+				}
+				if n > int64(len(src)-i) {
+					return cut
+				}
+				i += int(n)
+			}
+			if flags&0x04 != 0 {
+				i += 4 // the content checksum
+			}
+			if i > len(src) {
+				return cut
+			}
+			src = src[i:]
+		default:
+			return corrupt("the value is not an LZ4 frame", nil)
+		}
 	}
 	return nil
-}
-
-// lz4FirstFrame bounds one frame without trusting any decompressed-size claim.
-func lz4FirstFrame(src []byte) (int, error) {
-	const frameMagic = 0x184d2204
-	const legacyMagic = 0x184c2102
-	const skippableMagic = 0x184d2a50 >> 8
-	cut := corrupt("the LZ4 value stops before its frame does", nil)
-	if len(src) < 4 {
-		return 0, cut
-	}
-	switch magic := binary.LittleEndian.Uint32(src); {
-	case magic == legacyMagic:
-		return len(src), nil
-	case magic>>8 == skippableMagic:
-		if len(src) < 8 {
-			return 0, cut
-		}
-		n := binary.LittleEndian.Uint32(src[4:8])
-		if int64(n) > int64(len(src)-8) {
-			return 0, cut
-		}
-		return 8 + int(n), nil
-	case magic == frameMagic:
-		if len(src) < 7 {
-			return 0, cut
-		}
-		flags := src[4]
-		i := 7
-		if flags&0x08 != 0 {
-			i += 8
-		}
-		for {
-			if len(src)-i < 4 {
-				return 0, cut
-			}
-			length := binary.LittleEndian.Uint32(src[i:])
-			i += 4
-			if length == 0 {
-				break
-			}
-			n := int64(length & 0x7fffffff)
-			if flags&0x10 != 0 {
-				n += 4
-			}
-			if n > int64(len(src)-i) {
-				return 0, cut
-			}
-			i += int(n)
-		}
-		if flags&0x04 != 0 {
-			i += 4
-		}
-		if i > len(src) {
-			return 0, cut
-		}
-		return i, nil
-	default:
-		return 0, corrupt("the value is not an LZ4 frame", nil)
-	}
 }
