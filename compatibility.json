@@ -51,6 +51,10 @@
       "requires_root": "v0.0.0",
       "tier": 2
     },
+    "driver/pebble": {
+      "path": "github.com/iqhive/iqkvs/driver/pebble",
+      "requires_root": "v0.0.0"
+    },
     "driver/postgres": {
       "path": "github.com/iqhive/iqkvs/driver/postgres",
       "requires_root": "v0.0.0",
