@@ -80,6 +80,12 @@ type Traits struct {
 	Prepares bool
 }
 
+// Executor is the seam between the core and an engine: a source of
+// connections. There are three: the database/sql executor of [NewSQLDB],
+// which MySQL and PostgreSQL's New run on; SQLite's native executor in
+// driver/sqlite; and pgx's native executor in driver/postgres, which
+// PostgreSQL's Open runs on. An engine module may build its own, because the
+// root module imports no client library; the core reads only Traits.
 type Executor interface {
 	// Traits says what the executor's connections do beyond the minimum.
 	// It is fixed for the executor's life.

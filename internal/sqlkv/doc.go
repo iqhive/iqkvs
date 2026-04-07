@@ -2,6 +2,26 @@
 // semantic implementation of the iqkvs contract over a table of keys, run
 // from constant statements each engine writes in its own dialect.
 //
+// There are three SQL driver modules in this repository, driver/sqlite,
+// driver/postgres and driver/mysql (MySQL and MariaDB), and they are one store
+// over three engines only if what a version token means, when a key has
+// lapsed, which error is ambiguous and which statement a write may be
+// retried on are decided once. A rule written twice is a rule that drifts:
+// one copy gains a fix, the other keeps the defect, and every test in every
+// module passes. So the rules live here, and an engine module supplies only
+// what is genuinely its own: the statement text, the bind and quote style,
+// how its errors classify and how it executes.
+//
+// This package is part of the root module, which has no third-party
+// dependencies and never will, so it imports the standard library and the
+// root's own packages and nothing else, the way internal/rediswire does for
+// the two Redis drivers. It reaches an engine only through the [Executor]
+// seam, and there are three executors behind it: the database/sql executor of
+// [NewSQLDB], which MySQL's driver and PostgreSQL's New run on; SQLite's
+// native executor over ncruces' API, in driver/sqlite; and pgx's native
+// executor over pgxpool and pgconn, in driver/postgres, which PostgreSQL's
+// Open runs on. The core reads an executor's [Traits] and never its type.
+//
 // # The layout every engine shares
 //
 // A store is one table of five columns and a one-row meta table beside it:

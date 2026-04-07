@@ -13,6 +13,10 @@ import (
 
 // Store is a MySQL- or MariaDB-backed key-value store over one table in one
 // database.
+//
+// The semantics are internal/sqlkv's, shared with driver/sqlite and
+// driver/postgres; this type owns or borrows the pool and forwards each
+// operation its descriptor advertises to the core.
 type Store struct {
 	core      *sqlkv.Store
 	db        *sql.DB

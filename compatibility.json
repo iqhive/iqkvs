@@ -66,6 +66,10 @@
       "requires_root": "v0.0.0",
       "tier": 1
     },
+    "driver/sqlite": {
+      "path": "github.com/iqhive/iqkvs/driver/sqlite",
+      "requires_root": "v0.0.0"
+    },
     "legacy": {
       "path": "github.com/iqhive/iqkvs/legacy",
       "requires_root": "v0.0.0"

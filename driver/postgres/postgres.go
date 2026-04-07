@@ -17,6 +17,11 @@ import (
 const pgxVersion = "v5.7.2"
 
 // Store is a PostgreSQL-backed key-value store over one table.
+//
+// The semantics are internal/sqlkv's, shared with driver/sqlite and
+// driver/mysql; this type owns pgx's pool (Open) or borrows a database/sql
+// pool (New) and forwards each operation its descriptor advertises to the
+// core.
 type Store struct {
 	core       *sqlkv.Store
 	pool       *pgxpool.Pool

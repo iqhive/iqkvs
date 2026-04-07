@@ -117,6 +117,7 @@ func mysqlHot() []sqlkv.StmtID {
 	return []sqlkv.StmtID{sqlkv.StmtGet, sqlkv.StmtSet, sqlkv.StmtDelete, sqlkv.StmtSetTTL, sqlkv.StmtExists, sqlkv.StmtGetVersioned}
 }
 
+// SQLiteStatements are the statements driver/sqlite supplies.
 func SQLiteStatements() []sqlkv.StmtID {
 	return []sqlkv.StmtID{
 		sqlkv.StmtPing, sqlkv.StmtMeta, sqlkv.StmtGet, sqlkv.StmtSet, sqlkv.StmtDelete,
