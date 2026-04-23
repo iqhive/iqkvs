@@ -672,6 +672,17 @@ type RemoteSeam struct {
 	// NoWire reports that the backend is in this process, so there is no seam
 	// to count at.
 	//
+	// It exists for the embedded drivers. bbolt and Pebble are libraries linked
+	// into the program: a call reaches a B+tree page or an LSM table through a
+	// function call, and there is no socket, no request, no wait and no
+	// connection. The four figures of section 10 are not merely unobserved
+	// there, which is what the two flags above are for; they do not exist, and
+	// an arm that reported one would be reporting a number it invented. So a
+	// cell of this kind counts none of them, asserts about none of them, and
+	// publishes none of them: the table shows a dash where the other drivers
+	// show a figure, which is the honest answer to "how many times did it wait
+	// for the server" when there is no server.
+	//
 	// What such a cell still holds its arms to is everything that does not
 	// depend on a wire: that both arms performed the same operations, moved the
 	// same bytes of value, found the same keys, and saw the same store before

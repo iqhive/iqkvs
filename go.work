@@ -13,8 +13,10 @@ use (
 	./driver/goredis
 	./driver/memcached
 	./driver/mysql
+	./driver/pebble
 	./driver/postgres
 	./driver/redis
+	./driver/sqlite
 	./legacy
 	./middleware/breaker
 	./middleware/failover
@@ -28,5 +30,7 @@ use (
 	./middleware/tiered
 	./middleware/validate
 )
+
+replace google.golang.org/genproto => google.golang.org/genproto v0.0.0-20230629202037-9506855d4529
 
 replace github.com/iqhive/iqkvs v0.0.0 => ./

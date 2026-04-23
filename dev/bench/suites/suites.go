@@ -256,17 +256,19 @@ func loaded() map[string]Suite {
 // campaign as it stands when it arrives, so a refusal names the same suite it
 // named before.
 func registerAll() {
+	registerRedisDel()
+
+	registerPebble()
+	registerEtcd()
+	registerRedis()
+	registerMemcached()
+	registerBbolt()
 	registerBalsweep()
 	registerBatch()
-	registerBbolt()
-	registerEtcd()
 	registerEvict()
 	registerExpiry()
 	registerHash()
 	registerLayout()
-	registerMemcached()
-	registerRedis()
-	registerRedisDel()
 	registerRemote()
 	registerRmsweep()
 	registerStats()

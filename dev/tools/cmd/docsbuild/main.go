@@ -658,6 +658,8 @@ var known = map[string]string{
 	"null":       modulePath + "/null",
 	"file":       modulePath + "/driver/file",
 	"bbolt":      modulePath + "/driver/bbolt",
+	"pebble":     modulePath + "/driver/pebble",
+	"sqlite":     modulePath + "/driver/sqlite",
 	"postgres":   modulePath + "/driver/postgres",
 	"mysql":      modulePath + "/driver/mysql",
 	"aead":       modulePath + "/codec/aead",
