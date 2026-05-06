@@ -422,6 +422,504 @@ func TestPooledLeasesAreShared(t *testing.T) {
 	}
 }
 
+// TestExactReuseAttachesAcrossATwoSecondStep decides the step LeaseReuseExact
+// reuses across, which is the whole of what the strategy can do and is not the
+// step three documents used to name.
+//
+// A repair last round gave the strategy a reuse path, and what it reuses across
+// had then to be taken from a run rather than from the sentence that had been
+// wrong before it. The rule the run gives is arithmetic. A lease is accepted
+// only when it still has what this write needs and no more than a second past
+// it, the cluster reports a lease's remaining life truncated to a whole second,
+// and the report is taken before the attachment rather than at it, so the one
+// report that is accepted is the requirement and one second. A write asking a
+// second less than the standing lease is therefore refused, because that lease
+// has already reported its extra second away, and a write asking two seconds
+// less is accepted for as long as the lease has been alive for under a second.
+//
+// The table is the whole rule rather than the one case that works: a step of
+// one and a step of three are both refused when the write follows at once, and
+// the step of three is accepted once the lease it is reusing has run down to
+// the report that fits, which is what "the window is a second of the lease's
+// life" means when it is stated as a test rather than as prose.
+//
+// Every row runs twice, the second time on a clock that moves only in Windows'
+// timer ticks. On that clock the lease's life was read and used within one
+// tick, so the time between the two read as none, and on CI's Windows legs the
+// write two seconds shorter, made after the window had closed, attached to a
+// lease that had reported exactly what it needed. The coarse run is how that
+// is held on every platform rather than only on the one whose clock found it.
+//
+// Each row's expectation is worked out for a lease read in a particular second
+// of its life, the first when the write follows at once and the second when it
+// waits, and a slow cluster can push the read out of it, which makes the row
+// about a different run. So the expectation is held when the run is known to
+// have stayed inside that second with some room at both ends, and reported
+// otherwise; on a machine of ordinary speed it always has.
+func TestExactReuseAttachesAcrossATwoSecondStep(t *testing.T) {
+	t.Parallel()
+
+	type row struct {
+		name string
+		// step is how much shorter the second write's expiry is.
+		step time.Duration
+		// after is how long the second write waits before it is made.
+		after time.Duration
+		// attaches is whether the second write is expected to carry the first
+		// write's lease.
+		attaches bool
+		// skew is the clock skew bound the store is opened with, which widens
+		// the margin every expiry is raised by. The last row uses it because
+		// the step is a property of the strategy rather than of the default
+		// configuration: the margin is added to both requirements and cancels
+		// between them, and a table that only ever ran at one margin could not
+		// say so.
+		skew time.Duration
+	}
+	rows := []row{
+		{"two seconds shorter, written at once", 2 * time.Second, 0, true, 0},
+		{"one second shorter, written at once", time.Second, 0, false, 0},
+		{"three seconds shorter, written at once", 3 * time.Second, 0, false, 0},
+		{"three seconds shorter, written once the lease has run down to it", 3 * time.Second, 1400 * time.Millisecond, true, 0},
+		{"two seconds shorter, written after its window has closed", 2 * time.Second, 1400 * time.Millisecond, false, 0},
+		{"two seconds shorter, under a wider clock skew bound", 2 * time.Second, 0, true, 3 * time.Second},
+	}
+	for _, coarse := range []bool{false, true} {
+		for _, tc := range rows {
+			name := tc.name
+			if coarse {
+				name += ", on a clock that moves in Windows' ticks"
+			}
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				opts := []Option{WithLeases(LeaseReuseExact)}
+				if tc.skew > 0 {
+					opts = append(opts, func(c *Config) { c.ClockSkewBound = tc.skew })
+				}
+				store := newHarness().open(t, opts...)
+				if coarse {
+					store.leases.now = tickingClock(windowsTick)
+				}
+				ctx := t.Context()
+
+				const standing = 40 * time.Second
+				before := time.Now()
+				if err := store.SetTTL(ctx, "standing", []byte("v"), standing); err != nil {
+					t.Fatalf("writing the key whose lease the second write may reuse: %v", err)
+				}
+				granted := time.Now()
+				switch {
+				case tc.after > 0:
+					time.Sleep(tc.after)
+				default:
+					afterTheGrantsTick()
+				}
+				shorter := standing - tc.step
+				reading := time.Now()
+				if err := store.SetTTL(ctx, "shorter", []byte("v"), shorter); err != nil {
+					t.Fatalf("writing the shorter expiry: %v", err)
+				}
+				returned := time.Now()
+
+				// The lease was granted between before and granted, and its
+				// life was read between reading and returned, so its age at
+				// that read is no less than the first difference and no more
+				// than the second. The room at each end covers the readings
+				// themselves, which on a coarse clock are each a tick wide.
+				second := tc.after.Truncate(LeaseResolution)
+				youngest, oldest := reading.Sub(granted), returned.Sub(before)
+				const room = 100 * time.Millisecond
+				switch shared := leaseOf(t, store, "standing") == leaseOf(t, store, "shorter"); {
+				case (second > 0 && youngest < second+room) || oldest > second+LeaseResolution-room:
+					t.Logf("the lease was between %v and %v old when its life was read, which is not inside the second this row "+
+						"is worked out for, so whether it was shared (%v) decides nothing", youngest, oldest, shared)
+				case shared != tc.attaches:
+					t.Errorf("a write of %v following a lease granted for %v %v ago shared that lease=%v, want %v",
+						shorter, standing, tc.after, shared, tc.attaches)
+				}
+
+				// The reuse may not cost the invariant, so what the shorter
+				// write ended up with is read from the cluster rather than taken
+				// from the choice. The expiry runs from the cluster's acceptance
+				// of the write, which was before it returned, and the life left
+				// is read some time after that and truncated to a whole second,
+				// so both are added back; without them the check would be about
+				// how quickly the life was read back rather than about the store.
+				_, remaining := leaseLifeOf(t, store, "shorter")
+				if since := time.Since(returned); remaining+LeaseResolution+since < shorter {
+					t.Errorf("the write of %v carries a lease with %v left %v after it returned",
+						shorter, remaining, since.Round(time.Millisecond))
+				}
+			})
+		}
+	}
+}
+
+// windowsTick is how often the monotonic clock Go reads on Windows moves, unless
+// something on the machine has asked for finer.
+const windowsTick = 15625 * time.Microsecond
+
+// afterTheGrantsTick lets the tick a lease was just granted in pass, before a
+// test reads that lease to reuse it.
+//
+// The embedded member reads this process's monotonic clock, which on Windows
+// moves in ticks, so a lease read in the tick it was granted in has lost no
+// time at all and reports its whole granted life rather than a second less.
+// That is over exact reuse's ceiling and the strategy rightly grants instead.
+// Both Windows legs refused reuses that way once the members stopped syncing
+// to disk and a grant and the next read began to fall in one tick. A test
+// that reuses "at once" means within the second a lease is reusable for, and
+// two ticks are a sliver of it.
+func afterTheGrantsTick() { time.Sleep(2 * clockTick) }
+
+// tickingClock is a clock that moves only in steps of tick, which is what the
+// monotonic clock does on Windows, so that what a store does on that clock can
+// be decided on every platform.
+func tickingClock(tick time.Duration) func() time.Time {
+	origin := time.Now()
+	return func() time.Time {
+		elapsed := time.Since(origin)
+		return origin.Add(elapsed - elapsed%tick)
+	}
+}
+
+// TestExactReuseOverADescendingRunReusesWhereThePoolHoldsTheStep decides what a
+// run of falling expiries actually gets, and says which leases it gets rather
+// than only that it gets fewer than it wrote.
+//
+// This is the run the last round's repair was shown with, and the count is the
+// finding it left behind: eleven writes, ten leases, the same ten every time,
+// under a test that asserted only "fewer leases than writes" while its comment
+// said every second of the descent was a window for two of these requests. It
+// was not: a step of one second cannot reuse at all, and the only write that
+// attached was the one that stepped by two.
+//
+// What the run gets now is decidable rather than incidental, and the derivation
+// is the reason this test states a number. Every write here is made within a
+// second of every other, so each pooled lease is under a second old when it is
+// read and reports the life it was granted for less one. A write needing a
+// requirement therefore attaches exactly when the pool holds a lease granted
+// for two seconds more than that requirement, and nothing else about the timing
+// enters. The requirements descend 41, 39, 38 and on to 30, each grant files
+// itself under its own requirement, and working down the run: 40 grants, 38
+// attaches to it, 37 and 36 grant, 35 and 34 attach to those two, 33 and 32
+// grant, 31 and 30 attach to those two, and 29 grants. Six leases for eleven
+// writes.
+//
+// The count is held only when the run did fit inside that second, because a
+// stall longer than one would age a pooled lease out of the report the
+// derivation assumes and the arithmetic above would be about a different run.
+// The step itself is held either way.
+func TestExactReuseOverADescendingRunReusesWhereThePoolHoldsTheStep(t *testing.T) {
+	t.Parallel()
+	store := newHarness().open(t, WithLeases(LeaseReuseExact))
+	ctx := t.Context()
+
+	started := time.Now()
+	if err := store.SetTTL(ctx, "first", []byte("v"), 40*time.Second); err != nil {
+		t.Fatalf("writing the key whose lease the rest may reuse: %v", err)
+	}
+	written := map[string]time.Duration{"first": 40 * time.Second}
+	for asked := 38 * time.Second; asked >= 29*time.Second; asked -= time.Second {
+		key := "k" + asked.String()
+		afterTheGrantsTick()
+		if err := store.SetTTL(ctx, key, []byte("v"), asked); err != nil {
+			t.Fatalf("writing %q: %v", key, err)
+		}
+		written[key] = asked
+	}
+	descent := time.Since(started)
+
+	leases := map[int64]struct{}{}
+	for key, asked := range written {
+		leases[leaseOf(t, store, key)] = struct{}{}
+		// The reuse may not cost the invariant, so the life each key ended up
+		// with is read from the cluster rather than taken from the choice.
+		//
+		// Both halves of it, and neither of them is the reported remaining
+		// life on its own. The cluster reports that life in whole seconds
+		// rounded down and it falls as the run proceeds, so a lease granted
+		// for exactly what its key asked reports one second less as soon as
+		// the run has taken a second, and a check against the reported number
+		// alone fails on a machine that was busy rather than on a store that
+		// was wrong. What the grant was is a fact about the lease and does not
+		// decay; what is left is held to what it can be, which is the report
+		// plus the second the truncation hides plus the age of the oldest
+		// lease this run could have granted.
+		granted, remaining := leaseLifeOf(t, store, key)
+		age := time.Since(started)
+		switch {
+		case granted < asked:
+			t.Errorf("%q asked for an expiry of %v and the lease it carries was granted for %v",
+				key, asked, granted)
+		case remaining+age+LeaseResolution < asked:
+			t.Errorf("%q asked for an expiry of %v and the lease it carries has %v left after %v",
+				key, asked, remaining, age)
+		}
+	}
+	if first, stepped := leaseOf(t, store, "first"), leaseOf(t, store, "k38s"); first != stepped {
+		t.Error("the write of 38s did not attach to the lease the write of 40s granted, and two seconds is the step " +
+			"this strategy reuses across")
+	}
+	if descent >= LeaseResolution {
+		t.Logf("the descent took %v, which is past the second the count below is derived inside, so only the step was held", descent)
+		return
+	}
+	if want := 6; len(leases) != want {
+		t.Errorf("%d writes of descending expiry under exact reuse took %d leases, want %d: a write attaches when the "+
+			"pool holds a lease granted for two seconds more than that write needs, and grants otherwise",
+			len(written), len(leases), want)
+	}
+}
+
+// TestExactReuseStaysInsideThePublishedResolution decides the descriptor field
+// against the one case the resolution test further down cannot reach.
+//
+// TestExpiryResolutionBoundsTheOverrun writes a spread of expiries and none of
+// them attaches to anything: attaching needs a pooled lease granted for two
+// seconds more than the write needs, its expiries do not step that way, and so
+// the bound it holds the store to was held on writes that all granted their own
+// lease. The strategy's own case was therefore unchecked, and it is the case
+// where the bound is tightest.
+//
+// It is also where the truncation is paid for. The cluster reports a lease's
+// remaining life in whole seconds rounded down, so a key attached to a lease
+// reporting what this write needs and a second may in truth hold up to a second
+// more than that and live it. The descriptor carries that second for this
+// strategy and this check adds it back before comparing, because a check that
+// took the reported number as the life would pass on a published bound a second
+// too small, which is the bound this strategy shipped with.
+func TestExactReuseStaysInsideThePublishedResolution(t *testing.T) {
+	t.Parallel()
+	store := newHarness().open(t, WithLeases(LeaseReuseExact))
+	ctx := t.Context()
+	resolution := iqkvs.Inspect(store).TTL.Resolution
+
+	const standing = 30 * time.Second
+	const shorter = standing - 2*time.Second
+	before := time.Now()
+	if err := store.SetTTL(ctx, "standing", []byte("v"), standing); err != nil {
+		t.Fatalf("writing the key whose lease the shorter expiry reuses: %v", err)
+	}
+	afterTheGrantsTick()
+	if err := store.SetTTL(ctx, "shorter", []byte("v"), shorter); err != nil {
+		t.Fatalf("writing the shorter expiry: %v", err)
+	}
+	returned := time.Now()
+	if leaseOf(t, store, "shorter") != leaseOf(t, store, "standing") {
+		// A reuse needs the lease to be read within a second of its grant, and
+		// a cluster slow enough to take most of that second over two writes
+		// leaves this test nothing to hold rather than showing a defect.
+		if took := returned.Sub(before); took > LeaseResolution/2 {
+			t.Skipf("the two writes took %v, so the lease may have been read past the second a reuse needs", took)
+		}
+		t.Fatal("the write two seconds shorter granted its own lease, so this test is not holding a reuse to anything")
+	}
+
+	granted, remaining := leaseLifeOf(t, store, "shorter")
+	if since := time.Since(returned); remaining+LeaseResolution+since < shorter {
+		t.Errorf("the key written with an expiry of %v has %v left %v after the write returned",
+			shorter, remaining, since.Round(time.Millisecond))
+	}
+	if granted > shorter+resolution {
+		t.Errorf("an expiry of %v attached to a lease the cluster granted %v, which is %v beyond it and the descriptor "+
+			"publishes a resolution of %v", shorter, granted, granted-shorter, resolution)
+	}
+	if remaining+LeaseResolution > shorter+resolution {
+		t.Errorf("an expiry of %v attached to a lease reporting %v left, which is up to %v once the report's own second "+
+			"is added back, and the descriptor publishes a resolution of %v",
+			shorter, remaining, remaining+LeaseResolution, resolution)
+	}
+}
+
+// TestExactReuseReadsNoLeaseItCouldNotAttach decides that the round trip this
+// strategy pays for is a round trip that could buy something.
+//
+// The candidate lookup offers a pooled lease only when it was granted for at
+// least two seconds more than this write needs, because a lease granted for the
+// requirement, or for a second more than it, can never report the requirement
+// and a second by the time it is read. Without that bar a workload of one
+// expiry length paid a lease read on every write and attached on none of them,
+// which is the dedicated strategy's behaviour at a round trip more; with it
+// that workload costs what the dedicated strategy costs, and the read happens
+// where a reuse is possible.
+func TestExactReuseReadsNoLeaseItCouldNotAttach(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+
+	client, _, count := countingClientByMethod(t, []string{shared.Endpoint()})
+	store, err := New(ctx, client, Config{Prefix: uniquePrefix(), ProbeServer: new(bool), Leases: LeaseReuseExact})
+	if err != nil {
+		t.Fatalf("opening over a counting client: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	const same = 30 * time.Second
+	keys := []string{"a", "b", "c", "d", "e"}
+	for _, key := range keys {
+		if err := store.SetTTL(ctx, key, []byte("v"), same); err != nil {
+			t.Fatalf("writing %q: %v", key, err)
+		}
+	}
+	if reads := count(leaseTimeToLiveMethod); reads != 0 {
+		t.Errorf("%d writes of one expiry read a lease's remaining life %d times, and the pool held nothing any of "+
+			"them could have attached to", len(keys), reads)
+	}
+	if grants := count(leaseGrantMethod); grants != int64(len(keys)) {
+		t.Errorf("%d writes of one expiry granted %d leases, want one each", len(keys), grants)
+	}
+
+	// And the write the pool does hold something for reads that something once
+	// and attaches to it, so the bar above is a bar on candidates that cannot
+	// be accepted rather than on the lookup altogether.
+	afterTheGrantsTick()
+	before := count(leaseTimeToLiveMethod)
+	if err := store.SetTTL(ctx, "shorter", []byte("v"), same-2*time.Second); err != nil {
+		t.Fatalf("writing the shorter expiry: %v", err)
+	}
+	if reads := count(leaseTimeToLiveMethod) - before; reads != 1 {
+		t.Errorf("the write two seconds shorter read a lease's remaining life %d times, want once", reads)
+	}
+	if leaseOf(t, store, "shorter") != leaseOf(t, store, keys[len(keys)-1]) {
+		t.Error("the write two seconds shorter did not attach to the lease the write before it granted")
+	}
+}
+
+// TestPooledReusableOffersOnlyALeaseThatCouldBeAccepted decides the bar the
+// candidate lookup applies, over a pool assembled by hand rather than by a run.
+//
+// A run cannot reach every case: the pool a store builds holds the lives that
+// store was asked for, and the entries that matter here are the ones a lookup
+// has to pass over. The bar is two seconds above the requirement, and the two
+// entries below it are the ones whose read could only ever be refused.
+func TestPooledReusableOffersOnlyALeaseThatCouldBeAccepted(t *testing.T) {
+	t.Parallel()
+
+	const required = 30 * time.Second
+	for _, tc := range []struct {
+		name string
+		pool map[time.Duration]int64
+		want int64
+	}{
+		{"a lease granted for the requirement itself", map[time.Duration]int64{required: 11}, 0},
+		{"a lease granted for a second more", map[time.Duration]int64{required + time.Second: 12}, 0},
+		{"a lease granted for two seconds more", map[time.Duration]int64{required + 2*time.Second: 13}, 13},
+		{"the shortest of those that clear the bar", map[time.Duration]int64{
+			required:                  11,
+			required + time.Second:    12,
+			required + 2*time.Second:  13,
+			required + 10*time.Second: 14,
+		}, 13},
+		{"nothing at all", map[time.Duration]int64{}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			seam := &leaseSeam{cfg: &Config{Leases: LeaseReuseExact}, pool: tc.pool}
+			id, found := seam.pooledReusable(required)
+			if found != (tc.want != 0) {
+				t.Fatalf("the lookup offered a candidate=%v over %v, want %v", found, tc.pool, tc.want != 0)
+			}
+			if id != tc.want {
+				t.Errorf("the lookup offered lease %d, want %d", id, tc.want)
+			}
+		})
+	}
+}
+
+// TestExactReuseRefusesALeaseWithMoreLifeThanTheDescriptorPublishes decides the
+// upper end of that window, which is what keeps this strategy's descriptor
+// true.
+//
+// The strategy publishes coarse expiration and a resolution of a second and the
+// margin. A key attached to a lease holding far more life than its write asked
+// for would be reported by the portable expiry reader as living that much
+// longer, which is past what the caller was told, and the driver refuses the
+// application-provided lease for exactly that reason. So the candidate is
+// refused above the ceiling as well as below the requirement, and the strategy
+// grants instead.
+//
+// The lower end is the requirement exclusive, and a report read at what the
+// clock calls the same instant is where that shows. A report is the answer to a
+// round trip, so the time since it is never taken as less than a tick of the
+// clock, and a report of exactly what the write needs is under it by then. This
+// row said otherwise until a Windows runner, whose clock read the round trip as
+// no time at all, attached such a lease a second and a half after it had been
+// granted.
+func TestExactReuseRefusesALeaseWithMoreLifeThanTheDescriptorPublishes(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, time.March, 1, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name      string
+		remaining time.Duration
+		attach    bool
+	}{
+		{"exactly what the write needs, which the time since the report has taken it under", 29 * time.Second, false},
+		{"at the resolution the descriptor publishes", 30 * time.Second, true},
+		{"a second short of what the write needs", 28 * time.Second, false},
+		{"a lease granted for a much longer expiry", 10 * time.Minute, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			req := LeaseRequest{
+				Strategy:  LeaseReuseExact,
+				Requested: 28 * time.Second,
+				Now:       now,
+				MinTTL:    time.Second,
+				Margin:    time.Second,
+				Bucket:    time.Second,
+				Threshold: time.Minute,
+				Candidate: LeaseState{ID: 7, Known: true, Remaining: tc.remaining, ReadAt: now},
+			}
+			choice := ChooseLease(req)
+			if err := LeaseInvariant(req, choice); err != nil {
+				t.Fatalf("the choice broke the invariant: %v", err)
+			}
+			if attached := choice.Attach != 0; attached != tc.attach {
+				t.Errorf("a candidate with %v left was attached=%v, want attached=%v", tc.remaining, attached, tc.attach)
+			}
+			if tc.attach {
+				return
+			}
+			if !choice.Grant {
+				t.Error("the candidate was refused and no lease was granted in its place")
+			}
+			if choice.GrantTTL != RequiredLife(req) {
+				t.Errorf("the lease granted in its place is for %v, and this strategy grants exactly what the write needs, which is %v",
+					choice.GrantTTL, RequiredLife(req))
+			}
+		})
+	}
+}
+
+// TestExactReuseTakesALeaseEachAtOneExpiry decides the other half of what the
+// strategy's documentation claims, which is the half a caller pays for.
+//
+// A lease granted for exactly one request's requirement has less than that left
+// by the time the next request of the same length reads it, so a workload whose
+// expiries are all one length takes a lease per write. That is the sentence
+// config.go and MAPPING.md put in front of somebody choosing this strategy, and
+// it is the reason the reuse above is stated as a two second step rather than
+// as pooling.
+func TestExactReuseTakesALeaseEachAtOneExpiry(t *testing.T) {
+	t.Parallel()
+	store := newHarness().open(t, WithLeases(LeaseReuseExact))
+	ctx := t.Context()
+
+	keys := []string{"a", "b", "c", "d", "e"}
+	leases := map[int64]struct{}{}
+	for _, key := range keys {
+		if err := store.SetTTL(ctx, key, []byte("v"), 30*time.Second); err != nil {
+			t.Fatalf("writing %q: %v", key, err)
+		}
+		leases[leaseOf(t, store, key)] = struct{}{}
+	}
+	if len(leases) != len(keys) {
+		t.Errorf("%d writes of one expiry under exact reuse took %d leases, want one each: a lease granted for a "+
+			"requirement does not still cover that requirement when the next write reads it", len(keys), len(leases))
+	}
+}
+
 // leaseOf returns the lease the cluster says a key carries.
 func leaseOf(tb testing.TB, store *Store, key string) int64 {
 	tb.Helper()

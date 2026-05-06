@@ -3,13 +3,18 @@ package etcd
 import (
 	"errors"
 	"fmt"
-
+	"reflect"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/iqhive/iqkvs"
+	"github.com/iqhive/iqkvs/internal/driverutil"
 )
+
+// driverutilNativeClientOf is the toolkit's own lookup, named here so that the
+// test reads as the check it is.
+func driverutilNativeClientOf(store any) (any, bool) { return driverutil.NativeClientOf(store) }
 
 // TestDescriptorIsHonestAboutTheBackend checks each declared field against what
 // the running cluster actually does, rather than against the constant this
@@ -233,5 +238,140 @@ func TestDurabilityFollowsTheMemberCount(t *testing.T) {
 	cluster := newClusterHarness(members).open(t)
 	if got := iqkvs.Inspect(cluster).Durability; got != iqkvs.Replicated {
 		t.Errorf("a store against three members declares %v, want replicated", got)
+	}
+}
+
+// TestProbedAndConfigDependent decides what section 4 says about a capability
+// nobody verified.
+func TestProbedAndConfigDependent(t *testing.T) {
+	t.Parallel()
+	h := newHarness()
+	ctx := t.Context()
+
+	t.Run("AProbedStoreSaysSo", func(t *testing.T) {
+		store := h.open(t,
+			WithServerLimits(DefaultMaxTxnOps, DefaultMaxRequestBytes),
+			WithMinLeaseTTL(DefaultMinLeaseTTL))
+		d := iqkvs.Inspect(store)
+		if !d.Probed {
+			t.Error("a store whose probe answered does not report it")
+		}
+		if d.Limits.ConfigDependent {
+			t.Error("a store whose three unreadable facts were all stated still marks its limits as unverified")
+		}
+		if err := iqkvs.Require(store, iqkvs.Requirements{
+			Capabilities: iqkvs.CapAtomicBatch,
+			Strict:       true,
+		}); err != nil {
+			t.Errorf("a strict requirement over stated limits was refused: %v", err)
+		}
+	})
+
+	// The three facts are the cluster's --max-txn-ops, its --max-request-bytes
+	// and its minimum lease life, and each is stated or guessed on its own. A
+	// store that stated the two sizes and took the default expiry floor still
+	// publishes a TTL.Min nobody read, and the case below is the one that used
+	// to pass while the flag said the descriptor had been verified.
+	for _, tc := range []struct {
+		name string
+		opts []Option
+	}{
+		{"NothingStated", nil},
+		{"OnlyTheSizes", []Option{WithServerLimits(DefaultMaxTxnOps, DefaultMaxRequestBytes)}},
+		{"OnlyTheMinimumLeaseLife", []Option{WithMinLeaseTTL(DefaultMinLeaseTTL)}},
+		{"OnlyTheTransactionLimit", []Option{func(c *Config) { c.MaxTxnOps = DefaultMaxTxnOps }}},
+	} {
+		t.Run("AStoreThatGuessedAnyOfThemMarksThem/"+tc.name, func(t *testing.T) {
+			store := h.open(t, tc.opts...)
+			d := iqkvs.Inspect(store)
+			if !d.Limits.ConfigDependent {
+				t.Error("a store that took a default for a fact the client API cannot read does not mark its limits as depending on a configuration nobody read")
+			}
+			err := iqkvs.Require(store, iqkvs.Requirements{
+				Capabilities: iqkvs.CapAtomicBatch,
+				Strict:       true,
+			})
+			if !errors.Is(err, iqkvs.ErrRequirementsNotMet) {
+				t.Errorf("a strict requirement over guessed limits returned %v, want a refusal", err)
+			}
+		})
+	}
+
+	t.Run("AStoreThatDidNotProbeLeavesCapabilitiesUnknown", func(t *testing.T) {
+		store, err := Open(ctx, h.config(WithProbe(false)))
+		if err != nil {
+			t.Fatalf("opening: %v", err)
+		}
+		defer func() { _ = store.Close() }()
+
+		d := iqkvs.Inspect(store)
+		if d.Probed {
+			t.Error("a store that did not probe reports that it did")
+		}
+		if got := d.SupportFor(iqkvs.CapPersistent); got != iqkvs.Unknown {
+			t.Errorf("a capability the probe would have decided is %v, want unknown", got)
+		}
+		if !d.Limits.ConfigDependent {
+			t.Error("a store that did not probe does not mark its limits")
+		}
+		err = iqkvs.Require(store, iqkvs.Requirements{
+			Capabilities: iqkvs.CapPersistent,
+			Strict:       true,
+		})
+		if !errors.Is(err, iqkvs.ErrRequirementsNotMet) {
+			t.Errorf("a strict requirement for an unverified capability returned %v, want a refusal", err)
+		}
+		// And the same requirement without Strict is met, which is the
+		// difference the flag exists for.
+		if err := iqkvs.Require(store, iqkvs.Requirements{Capabilities: iqkvs.CapPersistent}); err != nil {
+			t.Errorf("a requirement that is not strict was refused: %v", err)
+		}
+	})
+}
+
+// TestDescriptorIsConstantAcrossPing decides section 4's other rule: a
+// descriptor taken before Ping and after it compares equal field by field, and
+// what a re-probe learns arrives through the report instead.
+func TestDescriptorIsConstantAcrossPing(t *testing.T) {
+	t.Parallel()
+	store := newHarness().open(t)
+	ctx := t.Context()
+
+	before := iqkvs.Inspect(store)
+	if err := store.Ping(ctx); err != nil {
+		t.Fatalf("pinging: %v", err)
+	}
+	after := iqkvs.Inspect(store)
+	if !reflect.DeepEqual(before, after) {
+		t.Errorf("the descriptor changed across Ping:\n%+v\n%+v", before, after)
+	}
+
+	report := store.Reprobe(ctx)
+	if !report.Ran {
+		t.Error("a re-probe over a client this driver owns did not run")
+	}
+	if again := iqkvs.Inspect(store); !reflect.DeepEqual(before, again) {
+		t.Error("the descriptor changed across Reprobe")
+	}
+}
+
+// TestEscapeHatchIsDeclared decides that the hatch section 6 requires is
+// reachable by the interface a check asserts rather than only by a method name.
+func TestEscapeHatchIsDeclared(t *testing.T) {
+	t.Parallel()
+	store := newHarness().open(t)
+
+	if store.Client() == nil || store.Unwrap() == nil {
+		t.Fatal("the escape hatch returns nothing")
+	}
+	if store.Client() != store.Unwrap() {
+		t.Error("the two spellings of the escape hatch return different clients")
+	}
+	native, ok := driverutilNativeClientOf(store)
+	if !ok || native == nil {
+		t.Fatal("the escape hatch is not reachable through the declared interface")
+	}
+	if native != store.Client() {
+		t.Error("the declared interface returns a different client from the named methods")
 	}
 }

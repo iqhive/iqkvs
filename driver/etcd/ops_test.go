@@ -20,6 +20,11 @@ import (
 const expiryWait = 5 * time.Second
 
 // shortTTL is the smallest expiry worth asking for here.
+//
+// The cluster's minimum lease life is two seconds, which
+// TestCompatibilityFactsAreWhatTheDesignSays reads off the running server,
+// and this driver raises anything below it to that. So every shorter expiry is
+// this same test under another name, and this one is already at the floor.
 const shortTTL = time.Second
 
 // TestExpiry decides what the conformance suite cannot.

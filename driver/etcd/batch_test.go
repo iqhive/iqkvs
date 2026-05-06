@@ -1,10 +1,12 @@
 package etcd
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/iqhive/iqkvs"
 )
@@ -244,6 +246,89 @@ func TestDivisibleBatchesSplitAndIndivisibleOnesRefuse(t *testing.T) {
 	}
 }
 
+// TestADivisibleBatchSplitsOnThePublishedByteLimit decides that
+// Limits.MaxBatchBytes means the same thing on both halves of the batch
+// interface.
+//
+// Two values of exactly the published maximum are each a request this cluster
+// accepts and together are a request it refuses. The divisible form must
+// therefore send them as two, because it is allowed to split and the caller
+// asked for both keys to be written; the indivisible form must refuse the same
+// input by name, because one transaction is one request. A driver that chunked
+// by count alone met the first case with the client library's own send-size
+// guard, which reaches a caller as a capacity failure with a backoff on it, for
+// a batch no amount of waiting would have made fit.
+//
+// The rule is exercised through the write path because that is where it can be
+// reached: a deletion carries a key and no value, and a key this driver accepts
+// is small enough that the operation limit splits such a batch long before its
+// bytes do.
+func TestADivisibleBatchSplitsOnThePublishedByteLimit(t *testing.T) {
+	t.Parallel()
+	store := newHarness().open(t)
+	ctx := t.Context()
+
+	limits := iqkvs.Inspect(store).Limits
+	items := []iqkvs.SetItem{
+		{Key: "a", Value: bytes.Repeat([]byte("x"), limits.MaxValueBytes)},
+		{Key: "b", Value: bytes.Repeat([]byte("y"), limits.MaxValueBytes)},
+	}
+
+	if spans := store.writeChunks(len(items),
+		func(i int) string { return items[i].Key },
+		func(i int) int64 { return int64(len(items[i].Key) + len(items[i].Value)) }); len(spans) != 2 {
+		t.Errorf("two items of the published maximum were put in %d chunks, want two", len(spans))
+	}
+
+	if err := store.SetMany(ctx, items); err != nil {
+		t.Fatalf("a divisible batch beyond the published byte limit was refused: %v", err)
+	}
+	for _, item := range items {
+		value, found, err := store.Get(ctx, item.Key)
+		if err != nil || !found {
+			t.Fatalf("%q is not in the store after the batch (found=%v err=%v)", item.Key, found, err)
+		}
+		if len(value) != len(item.Value) {
+			t.Errorf("%q came back with %d bytes, want %d", item.Key, len(value), len(item.Value))
+		}
+	}
+
+	err := store.AtomicSetMany(ctx, items)
+	if !errors.Is(err, iqkvs.ErrBatchTooLarge) {
+		t.Errorf("an indivisible batch beyond the published byte limit returned %v, want a refusal by name", err)
+	}
+	if errors.Is(err, iqkvs.ErrCapacity) {
+		t.Errorf("the refusal is a capacity failure, which tells a caller to back off and try again: %v", err)
+	}
+}
+
+// TestRepeatedKeysInABatch decides the cluster rule this driver has to work
+// around: etcd refuses a transaction that writes one key twice.
+func TestRepeatedKeysInABatch(t *testing.T) {
+	t.Parallel()
+	store := newHarness().open(t)
+	ctx := t.Context()
+
+	// The divisible form splits at the repeat, so the last write stands.
+	items := []iqkvs.SetItem{
+		{Key: "k", Value: []byte("first")},
+		{Key: "other", Value: []byte("v")},
+		{Key: "k", Value: []byte("second")},
+	}
+	if err := store.SetMany(ctx, items); err != nil {
+		t.Fatalf("a batch naming one key twice was refused: %v", err)
+	}
+	value, found, err := store.Get(ctx, "k")
+	if err != nil || !found || string(value) != "second" {
+		t.Errorf("after a batch naming one key twice the key is %q (found=%v err=%v)", value, found, err)
+	}
+
+	// The indivisible form cannot split, so it refuses and says why.
+	if err := store.AtomicSetMany(ctx, items); !errors.Is(err, iqkvs.ErrInvalidArgument) {
+		t.Errorf("an indivisible batch naming one key twice returned %v, want a refusal", err)
+	}
+}
+
 // TestAtomicBatchIsIndivisible decides that an atomic batch either applies
 // entirely or not at all, which is the property the refusals above protect.
 func TestAtomicBatchIsIndivisible(t *testing.T) {
@@ -276,5 +361,35 @@ func TestAtomicBatchIsIndivisible(t *testing.T) {
 	}
 	if n, err := store.Len(ctx); err != nil || n != 0 {
 		t.Errorf("after an indivisible delete the store holds %d entries (err=%v)", n, err)
+	}
+}
+
+// TestBatchesWithExpiriesSharePooledLeases decides that a batch whose items
+// share an expiry shares a lease under a pooled strategy, which is the case
+// criterion 41's speed half is about.
+func TestBatchesWithExpiriesSharePooledLeases(t *testing.T) {
+	t.Parallel()
+	store := newHarness().open(t, WithLeases(LeaseBucketed), func(c *Config) { c.LeaseBucket = time.Minute })
+	ctx := t.Context()
+
+	items := []iqkvs.SetItem{
+		{Key: "a", Value: []byte("1"), TTL: 10 * time.Second},
+		{Key: "b", Value: []byte("2"), TTL: 10 * time.Second},
+		{Key: "c", Value: []byte("3"), TTL: 10 * time.Second},
+	}
+	if err := store.AtomicSetMany(ctx, items); err != nil {
+		t.Fatalf("writing a batch with expiries: %v", err)
+	}
+
+	leases := map[int64]struct{}{}
+	for _, item := range items {
+		resp, err := store.Client().Get(ctx, store.native(item.Key))
+		if err != nil {
+			t.Fatal(err)
+		}
+		leases[resp.Kvs[0].Lease] = struct{}{}
+	}
+	if len(leases) != 1 {
+		t.Errorf("a batch of three items with one expiry took %d leases", len(leases))
 	}
 }

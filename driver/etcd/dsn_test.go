@@ -2,7 +2,7 @@ package etcd
 
 import (
 	"errors"
-
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +10,7 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/dsn"
+	"github.com/iqhive/iqkvs/internal/driverutil"
 )
 
 // TestConnectionStrings decides that every parameter the grammar names reaches
@@ -215,4 +216,104 @@ func TestOpenDSNReachesARunningCluster(t *testing.T) {
 	if value, found, err := store.Get(ctx, "k"); err != nil || !found || string(value) != "v" {
 		t.Errorf("reading back: %q found=%v err=%v", value, found, err)
 	}
+}
+
+// FuzzEtcd_DSN drives this driver's own connection-string grammar, which is
+// generated code with a parameter for every field of the Config.
+//
+// It is the target section 31 calls FuzzDSN, and it is about this grammar
+// rather than the shared parser: ApplyDSN in zz_dsn.go is generated from the
+// struct tags, nothing hand-written reads it, and the table in
+// TestConnectionStrings covers the parameters somebody thought of. The property
+// is the one that matters for a string an operator pastes into a deployment:
+// whatever the password is, the parse either succeeds or fails the same way and
+// the text that comes back is the same text, so nothing a caller reads is a
+// function of the credential.
+func FuzzEtcd_DSN(f *testing.F) {
+	f.Add("etcd", "localhost:2379", "someone", "app", "leases=bucketed&leasebucket=30s")
+	f.Add("etcds", "a:2379,b:2379,c:2379", "", "", "serializable=1&probe=false")
+	f.Add("etcd", "[::1]:2379", "u", "a/b", "maxrequestbytes=2MB&maxtxnops=64")
+	f.Add("etcd", "", "", "", "leases=nonesuch")
+	f.Add("etcd", "localhost", "u", "", "dialtimeout=notaduration")
+	f.Add("etcd", "localhost:2379", "u", "", "unknownparameter=1")
+	f.Add("etcd", "localhost:2379", "u", "", "minleasettl=2s&clockskew=1s&allowflush=yes")
+	f.Add("nothing", "localhost:2379", "", "", "")
+
+	f.Fuzz(func(t *testing.T, scheme, host, user, path, query string) {
+		const marker = "P4ssw0rd-that-must-not-appear"
+		other := strings.Repeat("Z", len(marker))
+		if strings.Contains(scheme+host+user+path+query, marker) ||
+			strings.Contains(scheme+host+user+path+query, other) {
+			// The property below is about the password and not about an input
+			// that happens to carry the same text.
+			return
+		}
+
+		render := func(password string) (string, bool) {
+			raw := scheme + "://"
+			if user != "" || password != "" {
+				raw += url.UserPassword(user, password).String() + "@"
+			}
+			raw += host
+			if path != "" {
+				raw += "/" + path
+			}
+			if query != "" {
+				raw += "?" + query
+			}
+
+			u, err := dsn.Parse(raw)
+			if err != nil {
+				return "parse: " + err.Error(), false
+			}
+			cfg, err := ConfigFromDSN(u)
+			if err != nil {
+				return "config: " + err.Error() + " " + u.String(), false
+			}
+			// Validate is the other text a caller reads off a connection
+			// string, and it names fields the parser filled in.
+			text := cfg.String() + " " + u.String()
+			if err := cfg.Validate(); err != nil {
+				text += " validate: " + err.Error()
+			}
+			return text, true
+		}
+
+		withMarker, ok := render(marker)
+		withOther, otherOK := render(other)
+		if ok != otherOK {
+			t.Fatalf("the password decided whether the connection string parsed: %v against %v", ok, otherOK)
+		}
+		// None of the three prints a rendering. Each fires exactly when the
+		// text it is about is a function of the password or contains it, so
+		// printing it would put a credential in a test log, which is read by
+		// more people than a production log. What is printed instead is where
+		// the two renderings first differ and how long each is, which is what
+		// a reader needs to reproduce it from the seed the fuzzer reports.
+		if withMarker != withOther {
+			t.Fatalf("the rendering depends on the password: two renderings of %d and %d bytes differ from byte %d, and neither is printed here",
+				len(withMarker), len(withOther), firstDifference(withMarker, withOther))
+		}
+		if strings.Contains(withMarker, marker) {
+			t.Fatalf("the password reached text a caller reads; that text is %d bytes and is not printed here", len(withMarker))
+		}
+		if ok && !strings.Contains(withMarker, driverutil.RedactedText) {
+			t.Fatalf("a password was set and nothing was redacted; the text a caller reads is %d bytes and is not printed here", len(withMarker))
+		}
+	})
+}
+
+// firstDifference returns the index of the first byte at which two strings
+// differ, or their common length when one is a prefix of the other.
+//
+// It is what a failure about two renderings can say instead of the renderings,
+// when the failure fires precisely because one of them may carry a credential.
+func firstDifference(a, b string) int {
+	n := min(len(a), len(b))
+	for i := range n {
+		if a[i] != b[i] {
+			return i
+		}
+	}
+	return n
 }

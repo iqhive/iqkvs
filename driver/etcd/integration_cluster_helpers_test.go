@@ -5,6 +5,12 @@ import (
 	"testing"
 )
 
+// These shared test instruments precede the later campaign and live-cluster cases.
+const (
+	leaseGrantMethod      = "/etcdserverpb.Lease/LeaseGrant"
+	leaseTimeToLiveMethod = "/etcdserverpb.Lease/LeaseTimeToLive"
+)
+
 func integrationCluster(tb testing.TB) []string {
 	tb.Helper()
 	if os.Getenv(integrationEnabled) == "" {
@@ -19,23 +25,3 @@ func integrationCluster(tb testing.TB) []string {
 	}
 	return endpoints
 }
-
-// firstDifference returns the index of the first byte at which two strings
-// differ, or their common length when one is a prefix of the other.
-//
-// It is what a failure about two renderings can say instead of the renderings,
-// when the failure fires precisely because one of them may carry a credential.
-func firstDifference(a, b string) int {
-	n := min(len(a), len(b))
-	for i := range n {
-		if a[i] != b[i] {
-			return i
-		}
-	}
-	return n
-}
-
-const (
-	putMethod = "/etcdserverpb.KV/Put"
-	txnMethod = "/etcdserverpb.KV/Txn"
-)

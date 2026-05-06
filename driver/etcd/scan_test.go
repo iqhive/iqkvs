@@ -387,3 +387,72 @@ func TestReverseEnumerationTerminatesAtTheSmallestKey(t *testing.T) {
 		})
 	}
 }
+
+// FuzzEtcd_Pagination drives the enumeration's paging arithmetic over sizes and
+// bounds a test author would not think of.
+//
+// The seeds are the page boundary the plan names: a limit equal to the page
+// size, one either side of it, and a range that is empty. The direction is a
+// dimension of its own because paging backwards walks a different variable:
+// forwards the start moves up and the end is fixed, backwards the end moves
+// down, and the bug this target did not find was in the second of those.
+func FuzzEtcd_Pagination(f *testing.F) {
+	f.Add(20, 5, 5, 0, 20, false)
+	f.Add(20, 5, 4, 0, 20, false)
+	f.Add(20, 5, 6, 0, 20, false)
+	f.Add(20, 7, 0, 3, 3, false)
+	f.Add(0, 3, 3, 0, 0, false)
+	f.Add(9, 1, 9, 8, 9, false)
+	f.Add(20, 5, 5, 0, 20, true)
+	f.Add(20, 5, 0, 0, 0, true)
+	f.Add(4, 2, 40, 0, 0, true)
+	f.Add(1, 1, 1, 0, 1, true)
+
+	f.Fuzz(func(t *testing.T, total, page, limit, from, to int, reverse bool) {
+		if total < 0 || total > 64 || page < 0 || page > 64 || limit < 0 || limit > 128 {
+			t.Skip()
+		}
+		if from < 0 || to < 0 || from > 64 || to > 64 {
+			t.Skip()
+		}
+
+		h := newHarness()
+		st := h.open(t, func(c *Config) {
+			if page > 0 {
+				c.ScanBatchSize = page
+			}
+		})
+		keys := seedKeys(t, st, total)
+
+		o := iqkvs.ScanOptions{Limit: limit, Unbounded: limit == 0}
+		if reverse {
+			o.Direction = iqkvs.Reverse
+		}
+		if from < to {
+			o.Start = fmt.Sprintf("k%03d", from)
+			o.End = fmt.Sprintf("k%03d", to)
+		}
+		got := collectKeys(t, st, o)
+
+		want := keys
+		if o.Start != "" {
+			want = nil
+			for _, k := range keys {
+				if k >= o.Start && k < o.End {
+					want = append(want, k)
+				}
+			}
+		}
+		if reverse {
+			want = slices.Clone(want)
+			slices.Reverse(want)
+		}
+		if limit > 0 && len(want) > limit {
+			want = want[:limit]
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("total=%d page=%d limit=%d reverse=%v range=[%s,%s): got %d keys, want %d",
+				total, page, limit, reverse, o.Start, o.End, len(got), len(want))
+		}
+	})
+}

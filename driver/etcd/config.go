@@ -60,6 +60,15 @@ const (
 	DefaultMaxRequestBytes = 1536 * 1024
 
 	// DefaultMinLeaseTTL is the shortest life etcd will keep a lease for.
+	//
+	// Two seconds rather than one. The server derives its minimum from its
+	// election timeout rather than publishing it, and a grant asking for less
+	// is raised to it silently, so a driver that assumed a second would report
+	// an expiry the cluster had not agreed to. It is not readable through the
+	// client API, which is why it is configuration; what is here is what a
+	// default-configured cluster enforces, verified against the pinned server
+	// by TestCompatibilityFactsAreWhatTheDesignSays rather than read out of
+	// the documentation.
 	DefaultMinLeaseTTL = 2 * time.Second
 
 	// DefaultCASAttempts bounds the compare-and-swap loops: Increment, Touch,

@@ -355,7 +355,10 @@ func TestIntegrationExactReuseAttachesAcrossTheTwoSecondStep(t *testing.T) {
 						t.Errorf("a write of %v following a lease granted for %v shared that lease=%v, want %v",
 							shorter, standing, shared, tc.attaches)
 					}
-
+					// The expiry runs from the write's acceptance and the
+					// report is truncated, so the time since the write
+					// returned and the truncated second are added back, as
+					// TestExactReuseAttachesAcrossATwoSecondStep does.
 					_, remaining := leaseLifeOf(t, store, "shorter")
 					if since := time.Since(returned); remaining+LeaseResolution+since < shorter {
 						t.Errorf("the write of %v carries a lease with %v left %v after it returned",
