@@ -208,6 +208,11 @@ func (s *Store) remainingTTL(ctx context.Context, key string) (time.Duration, bo
 	}
 }
 
+// l2HoldsExpiries reports whether L2's values can carry an expiry, which is
+// what [iqkvs.CapTTL] says and what its interfaces that give one show: an
+// expiry on a write, on a key L2 holds, or on a read. A counter's expiry on
+// creation is not counted, because a store without CapTTL refuses it, as the
+// nats driver does over a bucket that cannot expire a key.
 func (s *Store) l2HoldsExpiries() bool {
 	_, writes := s.l2f.TTLWriter()
 	_, touches := s.l2f.Toucher()

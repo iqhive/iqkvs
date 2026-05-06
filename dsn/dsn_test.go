@@ -449,7 +449,9 @@ func TestRedactLeavesEverythingElseAlone(t *testing.T) {
 	for _, c := range []struct{ raw, want string }{
 		{"redis://user:secret@host:6379/0", "redis://user:***@host:6379/0"},
 		{"redis://host:6379", "redis://host:6379"},
-
+		// A userinfo with no password is removed whole, because a scheme may
+		// read it as the credential: NATS reads nats://token@host as a token.
+		// TestALoneUserinfoIsRedacted is where the rule is argued.
 		{"redis://user@host:6379", "redis://***@host:6379"},
 		// The string that most needs redacting is the one that failed to
 		// parse, because that is when it goes into an error message.

@@ -512,6 +512,13 @@ func Parse(raw string) (URL, error) {
 // need of redacting is the one that failed to parse: that is exactly when it is
 // about to appear in an error message. A parser-based redaction returns such a
 // string unchanged, which is how a password reaches a log.
+//
+// A userinfo with a password keeps its user name and loses the password, as in
+// redis://user:***@host. A userinfo with no password is removed whole, as in
+// nats://***@host, because a scheme may read it as the credential: the NATS
+// client reads nats://token@host as a token. This function sees text rather
+// than a driver, so it takes that reading for every scheme, and a Redis user
+// name written with no password is removed with it.
 func Redact(raw string) string {
 	// Two rules, and which applies is decided by whether the string is a URL.
 	//
