@@ -72,6 +72,8 @@ const (
 
 	Bigtable Service = "bigtable"
 
+	Consul Service = "consul"
+
 	// The SQL engines, under the compose profile sql. Each group adds its
 	// services inside its own block.
 
@@ -179,7 +181,7 @@ func Services() []Service {
 		RedisCluster1, RedisCluster2, RedisCluster3, RedisClusterInit,
 		Memcached, Memcached2,
 		Etcd36, Etcd37, EtcdC1, EtcdC2, EtcdC3,
-		Toxiproxy, Bigtable,
+		Toxiproxy, Bigtable, Consul,
 		// --- SQL: postgres-base
 		Postgres15, Postgres18,
 		// --- SQL: mysql-base
@@ -324,6 +326,8 @@ func (s Service) hostPort() (int, bool) {
 		return 18474, true
 	case Bigtable:
 		return 18086, true
+	case Consul:
+		return 28500, true
 	// --- SQL: postgres-base
 	case Postgres15:
 		return 25415, true
@@ -367,6 +371,8 @@ func (s Service) containerPort() (int, bool) {
 		return 8474, true
 	case Bigtable:
 		return 8086, true
+	case Consul:
+		return 8500, true
 	// --- SQL: postgres-base
 	case Postgres15, Postgres18:
 		return 5432, true
