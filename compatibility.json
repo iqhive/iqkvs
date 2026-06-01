@@ -58,7 +58,8 @@
     },
     "driver/nats": {
       "path": "github.com/iqhive/iqkvs/driver/nats",
-      "requires_root": "v0.0.0"
+      "requires_root": "v0.0.0",
+      "tier": 2
     },
     "driver/pebble": {
       "path": "github.com/iqhive/iqkvs/driver/pebble",
