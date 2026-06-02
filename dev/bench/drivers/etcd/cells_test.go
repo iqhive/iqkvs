@@ -50,6 +50,16 @@ func benchCells() []harness.RemoteParams {
 
 // registeredCells returns the cells the suite's match selects, which are the
 // ones a campaign can run.
+//
+// They are the cells of one goroutine. A parallel cell has its preparation run
+// again by the iteration ramp and is guarded at the share of the cell budget
+// that gives one setup, and a preparation here writes the shape's whole keyspace
+// through the arm one key at a time, where a write is a quorum commit the
+// cluster persists before it answers. Registering those cells would be
+// registering a projection of cells the guard fails, so the match leaves them
+// out, the benchmark skips them with that reason, and
+// TestTheRampedShapeThisPopulationWouldNeedIsRefused shows the registry refusing
+// the shape they would need.
 func registeredCells() []harness.RemoteParams {
 	var out []harness.RemoteParams
 	for _, p := range benchCells() {

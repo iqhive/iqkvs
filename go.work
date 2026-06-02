@@ -9,10 +9,12 @@ use (
 	./codec/proto
 	./dev
 	./driver/bbolt
+	./driver/consul
 	./driver/etcd
 	./driver/goredis
 	./driver/memcached
 	./driver/mysql
+	./driver/nats
 	./driver/pebble
 	./driver/postgres
 	./driver/redis
