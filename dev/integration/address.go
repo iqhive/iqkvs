@@ -71,7 +71,7 @@ const (
 	Toxiproxy Service = "toxiproxy"
 
 	Bigtable Service = "bigtable"
-
+	// Consul identifies a single dev-mode agent.
 	Consul Service = "consul"
 
 	// The SQL engines, under the compose profile sql. Each group adds its

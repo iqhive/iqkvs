@@ -1,0 +1,54 @@
+{
+  "kind": "overhead",
+  "results": "",
+  "title": "Consul: the adapter against the client",
+  "description": "driver/consul against a program written against github.com/hashicorp/consul/api's KV client, Get and Put under a prefix, the adapter under a prefix of its own on the same dev-mode agent from dev/integration/compose.yml, both reading consistently, on one goroutine with values of sixty-four bytes. The adapter's batch read is a transaction of get-or-empty operations where the raw arm's is a Get per key. Both arms pool their connections, the adapter's in the transport the store builds and closes. The seam columns are charged at the call site and the connection column is a model, because the client pools connections in its HTTP transport. The three timed columns do not subtract. Each arm's column is the median of that arm's own samples, and the difference column is the median of the differences the cell took between the two arms inside each sample, so read the difference for what the adapter cost and the arm columns for the scale it cost it against.",
+  "filter": {
+    "driver": "consul",
+    "val": "64",
+    "p": "1",
+    "topology": "standalone"
+  },
+  "rows": [
+    {
+      "label": "`driver/consul`, a read of a key that is there",
+      "raw": "github.com/hashicorp/consul/api",
+      "suite": "consul",
+      "benchmark": "BenchmarkConsulOverhead",
+      "filter": {
+        "op": "hit",
+        "keys": "1"
+      }
+    },
+    {
+      "label": "`driver/consul`, a read of a key that is not",
+      "raw": "github.com/hashicorp/consul/api",
+      "suite": "consul",
+      "benchmark": "BenchmarkConsulOverhead",
+      "filter": {
+        "op": "miss",
+        "keys": "1"
+      }
+    },
+    {
+      "label": "`driver/consul`, a write",
+      "raw": "github.com/hashicorp/consul/api",
+      "suite": "consul",
+      "benchmark": "BenchmarkConsulOverhead",
+      "filter": {
+        "op": "write",
+        "keys": "1"
+      }
+    },
+    {
+      "label": "`driver/consul`, a read of ten keys",
+      "raw": "github.com/hashicorp/consul/api",
+      "suite": "consul",
+      "benchmark": "BenchmarkConsulOverhead",
+      "filter": {
+        "op": "batch",
+        "keys": "10"
+      }
+    }
+  ]
+}

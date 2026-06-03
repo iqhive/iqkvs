@@ -78,27 +78,147 @@ services:
   # request is sent (not ambiguous) and after it is sent (ambiguous), which is
   # the distinction the error model rests on.
 
+  consul:
+    # Historical verification input: hashicorp/consul:1.22.2
+    image: hashicorp/consul@sha256:adc4045482dec0ced2cacfaa71db1c62653a7f720b3b1698e2be09b3ec115615
+    command: ["agent", "-dev", "-client=0.0.0.0"]
+    ports: ["28500:8500"]
+
   redis8:
     # redis:8.2.1
     image: redis@sha256:5fa2edb1e408fa8235e6db8fab01d1afaaae96c9403ba67b70feceb8661e8621
-    ports: ["127.0.0.1:16379:6379"]
-
-  rediscluster1:
-    # redis:8.2.1
-    image: redis@sha256:5fa2edb1e408fa8235e6db8fab01d1afaaae96c9403ba67b70feceb8661e8621
-    ports: ["127.0.0.1:16381:6379"]
-
-  rediscluster2:
-    # redis:8.2.1
-    image: redis@sha256:5fa2edb1e408fa8235e6db8fab01d1afaaae96c9403ba67b70feceb8661e8621
-    ports: ["127.0.0.1:16382:6379"]
-
-  rediscluster3:
-    # redis:8.2.1
-    image: redis@sha256:5fa2edb1e408fa8235e6db8fab01d1afaaae96c9403ba67b70feceb8661e8621
-    ports: ["127.0.0.1:16383:6379"]
+    command: ["redis-server", "--notify-keyspace-events", "KEA", "--appendonly", "yes"]
+    ports: ["16380:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
 
   memcached:
     # memcached:1.6.39
     image: memcached@sha256:462fa779babc9b64a235a69dd843cb79fb3591f229ee1f3ff6cb2ca058d8a759
-    ports: ["127.0.0.1:11211:11211"]
+    command: ["-m", "64", "-I", "2m"]
+    ports: ["21211:11211"]
+
+  rediscluster1:
+    # redis:8.2.1
+    image: redis@sha256:5fa2edb1e408fa8235e6db8fab01d1afaaae96c9403ba67b70feceb8661e8621
+    # On the host's network namespace rather than the compose network, and that
+    # is the whole difficulty of running a cluster clients reach from outside.
+    # A cluster node gossips the address it announces, so a node announcing
+    # 127.0.0.1 from inside its own namespace sends its peers to themselves and
+    # the cluster never forms; a node announcing its container address gives a
+    # client on the host an address it cannot reach. Sharing the host's
+    # namespace makes one address true for both, and the node binds to loopback
+    # so that sharing it exposes nothing.
+    network_mode: host
+    command:
+      - redis-server
+      - --bind
+      - 127.0.0.1
+      - --port
+      - "16384"
+      - --cluster-enabled
+      - "yes"
+      - --cluster-node-timeout
+      - "5000"
+      - --cluster-announce-ip
+      - 127.0.0.1
+      - --cluster-announce-port
+      - "16384"
+      - --cluster-announce-bus-port
+      - "26384"
+      - --notify-keyspace-events
+      - KEA
+      - --appendonly
+      - "no"
+    healthcheck:
+      test: ["CMD", "redis-cli", "-h", "127.0.0.1", "-p", "16384", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+
+  rediscluster2:
+    # redis:8.2.1
+    image: redis@sha256:5fa2edb1e408fa8235e6db8fab01d1afaaae96c9403ba67b70feceb8661e8621
+    # On the host's network namespace rather than the compose network, and that
+    # is the whole difficulty of running a cluster clients reach from outside.
+    # A cluster node gossips the address it announces, so a node announcing
+    # 127.0.0.1 from inside its own namespace sends its peers to themselves and
+    # the cluster never forms; a node announcing its container address gives a
+    # client on the host an address it cannot reach. Sharing the host's
+    # namespace makes one address true for both, and the node binds to loopback
+    # so that sharing it exposes nothing.
+    network_mode: host
+    command:
+      - redis-server
+      - --bind
+      - 127.0.0.1
+      - --port
+      - "16385"
+      - --cluster-enabled
+      - "yes"
+      - --cluster-node-timeout
+      - "5000"
+      - --cluster-announce-ip
+      - 127.0.0.1
+      - --cluster-announce-port
+      - "16385"
+      - --cluster-announce-bus-port
+      - "26385"
+      - --notify-keyspace-events
+      - KEA
+      - --appendonly
+      - "no"
+    healthcheck:
+      test: ["CMD", "redis-cli", "-h", "127.0.0.1", "-p", "16385", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+
+  rediscluster3:
+    # redis:8.2.1
+    image: redis@sha256:5fa2edb1e408fa8235e6db8fab01d1afaaae96c9403ba67b70feceb8661e8621
+    # On the host's network namespace rather than the compose network, and that
+    # is the whole difficulty of running a cluster clients reach from outside.
+    # A cluster node gossips the address it announces, so a node announcing
+    # 127.0.0.1 from inside its own namespace sends its peers to themselves and
+    # the cluster never forms; a node announcing its container address gives a
+    # client on the host an address it cannot reach. Sharing the host's
+    # namespace makes one address true for both, and the node binds to loopback
+    # so that sharing it exposes nothing.
+    network_mode: host
+    command:
+      - redis-server
+      - --bind
+      - 127.0.0.1
+      - --port
+      - "16386"
+      - --cluster-enabled
+      - "yes"
+      - --cluster-node-timeout
+      - "5000"
+      - --cluster-announce-ip
+      - 127.0.0.1
+      - --cluster-announce-port
+      - "16386"
+      - --cluster-announce-bus-port
+      - "26386"
+      - --notify-keyspace-events
+      - KEA
+      - --appendonly
+      - "no"
+    healthcheck:
+      test: ["CMD", "redis-cli", "-h", "127.0.0.1", "-p", "16386", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  # The three nodes above are a cluster only once somebody says so. This runs
+  # once, joins them, waits for the slots to be assigned and exits, so that a
+  # client connecting to any of the three finds a cluster rather than three
+  # unrelated servers. It is idempotent: a cluster that already has its slots is
+  # left alone.

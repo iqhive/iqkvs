@@ -1,0 +1,54 @@
+{
+  "kind": "overhead",
+  "results": "",
+  "title": "NATS: the adapter against the client",
+  "description": "driver/nats against a program written against nats.go's jetstream key-value API, each over a bucket of its own in a nats-server started in the benchmark's process with JetStream in memory, on one goroutine with values of sixty-four bytes. The seam columns are charged at the call site, one wait per portable operation on both arms, because the client reports no per-caller requests, so they are a model. The two arms do not read the same way: the raw arm's read is the client's direct get, which any replica may answer, and the adapter's is a message get from the stream's leader, so that a read sees every write that has returned and carries the headers expiry needs. The three timed columns do not subtract. Each arm's column is the median of that arm's own samples, and the difference column is the median of the differences the cell took between the two arms inside each sample, so read the difference for what the adapter cost and the arm columns for the scale it cost it against.",
+  "filter": {
+    "driver": "nats",
+    "val": "64",
+    "p": "1",
+    "topology": "standalone"
+  },
+  "rows": [
+    {
+      "label": "`driver/nats`, a read of a key that is there",
+      "raw": "github.com/nats-io/nats.go",
+      "suite": "nats",
+      "benchmark": "BenchmarkNATSOverhead",
+      "filter": {
+        "op": "hit",
+        "keys": "1"
+      }
+    },
+    {
+      "label": "`driver/nats`, a read of a key that is not",
+      "raw": "github.com/nats-io/nats.go",
+      "suite": "nats",
+      "benchmark": "BenchmarkNATSOverhead",
+      "filter": {
+        "op": "miss",
+        "keys": "1"
+      }
+    },
+    {
+      "label": "`driver/nats`, a write",
+      "raw": "github.com/nats-io/nats.go",
+      "suite": "nats",
+      "benchmark": "BenchmarkNATSOverhead",
+      "filter": {
+        "op": "write",
+        "keys": "1"
+      }
+    },
+    {
+      "label": "`driver/nats`, a read of ten keys",
+      "raw": "github.com/nats-io/nats.go",
+      "suite": "nats",
+      "benchmark": "BenchmarkNATSOverhead",
+      "filter": {
+        "op": "batch",
+        "keys": "10"
+      }
+    }
+  ]
+}

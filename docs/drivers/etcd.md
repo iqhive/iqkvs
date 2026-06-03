@@ -85,6 +85,17 @@ store, err := etcd.Open(ctx, etcd.Config{
 })
 ```
 
+The members' certificates are verified against the authority `RootCAFile`
+names, or against the host's own authorities when it names none, and each must
+carry `ServerName`. `etcd.TLS` is the configuration every remote driver in this
+repository shares, so the same fields mean the same thing for Redis, memcached
+and NATS. `TLS.InsecureSkipVerify` is the one way to turn verification off: it
+is a field of Go source, and nothing in a connection string can reach it. An
+endpoint written as `http://` beside TLS is refused, because the client library
+would dial it in plaintext whatever `Config.TLS` says, and the certificate and
+key files are read by `Open`, so a path that cannot be read fails there rather
+than at the first handshake.
+
 ## Scope, and why `Clear` is conditional
 
 `Config.Prefix` is the store's scope: what it enumerates, counts, watches and
@@ -250,7 +261,16 @@ configuration is rendered and never appear in an error, a log or a trace.
 
 ## A production configuration
 
-
+The package's `Example`, in
+[`driver/etcd/example_production_test.go`](https://github.com/iqhive/iqkvs/blob/main/driver/etcd/example_production_test.go),
+is the configuration the driver report's ninth item asks a driver to publish. Transport
+security is on, with the members' certificates verified against the cluster's
+own authority, and the credentials are read from the environment. The dial, the
+keepalive probe and the health check are bounded, and `iqkvs.WithTimeout` bounds
+every operation whose context carries no deadline. The three limits the cluster
+cannot report are stated, so a strict `iqkvs.Require` admits the store, and that
+requirement also asks for linearizable reads, and for replicated durability,
+which a cluster of one member does not have. Its enumeration carries a limit.
 
 `go test` compiles it and does not run it, because running it needs a cluster.
 `TestTheExampleShowsWhatASecureConfigurationNeeds` reads its source and fails
