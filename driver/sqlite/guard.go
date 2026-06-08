@@ -1,15 +1,13 @@
 package sqlite
 
 import (
-	"context"
-	"errors"
 	"fmt"
+	"strings"
+
+	"github.com/ncruces/go-sqlite3"
+
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/driverutil"
-	"github.com/ncruces/go-sqlite3"
-	"strings"
-	"sync"
-	"time"
 )
 
 // The layout guard's statements. Every name is a bound parameter of a
@@ -223,107 +221,4 @@ func guardTable(conn *sqlite3.Conn, name string, want []column) error {
 // refused is a layout the guard will not open.
 func refused(what string) error {
 	return driverutil.Invalid(iqkvs.OpOpen, driverName, fmt.Errorf("%w: sqlite: %s", iqkvs.ErrInvalidArgument, what))
-}
-
-// One process owns a database file. The operating-system lock is released
-// even after a crash, so ownership never depends on breaking a stale file.
-
-// lockSuffix names the lock file beside the database.
-const lockSuffix = "-iqkvs.lck"
-
-// lockPoll is how often a wait for the lock tries again.
-const lockPoll = 10 * time.Millisecond
-
-// acquireLock takes the store's lock on the database at path, the path
-// already resolved, waiting up to timeout for another holder to let it go,
-// and returns what releases it. A lock still held at the timeout is
-// ErrConflict, definite: nothing was opened.
-func acquireLock(path string, timeout time.Duration) (release func(), err error) {
-	name := path + lockSuffix
-	deadline := time.Now().Add(timeout)
-	for {
-		release, held, err := tryLock(name)
-		switch {
-		case errors.Is(err, iqkvs.ErrUnsupported):
-			return nil, driverutil.Wrap(iqkvs.OpOpen, driverName, err,
-				driverutil.Classification{Kind: iqkvs.KindUnsupported, Retry: iqkvs.RetryNever})
-		case err != nil:
-			return nil, driverutil.Wrap(iqkvs.OpOpen, driverName, err,
-				driverutil.Classification{Kind: iqkvs.KindNotAvailable, Retry: iqkvs.RetryNever})
-		case !held:
-			return release, nil
-		case !time.Now().Before(deadline):
-			return nil, driverutil.Wrap(iqkvs.OpOpen, driverName, fmt.Errorf(
-				"%w: sqlite: the database is open in another store, in this process or another, which holds its lock file; a second Open waited %v for it",
-				iqkvs.ErrConflict, timeout),
-				driverutil.Classification{Kind: iqkvs.KindConflict, Retry: iqkvs.RetryBackoff})
-		}
-		time.Sleep(min(lockPoll, time.Until(deadline)))
-	}
-}
-
-// semaphore bounds how many holders hold a place at once. It is a mutex and a
-// count rather than a buffered channel, because the house rules keep channels
-// to signals: a waiter waits on a channel of its own, which is closed when a
-// place is handed to it, and no channel ever holds more than that signal.
-//
-// A place given back while somebody waits goes to the longest waiter, and the
-// count does not move, so a waiter queued behind the bound is never overtaken
-// by an arrival that found the count below it.
-type semaphore struct {
-	mu      sync.Mutex
-	size    int
-	held    int
-	waiters []chan struct{}
-}
-
-// newSemaphore returns a semaphore with size places.
-func newSemaphore(size int) *semaphore { return &semaphore{size: size} }
-
-// acquire takes a place, waiting for one to be given back if none is free. It
-// returns false, holding nothing, when ctx ends or stop is closed before a
-// place is handed over.
-func (s *semaphore) acquire(ctx context.Context, stop <-chan struct{}) bool {
-	s.mu.Lock()
-	if s.held < s.size {
-		s.held++
-		s.mu.Unlock()
-		return true
-	}
-	ready := make(chan struct{})
-	s.waiters = append(s.waiters, ready)
-	s.mu.Unlock()
-
-	select {
-	case <-ready:
-		return true
-	case <-ctx.Done():
-	case <-stop:
-	}
-	s.mu.Lock()
-	for i, w := range s.waiters {
-		if w == ready {
-			s.waiters = append(s.waiters[:i], s.waiters[i+1:]...)
-			s.mu.Unlock()
-			return false
-		}
-	}
-	s.mu.Unlock()
-	// The place was handed over between the wait ending and the lock being
-	// taken, so it is this caller's to give back.
-	s.release()
-	return false
-}
-
-// release gives a place back, to the longest waiter if there is one.
-func (s *semaphore) release() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if len(s.waiters) > 0 {
-		ready := s.waiters[0]
-		s.waiters = s.waiters[1:]
-		close(ready)
-		return
-	}
-	s.held--
 }

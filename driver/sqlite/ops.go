@@ -2,11 +2,10 @@ package sqlite
 
 import (
 	"context"
-	"github.com/iqhive/iqkvs"
-	"github.com/iqhive/iqkvs/internal/sqlkv"
 	"iter"
-	"slices"
 	"time"
+
+	"github.com/iqhive/iqkvs"
 )
 
 // The operations below forward to internal/sqlkv, whose comments give their
@@ -161,70 +160,4 @@ func (s *Store) Swap(ctx context.Context, key string, value []byte, o iqkvs.Writ
 // kept or modified. fn's error is returned unchanged.
 func (s *Store) View(ctx context.Context, key string, fn func(value []byte) error) (bool, error) {
 	return s.core.View(ctx, key, fn)
-}
-
-// Get returns the value stored under key, if it is present and has not
-// lapsed. A found empty value is an empty slice, never nil.
-func (s *Store) Get(ctx context.Context, key string) ([]byte, bool, error) {
-	return s.core.Get(ctx, key)
-}
-
-// Set stores value under key with no expiry, clearing any earlier one. A
-// key that had lapsed is written as a new key: a fresh version and a
-// revision that starts again at one.
-func (s *Store) Set(ctx context.Context, key string, value []byte) error {
-	return s.core.Set(ctx, key, value)
-}
-
-// Delete removes key. Deleting an absent key is not an error.
-func (s *Store) Delete(ctx context.Context, key string) error {
-	return s.core.Delete(ctx, key)
-}
-
-// Txn runs fn in a transaction: BEGIN IMMEDIATE on the one writer, fn's reads
-// on that connection and its writes buffered, then applied in key order and
-// committed. Every transaction runs alone, so the descriptor publishes
-// Serializable. fn runs again only when the attempt conflicted, bounded by
-// Config.TxnAttempts; it must reach the store only through its Tx, because a
-// write through the store itself waits for the writer the transaction holds.
-func (s *Store) Txn(ctx context.Context, fn func(iqkvs.Tx) error) error { return s.core.Txn(ctx, fn) }
-
-// TxnWithOptions runs fn in a transaction as Txn does, bounded by
-// o.MaxAttempts.
-func (s *Store) TxnWithOptions(ctx context.Context, o iqkvs.TxnOptions, fn func(iqkvs.Tx) error) error {
-	return s.core.TxnWithOptions(ctx, o, fn)
-}
-
-// AtomicSetMany writes every item or none, in one BEGIN IMMEDIATE
-// transaction. An invalid item, or a batch beyond Config.MaxBatchOps or
-// MaxBatchBytes, refuses the whole batch before anything is written.
-func (s *Store) AtomicSetMany(ctx context.Context, items []iqkvs.SetItem) error {
-	return s.core.AtomicSetMany(ctx, items)
-}
-
-// AtomicDeleteMany removes every key or none, as AtomicSetMany writes.
-func (s *Store) AtomicDeleteMany(ctx context.Context, keys []string) error {
-	return s.core.AtomicDeleteMany(ctx, keys)
-}
-
-// statements is this engine's text for the catalogue, one file per group.
-func statements() []sqlkv.Statement {
-	return slices.Concat(
-		pointStatements(),
-		ttlStatements(),
-		versionsStatements(),
-		scanStatements(),
-		batchStatements(),
-		durabilityStatements(),
-	)
-}
-
-// strategies sets each group's strategies on the spec, from the group's own
-// file.
-func strategies(sp *sqlkv.Spec) {
-	ttlStrategies(sp)
-	versionsStrategies(sp)
-	scanStrategies(sp)
-	batchStrategies(sp)
-	durabilityStrategies(sp)
 }
