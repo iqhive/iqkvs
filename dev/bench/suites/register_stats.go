@@ -61,6 +61,24 @@ import (
 // exist, and a later one said the sampled column ran at one factor; each was
 // true of the tree it described and is not true of this one.
 //
+// the statistics mode's criterion has two halves, and this suite computes one of them.
+// The first is read throughput at high parallelism per mode per engine, which
+// is the cell's time on [harness.MaxProcs] processors, and it is why the
+// suite lists B-MEM-04, the identifier the design pins to exactly
+// that measurement. The second is that the default be the fastest mode whose
+// hit ratio is accurate to within one per cent in a soak, and a cell whose
+// timed loop is a fifth of a second is not a soak and does not claim to be.
+// What the cell reports is stathit%, the ratio the store's counters claim
+// over the timed region, beside truehit%, the ratio the cell saw come back
+// from its reads: one short sample of the estimate against the truth, useful
+// for seeing a mode that counts the wrong thing and useless for the one point
+// the record asks for. The cell holds a sampled store to three points of the
+// truth once it has read a million times, which is the band that separates a
+// store counting the wrong thing from an estimate that is an estimate, and
+// holds an exact store to the truth exactly. The soak belongs to
+// dev/bench/cmd/iqkvs-soak; until a statistics workload
+// exists there and has run, the accuracy half of the criterion is not
+// measured anywhere and this suite ranks the modes on their cost alone.
 //
 // The cell runs on [harness.MaxProcs] processors, which is the campaign's cap
 // and not a number of this suite's own: the design asked for thirty-two

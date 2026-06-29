@@ -1,4 +1,4 @@
-// Package codecsbench holds the cells of codec comparison.
+// Package codecsbench holds the cells of B-CD-01.
 //
 // criterion 6 is what shape a codec's interface takes. Candidate (a)
 // appends into a buffer the caller owns, Encode(dst []byte, v T) ([]byte,

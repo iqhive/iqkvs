@@ -6,7 +6,21 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs/dev/bench/harness"
+	"github.com/iqhive/iqkvs/dev/bench/suites"
 )
+
+// suiteName is the registration these cells belong to.
+const suiteName = "codec"
+
+// lookupSuite returns the registration, failing when it has gone.
+func lookupSuite(t *testing.T) suites.Suite {
+	t.Helper()
+	s, ok := suites.Lookup(suiteName)
+	if !ok {
+		t.Fatalf("no suite named %s is registered, so these cells are cells no campaign runs", suiteName)
+	}
+	return s
+}
 
 // leafNames is every cell this package runs, under the name the framework gives
 // it, which is what a suite's match is applied to.
@@ -17,6 +31,28 @@ func leafNames() []string {
 		out = append(out, "BenchmarkCodecEncode/"+c.name)
 	}
 	return out
+}
+
+// TestTheSuiteStatesTheCellsItRuns holds the registration to the cells this
+// package would actually run.
+//
+// The registry cannot count a cell: the cells are built in this test package,
+// which it cannot import, so the number in the registration is what the suite
+// is projected from and this is the only thing that can hold it true.
+func TestTheSuiteStatesTheCellsItRuns(t *testing.T) {
+	s := lookupSuite(t)
+	names := leafNames()
+	if s.Cells != len(names) {
+		t.Errorf("the %s suite states %d cells and this package runs %d", s.Name, s.Cells, len(names))
+	}
+	for _, name := range names {
+		if !s.Selects(name) {
+			t.Errorf("the %s suite does not select %s", s.Name, name)
+		}
+	}
+	if s.Selects("BenchmarkReadMostly/engine=readmostly/ratio=10:1") {
+		t.Errorf("the %s suite selects a cell of another family", s.Name)
+	}
 }
 
 // TestTheCellNamesAreUnique is what makes a row attributable: two cells with
@@ -32,7 +68,7 @@ func TestTheCellNamesAreUnique(t *testing.T) {
 }
 
 // TestEveryArmOfTheCriterionIsPresent holds the sweep to what the design
-// asks codec comparison for: three encodings, two shapes, two sizes, and no gaps.
+// asks B-CD-01 for: three encodings, two shapes, two sizes, and no gaps.
 //
 // A suite that quietly dropped an arm would still project, still run and still
 // produce a table, and the decision citing it would rest on a comparison

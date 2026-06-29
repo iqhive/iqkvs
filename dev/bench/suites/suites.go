@@ -258,8 +258,11 @@ func loaded() map[string]Suite {
 func registerAll() {
 	registerRedisDel()
 
-	registerNats()
+	registerCodec()
+	registerObserve()
+	registerCompetitors()
 	registerConsul()
+	registerNats()
 	registerPebble()
 	registerEtcd()
 	registerRedis()

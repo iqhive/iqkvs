@@ -154,7 +154,7 @@ type cell struct {
 	run  func(b *testing.B)
 }
 
-// encodeCells builds the cells of codec comparison: every encoding under both shapes at
+// encodeCells builds the cells of B-CD-01: every encoding under both shapes at
 // both sizes.
 func encodeCells() []cell {
 	sizes := benchSizes()
@@ -174,7 +174,7 @@ func encodeCells() []cell {
 	return out
 }
 
-// BenchmarkCodecEncode is codec comparison: allocations per operation with buffer reuse,
+// BenchmarkCodecEncode is B-CD-01: allocations per operation with buffer reuse,
 // for the two shapes of criterion 6, over three encodings at two value sizes.
 func BenchmarkCodecEncode(b *testing.B) {
 	for _, c := range encodeCells() {
