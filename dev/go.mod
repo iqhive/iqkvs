@@ -170,6 +170,7 @@ require (
 	github.com/iqhive/iqkvs/codec/msgpack v0.0.0
 	github.com/iqhive/iqkvs/codec/proto v0.0.0
 	github.com/iqhive/iqkvs/driver/consul v0.0.0
+	github.com/iqhive/iqkvs/driver/dynamodb v0.0.0
 	github.com/iqhive/iqkvs/driver/nats v0.0.0
 	github.com/iqhive/iqkvs/driver/pebble v0.0.0
 	github.com/jellydator/ttlcache/v3 v3.4.0
@@ -184,6 +185,7 @@ require (
 
 replace github.com/iqhive/iqkvs/driver/pebble => ../driver/pebble
 
+replace github.com/iqhive/iqkvs/driver/dynamodb => ../driver/dynamodb
 
 replace github.com/iqhive/iqkvs/driver/consul => ../driver/consul
 

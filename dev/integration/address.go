@@ -71,6 +71,8 @@ const (
 	Toxiproxy Service = "toxiproxy"
 
 	Bigtable Service = "bigtable"
+	// DynamoDB identifies the in-memory DynamoDB Local endpoint.
+	DynamoDB Service = "dynamodb"
 	// Consul identifies a single dev-mode agent.
 	Consul Service = "consul"
 
@@ -181,7 +183,7 @@ func Services() []Service {
 		RedisCluster1, RedisCluster2, RedisCluster3, RedisClusterInit,
 		Memcached, Memcached2,
 		Etcd36, Etcd37, EtcdC1, EtcdC2, EtcdC3,
-		Toxiproxy, Bigtable, Consul,
+		Toxiproxy, Bigtable, DynamoDB, Consul,
 		// --- SQL: postgres-base
 		Postgres15, Postgres18,
 		// --- SQL: mysql-base
@@ -326,6 +328,8 @@ func (s Service) hostPort() (int, bool) {
 		return 18474, true
 	case Bigtable:
 		return 18086, true
+	case DynamoDB:
+		return 28000, true
 	case Consul:
 		return 28500, true
 	// --- SQL: postgres-base
@@ -371,6 +375,8 @@ func (s Service) containerPort() (int, bool) {
 		return 8474, true
 	case Bigtable:
 		return 8086, true
+	case DynamoDB:
+		return 8000, true
 	case Consul:
 		return 8500, true
 	// --- SQL: postgres-base

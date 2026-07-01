@@ -10,6 +10,7 @@ use (
 	./dev
 	./driver/bbolt
 	./driver/consul
+	./driver/dynamodb
 	./driver/etcd
 	./driver/goredis
 	./driver/memcached

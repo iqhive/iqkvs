@@ -263,6 +263,7 @@ func registerAll() {
 	registerCompetitors()
 	registerConsul()
 	registerNats()
+	registerDynamodb()
 	registerPebble()
 	registerEtcd()
 	registerRedis()
