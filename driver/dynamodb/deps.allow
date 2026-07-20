@@ -1,0 +1,5 @@
+github.com/aws/aws-sdk-go-v2
+github.com/aws/aws-sdk-go-v2/credentials
+github.com/aws/aws-sdk-go-v2/service/dynamodb
+github.com/aws/smithy-go
+github.com/iqhive/iqkvs

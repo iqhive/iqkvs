@@ -38,7 +38,8 @@
     },
     "driver/dynamodb": {
       "path": "github.com/iqhive/iqkvs/driver/dynamodb",
-      "requires_root": "v0.0.0"
+      "requires_root": "v0.0.0",
+      "tier": 2
     },
     "driver/etcd": {
       "path": "github.com/iqhive/iqkvs/driver/etcd",
