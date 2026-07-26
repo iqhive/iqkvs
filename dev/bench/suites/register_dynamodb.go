@@ -7,6 +7,11 @@ import (
 )
 
 // The DynamoDB driver's raw-client-versus-adapter suite.
+//
+// Its cells need DynamoDB Local from dev/integration/compose.yml, which the
+// registration names, so a campaign on a machine without the stack leaves it
+// out rather than failing, the way it leaves out the Redis and memcached
+// suites. See dev/bench/drivers/dynamodb for what its figures price.
 
 // dynamodbPkg is where the cells live.
 const dynamodbPkg = "./bench/drivers/dynamodb"
