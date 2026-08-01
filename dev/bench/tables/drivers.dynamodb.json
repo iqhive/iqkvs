@@ -1,0 +1,54 @@
+{
+  "kind": "overhead",
+  "results": "",
+  "title": "DynamoDB: the adapter against the SDK",
+  "description": "driver/dynamodb against a program written against the SDK's DynamoDB client, GetItem and PutItem on a table of a key and a value, each over a table of its own in DynamoDB Local from dev/integration/compose.yml, both reading strongly consistently, on one goroutine with values of sixty-four bytes. The figures are the SDK, the adapter and a loopback HTTP round trip, and say nothing about the service. The adapter's write is an UpdateItem with a condition and a version counter where the raw arm's is a PutItem, and its read decodes the version, the life and the expiry beside the value. The seam columns are charged at the call site and the connection column is a model, because the SDK pools connections in its HTTP client. The three timed columns do not subtract. Each arm's column is the median of that arm's own samples, and the difference column is the median of the differences the cell took between the two arms inside each sample, so read the difference for what the adapter cost and the arm columns for the scale it cost it against.",
+  "filter": {
+    "driver": "dynamodb",
+    "val": "64",
+    "p": "1",
+    "topology": "standalone"
+  },
+  "rows": [
+    {
+      "label": "`driver/dynamodb`, a read of a key that is there",
+      "raw": "github.com/aws/aws-sdk-go-v2/service/dynamodb",
+      "suite": "dynamodb",
+      "benchmark": "BenchmarkDynamoDBOverhead",
+      "filter": {
+        "op": "hit",
+        "keys": "1"
+      }
+    },
+    {
+      "label": "`driver/dynamodb`, a read of a key that is not",
+      "raw": "github.com/aws/aws-sdk-go-v2/service/dynamodb",
+      "suite": "dynamodb",
+      "benchmark": "BenchmarkDynamoDBOverhead",
+      "filter": {
+        "op": "miss",
+        "keys": "1"
+      }
+    },
+    {
+      "label": "`driver/dynamodb`, a write",
+      "raw": "github.com/aws/aws-sdk-go-v2/service/dynamodb",
+      "suite": "dynamodb",
+      "benchmark": "BenchmarkDynamoDBOverhead",
+      "filter": {
+        "op": "write",
+        "keys": "1"
+      }
+    },
+    {
+      "label": "`driver/dynamodb`, a read of ten keys",
+      "raw": "github.com/aws/aws-sdk-go-v2/service/dynamodb",
+      "suite": "dynamodb",
+      "benchmark": "BenchmarkDynamoDBOverhead",
+      "filter": {
+        "op": "batch",
+        "keys": "10"
+      }
+    }
+  ]
+}

@@ -1,7 +1,8 @@
 {
   "schema": 3,
-  "verified": "2026-03-07",
-  "note": "Comparison inventory for standard-library baselines. Adapter identifiers and semantics define the comparison scope; performance conclusions require retained benchmark results.",
+  "verified": "2026-06-17",
+  "note": "Keep in-process engines and raw-client baselines separate because their workload boundaries differ. Adapter and suite bindings describe comparison coverage, not evidence of completed runs. Each entry needs one standing, and performance conclusions require retained results tied to source revisions.",
+  "semantics_note": "The four semantics fields are what make a comparison fair, and they are structural rather than measured: they are properties of the code, they do not move with the machine, and two of the four are checked by a running program rather than asserted. read_side_shared_writes says whether a read writes to memory other cores write to, which bounds how it scales however fast one read is. alloc_on_get and copy_on_read are checked against every wired adapter by TestTheLockFileDescribesWhatTheAdaptersDo in dev/bench/engines: the first by counting allocations over a hit-only loop, the second by writing through the slice a read returned and looking for the change on the next read. gc_pointers_per_entry is the number of pointer words the collector traces for each live entry, counting the index slot that reaches the entry and every pointer inside the entry record; a Go map[string][]byte is two. It is counted by reading the source, the derivation field says from where, and it is left unset rather than guessed where the count depends on a standard-library implementation this repository does not pin.",
   "competitors": [
     {
       "name": "map+RWMutex",
@@ -64,6 +65,102 @@
         "read_side_shared_writes": false,
         "alloc_on_get": false,
         "copy_on_read": false
+      }
+    },
+    {
+      "name": "xsync",
+      "module": "github.com/puzpuzpuz/xsync/v4",
+      "version": "v4.5.0",
+      "released": "2026-04-12",
+      "class": "concurrent-map",
+      "adapter": "xsync",
+      "structure": "buckets of five slots sized to a cache line, a byte of hash metadata per slot, read with plain atomic loads",
+      "derivation": "map.go: the bucket's entries[i] unsafe.Pointer reaches a separately allocated entry[K,V] holding the key string and the value slice, so one slot pointer and two inside the entry.",
+      "semantics": {
+        "read_side_shared_writes": false,
+        "alloc_on_get": false,
+        "copy_on_read": false,
+        "gc_pointers_per_entry": 3
+      }
+    },
+    {
+      "name": "otter",
+      "module": "github.com/maypok86/otter/v2",
+      "version": "v2.3.0",
+      "released": "2025-12-22",
+      "class": "bounded-cache",
+      "adapter": "otter",
+      "structure": "an xsync-derived table of nodes with a frequency sketch and a striped lossy read buffer beside it",
+      "derivation": "internal/hashmap/map.go reaches the node through a bucket slot pointer, and internal/generated/node/bs.go is the node this configuration builds: key, value, prev and next.",
+      "semantics": {
+        "read_side_shared_writes": true,
+        "alloc_on_get": false,
+        "copy_on_read": false,
+        "gc_pointers_per_entry": 5
+      }
+    },
+    {
+      "name": "freecache",
+      "module": "github.com/coocood/freecache",
+      "version": "v1.2.7",
+      "released": "2026-03-19",
+      "class": "gc-free-cache",
+      "adapter": "freecache",
+      "structure": "two hundred and fifty-six segments, each a preallocated ring of bytes with a slice of offsets in front of it",
+      "derivation": "segment.go: entryPtr holds an offset and two lengths and no pointer, and the entries are bytes in a RingBuf, so the collector walks nothing per entry.",
+      "semantics": {
+        "read_side_shared_writes": true,
+        "alloc_on_get": true,
+        "copy_on_read": true,
+        "gc_pointers_per_entry": 0
+      }
+    },
+    {
+      "name": "bigcache",
+      "module": "github.com/allegro/bigcache/v3",
+      "version": "v3.1.0",
+      "released": "2022-10-24",
+      "class": "gc-free-cache",
+      "adapter": "bigcache",
+      "structure": "a byte queue per shard with a map of key hashes to offsets in front of it, dropping from the head of the queue when the shard fills",
+      "derivation": "shard.go: the index is map[uint64]uint64 and the entries are bytes in a queue.BytesQueue, so the collector walks nothing per entry.",
+      "semantics": {
+        "read_side_shared_writes": true,
+        "alloc_on_get": true,
+        "copy_on_read": true,
+        "gc_pointers_per_entry": 0
+      }
+    },
+    {
+      "name": "fastcache",
+      "module": "github.com/VictoriaMetrics/fastcache",
+      "version": "v1.13.3",
+      "released": "2026-02-18",
+      "class": "gc-free-cache",
+      "adapter": "fastcache",
+      "structure": "five hundred and twelve buckets of sixty-four kilobyte chunks taken from memory mapped outside the heap, with a map of key hashes to offsets in front of them",
+      "derivation": "fastcache.go: the index is map[uint64]uint64 and the chunks hold the entries, so nothing is walked per entry and the storage itself is outside the heap.",
+      "semantics": {
+        "read_side_shared_writes": true,
+        "alloc_on_get": true,
+        "copy_on_read": true,
+        "gc_pointers_per_entry": 0
+      }
+    },
+    {
+      "name": "ttlcache",
+      "module": "github.com/jellydator/ttlcache/v3",
+      "version": "v3.4.0",
+      "released": "2025-06-17",
+      "class": "ttl-map",
+      "adapter": "ttlcache",
+      "structure": "a Go map to the elements of a least-recently-used list, under one mutex over the whole cache, with an expiry heap beside it",
+      "derivation": "Counted for the configuration the adapter uses, which sets no time to live and so puts nothing in the expiry heap: two in the map, five in the list element including its interface value, and four in the item, being the key, the value, the location inside its expiry time and its cost function.",
+      "semantics": {
+        "read_side_shared_writes": true,
+        "alloc_on_get": false,
+        "copy_on_read": false,
+        "gc_pointers_per_entry": 11
       }
     }
   ],

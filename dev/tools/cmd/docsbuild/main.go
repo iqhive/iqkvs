@@ -660,6 +660,7 @@ var known = map[string]string{
 	"bbolt":      modulePath + "/driver/bbolt",
 	"pebble":     modulePath + "/driver/pebble",
 	"nats":       modulePath + "/driver/nats",
+	"dynamodb":   modulePath + "/driver/dynamodb",
 	"consul":     modulePath + "/driver/consul",
 	"sqlite":     modulePath + "/driver/sqlite",
 	"postgres":   modulePath + "/driver/postgres",
