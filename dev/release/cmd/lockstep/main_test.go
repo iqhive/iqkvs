@@ -90,7 +90,6 @@ func TestCheckManifestReadsTheEntrysOwnRootVersion(t *testing.T) {
 			want:  "driver/sample/go.mod requires it at v0.2.0",
 		},
 	} {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			man := manifest{Root: "v0.3.0", Modules: map[string]manifestEntry{"driver/sample": tc.entry}}
 			problems := strings.Join(checkManifest(man, []module{tc.mod}), "\n")

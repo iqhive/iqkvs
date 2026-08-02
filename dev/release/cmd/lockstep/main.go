@@ -19,9 +19,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-
 	"io/fs"
-	"iter"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -500,16 +498,7 @@ func build(root string, m module, rootDir string) []string {
 // repository's own modules, the root and every module under its path.
 func withoutRepositorySums(sum []byte) []byte {
 	var b strings.Builder
-
-	advance, finish := iter.Pull(strings.
-		SplitSeq(string(sum), "\n"))
-	defer finish()
-	for {
-		line, available := advance()
-		if !available {
-			break
-		}
-
+	for line := range strings.SplitSeq(string(sum), "\n") {
 		path, _, _ := strings.Cut(line, " ")
 		if path == rootPath || strings.HasPrefix(path, rootPath+"/") {
 			continue
@@ -518,10 +507,7 @@ func withoutRepositorySums(sum []byte) []byte {
 			b.WriteString(line)
 			b.WriteString("\n")
 		}
-
 	}
-	finish()
-
 	return []byte(b.String())
 }
 
@@ -584,23 +570,11 @@ func rootTags(root string) ([]string, error) {
 		return nil, nil // not a git repository, or no tags yet
 	}
 	var tags []string
-
-	advance2, finish2 := iter.Pull(strings.
-		SplitSeq(strings.TrimSpace(string(out)), "\n"))
-	defer finish2()
-	for {
-		line, available2 := advance2()
-		if !available2 {
-			break
-		}
-
+	for line := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
 		if line = strings.TrimSpace(line); line != "" && !strings.Contains(line, "/") {
 			tags = append(tags, line)
 		}
-
 	}
-	finish2()
-
 	sort.Strings(tags)
 	return tags, nil
 }
