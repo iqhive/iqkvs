@@ -1,0 +1,71 @@
+the driver report, the definition of done for a production driver
+driver "skeleton", Community, a backend connection was available
+
+ 1  pass in part Constructor validates, errors are structured, never a nil pair, never provisions, one bounded health check, Config.String redacts.
+      decided by  Item01/UsableStoreOrAnError, which decides that the constructor returns a usable store or an error and never both nothing
+      decided by  Item01/ValidationBeforeAvoidableIO, which decides that an invalid configuration is refused with a structured error carrying no secret
+      undecided   Item01/RenderingRedactsSecrets did not run: the driver supplied no rendering of its configuration
+      undecided   Item01/NothingTheDriverNamesPrintsASecret did not run: the driver named no credential, so there is nothing for a printer to leak
+      undecided   Item01/AValueNothingCanStopPrintingStillPrintsIt did not run: the driver declared no value it cannot stop printing a credential, which is the state to be in
+      undecided   Item01/TheLifecycleLogCarriesNoCredential did not run: the driver supplied no way to open it with a logger
+      undecided   Item01/HealthCheckIsBounded did not run: the driver named no unreachable address and bound to measure the health check against
+      undecided   that the constructor provisions nothing is a person's judgement, and no check here decides it: a constructor that creates what it needs and one that creates nothing are the same constructor from outside
+      undecided   three paths through package fmt reach a value's fields with every method turned off and nothing decides them: a value reached through somebody else's unexported field, which is why a driver names the values it must survive being walked; %p applied to an operand that has no address; and %w applied to an operand that is not an error, which go vet refuses in a literal format string and nothing refuses in one it cannot read. Package fmt settles all three before it looks for a method, and on each it reports the operand and restarts the walk, so a configuration whose credential is an ordinary exported field is printed in full whatever methods it has
+      undecided   the printing check drives the values the driver names and no others: unless the driver put them in that list, the native client its escape hatch returns, its retry policy, a batch result, an iterator and every error it returns are printed by nothing here, and a credential in one of them is a leak this report is silent about
+      undecided   what a rendering is searched for is the list of forms package fmt's verbs and both JSON encoders give the credential, taken as text and as the bytes behind it, and not the credential itself: a value whose own String, Format, GoString, LogValue or MarshalJSON method writes the credential transformed into some further shape, encrypted, encoded or broken across fields, is read here as clean. Two properties beside the check hold the derived list to every verb and to both encoders, and neither of them can hold it to a shape a driver invented
+ 2  pass in part Cancellation and deadlines are honoured on every potentially blocking operation, and a cancelled call never executes.
+      decided by  Item02/Cancellation, which decides that every potentially blocking operation honours a cancelled context
+      decided by  Item02/Deadline, which decides that every potentially blocking operation honours an expired deadline
+      decided by  Item02/CancelledBeforeStartSendsNothing, which decides that a call cancelled before it starts changes nothing
+      undecided   that a cancelled call sent nothing is decided here by reading the store back, which sees a write that happened and not a request that was sent; the client-seam request count the raw-client-versus-adapter shape owns is what decides the stronger claim
+ 3  pass in part Close is idempotent, concurrency-safe, leak-tested, and closes only owned clients.
+      decided by  Item03/CloseTwice, which decides that Close is idempotent
+      decided by  Item03/CloseConcurrently, which decides that Close is safe from several goroutines at once
+      decided by  Item03/CloseWithOperationsInFlight, which decides that Close with operations in flight leaves behind no goroutine, no file descriptor where the platform counts them and no connection where the driver counts them
+      undecided   Item03/BorrowedClientSurvivesClose did not run: the driver has no client for a caller to lend it
+      undecided   nothing here counts pending timers: the runtime publishes no live count of them, so a timer left behind that holds neither a goroutine nor a descriptor passes this item
+      undecided   nothing here counts connections either: the driver supplied no count of what it holds at its client seam, so a connection still open after Close passes this item
+ 4  pass         Core conformance and every claimed capability suite pass, nested under Prefix, Typed, emulate and Faulty.
+      decided by  Item04/NestedConformance, which decides that conformance passes under Prefix, Typed, emulate and Faulty
+ 5  pass in part Miss, expiry, delete, ownership, counter-encoding and error-classification semantics match the portable store contract, and misses are never *OpError.
+      decided by  Item05/ErrorsCarryNoKeyOrValue, which decides the rule of section 5 that keys and values never appear in Error
+      decided by  Item05/MissIsNeverAnOpError, which decides the rule of section 5 that a miss is never an *OpError
+      undecided   Item05/CounterEncodingIsWhatTheDescriptorSays applies to a store claiming counter, which this one does not
+      undecided   the error-classification half of this item is decided by the fault table of item 8, which reports its own result; nothing here classifies a failure
+ 6  pass in part The descriptor is complete, constant, and reports every server-dependent field as probed or as unknown.
+      decided by  Item06/DescriptorIsComplete, which decides that every descriptor field the driver report names is stated or reported unknown, and that the scan descriptor and the limits agree with the capabilities
+      decided by  Item06/DescriptorIsConstantAndPerformsNoIO, which decides the rule of section 4 that Descriptor performs no input or output and never changes
+      undecided   whether the published limits are this backend's real limits is not decided here: a zero means no known limit, and no program can tell that from a limit nobody stated
+      undecided   what an enumeration really guarantees is only partly decided here: the scan descriptor is checked for agreement with the capabilities and the ordering, a store claiming a snapshot or a resumable enumeration is held to that claim by the conformance cases a revision buys, and the duplicate and miss claims are taken on trust
+ 7  pass in part Limits are validated before avoidable input or output, and key rules are enforced client-side.
+      decided by  Item07/PublishedLimitsAreEnforced, which decides that a key or value beyond the published limit is refused by name
+      undecided   that validation happened before the round trip rather than after it needs the client-seam request count, which the raw-client-versus-adapter shape owns
+      undecided   whether an insecure transport mode is conspicuously enough named is a judgement a reviewer makes at driver acceptance, and it is recorded here as one because no program can make it: a field called InsecureSkipVerify and one called Relaxed compile the same way and read differently, and what a reader of a configuration notices is not a property a checker has access to
+ 8  unchecked    Native errors survive errors.As, ambiguous writes are classified, and nothing is retried behind the caller's back.
+      undecided   the fault table decides this item, at the store surface and on the wire, and it reports its own result
+ 9  unchecked    A secure production configuration and runnable examples exist, with transport security, timeouts, Require and bounded scans.
+      undecided   whether the example is one a person should copy is a judgement, and no program makes it
+      undecided   that an example compiles with a timeout, transport security, Require and a bounded scan is visible to a source checker, and this driver supplies none
+10  unchecked    Integration tests against pinned backend versions and fault-injection tests exist and run in continuous integration, with randomised namespaces and cleanup.
+      undecided   that the integration environment pins the backend version and runs in continuous integration is read from the workflow, not from this suite
+      undecided   that an integration test exists and randomises its namespace is decided by the integration harness, which reports its own result
+11  unchecked    A raw-client-versus-adapter benchmark exists and is published, within the section 3 budget or with the delta documented.
+      undecided   Item11/OverheadAgainstTheRawClientIsPublished did not run: the subject named no package directory, and this check reads what the repository publishes about that module
+      undecided   at this tier, no benchmark is owed, and the listing lasts only while conformance passes, which nothing here decides
+12  unchecked    The fuzz corpus covers configuration and connection-string parsing and every parser or state machine the driver owns.
+      undecided   Item12/FuzzTargets did not run: the subject named no package directory, and these checks read the driver's source rather than its behaviour
+      undecided   Item12/ConnectionStringIsFuzzed did not run: the subject named no package directory, and these checks read the driver's source rather than its behaviour
+      undecided   whether every parser the driver owns has a target of its own is a judgement; a program sees the targets that exist and not the parsers that have none
+13  unchecked    The dependency set matches the committed allowlist, govulncheck is clean, and the build passes with cgo disabled.
+      undecided   Item13/ModuleIsDeclared did not run: the subject named no package directory, and these checks read the driver's source rather than its behaviour
+      undecided   govulncheck and the build with cgo disabled are run per module by the release gate rather than by this report
+14  pass in part The documentation states the backend version window, the unsupported capabilities, the backend-configuration dependencies and the native escape hatch.
+      decided by  Item14/Documentation, which decides that the package documentation states the four things item 14 names
+      undecided   which wording states each of the four facts is a reviewer's call: the check asks for a heading carrying one of a fixed list of phrases, and a driver may state the same fact in a heading that list does not have
+15  pass in part A named maintainer, a security-update plan and a conformance mapping document exist, and the capability matrix and release notes are updated.
+      decided by  Item15/MappingDocumentAgreesWithTheStore, which decides that the conformance mapping document describes the store that is running
+      undecided   the capability matrix and the release notes are owed by the checkpoint that generates them, and are not read here
+
+1 passed, 8 passed in part, 0 failed, 6 unchecked, of 15.
+An unchecked item is not a passed one. It is an item a person still has to judge,
+or one another checkpoint owes, and the driver is not done until somebody settles it.
