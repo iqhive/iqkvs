@@ -210,6 +210,12 @@ func TestBrokenStrategiesFailTheInvariant(t *testing.T) {
 // what the cluster gave the key rather than trusting what was asked for it.
 // How close to that acceptance a caller on this side of the socket can get is
 // [pooledExpiryShortfall]'s to say, and it says it.
+//
+// It runs for every shipping strategy and then for each broken one, and a
+// broken one that did not fail it would mean the assertion cannot see the
+// defect either. The shipping strategies run as a store runs, renewal and
+// all; [TestALateWriteKeepsItsWholeExpiry] is where the renewal is decided on
+// its own.
 func TestExpiryIsNeverShortenedEndToEnd(t *testing.T) {
 	t.Parallel()
 	h := newHarness()
@@ -1350,7 +1356,17 @@ func TestExpiryResolutionBoundsTheOverrun(t *testing.T) {
 					t.Errorf("an expiry of %v was granted a lease of %v, which is %v beyond it and the descriptor publishes a resolution of %v",
 						asked, granted, granted-asked, resolution)
 				}
-
+				// The life left is held to the expiry with two things added
+				// back. The expiry runs from the cluster's acceptance of the
+				// write, which was before the call returned, and the life left
+				// is read after it, so the time since the return is one of
+				// them; the other is the second the report is truncated by.
+				// Held to the bare number, this failed on CI's Windows legs
+				// with a key written for twenty seconds that had nineteen left,
+				// and could not say whether the write or the read had been
+				// slow. A slow write was a real shortfall, which
+				// [TestALateWriteKeepsItsWholeExpiry] decides; a slow read
+				// is not one, and this no longer fails on it.
 				if since := time.Since(returned); remaining+LeaseResolution+since < asked {
 					t.Errorf("the key written with an expiry of %v has %v left %v after the write returned",
 						asked, remaining, since.Round(time.Millisecond))

@@ -56,6 +56,22 @@ func TestTheClusterHasThreeMembers(t *testing.T) {
 // in this driver adds a retry of its own, and this is what says so: a driver
 // that retried would make the retry class in its errors describe something that
 // had already happened twice.
+//
+// The count is taken inside the library's own loop, so an attempt the library
+// made on its own account is counted here as well, and a member stopped under
+// these writes is how the balancer comes to have nothing to hand out.
+// [TestIntegrationALeaderChangeCompletesOrIsAmbiguous] takes that loop out for
+// exactly that reason; this case is left with the library a caller gets.
+//
+// The first count decides it and the second one mostly cannot, which is worth
+// knowing before relying on this test. A member stopped here hands its
+// leadership on before it goes, so a run of the loop below often loses no write
+// at all, and a retry that fires only when a write fails is then invisible: a
+// scratch copy with exactly that retry in it passed this test once and failed
+// it once. What decides the failing case is
+// TestIntegrationAWriteWhoseConnectionIsCutIsNotRetried, which takes the
+// connection away under a write in flight and fails whenever the retry is
+// there.
 func TestWritesAreNeverRetried(t *testing.T) {
 	t.Parallel()
 	members := startCluster(t, 3)
