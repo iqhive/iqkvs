@@ -54,11 +54,11 @@ func (codecOf[T]) Encode(dst []byte, v T) ([]byte, error) {
 
 // nesting returns how many levels deep m nests, counted as the library counts
 // them when it reads a message, or a number past limit once it has found one:
-// the message is a level and each message it holds is one more. The pinned
-// runtime does not count the synthetic map-entry wrapper as another level.
+// the message is a level, each message it holds is one more, and each entry of
+// a map is one more again, whatever its value is.
 //
 // The library reads messages nested at most protowire.DefaultRecursionLimit
-// deep (without charging map-entry wrappers), and writes them nested as deep as they are, so a deeper message was
+// deep, and writes them nested as deep as they are, so a deeper message was
 // stored and then refused on every read. Fields a program set as unknown bytes
 // are written as they are and not counted here.
 //
@@ -75,9 +75,9 @@ func nesting(m protoreflect.Message, limit int) int {
 		case fd.IsMap():
 			holdsMessages := fd.MapValue().Message() != nil
 			v.Map().Range(func(_ protoreflect.MapKey, entry protoreflect.Value) bool {
-				d := 0
+				d := 1
 				if holdsMessages {
-					d = nesting(entry.Message(), limit-1)
+					d += nesting(entry.Message(), limit-2)
 				}
 				deepest = max(deepest, d)
 				return deepest < limit

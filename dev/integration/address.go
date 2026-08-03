@@ -69,7 +69,7 @@ const (
 	// Toxiproxy is the fault injector in front of the others, reached through
 	// its control API.
 	Toxiproxy Service = "toxiproxy"
-
+	// Bigtable identifies the gcloud Bigtable emulator endpoint.
 	Bigtable Service = "bigtable"
 	// DynamoDB identifies the in-memory DynamoDB Local endpoint.
 	DynamoDB Service = "dynamodb"
