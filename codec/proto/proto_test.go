@@ -33,7 +33,7 @@ func record(t *testing.T, fields map[string]any) *structpb.Struct {
 
 // TestEncodingRefusesAMessageNestedPastTheRecursionLimit is a value this
 // package wrote and refused. The library reads messages nested at most 10,000
-// deep, without counting map-entry wrappers, and writes them nested as deep as
+// deep, counting each map entry as one, and writes them nested as deep as
 // they are, so a deeper message was stored and then refused on every read.
 // Encode now refuses one as an invalid argument, and at every depth near the
 // limit it refuses exactly what the library would not read: two chains, one of
@@ -48,7 +48,7 @@ func TestEncodingRefusesAMessageNestedPastTheRecursionLimit(t *testing.T) {
 		return v
 	}
 	// A Value holding a struct holding a map entry holding the Value before:
-	// two decoder levels a link in the pinned runtime.
+	// three levels a link.
 	maps := func(n int) *structpb.Value {
 		v := structpb.NewNumberValue(1)
 		for range n {
@@ -63,7 +63,7 @@ func TestEncodingRefusesAMessageNestedPastTheRecursionLimit(t *testing.T) {
 		from, to int
 	}{
 		"lists": {lists, 4_997, 5_002},
-		"maps":  {maps, 4_997, 5_002},
+		"maps":  {maps, 3_330, 3_335},
 	} {
 		for n := chain.from; n <= chain.to; n++ {
 			v := chain.build(n)

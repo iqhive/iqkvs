@@ -7,6 +7,11 @@ import (
 )
 
 // The NATS driver's raw-client-versus-adapter suite.
+//
+// Its server is nats-server, started inside the benchmark process with
+// JetStream in memory, so like the Bigtable suite it names no backend and runs
+// anywhere. Its seam figures are charged at the call site, as the Redis and
+// memcached cells charge theirs.
 
 // natsPkg is where the cells live.
 const natsPkg = "./bench/drivers/nats"
@@ -30,7 +35,9 @@ func registerNats() {
 		Shapes: []Shape{
 			{Cells: natsOverheadCells(), Setups: 1, Setup: natsSetup},
 		},
-
+		// Out of the default campaign, for the reason the Bigtable suite
+		// is: a Tier 2 driver's benchmark is owed once, and no decision
+		// record reads these cells.
 		OnDemand: true,
 	})
 }

@@ -261,9 +261,11 @@ func registerAll() {
 	registerCodec()
 	registerObserve()
 	registerCompetitors()
-	registerConsul()
-	registerNats()
+
 	registerDynamodb()
+	registerNats()
+	registerConsul()
+	registerBigtable()
 	registerPebble()
 	registerEtcd()
 	registerRedis()
