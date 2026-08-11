@@ -98,6 +98,10 @@ func (u URL) LogValue() slog.Value { return slog.StringValue(u.Raw) }
 func (u URL) MarshalJSON() ([]byte, error) { return driverutil.RedactedJSON(u.Raw) }
 
 // PathSegments splits the path on "/", discarding empty pieces.
+//
+// It lets a driver read individual path components from a connection URL
+// such as "example://host/first/second", without
+// having to decide for itself what a leading or doubled slash means.
 func (u URL) PathSegments() []string {
 	var out []string
 	for part := range strings.SplitSeq(u.Path, "/") {

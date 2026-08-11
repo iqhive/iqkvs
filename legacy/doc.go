@@ -10,6 +10,18 @@
 //
 // # Why the interface is redeclared
 //
+// [GenericKVStore] is the incumbent's interface, written out here rather than
+// imported. Importing it would put apierror, iqlog, go-cache, redigo and the
+// Bigtable client into a module of this repository, two of them private
+// modules CI cannot fetch and all of them things the dependency allowlist
+// would have to be told to permit. Go satisfies interfaces
+// structurally, so the incumbent's own *KVSMemory, *KVSRedis and *KVSBigTable
+// satisfy this declaration with the identical method set and neither side
+// imports the other. The duplication is the mechanism, not an oversight. If
+// the incumbent's interface ever changes, this one does not follow silently:
+// the call site that passes a value stops compiling, which is the outcome a
+// migration wants.
+//
 // # What this package preserves and what it does not
 //
 // Some of the incumbent's behaviour is not preserved, and each of those is a

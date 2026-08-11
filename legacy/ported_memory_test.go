@@ -17,6 +17,9 @@ import (
 // than NewKVSMemory, and TestStorageExpire's expiry check, which the incumbent
 // made through an unexported method and this one makes through
 // iqkvs.ExpirationReader because that is where the same fact lives here.
+//
+// The suite's eighth function, testKVS, is in ported_interface_test.go. Its
+// Bigtable arm is not ported; the reason is there.
 
 const (
 	dummyKey   = "test"  // storage_memory_test.go:8

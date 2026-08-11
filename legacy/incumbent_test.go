@@ -11,6 +11,15 @@ import (
 // This file reimplements the incumbent's memory backend so that the adapter can
 // be compared with something other than itself.
 //
+// It has to exist and it has to be derived the hard way. The real incumbent
+// needs apierror, iqlog, go-cache, redigo and the Bigtable client, two of them
+// private modules CI cannot fetch, so it cannot be the other arm of a
+// differential test here. A reimplementation written by reading the adapter
+// would agree with the adapter about everything and prove nothing, so every
+// behaviour below is derived from the incumbent's own source and carries the
+// file and line it was read from. A reviewer checks the citations, not the
+// agreement.
+//
 // The sources are the incumbent's own files:
 //
 //	storage_memory.go   KVSMemory, over github.com/patrickmn/go-cache v2.1.0

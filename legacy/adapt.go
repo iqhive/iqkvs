@@ -292,6 +292,13 @@ func (a *Adapter) StorageDelete(key string) error {
 }
 
 // StoragePrefixScan returns the keys beginning with keyprefix.
+//
+// The prefix is literal. The incumbent's memory backend read it literally with
+// strings.HasPrefix and its Bigtable backend read it literally with a prefix
+// range, while its Redis backend passed it to KEYS with a "*" appended and no
+// escaping, so a prefix containing "[", "?" or "*" selected a different set of
+// keys depending on which backend answered. Two of three, and the one the
+// tests ran against, read it literally.
 func (a *Adapter) StoragePrefixScan(keyprefix string) ([]string, error) {
 	if a.store == nil {
 		return nil, ErrNotReady
@@ -335,6 +342,8 @@ func (a *Adapter) StorageIncr(key string) (int, error) { return a.increment(key,
 // StorageDecr subtracts one from the value under key and returns the result.
 func (a *Adapter) StorageDecr(key string) (int, error) { return a.increment(key, -1) }
 
+// increment is StorageIncr and StorageDecr, which the incumbent's memory and
+// Bigtable backends also wrote as one function taking the delta.
 func (a *Adapter) increment(key string, delta int64) (int, error) {
 	if a.store == nil {
 		return 0, ErrNotReady

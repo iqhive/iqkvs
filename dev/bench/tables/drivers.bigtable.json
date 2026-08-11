@@ -1,0 +1,54 @@
+{
+  "kind": "overhead",
+  "results": "",
+  "title": "Bigtable: the adapter against the client",
+  "description": "driver/bigtable against a program written against cloud.google.com/go/bigtable the way the incumbent wrote its Bigtable backend, each over a table of its own in bttest, the in-memory server the client's emulator is built from, reached over a loopback socket, on one goroutine with values of sixty-four bytes. The figures are the client, the adapter and a gRPC round trip, and say nothing about a production instance. The connection and request columns are counted at the gRPC transport. The adapter's write deletes the column's older cells and any counter in the same mutation, which the raw arm does not, so the write row prices that as well. The three timed columns do not subtract. Each arm's column is the median of that arm's own samples, and the difference column is the median of the differences the cell took between the two arms inside each sample, so read the difference for what the adapter cost and the arm columns for the scale it cost it against.",
+  "filter": {
+    "driver": "bigtable",
+    "val": "64",
+    "p": "1",
+    "topology": "standalone"
+  },
+  "rows": [
+    {
+      "label": "`driver/bigtable`, a read of a key that is there",
+      "raw": "cloud.google.com/go/bigtable",
+      "suite": "bigtable",
+      "benchmark": "BenchmarkBigtableOverhead",
+      "filter": {
+        "op": "hit",
+        "keys": "1"
+      }
+    },
+    {
+      "label": "`driver/bigtable`, a read of a key that is not",
+      "raw": "cloud.google.com/go/bigtable",
+      "suite": "bigtable",
+      "benchmark": "BenchmarkBigtableOverhead",
+      "filter": {
+        "op": "miss",
+        "keys": "1"
+      }
+    },
+    {
+      "label": "`driver/bigtable`, a write",
+      "raw": "cloud.google.com/go/bigtable",
+      "suite": "bigtable",
+      "benchmark": "BenchmarkBigtableOverhead",
+      "filter": {
+        "op": "write",
+        "keys": "1"
+      }
+    },
+    {
+      "label": "`driver/bigtable`, a read of ten keys",
+      "raw": "cloud.google.com/go/bigtable",
+      "suite": "bigtable",
+      "benchmark": "BenchmarkBigtableOverhead",
+      "filter": {
+        "op": "batch",
+        "keys": "10"
+      }
+    }
+  ]
+}

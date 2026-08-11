@@ -1,3 +1,4 @@
+cloud.google.com/go/bigtable
 github.com/VictoriaMetrics/fastcache
 github.com/alicebob/miniredis/v2
 github.com/allegro/bigcache/v3
@@ -12,6 +13,7 @@ github.com/iqhive/iqkvs
 github.com/iqhive/iqkvs/codec/msgpack
 github.com/iqhive/iqkvs/codec/proto
 github.com/iqhive/iqkvs/driver/bbolt
+github.com/iqhive/iqkvs/driver/bigtable
 github.com/iqhive/iqkvs/driver/consul
 github.com/iqhive/iqkvs/driver/dynamodb
 github.com/iqhive/iqkvs/driver/etcd
@@ -33,5 +35,6 @@ go.etcd.io/etcd/client/v3
 go.etcd.io/etcd/server/v3
 go.uber.org/zap
 golang.org/x/exp
+google.golang.org/api
 google.golang.org/grpc
 google.golang.org/protobuf

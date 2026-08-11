@@ -9,6 +9,15 @@ import (
 
 // testKVS is interface_test.go:17-123 of the incumbent, with its assertions
 // unchanged.
+//
+// # The Bigtable arm is ported elsewhere, and this is why
+//
+// That location is a live shared pre-production Bigtable instance. Section
+// 30's integration hygiene rule says a test in this repository does not touch
+// a shared deployment: the arm writes and deletes the keys "val", "value" and
+// "count" in a table other people's work also uses, it needs credentials CI
+// does not have and should not have, and it fails for whoever runs it next if
+// it is interrupted between its save and its delete.
 func testKVS(t *testing.T, table legacy.GenericKVStore) {
 	t.Helper()
 

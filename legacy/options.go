@@ -78,6 +78,13 @@ func WithMissError(f func() error) Option {
 // WithRedisMissSemantics makes an absent key behave the way KVSRedis behaved
 // rather than the way KVSMemory and KVSBigTable behaved.
 //
+// The incumbent had three miss representations behind one interface, which is
+// the defect this repository's (value, found, err) exists to remove, and an
+// adapter has to pick one. The default is the memory and Bigtable shape, an
+// error, because two backends of three used it and because a call site that
+// tests err is the common one. A call site migrating off KVSRedis tests
+// value == nil instead, and this is how it keeps doing that.
+//
 // It changes more than StorageLoad, because the backends differed in more than
 // one place: with this set, StorageExpire on an absent key returns nil the way
 // Redis's EXPIRE did, and StorageExpire with a non-positive number of seconds
@@ -119,6 +126,15 @@ func WithAtomicExpire() Option {
 
 // WithNativeCounters lets StorageIncr and StorageDecr through over a store
 // whose counters are native, the way KVSBigTable's were.
+//
+// Without it the adapter refuses them over such a store, because the
+// incumbent's memory and Redis backends kept a counter as decimal text and
+// their callers increment values they saved as text (the register's Q-08),
+// which a native counter cannot do. KVSBigTable was the exception: its
+// StorageIncrX was Bigtable's own increment of an eight-byte big-endian
+// integer (storage_bigtable.go:253-:254), and a value saved as text was not a
+// counter there either. Migrating that representation requires opting into
+// native counters; decimal-text callers must continue to be refused.
 func WithNativeCounters() Option {
 	return func(c *config) { c.nativeCounters = true }
 }

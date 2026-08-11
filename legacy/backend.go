@@ -26,7 +26,7 @@ const (
 	BackendMemory
 	// BackendRedis is KVSRedis, over redigo with a hand-written pool.
 	BackendRedis
-
+	// BackendBigtable is KVSBigTable, over cloud.google.com/go/bigtable.
 	BackendBigtable
 )
 
@@ -70,7 +70,9 @@ func (b Backend) guarantees() (p iqkvs.Profile, r iqkvs.Retention, d iqkvs.Durab
 			iqkvs.Linearizable, iqkvs.NativeExact
 
 	case BackendBigtable:
-
+		// Bigtable is replicated and durable, and StorageExpire returns
+		// "Not implemented (Not practical with bigtable)" for every key
+		// (storage_bigtable.go:215), so there is no expiry at all.
 		return iqkvs.ProfileDurableKV, iqkvs.NoEviction, iqkvs.Replicated,
 			iqkvs.Eventual, iqkvs.ExpirationUnsupported
 
@@ -83,6 +85,10 @@ func (b Backend) guarantees() (p iqkvs.Profile, r iqkvs.Retention, d iqkvs.Durab
 }
 
 // capabilities returns what an imported store of this backend can do.
+//
+// Only Bigtable differs, and it differs in one thing: its StorageExpire always
+// fails, so a TTL capability over it would be a capability that is never
+// honoured, which is the exact defect the descriptor contract exists to remove.
 func (b Backend) capabilities() iqkvs.Capability {
 	base := iqkvs.CapExists | iqkvs.CapCounter
 	if b == BackendBigtable {

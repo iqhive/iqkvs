@@ -33,7 +33,8 @@
     },
     "driver/bigtable": {
       "path": "github.com/iqhive/iqkvs/driver/bigtable",
-      "requires_root": "v0.0.0"
+      "requires_root": "v0.0.0",
+      "tier": 2
     },
     "driver/consul": {
       "path": "github.com/iqhive/iqkvs/driver/consul",

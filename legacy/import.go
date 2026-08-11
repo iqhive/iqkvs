@@ -14,6 +14,14 @@ import (
 
 // imported is the behaviour behind what [Import] returns.
 //
+// It is unexported, and [Import] returns [iqkvs.Store], because the store's
+// method set has to match its descriptor and the descriptor depends on which
+// backend is underneath: KVSBigTable's StorageExpire fails for every key, so
+// an imported Bigtable store has no CapTTL and must therefore not have a
+// SetTTL method either. A caller that reaches past the interface can still get
+// at what it needs without a named type, through iqkvs.Inspect for the
+// descriptor and through
+//
 //	interface{ Unwrap() GenericKVStore }
 //
 // for the store underneath.
