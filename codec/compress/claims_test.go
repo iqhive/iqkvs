@@ -147,7 +147,7 @@ func zstdBlock(last bool, kind, size int, content []byte) []byte {
 // gigabyte. A claim the bytes that follow cannot produce is now refused first.
 func TestAClaimTheBytesCannotHoldIsRefusedBeforeItIsMade(t *testing.T) {
 	const gigabyte = 1<<30 - 1 // under the default limit
-	honest, err := zstd.NewWriter(nil, zstd.WithZeroFrames(true))
+	honest, err := zstd.NewWriter(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +261,7 @@ func TestTheClaimChecksRefuseNothingTheLibrariesRead(t *testing.T) {
 				{zstd.WithEncoderLevel(level), zstd.WithEncoderCRC(false), zstd.WithSingleSegment(true)},
 				{zstd.WithEncoderLevel(level), zstd.WithWindowSize(1 << 10)},
 			} {
-				enc, err := zstd.NewWriter(nil, append(opt, zstd.WithZeroFrames(true))...)
+				enc, err := zstd.NewWriter(nil, opt...)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -270,7 +270,7 @@ func TestTheClaimChecksRefuseNothingTheLibrariesRead(t *testing.T) {
 		}
 		// A frame that states no size: the streaming writer's.
 		var streamed bytes.Buffer
-		w, err := zstd.NewWriter(&streamed, zstd.WithZeroFrames(true))
+		w, err := zstd.NewWriter(&streamed)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -384,13 +384,13 @@ func TestAZstdValueOfManyFramesIsHeldToTheBound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	enc, err := zstd.NewWriter(nil, zstd.WithZeroFrames(true))
+	enc, err := zstd.NewWriter(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	written := enc.EncodeAll(make([]byte, size), nil)
 	var streamed bytes.Buffer
-	sw, err := zstd.NewWriter(&streamed, zstd.WithZeroFrames(true))
+	sw, err := zstd.NewWriter(&streamed)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -460,7 +460,7 @@ func TestAZstdValueIsHeldToTheLimitAcrossItsFrames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	enc, err := zstd.NewWriter(nil, zstd.WithZeroFrames(true))
+	enc, err := zstd.NewWriter(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -557,7 +557,7 @@ func TestAZstdValueIsReadAfterWhatDstHolds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	enc, err := zstd.NewWriter(nil, zstd.WithZeroFrames(true))
+	enc, err := zstd.NewWriter(nil)
 	if err != nil {
 		t.Fatal(err)
 	}

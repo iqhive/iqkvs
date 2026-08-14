@@ -1,4 +1,4 @@
+github.com/golang/snappy
 github.com/iqhive/iqkvs
 github.com/klauspost/compress
 github.com/pierrec/lz4/v4
-github.com/golang/snappy

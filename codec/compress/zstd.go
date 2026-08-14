@@ -38,7 +38,7 @@ func Zstd(opts ...Option) (codec.Transform, error) {
 	if o.Level != 0 {
 		level = zstd.EncoderLevelFromZstd(o.Level)
 	}
-	encoder, err := zstd.NewWriter(nil, zstd.WithEncoderLevel(level), zstd.WithEncoderConcurrency(1), zstd.WithZeroFrames(true))
+	encoder, err := zstd.NewWriter(nil, zstd.WithEncoderLevel(level), zstd.WithEncoderConcurrency(1))
 	if err != nil {
 		return nil, invalid("the zstd encoder refused this configuration: " + err.Error())
 	}
