@@ -202,6 +202,7 @@ require (
 	github.com/iqhive/iqkvs/driver/dynamodb v0.0.0
 	github.com/iqhive/iqkvs/driver/nats v0.0.0
 	github.com/iqhive/iqkvs/driver/pebble v0.0.0
+	github.com/iqhive/iqkvs/legacy v0.0.0
 	github.com/jellydator/ttlcache/v3 v3.4.0
 	github.com/maypok86/otter/v2 v2.3.0
 	github.com/nats-io/nats-server/v2 v2.12.6
@@ -226,3 +227,5 @@ replace github.com/iqhive/iqkvs/driver/nats => ../driver/nats
 replace github.com/iqhive/iqkvs/codec/msgpack => ../codec/msgpack
 
 replace github.com/iqhive/iqkvs/codec/proto => ../codec/proto
+
+replace github.com/iqhive/iqkvs/legacy => ../legacy

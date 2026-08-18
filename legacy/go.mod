@@ -1,6 +1,6 @@
 module github.com/iqhive/iqkvs/legacy
 
-go 1.24.0
+go 1.26.0
 
 // Select the root API version for this module's release preparation.
 // The workspace supplies local modules during development. Publish only
