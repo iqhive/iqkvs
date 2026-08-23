@@ -1,0 +1,4 @@
+# Incompatible changes to released packages, accepted since the release
+# commit below. Written by 'go run ./dev/tools/cmd/apidiffgate --update';
+# a commit that adds a line says why in its message.
+# baseline none

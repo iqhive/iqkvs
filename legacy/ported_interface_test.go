@@ -23,6 +23,13 @@ import (
 // does not have and should not have, and it fails for whoever runs it next if
 // it is interrupted between its save and its delete.
 //
+// So it runs against bttest, the in-memory Bigtable the client library ships,
+// and it runs in dev/legacyport rather than here. This module is standard
+// library only, which is the reason it redeclares the incumbent's interface
+// rather than importing it, and the Bigtable arm needs the Bigtable client.
+// dev/legacyport holds a reimplementation of KVSBigTable derived line by line
+// from storage_bigtable.go, runs this function's assertions against it
+// unchanged, and runs it through Import and back.
 func testKVS(t *testing.T, table legacy.GenericKVStore) {
 	t.Helper()
 

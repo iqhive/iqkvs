@@ -1,0 +1,11 @@
+# What consumer-check asserts about this module.
+#
+# modules is the number of lines `go list -m all` prints, which is the module
+# itself plus everything it reaches. The memory-only consumer's two is section
+# 3.2 item 2's own criterion; this one is three because it goes through legacy,
+# which is a module of this repository and depends on nothing else.
+#
+# stdlib_only says whether every package the build reaches is either the
+# standard library or this repository.
+modules=3
+stdlib_only=true
