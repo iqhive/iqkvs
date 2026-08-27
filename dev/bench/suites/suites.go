@@ -262,10 +262,10 @@ func registerAll() {
 	registerObserve()
 	registerCompetitors()
 
-	registerDynamodb()
-	registerNats()
-	registerConsul()
 	registerBigtable()
+	registerConsul()
+	registerNats()
+	registerDynamodb()
 	registerPebble()
 	registerEtcd()
 	registerRedis()

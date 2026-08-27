@@ -490,7 +490,14 @@ func (t *Table) resetShard(i, hint int) {
 	})
 	s.pol = pol
 	if a := t.adm; a != nil {
-		if a[i].filter == nil {
+		switch {
+		case a[i].filter != nil:
+			// A clear, which resets the filter rather than replacing it: reads
+			// reach it without this lock, so the value may not be swapped. The
+			// sampler needs nothing, because it holds a counter and no
+			// identifiers.
+			a[i].filter.Reset()
+		default:
 			// Sized from this shard's share for the reason the policy is: it is
 			// this shard's keys the filter is estimating. The seed is the
 			// policy's, so that one seed reproduces the whole of a store's
@@ -502,12 +509,6 @@ func (t *Table) resetShard(i, hint int) {
 			})
 			a[i].reads = evict.NewReadSampler(admissionReadShift)
 			s.sampling.Store(0)
-		} else {
-			// A clear, which resets the filter rather than replacing it: reads
-			// reach it without this lock, so the value may not be swapped. The
-			// sampler needs nothing, because it holds a counter and no
-			// identifiers.
-			a[i].filter.Reset()
 		}
 	}
 	s.keyBytes = 0
@@ -1358,8 +1359,9 @@ func (t *Table) applyPlannedLocked(h uint64, p *planned) engine.Result {
 	// The physical state is read again here rather than taken from the plan,
 	// because making room may have evicted one of the batch's own keys between
 	// the decision and this line. The result still reports what the callback
-	// saw, which is what the caller asked about; the accounting reports what is
-	// there, which is what the store owns.
+	// saw, which is what the caller asked about, so PrevPresent comes from the
+	// plan and not from this read; the accounting below reports what is there,
+	// which is what the store owns.
 	stored, present := s.tbl.Get(h, p.key)
 	res := engine.Result{Action: p.action, Prev: p.cur, PrevFound: p.found, PrevPresent: present}
 
