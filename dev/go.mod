@@ -102,10 +102,9 @@ require (
 	github.com/pkg/errors v0.9.1 // indirect
 	github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10 // indirect
 	github.com/pmezard/go-difflib v1.0.1-0.20181226105442-5d4384ee4fb2 // indirect
-	github.com/prometheus/client_golang v1.20.5 // indirect
 	github.com/prometheus/client_model v0.6.2 // indirect
-	github.com/prometheus/common v0.62.0 // indirect
-	github.com/prometheus/procfs v0.15.1 // indirect
+	github.com/prometheus/common v0.66.1 // indirect
+	github.com/prometheus/procfs v0.16.1 // indirect
 	github.com/rogpeppe/go-internal v1.14.1 // indirect
 	github.com/sirupsen/logrus v1.9.3 // indirect
 	github.com/soheilhy/cmux v0.1.5 // indirect
@@ -127,12 +126,11 @@ require (
 	go.opentelemetry.io/otel v1.44.0 // indirect
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace v1.34.0 // indirect
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc v1.34.0 // indirect
-	go.opentelemetry.io/otel/metric v1.44.0 // indirect
 	go.opentelemetry.io/otel/sdk v1.44.0 // indirect
 	go.opentelemetry.io/otel/sdk/metric v1.44.0 // indirect
-	go.opentelemetry.io/otel/trace v1.44.0 // indirect
 	go.opentelemetry.io/proto/otlp v1.9.0 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
+	go.yaml.in/yaml/v2 v2.4.2 // indirect
 	golang.org/x/crypto v0.51.0 // indirect
 	golang.org/x/net v0.55.0 // indirect
 	golang.org/x/oauth2 v0.36.0 // indirect
@@ -189,6 +187,7 @@ require (
 	cloud.google.com/go/bigtable v1.50.0
 	github.com/VictoriaMetrics/fastcache v1.13.3
 	github.com/allegro/bigcache/v3 v3.1.0
+	github.com/anishathalye/porcupine v1.3.0
 	github.com/aws/aws-sdk-go-v2 v1.41.6
 	github.com/aws/aws-sdk-go-v2/credentials v1.19.15
 	github.com/aws/aws-sdk-go-v2/service/dynamodb v1.57.0
@@ -203,12 +202,26 @@ require (
 	github.com/iqhive/iqkvs/driver/nats v0.0.0
 	github.com/iqhive/iqkvs/driver/pebble v0.0.0
 	github.com/iqhive/iqkvs/legacy v0.0.0
+	github.com/iqhive/iqkvs/middleware/breaker v0.0.0
+	github.com/iqhive/iqkvs/middleware/failover v0.0.0
+	github.com/iqhive/iqkvs/middleware/loader v0.0.0
+	github.com/iqhive/iqkvs/middleware/mirror v0.0.0
+	github.com/iqhive/iqkvs/middleware/otel v0.0.0
+	github.com/iqhive/iqkvs/middleware/prometheus v0.0.0
+	github.com/iqhive/iqkvs/middleware/retry v0.0.0
+	github.com/iqhive/iqkvs/middleware/sharded v0.0.0
+	github.com/iqhive/iqkvs/middleware/slog v0.0.0
+	github.com/iqhive/iqkvs/middleware/tiered v0.0.0
+	github.com/iqhive/iqkvs/middleware/validate v0.0.0
 	github.com/jellydator/ttlcache/v3 v3.4.0
 	github.com/maypok86/otter/v2 v2.3.0
 	github.com/nats-io/nats-server/v2 v2.12.6
 	github.com/nats-io/nats.go v1.51.0
+	github.com/prometheus/client_golang v1.23.2
 	github.com/puzpuzpuz/xsync/v4 v4.5.0
 	github.com/vmihailenco/msgpack/v5 v5.4.1
+	go.opentelemetry.io/otel/metric v1.44.0
+	go.opentelemetry.io/otel/trace v1.44.0
 	golang.org/x/exp v0.0.0-20250808145144-a408d31f581a
 	google.golang.org/api v0.283.0
 	google.golang.org/protobuf v1.36.11
@@ -229,3 +242,25 @@ replace github.com/iqhive/iqkvs/codec/msgpack => ../codec/msgpack
 replace github.com/iqhive/iqkvs/codec/proto => ../codec/proto
 
 replace github.com/iqhive/iqkvs/legacy => ../legacy
+
+replace github.com/iqhive/iqkvs/middleware/breaker => ../middleware/breaker
+
+replace github.com/iqhive/iqkvs/middleware/failover => ../middleware/failover
+
+replace github.com/iqhive/iqkvs/middleware/loader => ../middleware/loader
+
+replace github.com/iqhive/iqkvs/middleware/mirror => ../middleware/mirror
+
+replace github.com/iqhive/iqkvs/middleware/retry => ../middleware/retry
+
+replace github.com/iqhive/iqkvs/middleware/sharded => ../middleware/sharded
+
+replace github.com/iqhive/iqkvs/middleware/tiered => ../middleware/tiered
+
+replace github.com/iqhive/iqkvs/middleware/validate => ../middleware/validate
+
+replace github.com/iqhive/iqkvs/middleware/slog => ../middleware/slog
+
+replace github.com/iqhive/iqkvs/middleware/otel => ../middleware/otel
+
+replace github.com/iqhive/iqkvs/middleware/prometheus => ../middleware/prometheus
