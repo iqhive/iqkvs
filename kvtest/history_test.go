@@ -128,7 +128,7 @@ func TestOverlongHistoriesAreRefused(t *testing.T) {
 	if err == nil {
 		t.Fatal("an overlong history was accepted")
 	}
-	if !strings.Contains(err.Error(), "larger history budget") {
+	if !strings.Contains(err.Error(), "lincheck") {
 		t.Errorf("the refusal does not say where to go instead: %v", err)
 	}
 }
