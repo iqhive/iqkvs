@@ -191,6 +191,15 @@ func RunConcurrent(tb testing.TB, store iqkvs.Store, clients, opsPerClient int, 
 // returns the value of the most recent set, or a miss if the most recent
 // operation was a delete or there was none. A history passes if, for every key,
 // there is some order of the overlapping operations consistent with that.
+//
+// The search is exponential in the number of operations that overlap. It
+// remembers every configuration it has found no way on from, which keeps a
+// history of heavily overlapping operations, such as a coarse clock records,
+// to the configurations that differ; it refuses a history longer than the
+// limit, and it gives up with an error that says it could not decide after a
+// fixed number of configurations, rather than appear to hang either way. For
+// longer or richer histories, dev/lincheck runs the same histories through
+// Porcupine.
 func CheckLinearizable(h *History) error {
 	const limit = 200
 
@@ -208,7 +217,7 @@ func CheckLinearizable(h *History) error {
 		ops := usable(byKey[key].Ops())
 		if len(ops) > limit {
 			return fmt.Errorf(
-				"kvtest: the history for key %q has %d operations; this checker handles %d, use a checker with a larger history budget",
+				"kvtest: the history for key %q has %d operations; this checker handles %d, use dev/lincheck for more",
 				key, len(ops), limit)
 		}
 		err := linearizableRegister(ops)
@@ -273,6 +282,11 @@ func (s state) apply(op Op) (state, bool) {
 // clock is decided in a few thousand.
 const searchBudget = 1 << 20
 
+// ErrUndecided is what [CheckLinearizable] wraps when it could not decide a
+// history within its search budget. It is no verdict: the history may be
+// linearizable or not, and dev/lincheck, whose Porcupine search is not
+// bounded this way, can decide it. A history whose operations mostly overlap,
+// as a clock too coarse to order them records, is the usual cause.
 var ErrUndecided = errors.New("kvtest: the linearizability search ran out of budget")
 
 func linearizableRegister(ops []Op) error {
@@ -377,7 +391,7 @@ func linearizableRegister(ops []Op) error {
 		return nil
 	}
 	if undecided {
-		return fmt.Errorf("%w: %d operations were searched through %d configurations without an answer; a checker with a larger search budget is required", ErrUndecided, len(sorted), searchBudget)
+		return fmt.Errorf("%w: %d operations were searched through %d configurations without an answer; dev/lincheck checks such a history", ErrUndecided, len(sorted), searchBudget)
 	}
 	return fmt.Errorf("no ordering of these operations is consistent with a register:%s", listing())
 }
