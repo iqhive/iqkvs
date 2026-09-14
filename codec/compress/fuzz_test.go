@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	strictsnappy "github.com/golang/snappy"
 	"github.com/klauspost/compress/snappy"
 	"github.com/klauspost/compress/zstd"
 
@@ -172,7 +171,7 @@ func FuzzCompressBomb(f *testing.F) {
 			switch tr.name {
 			case "snappy":
 				if size, derr := snappy.DecodedLen(src); derr == nil && size <= 1<<20 {
-					if _, derr := strictsnappy.Decode(nil, src); derr == nil {
+					if _, derr := snappy.DecodeStrict(nil, src); derr == nil {
 						t.Fatalf("snappy: %d bytes the library reads were refused: %v", len(src), err)
 					}
 				}

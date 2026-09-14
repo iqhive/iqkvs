@@ -4,7 +4,6 @@ import (
 	"encoding/binary"
 	"slices"
 
-	strictsnappy "github.com/golang/snappy"
 	"github.com/klauspost/compress/snappy"
 
 	"github.com/iqhive/iqkvs/codec"
@@ -81,7 +80,7 @@ func (t snappyTransform) Reverse(dst, src []byte) ([]byte, error) {
 	}
 
 	return appendWith(dst, size, func(into []byte) ([]byte, error) {
-		out, derr := strictsnappy.Decode(into, src)
+		out, derr := snappy.DecodeStrict(into, src)
 		if derr != nil {
 			return nil, corrupt("the snappy value could not be read", derr)
 		}

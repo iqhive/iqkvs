@@ -11,7 +11,6 @@ import (
 	"slices"
 	"testing"
 
-	strictsnappy "github.com/golang/snappy"
 	"github.com/klauspost/compress/snappy"
 	"github.com/klauspost/compress/zstd"
 
@@ -339,7 +338,7 @@ func TestTheClaimChecksRefuseNothingTheLibrariesRead(t *testing.T) {
 		if n, err := snappy.DecodedLen(src); err != nil || n > libraryLimit {
 			return nil, errors.New("the value states more than the library is asked to make room for")
 		}
-		return strictsnappy.Decode(nil, src)
+		return snappy.DecodeStrict(nil, src)
 	}
 	unchecked := func(src []byte) ([]byte, error) { return plain.DecodeAll(src, nil) }
 
