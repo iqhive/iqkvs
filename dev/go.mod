@@ -47,7 +47,7 @@ require (
 	github.com/cockroachdb/errors v1.11.3 // indirect
 	github.com/cockroachdb/logtags v0.0.0-20230118201751-21c54148d20b // indirect
 	github.com/cockroachdb/redact v1.1.5 // indirect
-	github.com/cockroachdb/swiss v0.0.0-20251224182025-b0f6560f979b // indirect
+	github.com/cockroachdb/swiss v0.0.0-20260820225851-333444432258 // indirect
 	github.com/cockroachdb/tokenbucket v0.0.0-20230807174530-cc333fc44b06 // indirect
 	github.com/coreos/go-semver v0.3.1 // indirect
 	github.com/coreos/go-systemd/v22 v22.5.0 // indirect
@@ -191,7 +191,7 @@ require (
 	github.com/aws/aws-sdk-go-v2 v1.41.6
 	github.com/aws/aws-sdk-go-v2/credentials v1.19.15
 	github.com/aws/aws-sdk-go-v2/service/dynamodb v1.57.0
-	github.com/cockroachdb/pebble/v2 v2.1.4
+	github.com/cockroachdb/pebble/v2 v2.1.7
 	github.com/coocood/freecache v1.2.7
 	github.com/hashicorp/consul/api v1.33.4
 	github.com/iqhive/iqkvs/codec/msgpack v0.0.0
@@ -251,16 +251,16 @@ replace github.com/iqhive/iqkvs/middleware/loader => ../middleware/loader
 
 replace github.com/iqhive/iqkvs/middleware/mirror => ../middleware/mirror
 
+replace github.com/iqhive/iqkvs/middleware/otel => ../middleware/otel
+
+replace github.com/iqhive/iqkvs/middleware/prometheus => ../middleware/prometheus
+
 replace github.com/iqhive/iqkvs/middleware/retry => ../middleware/retry
 
 replace github.com/iqhive/iqkvs/middleware/sharded => ../middleware/sharded
 
+replace github.com/iqhive/iqkvs/middleware/slog => ../middleware/slog
+
 replace github.com/iqhive/iqkvs/middleware/tiered => ../middleware/tiered
 
 replace github.com/iqhive/iqkvs/middleware/validate => ../middleware/validate
-
-replace github.com/iqhive/iqkvs/middleware/slog => ../middleware/slog
-
-replace github.com/iqhive/iqkvs/middleware/otel => ../middleware/otel
-
-replace github.com/iqhive/iqkvs/middleware/prometheus => ../middleware/prometheus
