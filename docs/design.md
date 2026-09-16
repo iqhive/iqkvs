@@ -214,3 +214,7 @@ Compare client implementations under equivalent semantics. Compare-and-swap and 
 ## 35 etcd
 
 Publish revision, compaction, transaction and lease semantics. Compare lease allocation and bounded multi-key read strategies without weakening expiry guarantees.
+
+## 36 Documentation and command interfaces
+
+Keep command usage and documentation entry points consistent with the implemented interface.

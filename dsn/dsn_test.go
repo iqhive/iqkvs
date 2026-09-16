@@ -489,6 +489,17 @@ func TestRedactLeavesEverythingElseAlone(t *testing.T) {
 
 // TestALoneUserinfoIsRedacted is the rule for a userinfo with no password in
 // it: the whole of it is removed, wherever it appears.
+//
+// Redact used to keep it, on the reading that the part before a colon is a user
+// name and a user name is not a secret. That is true of most schemes and not of
+// all of them: the NATS client reads nats://token@host as a token, which is the
+// whole credential, so URL.String, every error that quotes a connection string
+// and every tool that prints one, cmd/iqkvsctl among them, printed a NATS token
+// in full. Redact works on text and cannot know which scheme will read the
+// userinfo which way, so it takes the conservative reading for every scheme. A
+// user name with a password still keeps the user name, because there the
+// password is the credential and the user name is what a reader needs to tell
+// two configurations apart.
 func TestALoneUserinfoIsRedacted(t *testing.T) {
 	const token = "s3cr3t-nats-token"
 	for i, c := range []struct{ raw, want string }{

@@ -257,15 +257,14 @@ func loaded() map[string]Suite {
 // named before.
 func registerAll() {
 	registerRedisDel()
-
 	registerCodec()
 	registerObserve()
 	registerCompetitors()
 
-	registerBigtable()
-	registerConsul()
-	registerNats()
 	registerDynamodb()
+	registerNats()
+	registerConsul()
+	registerBigtable()
 	registerPebble()
 	registerEtcd()
 	registerRedis()

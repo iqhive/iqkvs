@@ -6,6 +6,10 @@
   ],
   "root": "v0.0.0",
   "modules": {
+    "cmd/iqkvsctl": {
+      "path": "github.com/iqhive/iqkvs/cmd/iqkvsctl",
+      "requires_root": "v0.0.0"
+    },
     "codec/aead": {
       "path": "github.com/iqhive/iqkvs/codec/aead",
       "requires_root": "v0.0.0"
@@ -90,6 +94,10 @@
       "path": "github.com/iqhive/iqkvs/driver/sqlite",
       "requires_root": "v0.0.0",
       "tier": 2
+    },
+    "drivers/standard": {
+      "path": "github.com/iqhive/iqkvs/drivers/standard",
+      "requires_root": "v0.0.0"
     },
     "legacy": {
       "path": "github.com/iqhive/iqkvs/legacy",

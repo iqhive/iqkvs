@@ -675,6 +675,7 @@ var known = map[string]string{
 	"goredis":    modulePath + "/driver/goredis",
 	"memcached":  modulePath + "/driver/memcached",
 	"redis":      modulePath + "/driver/redis",
+	"standard":   modulePath + "/drivers/standard",
 	"breaker":    modulePath + "/middleware/breaker",
 	"failover":   modulePath + "/middleware/failover",
 	"loader":     modulePath + "/middleware/loader",
