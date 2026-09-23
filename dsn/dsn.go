@@ -477,7 +477,7 @@ func Parse(raw string) (URL, error) {
 			iqkvs.ErrInvalidArgument, refused, refused)
 	}
 
-	u, err := parseEndpoints(raw)
+	u, err := url.Parse(raw)
 	if err != nil {
 		return URL{}, fmt.Errorf("%w: cannot parse %q", iqkvs.ErrInvalidArgument, refused)
 	}

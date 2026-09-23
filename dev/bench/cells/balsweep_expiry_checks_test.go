@@ -25,25 +25,9 @@ import (
 // the reclamation took, so that a window that is only just met is visible
 // before it is missed.
 //
-// The window rests on a premise the store does not control, that each of its
-// two tickers wakes within [balsweepTickSlack] of its period, and the test
-// used to assume it, so a machine that broke it failed the test in the
-// store's name. On a hosted Linux runner, under the race detector with other
-// test binaries sharing its processors, the seqlock candidate's store made no
-// pass at all in the 12.75ms the test gave it, and what reproducing that
-// found in the way was the machine and the runtime, not the store's
-// arithmetic. The sweeper's goroutine waits for a processor to be woken on.
-// Once woken it takes hold of its store through a weak pointer before every
-// pass, so that a store nobody closed can be collected, and the runtime parks
-// that upgrade from a collection's first attempt to end its marking until its
-// mark termination is over, which takes in any concurrent marking the
-// collector goes back to in between and, on a starved machine, as long as the
-// slowest processor takes to answer each attempt. And the write burst, which
-// is the test's own, ran past the window, after which the test looked once
-// without ever having yielded its processor. On one processor shared with a
-// busy loop the test failed so in one subtest in three, under Go 1.26 and
-// Go 1.26 alike, and against a scratch build whose sweeper held its store
-// strongly it failed the same way, less often.
+// A sweeper must obtain CPU time and a live weak upgrade before reclaiming.
+// The window must account for scheduler and collector delays so resource
+// starvation is not mistaken for faulty reclamation.
 //
 // So the premise is measured rather than assumed. A [balsweepWakeProbe] is
 // started beside the store the way the store starts its sweeper, and is woken

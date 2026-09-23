@@ -19,6 +19,7 @@ func FromMarshaler[T any](name string, marshal func(T) ([]byte, error), unmarsha
 func Gob[T any]() (iqkvs.Codec[T])
 func Int64() (iqkvs.Codec[int64])
 func JSON[T any]() (iqkvs.Codec[T])
+func JSONv2[T any]() (iqkvs.Codec[T])
 func String() (iqkvs.Codec[string])
 func Text[T any, P textPointer[T]]() (iqkvs.Codec[T])
 method Transform.Apply(dst, src []byte) ([]byte, error)

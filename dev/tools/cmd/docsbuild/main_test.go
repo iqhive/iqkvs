@@ -254,7 +254,6 @@ func TestARemovalThatFailsFailsTheRun(t *testing.T) {
 		{"after a write that failed", "lock-then-fail", "the disk is full"},
 		{"after the blocks compiled", "lock", "2 block(s) compiled and vetted"},
 	} {
-		c := c
 		t.Run(c.name, func(t *testing.T) {
 			root := pageRoot(t)
 			out, err := runChild(t, root, c.writes)

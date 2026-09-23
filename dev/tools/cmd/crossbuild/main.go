@@ -1,5 +1,28 @@
-// Command crossbuild builds released modules for the supported platforms,
-// checks explicit exemptions for staleness and validates the 32-bit refusal.
+// Command crossbuild builds every released module for every platform this
+// repository claims to build for.
+//
+// It exists because the claim was not being checked anywhere a contributor
+// could see. The cross-build workflow held the platform list inline in a shell
+// loop, nothing local ran it, and from the commit that added driver/etcd it was
+// failing: that driver's client library reaches syscall.Flock and
+// syscall.UnixRights through go.etcd.io/etcd/client/pkg/v3/fileutil and
+// github.com/coreos/go-systemd, and neither exists on wasm.
+//
+// A module that cannot build on a platform is not always a defect. It is a
+// defect when it is this repository's code, and a fact about somebody else's
+// library when it is not, so the exemptions below name the module, the
+// platform and the reason, and a stale exemption fails: if a module this tool
+// is told to skip now builds, the reason has gone and the entry should go with
+// it.
+//
+// It also holds the other half of the claim: the library is 64-bit only
+// and a 32-bit build of any released module must fail, first and
+// only with the refusal internal/wordsize makes, "undefined:
+// iqkvs_requires_a_64_bit_platform". A 32-bit build that succeeds has reached a
+// package that does not import the refusal, and one that fails with another
+// error of this repository's shows a user a constant overflow beside the
+// reason, or before it, which is what every 32-bit build did before the
+// refusal existed.
 //
 // Usage:
 //
@@ -63,7 +86,46 @@ const (
 //
 // The reason is the point. An exemption with no reason is indistinguishable
 // from a defect somebody stopped looking at.
-var exempt = map[string]map[string]string{}
+var exempt = map[string]map[string]string{
+	"./driver/etcd": {
+		"js/wasm": "go.etcd.io/etcd/client/pkg/v3/fileutil reaches syscall.Flock and " +
+			"github.com/coreos/go-systemd reaches syscall.UnixRights; wasm has neither, " +
+			"and an etcd client that cannot dial is of no use on that platform anyway",
+		"wasip1/wasm": "the same two symbols as js/wasm: wasip1 has no Flock and no UnixRights",
+	},
+	"./driver/bbolt": {
+		"js/wasm": "bbolt declares no maximum allocation size for wasm: go.etcd.io/bbolt/internal/common " +
+			"sizes an array by MaxAllocSize, which only its per-architecture files define, and none of " +
+			"them is wasm. A single-file database also needs mmap and flock, which neither wasm " +
+			"target has",
+		"wasip1/wasm": "the same undefined MaxAllocSize in go.etcd.io/bbolt/internal/common, for the same reason",
+	},
+	"./driver/consul": {
+		"js/wasm": "the Consul client imports github.com/armon/go-metrics, whose const_unix.go names " +
+			"syscall.SIGUSR1, which js/wasm does not define",
+	},
+	"./driver/pebble": {
+		"js/wasm": "Pebble declares no maximum array length for wasm: " +
+			"github.com/cockroachdb/pebble/v2/internal/rawalloc sizes an array by maxArrayLen, which only " +
+			"its per-architecture files define, and none of them is wasm",
+		"wasip1/wasm": "the same undefined maxArrayLen in github.com/cockroachdb/pebble/v2/internal/rawalloc",
+	},
+	"./cmd/iqkvsctl": {
+		"js/wasm": "the tool is a consumer of the bundle, so it links every shipped driver and " +
+			"inherits driver/etcd's two symbols exactly: syscall.Flock through " +
+			"go.etcd.io/etcd/client/pkg/v3/fileutil and syscall.UnixRights through " +
+			"github.com/coreos/go-systemd. An operator tool for a platform with no processes " +
+			"and no terminal is of no use anyway",
+		"wasip1/wasm": "the same two symbols as js/wasm, inherited from driver/etcd for the same reason",
+	},
+	"./drivers/standard": {
+		"js/wasm": "the bundle links every shipped driver, so it inherits driver/etcd's two " +
+			"symbols exactly: syscall.Flock through go.etcd.io/etcd/client/pkg/v3/fileutil and " +
+			"syscall.UnixRights through github.com/coreos/go-systemd. A bundle is the union of " +
+			"its members' constraints and this is the union showing",
+		"wasip1/wasm": "the same two symbols as js/wasm, inherited from driver/etcd for the same reason",
+	},
+}
 
 func main() {
 	var goos, goarch string

@@ -56,8 +56,6 @@ package main
 
 import (
 	"fmt"
-	"iter"
-
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -414,16 +412,7 @@ func uses(body string) string {
 	// closure or a loop is not in scope where these lines go, and referring to
 	// it there is an undefined identifier rather than a use.
 	var topLevel []string
-
-	advance, finish := iter.Pull(strings.
-		SplitSeq(body, "\n"))
-	defer finish()
-	for {
-		line, available := advance()
-		if !available {
-			break
-		}
-
+	for line := range strings.SplitSeq(body, "\n") {
 		if line == "" || line[0] == ' ' || line[0] == '\t' {
 			continue
 		}
@@ -434,10 +423,7 @@ func uses(body string) string {
 			continue
 		}
 		topLevel = append(topLevel, line)
-
 	}
-	finish()
-
 	names := make([]string, 0, 8)
 	for name := range declared(strings.Join(topLevel, "\n")) {
 		names = append(names, name)
@@ -540,21 +526,9 @@ func declared(body string) map[string]bool { return boundBy(body, false) }
 func boundBy(body string, includeParams bool) map[string]bool {
 	names := map[string]bool{}
 	add := func(list string) {
-
-		advance2, finish2 := iter.Pull(strings.
-			SplitSeq(list, ","))
-		defer finish2()
-		for {
-			part, available2 :=
-
-				// A parameter carries its type; the name is the first word.
-				advance2()
-			if !available2 {
-				break
-			}
-
+		for part := range strings.SplitSeq(list, ",") {
 			part = strings.TrimSpace(part)
-
+			// A parameter carries its type; the name is the first word.
 			if i := strings.IndexAny(part, " \t"); i >= 0 {
 				part = part[:i]
 			}
@@ -563,10 +537,7 @@ func boundBy(body string, includeParams bool) map[string]bool {
 			if part != "" && part != "_" && !keywords[part] {
 				names[part] = true
 			}
-
 		}
-		finish2()
-
 	}
 	res := []*regexp.Regexp{shortDeclRe, varDeclRe}
 	if includeParams {
@@ -754,16 +725,7 @@ var generatedRe = regexp.MustCompile(`docsbuildwork[/\\]b(\d+)[/\\]block\.go:(\d
 // directory that has already been deleted by the time anybody reads it.
 func attribute(out, work string, blocks []block) []string {
 	var problems []string
-
-	advance3, finish3 := iter.Pull(strings.
-		SplitSeq(strings.TrimSpace(out), "\n"))
-	defer finish3()
-	for {
-		line, available3 := advance3()
-		if !available3 {
-			break
-		}
-
+	for line := range strings.SplitSeq(strings.TrimSpace(out), "\n") {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
@@ -777,10 +739,7 @@ func attribute(out, work string, blocks []block) []string {
 			return fmt.Sprintf("%s:%d (block line %s)", b.doc, b.line, m[2])
 		})
 		problems = append(problems, line)
-
 	}
-	finish3()
-
 	return problems
 }
 

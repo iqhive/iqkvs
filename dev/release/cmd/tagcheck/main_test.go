@@ -77,9 +77,9 @@ func repo(t *testing.T, nestedRequires string, tag ...string) string {
 			t.Fatal(err)
 		}
 	}
-	write("go.mod", "module github.com/iqhive/iqkvs\n\ngo 1.26.0\n")
+	write("go.mod", "module github.com/iqhive/iqkvs\n\ngo 1.27.0\n")
 	write("doc.go", "package iqkvs\n")
-	nested := "module github.com/iqhive/iqkvs/driver/redis\n\ngo 1.26.0\n"
+	nested := "module github.com/iqhive/iqkvs/driver/redis\n\ngo 1.27.0\n"
 	if nestedRequires != "" {
 		nested += "\nrequire github.com/iqhive/iqkvs " + nestedRequires + "\n"
 	}

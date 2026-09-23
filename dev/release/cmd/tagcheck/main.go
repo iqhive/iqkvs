@@ -295,7 +295,7 @@ func checkRootRequirement(root, dir string) error {
 // module the go.mod requires, empty when it requires none, and how many
 // replace directives it has. The JSON is decoded rather than searched,
 // because go1.26 prints "Replace": null for a go.mod with none, which a
-// search for the key took for a directive, and go1.26 leaves the key out.
+// search for the key took for a directive, and go1.27 leaves the key out.
 func readModEdit(out []byte) (rootVersion string, replaces int, err error) {
 	var mod struct {
 		Require []struct {
