@@ -634,6 +634,7 @@ var known = map[string]string{
 	"nats":       modulePath + "/driver/nats",
 	"dynamodb":   modulePath + "/driver/dynamodb",
 	"consul":     modulePath + "/driver/consul",
+	"firestore":  modulePath + "/driver/firestore",
 	"sqlite":     modulePath + "/driver/sqlite",
 	"postgres":   modulePath + "/driver/postgres",
 	"mysql":      modulePath + "/driver/mysql",

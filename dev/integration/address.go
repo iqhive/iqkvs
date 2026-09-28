@@ -75,6 +75,9 @@ const (
 	DynamoDB Service = "dynamodb"
 	// Consul identifies a single dev-mode agent.
 	Consul Service = "consul"
+	// Firestore identifies the in-memory Firestore emulator. Separate project
+	// names isolate clients because the emulator keeps each requested project.
+	Firestore Service = "firestore"
 
 	// The SQL engines, under the compose profile sql. Each group adds its
 	// services inside its own block.
@@ -183,7 +186,7 @@ func Services() []Service {
 		RedisCluster1, RedisCluster2, RedisCluster3, RedisClusterInit,
 		Memcached, Memcached2,
 		Etcd36, Etcd37, EtcdC1, EtcdC2, EtcdC3,
-		Toxiproxy, Bigtable, DynamoDB, Consul,
+		Toxiproxy, Bigtable, DynamoDB, Consul, Firestore,
 		// --- SQL: postgres-base
 		Postgres15, Postgres18,
 		// --- SQL: mysql-base
@@ -332,6 +335,8 @@ func (s Service) hostPort() (int, bool) {
 		return 28000, true
 	case Consul:
 		return 28500, true
+	case Firestore:
+		return 28080, true
 	// --- SQL: postgres-base
 	case Postgres15:
 		return 25415, true
@@ -379,6 +384,8 @@ func (s Service) containerPort() (int, bool) {
 		return 8000, true
 	case Consul:
 		return 8500, true
+	case Firestore:
+		return 8080, true
 	// --- SQL: postgres-base
 	case Postgres15, Postgres18:
 		return 5432, true

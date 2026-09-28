@@ -14,6 +14,7 @@ use (
 	./driver/consul
 	./driver/dynamodb
 	./driver/etcd
+	./driver/firestore
 	./driver/goredis
 	./driver/memcached
 	./driver/mysql
