@@ -186,6 +186,11 @@ func dial(ctx context.Context, cfg Config) (*vkit.Client, *grpc.ClientConn, driv
 	return client, conn, driverutil.Owned, nil
 }
 
+// lendsConnection reports whether the options hand the client a gRPC
+// connection of the caller's own, as option.WithGRPCConn does. That option's
+// type is unexported, so it is recognised by what it carries, a
+// *grpc.ClientConn, which no other option does; TestStubALentConnectionSurvivesClose
+// fails if a library release changes that.
 func lendsConnection(opts []option.ClientOption) bool {
 	connType := reflect.TypeFor[*grpc.ClientConn]()
 	for _, o := range opts {

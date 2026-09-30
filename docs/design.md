@@ -47,6 +47,8 @@ Report a watch gap or compaction to the subscriber. Drivers document their recov
 
 Increment treats a missing key as zero. Apply its expiry on creation, preserve the existing deadline on update and leave the stored value intact on signed overflow. Expiry rounding must never shorten the requested lifetime.
 
+Close releases owned clients and leaves borrowed clients open.
+
 ## 8 Benchmark call accounting
 
 Count native client calls at the adapter boundary so a benchmark cannot pass after executing only local work.
