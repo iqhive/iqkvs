@@ -6,6 +6,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each
 module in this repository is versioned and tagged independently; entries name
 the module when the change is not in the root.
 
+## [Unreleased]
+
+- Add experimental `driver/firestore` against the pinned SDK, with
+  synthetic RPC tests.
+
 ## [0.7.0] - 2026-03-25
 ### Added
 

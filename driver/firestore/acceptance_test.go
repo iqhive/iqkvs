@@ -15,6 +15,12 @@ var (
 	releaseNotes     = filepath.Join("..", "..", "CHANGELOG.md")
 )
 
+// TestTheDriverIsAccepted decides the clauses of the driver report's fifteenth item
+// that are files in this repository rather than a running store: section 6
+// accepts a new driver with a named maintainer and a security-update plan,
+// which the mapping's front matter carries, and the item asks for the capability
+// matrix and the release notes to be updated, which docs/capabilities.md and
+// CHANGELOG.md are.
 func TestTheDriverIsAccepted(t *testing.T) {
 	for _, problem := range acceptanceProblems() {
 		t.Error(problem)

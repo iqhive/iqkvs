@@ -1,0 +1,8 @@
+cloud.google.com/go/firestore
+github.com/googleapis/gax-go/v2
+github.com/iqhive/iqkvs
+go.opentelemetry.io/otel
+go.opentelemetry.io/otel/trace
+google.golang.org/api
+google.golang.org/grpc
+google.golang.org/protobuf

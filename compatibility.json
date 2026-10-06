@@ -57,7 +57,8 @@
     },
     "driver/firestore": {
       "path": "github.com/iqhive/iqkvs/driver/firestore",
-      "requires_root": "v0.0.0"
+      "requires_root": "v0.0.0",
+      "tier": 2
     },
     "driver/goredis": {
       "path": "github.com/iqhive/iqkvs/driver/goredis",
