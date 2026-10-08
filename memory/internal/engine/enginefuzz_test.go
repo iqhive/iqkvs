@@ -111,7 +111,6 @@ func FuzzBoundedUnderEviction(f *testing.F) {
 // accounting has to agree with the entries whatever order the two goroutines
 // ran in. It is worth running under the race detector, which is what the
 // campaign's target list asks for.
-//
 func FuzzEngineBatchMeetsSweep(f *testing.F) {
 	for _, seed := range concurrentSeeds() {
 		f.Add(seed)
