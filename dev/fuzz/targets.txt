@@ -1,0 +1,334 @@
+# Fuzz targets and how each one's share of a campaign is worked out.
+#
+#     <package> <FuzzTargetName> <minutes> [race] [procs=N]
+#
+# The minutes are shares rather than absolutes. dev/fuzz/campaign.sh is told how
+# many hours there are and divides them in these proportions, so a twenty minute
+# run by a developer explores in the same proportions as a night of it, and the
+# list does not have to be rewritten to run a shorter campaign. A whole list's
+# worth is about twenty hours.
+#
+# Every target in the repository runs briefly on a pull request that touches its
+# package, through dev/fuzz/smoke.sh, which finds them rather than reading this.
+# What this file decides is where a campaign's time goes.
+#
+# The "race" flag runs the target under the race detector, which is much slower
+# and is reserved for the concurrent targets, where a data race is the defect
+# being hunted rather than an incidental one.
+#
+# The "procs=N" flag gives each of the target's workers N processors rather than
+# one, for a target whose program runs goroutines against each other and needs
+# them running at the same time. dev/fuzz/lib.sh reads it for the smoke run as
+# well as the campaign, runs the target with fewer workers so that it takes no
+# more processors than the run was allowed, and the ledger charges each worker
+# for each of its processors. dev/fuzz/targets_test.go refuses any other flag,
+# and a line with more than one procs flag, of which only the last is read.
+# Flags are separated by spaces or tabs.
+
+# ---------------------------------------------------------------- the library
+./internal/unsafeutil  FuzzUnsafeutilString            5
+./internal/unsafeutil  FuzzUnsafeutilBytes             5
+./internal/hash        FuzzHasher                      10
+./internal/hash        FuzzMix64                       5
+.                      FuzzValidatePortableKey         5
+.                      FuzzTyped                       10
+./codec                FuzzCodecsNeverPanic            15
+./codec                FuzzInt64RoundTrip              5
+
+# --------------------------------------------------------------- the parsers
+#
+# A parser reads what somebody else wrote, which is the shape a fuzz campaign
+# exists for, and these were in the repository without being in this list. The
+# first run that gave the connection-string parser more than a pull request's
+# few seconds found that a connection string with no scheme has its password
+# echoed back in the error, twice, so the omission was not free.
+./dsn                  FuzzParseNeverPanics            10
+./middleware/validate  FuzzValidate                     5
+./middleware/validate  FuzzValidateLimits               5
+./driver/file          FuzzFileEnvelope                 5
+./driver/file          FuzzFileStore                   10
+
+# ----------------------------------------------------------- the codec modules
+#
+# A codec reads bytes somebody else wrote, which is the same shape as a parser,
+# and the modules are where the third-party encoders live. Two properties per
+# encoding: what this repository writes it reads back, and arbitrary bytes are a
+# value or an error and never a panic.
+#
+# msgpack's decode target has the largest share of the five because it is the
+# only one of them with a parser this repository wrote. It exists because the
+# library underneath allocates for a length a value announces rather than for
+# one it has read, so five bytes could ask for three hundred megabytes. The
+# target fuzzes the check and the decoder against each other: anything one of
+# them reads, the other must.
+#
+# The bomb and the tampering targets are the two the design names by
+# hand. A compressed value is reversed under a limit far below what it may claim
+# to expand to, and an encrypted value is changed by one byte in a position the
+# fuzzer chooses, including inside the version and the key identifier, which are
+# authenticated rather than merely carried.
+./codec/cbor           FuzzCBORRoundTrip                5
+./codec/cbor           FuzzCBORDecodeNeverPanics       10
+./codec/msgpack        FuzzMsgpackRoundTrip             5
+./codec/msgpack        FuzzMsgpackDecodeNeverPanics    20
+./codec/proto          FuzzProtoRoundTrip               5
+./codec/proto          FuzzProtoDecodeNeverPanics      10
+./codec/compress       FuzzCompressRoundTrip           10
+./codec/compress       FuzzCompressBomb                20
+./codec/aead           FuzzAEADTampering               15
+./codec/aead           FuzzAEADReverseNeverPanics      10
+
+# ------------------------------------------------- the store, through the door
+./kvtest               FuzzModelAgainstItself          15
+./kvtest               FuzzFakeAgainstModel            20
+./kvtest               FuzzRestrictedFakeAgainstModel  15
+./memory               FuzzReadMostlyAgainstModel      20
+./memory               FuzzBalancedAgainstModel        20
+./memory               FuzzSingleShardAgainstModel     15
+./memory               FuzzLoadImage                   10
+./memory               FuzzLoadImagePayload            10
+
+# ------------------------------------------------------ the tables, at the seam
+#
+# One target per candidate, each against a reference model that is a Go map and
+# imports no table. This is where the accounting, the traits and the published
+# changes are compared as well as the values, which is where the corruptions
+# the last checkpoint found were: four that every unit test passed, two of them
+# reachable only through a batch, and one that was wrong in seven tables at once.
+#
+# They get the largest shares in the list because they are the only targets that
+# compare a table against something other than itself, and because there are
+# seventeen tables and one campaign has to reach all of them.
+./memory/internal/engine  FuzzCOWAgainstModel          20
+./memory/internal/engine  FuzzStripedAgainstModel      20
+./memory/internal/engine  FuzzCOWSingleAgainstModel    20
+./memory/internal/engine  FuzzDirSwissAgainstModel     20
+./memory/internal/engine  FuzzDirMapAgainstModel       20
+./memory/internal/engine  FuzzHAMTAgainstModel         20
+./memory/internal/engine  FuzzFreezeAgainstModel       20
+./memory/internal/engine  FuzzDeltaAgainstModel        20
+./memory/internal/engine  FuzzCOWRCUAgainstModel       20
+./memory/internal/engine  FuzzRMKAgainstModel          20
+./memory/internal/engine  FuzzRMKOrderedAgainstModel   20
+./memory/internal/engine  FuzzSyncMapAgainstModel      20
+./memory/internal/engine  FuzzMutexMapAgainstModel     20
+./memory/internal/engine  FuzzSwissLockAgainstModel    20
+./memory/internal/engine  FuzzCLHTAgainstModel         20
+./memory/internal/engine  FuzzSeqLockAgainstModel      20
+./memory/internal/engine  FuzzBoundedAgainstModel      20
+./memory/internal/engine  FuzzBoundedUnderEviction     20
+
+# The one concurrent target: a batch still in flight when a sweep of the shards
+# it is writing to arrives, which is the interleaving no sequential program
+# reaches. Under the race detector, because that is the defect it hunts, and
+# with three processors a worker, one each for the batch, the sweep and the
+# reader. At one processor they ran one after another: under the race detector
+# a sweep met a batch in flight in 10 of 3,000 random programs, and in 1,932 to
+# 2,232 of 3,000 at three processors.
+./memory/internal/engine  FuzzEngineBatchMeetsSweep    30  race procs=3
+
+# ------------------------------------------------------ the tables' components
+#
+# Each of these checks one structure against a map, which is a narrower question
+# than the seam targets ask and a much faster one to answer. They earn a share
+# because a defect found here names the structure rather than the table, and
+# because several of them are shared between candidates.
+./memory/internal/arena   FuzzArena                     5
+./memory/internal/arena   FuzzArenaImage                5
+./memory/internal/pages   FuzzPayloadPages              5
+./memory/internal/hamt    FuzzTrieStructure             5
+./memory/internal/rmk     FuzzTableAgainstAMap          5
+./memory/internal/delta   FuzzTableMatchesAMap          5
+./memory/internal/clht    FuzzTableMatchesAMap          5
+./memory/internal/swiss   FuzzTableMatchesAMap          5
+./memory/internal/dir     FuzzSegmentTypesAgree         5
+./memory/internal/freeze  FuzzOverlayAndFrozenAgreeWithAMap  5
+./memory/internal/expire  FuzzExpirySweeper             10
+./memory/internal/evict   FuzzBoundedEviction           10
+./memory/internal/evict   FuzzTinyLFUEstimate           5
+
+# ------------------------------------------------------------ the wire parsers
+#
+# Three protocols written from a document, each a state machine reading bytes an
+# attacker can influence, plus the encoders that produce what the server reads
+# and the expiry conversion whose boundary is a cliff rather than a slope. Every
+# parser target asserts a bound on what it allocates as well as the absence of a
+# panic: a reply announcing four gigabytes must not cost four gigabytes before
+# the body arrives, and a target that only caught panics would pass a driver
+# that could be made to exhaust memory from one line of input.
+#
+# The parsers get the larger share of the three kinds because they read what
+# somebody else wrote, which is the shape a campaign exists for; the encoders
+# read this driver's own arguments and are narrower. The expiry conversion is
+# the smallest of all and is in the list because getting it wrong sets an expiry
+# in 1970, which deletes the item at once and says nothing.
+./driver/memcached     FuzzMemcachedText_Parser        15
+./driver/memcached     FuzzMemcachedMeta_Parser        15
+./driver/memcached     FuzzMemcachedBinary_Parser      15
+./driver/memcached     FuzzMemcachedText_Encoder        5
+./driver/memcached     FuzzMemcachedMeta_Encoder        5
+./driver/memcached     FuzzMemcachedBinary_Encoder      5
+./driver/memcached     FuzzMemcachedTTL                 5
+./driver/memcached     FuzzMemcachedConfig              5
+./driver/memcached     FuzzMemcachedDSN                 5
+
+# ---------------------------------------------------- the coordination store
+#
+# etcd's driver owns no wire parser: the client library reads the protocol and
+# this driver reads what the library returns. What it does own is arithmetic and
+# a cursor, and both are the shape a campaign is for. The lease target drives
+# the pure choice function criterion 41's proof rests on and asserts the invariant on
+# every input, which is where a bucket of ten seconds and eight nanoseconds was
+# found. The pagination target walks an enumeration's page boundaries and its
+# resumption cursor, which is the part of a scan that a compaction and a key at
+# the end of a page can both break. The watch target maps a cluster's events
+# onto the portable ones, including the compacted revision that must arrive as
+# a resynchronisation rather than as silence.
+#
+# The configuration and connection-string targets are the smaller share and are
+# here for section 31's reason rather than this driver's: the grammar is
+# generated, the renderer carries a password, and a campaign that reached
+# neither would be trusting a generator.
+./driver/etcd          FuzzEtcd_LeaseBucketing         15
+./driver/etcd          FuzzEtcd_Pagination             10
+./driver/etcd          FuzzEtcd_WatchMapping           10
+./driver/etcd          FuzzEtcd_DSN                     5
+./driver/etcd          FuzzConfigRendersNoSecret        5
+
+# The differential is the only target in this driver's module that compares the
+# driver against something other than itself: one program run through the store
+# and through a reference model, with everything observable compared. It runs
+# against the member inside the test process on a machine with no stack up, and
+# against the pinned containers when the integration variable names them, which
+# is what the fuzz-campaign workflow, which starts the stack, gets and what a
+# campaign without one cannot have. It was in the repository without being in
+# this list, so no campaign, local or scheduled, ever gave it a second.
+#
+# Its share is under the Redis differential's because it is two arms rather than
+# six and one client library rather than two, and over this driver's other
+# targets because every iteration of it is a round trip rather than arithmetic,
+# so a minute of it buys fewer executions than a minute of them.
+./driver/etcd          FuzzEtcd_Differential           20
+
+# --------------------------------------------------------------- the two Redis
+#
+# Redis ships two drivers over two client libraries and neither is deprecated,
+# which puts a class of target in this list that no other backend has. The
+# formats that go on the wire are read by both modules from one internal
+# package, so they are fuzzed there rather than twice: a target in one driver's
+# module would hold one driver's copy of an encoder to the format, and the
+# defect worth hunting is the two copies disagreeing. That is why the envelope
+# and the slot arithmetic appear once under the shared package and not at all
+# under either driver.
+#
+# The envelope gets the larger of the two shares because it is the format
+# somebody else's bytes arrive in: a value another client wrote, a value from an
+# older version of a driver, and a value the other driver wrote. The slot
+# arithmetic is narrower and is here because a group that spans two slots
+# reaches neither node and a key in two groups is written twice, neither of
+# which any single-server test can see.
+./internal/rediswire   FuzzRedis_Envelope              15
+./internal/rediswire   FuzzRedis_EnvelopeDecodesAnything  10
+./internal/rediswire   FuzzRedis_SlotGrouping          10
+
+# Each driver's own seam, twice over, because the seam is the driver's even
+# where the format is not. The error mapping is where this client library's
+# shape shows through hardest: go-redis reports a miss as a sentinel error and
+# renders a failed command by printing its arguments, so the mapping is both the
+# place a miss could escape as a failure and the place a password could reach a
+# log. The scrub target is here for that second reason and for no other driver's.
+#
+# The connection-string and rendering targets are the smaller share and are here
+# for section 31's reason rather than either driver's: the grammar is
+# generated, the renderer carries a password, and a campaign that reached
+# neither would be trusting a generator.
+./driver/goredis       FuzzErrorMapping                15
+./driver/goredis       FuzzErrorScrub                  10
+./driver/goredis       FuzzDSN                          5
+./driver/goredis       FuzzConfigRendering              5
+./driver/redis         FuzzDSN                          5
+./driver/redis         FuzzConfigRendering              5
+./driver/redis         FuzzGlobEscape                   5
+
+# The differential across both drivers and the stores this repository
+# implements itself, which runs one program through six arms and compares
+# everything observable. It lives in the development module because that is the
+# only module that may import both drivers, and it takes the largest share of
+# the three Redis kinds because it is the only one that compares a driver
+# against something other than itself.
+#
+# Its first campaign found a defect in its own harness rather than in either
+# driver: two arms sharing one keyspace made the second arm run against the
+# first arm's writes, which reads exactly like a conditional write refused for
+# no reason. That is the shape of finding phase 2 recorded about every suite's
+# first run, and it is why the first run of a target is evidence about the
+# target.
+
+# ------------------------------------------------ added when the list was held
+#
+# Seventeen targets were in the repository without being in this list, so no
+# campaign ever ran them: the six phase-5 drivers' configuration parsers, the
+# envelope the embedded drivers share, the helpers every driver renders its
+# configuration through, the legacy adapter, and the differentials of the
+# sharded and tiered wrappers, Redis's adapter and the toolkit's own driver
+# differential. dev/fuzz/targets_test.go now fails when a target is missing,
+# and when a line names a target the repository does not have, which is what
+# stops the list drifting again in either direction.
+./internal/envelope    FuzzEnvelope                    10
+./internal/driverutil  FuzzConfig                       5
+./memory               FuzzMemoryConnectionString       5
+./kvtest               FuzzDrivers_Differential        15
+./kvtest               FuzzErrorMapping                10
+./middleware/sharded   FuzzSharded_Differential        15
+./middleware/tiered    FuzzTiered_Model                15
+./middleware/tiered    FuzzTiered_ModelWritingAround   10
+./driver/redis         FuzzRedisAdapter                15
+./driver/bbolt         FuzzBboltConfig                  5
+./driver/pebble        FuzzPebbleConfig                 5
+./driver/bigtable      FuzzBigtableLocation            10
+./driver/nats          FuzzNATSConfig                   5
+./driver/dynamodb      FuzzDynamoDBConfig               5
+./driver/consul        FuzzConsulConfig                 5
+
+# ---------------------------------------------------------------- SQL drivers
+#
+# The SQL drivers over internal/sqlkv (the SQL driver design, accepted). The foundation's
+# targets are first; each group of the SQL build then appends its targets
+# inside its own block, after the block's heading, so that branches built in
+# parallel merge without touching each other's lines.
+./driver/sqlite        FuzzSQLiteConfig                 5
+./driver/postgres      FuzzPostgresConfig               5
+./driver/mysql         FuzzMySQLConfig                  5
+
+# --- SQL: harness
+
+# --- SQL: ttl-point
+
+# --- SQL: versions
+
+# --- SQL: scans
+
+# --- SQL: batches-txn
+
+# --- SQL: sqlite-durability
+
+# --- SQL: postgres-base
+
+# --- SQL: sqlite-certify
+
+# --- SQL: pg-ops-a
+
+# --- SQL: pg-ops-b
+
+# --- SQL: mysql-base
+
+# --- SQL: mysql-ops-a
+
+# --- SQL: mysql-ops-b
+./dev/drivers/redis FuzzRedisDrivers_Differential 5
+./driver/firestore FuzzFirestoreConfig 5
+./driver/firestore FuzzFirestoreKeyCodec 5
+./driver/firestore FuzzFirestoreRawKey 5
+./driver/firestore FuzzFirestoreVersionToken 5
+./legacy FuzzLegacyAdapter 5
+./legacy FuzzRedisLocation 5

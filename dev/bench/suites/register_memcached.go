@@ -157,3 +157,12 @@ const memcachedPkg = "./bench/drivers/memcached"
 //     no-op ends a batch, which is machinery the other two do not have. It is
 //     also the only one that reads a remaining expiry, which is why the four
 //     descriptors differ.
+//
+// What fuzzing found before the first campaign is one finding, in the
+// connection-string target rather than in a parser, and it was a collision
+// between a password and a parameter name rather than a leak; driver/memcached
+// MAPPING.md carries it with the input, and the input is in the target's
+// corpus. The three parser targets, their encoder counterparts and the expiry
+// target are in dev/fuzz/targets.txt with their shares, and each of the parser
+// targets asserts bounded allocation as well as the absence of a crash. What a
+// campaign adds to that count is the runner's to record.

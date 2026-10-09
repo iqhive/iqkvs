@@ -13,6 +13,11 @@ import (
 	"testing"
 )
 
+// These tests hold dev/fuzz/lib.sh, and the campaign that sources it, to what
+// they record about a run. The ledger is only as honest as the line the runner
+// writes, and the runner is a shell script that nothing else tests: a wrong
+// line is a wrong CPU-hour total, and the total is an exit criterion.
+//
 // The tests that run a target replace the fuzz binary with a stand-in that
 // records how it was started and prints what a real one prints, so that each
 // of them says exactly which lines the coordinator printed and what the runner
@@ -28,6 +33,9 @@ import (
 // The two listing tests, of a package that can be listed and of one that
 // cannot, ask the real go command to list it and go no further.
 
+// lib runs a bash script with dev/fuzz/lib.sh sourced, the script's arguments
+// as $1 onwards, and env added to the environment. It returns what the script
+// printed and whether it succeeded.
 func lib(t *testing.T, env []string, script string, args ...string) (string, error) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -289,6 +297,14 @@ func TestTheFuzzingCacheIsTheOneGoTestUses(t *testing.T) {
 	}
 }
 
+// TestASkippedTargetIsNamedByImportPath runs dev/fuzz/campaign.sh with a target
+// regexp that selects nothing, so that it skips every target in
+// dev/fuzz/targets.txt, and holds the results it hands the ledger to the import
+// path the go command gives each target's package, which is what the line for a
+// target that ran says. The campaign named a skipped target's package as
+// targets.txt does, so one target was recorded under two names, depending on
+// whether it ran. No two listed targets may be recorded as one either.
+//
 // The go command the campaign finds is goStandIn's. It keeps a copy of the
 // results file the campaign hands the ledger program, because the campaign
 // removes the file when it ends, and it records nothing, because the ledger
@@ -353,6 +369,14 @@ func TestASkippedTargetIsNamedByImportPath(t *testing.T) {
 	}
 }
 
+// TestACampaignSavesItsRunWhereItIsTold holds dev/fuzz/campaign.sh to handing
+// the ledger program the directory FUZZ_SAVE names, taken from the directory
+// the campaign was started in when it is relative, and to handing it no ledger
+// at all. The fuzz-campaign workflow runs on a runner that cannot commit, so
+// its hours reached no ledger anybody kept: it now saves the run and uploads the
+// directory, and a campaign that recorded as well would write a ledger nobody
+// reads and could leave a maintainer believing the run had been recorded.
+//
 // The go command the campaign finds is goStandIn's, as in
 // TestASkippedTargetIsNamedByImportPath, whose regexp this borrows, so that
 // every target is skipped.
@@ -381,6 +405,14 @@ func TestACampaignSavesItsRunWhereItIsTold(t *testing.T) {
 	}
 }
 
+// TestACampaignGivesATargetTheTimeItWasAskedFor holds dev/fuzz/campaign.sh to
+// the two ways it is told how long a target fuzzes: an hours argument divided
+// in the proportions targets.txt gives, and -each, which gives every selected
+// target the same minutes whatever its share. The fuzz-campaign workflow's
+// minutes input promised minutes per target and the workflow ran the hour
+// whatever it was given, so a release candidate's hour per critical target
+// could not be asked for at all.
+//
 // The go command the campaign finds is goStandIn's, which builds a stand-in
 // fuzz binary that records the -test.fuzztime it is given. One target is
 // selected and every other is skipped.
@@ -473,6 +505,17 @@ PASS
 	}
 }
 
+// TestTheSmokeRunRecordsInTheLedgerItIsGiven holds dev/fuzz/smoke.sh to
+// recording in the ledger FUZZ_LEDGER names, which is what keeps a trial of
+// the runner out of dev/fuzz/ledger.json, the ledger the exit criterion is
+// read from. A relative FUZZ_LEDGER is taken from the directory the run was
+// started in, although the runner then moves to the repository's root, an
+// absolute one is taken as it is, and with no FUZZ_LEDGER the run records in
+// dev/fuzz/ledger.json. TestASkippedTargetIsNamedByImportPath holds the
+// campaign to a relative FUZZ_LEDGER. The campaign is not run again here for
+// the other two, because a campaign that skips every target takes more than a
+// second.
+//
 // The go command the run finds is goStandIn's, so the ledger program is never
 // started and no ledger is written: the test reads which ledger it was asked
 // to record in. The run is shown one target, FuzzEngineBatchMeetsSweep, whose
@@ -527,6 +570,14 @@ func TestTheSmokeRunRecordsInTheLedgerItIsGiven(t *testing.T) {
 	}
 }
 
+// TestTheSmokeRunShowsWhyTheGoCommandCouldNotList holds dev/fuzz/smoke.sh to
+// failing, with the go command's own words, when the go command cannot list
+// the modules it looks for targets in. The hosted smoke run on the pull
+// request that raised the development module's go directive to 1.26.7, above
+// the go 1.26.0 go.work declares, found no package in any module, because every
+// go command in the workspace refused to start; the runner threw the refusal
+// away, printed "no fuzz targets matched" and passed, having fuzzed nothing.
+//
 // The workspace here is that one in miniature: a go.work at go 1.26.0 using a
 // module at go 1.26.7, named by GOWORK so that every go command the run starts,
 // in every module it walks, reads it and refuses as that pull request's did.
@@ -559,6 +610,12 @@ func TestTheSmokeRunShowsWhyTheGoCommandCouldNotList(t *testing.T) {
 	}
 }
 
+// TestTheSmokeRunFailsWhenItFindsNothingToRun holds dev/fuzz/smoke.sh to
+// failing, and saying why, whenever it would otherwise fuzz nothing: when no
+// module has a target, when the target regexp selects none of the targets
+// found, and when a package's tests cannot be listed, whose error it has to
+// show. Each of them passed once, the last by leaving the package out.
+//
 // The go command the run finds is goStandIn's, which answers the listing.
 func TestTheSmokeRunFailsWhenItFindsNothingToRun(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", ".."))

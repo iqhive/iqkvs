@@ -30,6 +30,10 @@ func notCampaigned() map[string]string {
 	}
 }
 
+// TestEveryFuzzTargetIsCampaigned fails when a fuzz target in the repository is
+// not in dev/fuzz/targets.txt, and when a line there names a target the
+// repository does not have.
+//
 // The campaign runs the list and nothing else, and seventeen targets once sat
 // in the repository for weeks without a second of campaign time because nobody
 // added them: the list is written by hand and nothing held it to the tree. The

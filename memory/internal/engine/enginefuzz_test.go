@@ -111,6 +111,12 @@ func FuzzBoundedUnderEviction(f *testing.F) {
 // accounting has to agree with the entries whatever order the two goroutines
 // ran in. It is worth running under the race detector, which is what the
 // campaign's target list asks for.
+//
+// It needs more than one processor, because at one the batch, the sweep and
+// the reader run one after another and a sweep almost never meets a batch in
+// flight. go test gives it every processor the machine has; dev/fuzz's runners
+// give each worker one processor unless dev/fuzz/targets.txt says otherwise, and
+// it says procs=3 for this target, one for each goroutine.
 func FuzzEngineBatchMeetsSweep(f *testing.F) {
 	for _, seed := range concurrentSeeds() {
 		f.Add(seed)
