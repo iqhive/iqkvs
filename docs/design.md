@@ -149,6 +149,10 @@ Cover codec round trips and arbitrary bytes, parsers, ownership and cross-driver
 
 Compare maintained-client and in-house protocol implementations on equivalent operations. Routing, expiry and counter encodings must be stated explicitly.
 
+## 33 Other backends
+
+Embedded and remote adapters are separate modules. Describe each backend by its actual schema and maturity; a candidate backend need not be implemented.
+
 ## Conformance criteria
 
 These criteria define questions to investigate. An implementation choice must
@@ -205,10 +209,6 @@ list records neither a winner nor the completion of an experiment.
 The library targets 64-bit platforms. Big-endian builds must preserve stored
 image portability. Any reference-machine result must state its measurement conditions and limitations.
 
-## 33 Other backends
-
-Embedded and remote adapters are separate modules. Describe each backend by its actual schema and maturity; a candidate backend need not be implemented.
-
 ## 34 Redis
 
 Compare client implementations under equivalent semantics. Compare-and-swap and watch strategies must account for the server capabilities they require, transaction isolation and event loss.
@@ -220,3 +220,7 @@ Publish revision, compaction, transaction and lease semantics. Compare lease all
 ## 36 Documentation and command interfaces
 
 Keep command usage and documentation entry points consistent with the implemented interface.
+
+## 37 Fuzz campaigns
+
+Separate smoke execution from sustained campaigns. Record actual per-target budgets, executions and corpus provenance instead of presenting a smoke run as broad assurance.
