@@ -3,7 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -32,7 +32,7 @@ func TestModulesLeavesOutDotDirectories(t *testing.T) {
 		t.Fatalf("modules: %v", err)
 	}
 	want := []string{root, filepath.Join(root, "driver/x")}
-	if !reflect.DeepEqual(got, want) {
+	if !slices.Equal(got, want) {
 		t.Errorf("modules = %v, want %v", got, want)
 	}
 }

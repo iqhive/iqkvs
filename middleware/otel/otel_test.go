@@ -83,7 +83,7 @@ func (t *recordingTracer) text() string {
 			b.WriteString(" ")
 			b.WriteString(string(a.Key))
 			b.WriteString("=")
-			b.WriteString(a.Value.Emit())
+			b.WriteString(a.Value.String())
 		}
 		b.WriteString(" status=")
 		b.WriteString(s.description)
@@ -190,7 +190,7 @@ func (m *recordingMeter) text() string {
 	for _, a := range m.seen {
 		b.WriteString(string(a.Key))
 		b.WriteString("=")
-		b.WriteString(a.Value.Emit())
+		b.WriteString(a.Value.String())
 		b.WriteString("\n")
 	}
 	return b.String()

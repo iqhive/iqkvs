@@ -4,7 +4,7 @@
 // for a comparison between its adapter and the client that adapter is built on,
 // and the design names an identifier for the Redis comparison and for the
 // memcached one and none for this. So the registration lists nothing under
-// Provides and says so, rather than borrowing etcd lease allocation or etcd batched reads, which are
+// Provides and says so, rather than borrowing B-ET-01 or B-ET-02, which are
 // the lease strategies and the batched-read forms and are computed from other
 // cells entirely.
 //

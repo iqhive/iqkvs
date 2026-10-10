@@ -173,7 +173,8 @@ func connectorOver(dial func() net.Conn) (driver.Connector, error) {
 	mc.User, mc.Net, mc.Addr, mc.DBName = "u", "tcp", "peer.test:3306", "d"
 	mc.TLS = &tls.Config{ServerName: "peer.test", MinVersion: tls.VersionTLS13}
 	mc.AllowFallbackToPlaintext = false
-	return newTestDialConnector(mc, dial)
+	mc.DialFunc = func(context.Context, string, string) (net.Conn, error) { return dial(), nil }
+	return gomysql.NewConnector(mc)
 }
 
 // refusal connects through connector and returns the error.

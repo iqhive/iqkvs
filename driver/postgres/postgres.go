@@ -14,7 +14,7 @@ import (
 )
 
 // pgxVersion is the pgx release go.mod requires, for the descriptor.
-const pgxVersion = "v5.7.2"
+const pgxVersion = "v5.11.0"
 
 // Store is a PostgreSQL-backed key-value store over one table.
 //

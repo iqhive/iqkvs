@@ -10,10 +10,10 @@ import etcd "github.com/iqhive/iqkvs/driver/etcd"
 
 ## The version window
 
-This driver is written and tested against **etcd 3.6**.
+This driver is written and tested against **etcd 3.6 and 3.7**.
 
 The design's own window begins at 3.5. Nothing in this repository reaches
-a 3.5 node: the integration subset pins the available 3.6 release and the conformance
+a 3.5 node: the integration stack pins the two versions above and the conformance
 suite runs against an in-process server built from the same release line. The
 narrower window is therefore what is tested, and it is stated here, in the
 package documentation and in the mapping document from one constant that a test
@@ -153,7 +153,7 @@ Four strategies ship behind `Config.Leases`:
 caller asked for plus the margin. A pooled strategy becomes the default only if
 it is markedly quicker **and** provably never shortens a requested life, which is
 the etcd lease strategy's criterion; the proof half is a pure function, a property test and a
-fuzz target, and the speed half is suite `etcd lease allocation`, which has not run on an
+fuzz target, and the speed half is suite `B-ET-01`, which has not run on an
 authoritative machine.
 
 `reuse` is worth a paragraph of warning, because the obvious reading of its name
@@ -185,7 +185,7 @@ and one request per key with a bounded number in flight. The transaction form is
 the default and is the only one that answers every key at a single revision; the
 concurrent form reads each key at whatever revision its own request reached, and
 the descriptor's support level for batches says which is in force. Suite
-`etcd batched reads` measures the price of the difference.
+`B-ET-02` measures the price of the difference.
 
 `SetMany` and `DeleteMany` are divisible: they split at the cluster's operation
 limit, at the published batch-byte limit and at a repeated key, because etcd

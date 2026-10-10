@@ -2,7 +2,7 @@
 driver: sqlite
 tier: 2
 backend: SQLite, compiled into the process through github.com/ncruces/go-sqlite3 (WebAssembly translated to Go, no cgo); one table and its meta table in one database file
-backend_versions: SQLite 3.51.3 through github.com/ncruces/go-sqlite3 v0.33.0, pinned exactly in go.mod and recorded for each release in compatibility.json
+backend_versions: SQLite 3.53.4 through github.com/ncruces/go-sqlite3 v0.35.6, pinned exactly in go.mod and recorded for each release in compatibility.json
 maintainer: "@iqhive/iqkvs-core"
 security_plan: ../../SECURITY.md
 probed: true

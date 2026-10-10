@@ -34,7 +34,7 @@ const (
 	// DefaultIdlePingAfter is how long a connection may sit idle before it is
 	// pinged on reuse; a ping costs a round trip, so a connection used again
 	// soon skips it.
-	DefaultIdlePingAfter = time.Second
+	DefaultIdlePingAfter = 30 * time.Second
 	// DefaultHealthCheckTimeout bounds Open's one check.
 	DefaultHealthCheckTimeout = 5 * time.Second
 	// DefaultMaxValueBytes is the largest value accepted.
@@ -248,8 +248,6 @@ func (c Config) Validate() error {
 		return invalidConfig("MaxIdle", "is more than MaxConns")
 	case c.ConnMaxLifetime < 0, c.ConnMaxIdleTime < 0, c.IdlePingAfter < 0:
 		return invalidConfig("ConnMaxLifetime, ConnMaxIdleTime or IdlePingAfter", "is negative")
-	case c.IdlePingAfter != 0 && c.IdlePingAfter != time.Second:
-		return invalidConfig("IdlePingAfter", "this client revision supports only one second")
 	case c.ExecMode != "" && c.ExecMode != ExecModeCacheStatement && c.ExecMode != ExecModeExec:
 		return invalidConfig("ExecMode", "is neither cache_statement nor exec")
 	case c.HealthCheckTimeout < 0:

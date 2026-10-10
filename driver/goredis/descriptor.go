@@ -211,7 +211,7 @@ const clientModule = "github.com/redis/go-redis/v9"
 // A test binary or one built from a source tree without module information has
 // none, and publishing an empty revision would be a different fact from the one
 // this states.
-const clientVersionWrittenAgainst = "v9.17.0"
+const clientVersionWrittenAgainst = "v9.22.0"
 
 // clientRevision names the client library and the version this binary is
 // actually linked against.

@@ -22,6 +22,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -159,7 +160,7 @@ func checkModule(dir, rel string) []string {
 		}
 	}
 	for a := range allow {
-		if !containsString(direct, a) {
+		if !slices.Contains(direct, a) {
 			problems = append(problems, fmt.Sprintf(
 				"%s: deps.allow lists %s, which is not required; remove the stale entry", rel, a))
 		}
@@ -191,7 +192,7 @@ func readAllow(path string) (map[string]bool, error) {
 		return nil, err
 	}
 	out := map[string]bool{}
-	for _, line := range strings.Split(string(b), "\n") {
+	for line := range strings.SplitSeq(string(b), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
@@ -224,13 +225,4 @@ func run(dir, name string, args ...string) ([]byte, error) {
 func fatal(err error) {
 	fmt.Fprintln(os.Stderr, "depcheck:", err)
 	os.Exit(2)
-}
-
-func containsString(values []string, wanted string) bool {
-	for _, value := range values {
-		if value == wanted {
-			return true
-		}
-	}
-	return false
 }

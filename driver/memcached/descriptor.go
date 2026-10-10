@@ -151,7 +151,7 @@ const adapterModule = "github.com/bradfitz/gomemcache"
 // A test binary or one built from a source tree without module information has
 // none, and publishing an empty revision would be a different fact from the one
 // this states.
-const adapterVersionWrittenAgainst = "v0.0.0-20250403213759-d7e81fcaebc2"
+const adapterVersionWrittenAgainst = "v0.0.0-20260422231931-4d751bb6e37c"
 
 // revision names what is actually in the process.
 //

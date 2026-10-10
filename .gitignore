@@ -1,13 +1,10 @@
-# Benchmark data. The harness writes these paths; they are generated
-# locally and are not committed.
-/dev/bench/results/
-/docs/benchmarks/
-/dev/experiments/**/RESULT.md
-
 
 /benchstat.md
 
 /.benchstat.md.tmp*
+
+# Local benchmark artifacts can contain private host inventory.
+/dev/bench/results/
 
 # Driver acceptance reports are local test output.
 /driver/*/testdata/driver-report*.txt

@@ -6,6 +6,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each
 module in this repository is versioned and tagged independently; entries name
 the module when the change is not in the root.
 
+## [0.8.2] - 2026-10-10
+### Security
+
+- `driver/firestore`, `driver/bigtable`, `driver/etcd`, `drivers/standard`,
+  `cmd/iqkvsctl` and `examples`: `golang.org/x/net` v0.59.0, the update the
+  release gate asked for after it refused v0.8.0 for the pin it carried.
+
 ## [0.8.0] - 2026-10-10
 ### Added
 

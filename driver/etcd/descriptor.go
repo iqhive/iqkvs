@@ -15,7 +15,7 @@ import (
 // other. The design's own window begins at 3.5 and nothing in this
 // repository reaches a 3.5 node, so the window stated here is narrower than the
 // design's and the departure is recorded rather than papered over.
-const BackendVersions = "etcd 3.6"
+const BackendVersions = "etcd 3.6 and 3.7"
 
 // describe builds the store's description of itself, before the probe runs.
 //
@@ -353,7 +353,7 @@ const clientModule = "go.etcd.io/etcd/client/v3"
 // A test binary or one built from a source tree without module information has
 // none, and publishing an empty revision would be a different fact from the one
 // this states.
-const clientVersionWrittenAgainst = "v3.6.6"
+const clientVersionWrittenAgainst = "v3.6.14"
 
 // clientRevision names the client library and the version this binary is
 // actually linked against.

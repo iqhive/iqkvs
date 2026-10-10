@@ -165,7 +165,7 @@ const (
 	//
 	// A caller who wants keys to share leases whatever their expiries wants
 	// [LeaseBucketed], which is what rounding up to a bucket is for and what
-	// pays for a wider window with a wider published resolution. etcd lease allocation reports
+	// pays for a wider window with a wider published resolution. B-ET-01 reports
 	// the leases each strategy leaves behind, and its cells write the two-second
 	// step so that this strategy's row is this strategy rather than the
 	// dedicated row under another name.

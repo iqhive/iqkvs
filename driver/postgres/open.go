@@ -197,8 +197,8 @@ func poolConfig(c Config, tlsCfg *tls.Config) (*pgxpool.Config, error) {
 	pc.MaxConns = int32(min(c.MaxConns, 1<<20)) //nolint:gosec // G115: bounded above
 	pc.MaxConnLifetime = c.ConnMaxLifetime
 	pc.MaxConnIdleTime = c.ConnMaxIdleTime
-	// This client pings connections idle longer than one second.
-	// Config.Validate refuses a threshold the native pool cannot honor.
+	idle := c.IdlePingAfter
+	pc.ShouldPing = func(_ context.Context, p pgxpool.ShouldPingParams) bool { return p.IdleDuration > idle }
 	switch c.ExecMode {
 	case ExecModeExec:
 		pc.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeExec

@@ -191,7 +191,7 @@ func TestTheVersionWindowCheckNoticesAStackThatDrifted(t *testing.T) {
 	if slices.Equal(etcdMinorsPinnedBy(drifted), minorVersionsIn(BackendVersions)) {
 		t.Error("a stack running a version outside the window compares equal to the window")
 	}
-	if got, want := minorVersionsIn(BackendVersions), []string{"3.6"}; !slices.Equal(got, want) {
+	if got, want := minorVersionsIn(BackendVersions), []string{"3.6", "3.7"}; !slices.Equal(got, want) {
 		t.Errorf("the window %q reads as %v, want %v", BackendVersions, got, want)
 	}
 	if len(etcdMinorsPinnedBy("nothing here pins anything")) != 0 {

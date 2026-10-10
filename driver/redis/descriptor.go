@@ -214,7 +214,7 @@ const clientModule = "github.com/redis/rueidis"
 // A test binary or one built from a source tree without module information has
 // none, and publishing an empty revision would be a different fact from the one
 // this states.
-const clientVersionWrittenAgainst = "v1.0.60"
+const clientVersionWrittenAgainst = "v1.0.77"
 
 // clientRevision names the client library and the version this binary is
 // actually linked against.

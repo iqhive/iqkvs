@@ -15,8 +15,8 @@ import (
 	"github.com/iqhive/iqkvs"
 )
 
-// The two benchmark workloads for criteria 41 and 42, etcd lease allocation and
-// etcd batched reads, and what had to be traded to fit them in a campaign.
+// The two registered benchmark suites of criteria 41 and 42, B-ET-01 and
+// B-ET-02, and what had to be traded to fit them in a campaign.
 //
 // They are in this package rather than in the development module's cells
 // package, which is where every other suite of this repository lives, and the
@@ -26,15 +26,15 @@ import (
 // passes it to go test, so a suite of this repository can name this directory
 // and dev/bench/suites/register_etcd.go does.
 //
-// What they measure is what the benchmark criteria asks of them. etcd lease allocation is the lease
+// What they measure is what the benchmark criteria asks of them. B-ET-01 is the lease
 // strategies of criterion 41, per strategy: how many leases a keyspace costs, the
 // traffic those leases make, the tail of the write that attaches one, and how
-// far past the expiry asked for a key is given. etcd batched reads is the two batch-read
+// far past the expiry asked for a key is given. B-ET-02 is the two batch-read
 // forms of criterion 42 by batch size, at hit and at miss.
 //
 // Five trades, stated here because a projection cannot state them.
 //
-// The first is the keyspace. The design sizes etcd lease allocation at ten thousand
+// The first is the keyspace. The design sizes B-ET-01 at ten thousand
 // and a hundred thousand keys carrying an expiry; a cell of this repository has
 // three seconds including its setup, and populating a hundred thousand expiring
 // keys across a socket is minutes. The registered sweep therefore populates the
@@ -117,7 +117,7 @@ func benchSetupMillis(d time.Duration) float64 { return float64(d.Nanoseconds())
 // cannot afford.
 const benchFullVar = "IQKVS_BENCH_FULL"
 
-// benchTTL is the longer of the two expiries every cell of etcd lease allocation writes with.
+// benchTTL is the longer of the two expiries every cell of B-ET-01 writes with.
 //
 // It is longer than a cell can run, so that nothing expires while it is being
 // measured, and shorter than the hybrid strategy's threshold, so that the
@@ -170,11 +170,11 @@ func benchWriteTTL(key int) time.Duration {
 // itself.
 const benchBucket = time.Minute
 
-// benchCampaignKeys is the population a lease benchmark cell prepares,
+// benchCampaignKeys is the population a registered cell of B-ET-01 prepares,
 // and the size the setup guard holds, for the reason the first trade gives.
 const benchCampaignKeys = 500
 
-// benchKeyCounts is the population each cell of etcd lease allocation prepares.
+// benchKeyCounts is the population each cell of B-ET-01 prepares.
 //
 // A smoke pass prepares a hundredth of it and the cell's name carries the
 // smaller number, which is the convention the cells of this repository follow:
@@ -193,7 +193,7 @@ func benchKeyCounts() []int {
 // scaleBenchKeys shrinks a population for a smoke pass.
 func scaleBenchKeys(n int) int { return max(n/100, 1) }
 
-// benchBatchSizes is the batch sizes each cell of etcd batched reads reads at.
+// benchBatchSizes is the batch sizes each cell of B-ET-02 reads at.
 //
 // The largest is over [DefaultMaxTxnOps] and the others are under it, which is
 // the whole reason it is in the list. Under the limit a batch is one
@@ -335,7 +335,7 @@ func benchVersionLabel(version string) string {
 	}, version)
 }
 
-// BenchmarkEtcdLeases is etcd lease allocation: what each lease strategy costs, per strategy.
+// BenchmarkEtcdLeases is B-ET-01: what each lease strategy costs, per strategy.
 //
 // The timed operation is one write carrying an expiry, which is the operation
 // the strategy decides. Everything else the design asks for is reported
@@ -355,7 +355,7 @@ func BenchmarkEtcdLeases(b *testing.B) {
 	}
 }
 
-// benchLeaseCell runs one cell of etcd lease allocation.
+// benchLeaseCell runs one cell of B-ET-01.
 func benchLeaseCell(b *testing.B, server benchServer, strategy LeaseStrategy, keys int) {
 	b.Helper()
 
@@ -453,7 +453,7 @@ func benchOverrun(b *testing.B, store *Store, keys int) time.Duration {
 	return worst
 }
 
-// benchLeaseFigures is everything one cell of etcd lease allocation measured about the
+// benchLeaseFigures is everything one cell of B-ET-01 measured about the
 // strategy in its name, beside the time.
 //
 // It is a value rather than five arguments because the check below reads them
@@ -575,7 +575,7 @@ func benchLeaseFiguresAreTheStrategys(b *testing.B, strategy LeaseStrategy, f be
 	}
 }
 
-// BenchmarkEtcdBatchReads is etcd batched reads: the latency of a multi-key read by batch
+// BenchmarkEtcdBatchReads is B-ET-02: the latency of a multi-key read by batch
 // size, for each of criterion 42's two forms, at hit and at miss.
 //
 // The two forms are not answering the same question, which is why this suite
@@ -598,7 +598,7 @@ func BenchmarkEtcdBatchReads(b *testing.B) {
 	}
 }
 
-// benchBatchCell runs one cell of etcd batched reads.
+// benchBatchCell runs one cell of B-ET-02.
 func benchBatchCell(b *testing.B, server benchServer, form BatchReadMode, size int, hit bool) {
 	b.Helper()
 

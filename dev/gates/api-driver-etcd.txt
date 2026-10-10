@@ -5,7 +5,7 @@
 # Documentation is excluded on purpose: a comment change is not an API change.
 #
 # Regenerate with: go run ./dev/tools/cmd/apisnapshot --update --pkg ./driver/etcd --out dev/gates/api-driver-etcd.txt
-const BackendVersions = "etcd 3.6"
+const BackendVersions = "etcd 3.6 and 3.7"
 const BatchReadConcurrent BatchReadMode
 const BatchReadTransaction BatchReadMode
 const DefaultBatchConcurrency = 8

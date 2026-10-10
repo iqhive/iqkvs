@@ -1,8 +1,4 @@
 // Package postgres stores values in a PostgreSQL table: one table of keys and
-//
-// This edition uses pgxpool's fixed one-second idle health-check threshold.
-// IdlePingAfter accepts zero (the default) or one second; other positive
-// thresholds are refused until the client exposes a configurable policy.
 // a one-row meta table beside it, in a schema of the caller's database,
 // reached over PostgreSQL's wire protocol.
 //

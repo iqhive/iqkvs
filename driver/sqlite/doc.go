@@ -39,9 +39,9 @@
 // # Backend version window
 //
 // The backend is a library compiled into the program rather than a server:
-// SQLite 3.51.3, translated to Go from WebAssembly by wasm2go and carried by
-// github.com/ncruces/go-sqlite3-wasm v1.0.1-0.20260321101821-261d0f98d39c, through
-// github.com/ncruces/go-sqlite3 v0.33.0, which go.mod pins exactly because it
+// SQLite 3.53.4, translated to Go from WebAssembly by wasm2go and carried by
+// github.com/ncruces/go-sqlite3-wasm/v6 v6.3.35304, through
+// github.com/ncruces/go-sqlite3 v0.35.6, which go.mod pins exactly because it
 // is pre-1.0. compatibility.json records the module for each release. Each
 // bump of go-sqlite3 runs, before it is accepted: the value-limit test at
 // exactly MaxValueBytes, the file-mode test, the crash tests, the WAL bound

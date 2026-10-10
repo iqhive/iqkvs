@@ -216,7 +216,7 @@ func TestTheSuiteIsOutOfTheCampaignBecauseItNeedsAServer(t *testing.T) {
 // registration that a later reader is most likely to correct by mistake.
 //
 // The design names an identifier for the Redis comparison and one for the
-// memcached comparison and none for this one, and etcd lease allocation and etcd batched reads belong to
+// memcached comparison and none for this one, and B-ET-01 and B-ET-02 belong to
 // the lease strategies and the batched-read forms, which are other cells
 // entirely. A registration that claimed either would send a reader who followed
 // the citation to evidence the decision was not made from, which is the failure

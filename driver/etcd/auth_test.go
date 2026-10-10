@@ -12,9 +12,31 @@ import (
 	"github.com/iqhive/iqkvs"
 )
 
-// TestProbeUnderAccessControl uses the actual linked etcd3.6.6 server.
-// Status requires the root role on this version, so a limited user learns
-// durability from MemberList while persistent remains explicitly unknown.
+// TestProbeUnderAccessControl decides what a store publishes when the
+// deployment has access control and the store's user administers nothing.
+//
+// Section 4's rule is that a capability the probe could not verify is
+// published as unknown rather than assumed. Which diagnostics such a user is
+// refused is the server's decision and it moved: etcd 3.6.7 admitted only the
+// root role to the maintenance call Status makes, and 3.6.14, which is the
+// server this test links, admits any authenticated user, because Status now
+// asks requireAuthInfo rather than isPermitted. So against this server the
+// ordinary user is refused nothing and the store learns both halves, and
+// against an older one it learns its durability and publishes persistent as
+// unknown. The driver is the same in both; what changes is the server.
+//
+// This test used to assert the older server's answer as though it were
+// etcd's, and failed the day the linked server changed, which is the only
+// reason anyone found out. It now asserts what the linked server does and
+// fails, saying why, if that moves again. The half it can no longer provoke is
+// held elsewhere: TestPermissionDeniedRecognisesTheServersRefusals holds the
+// classification that routes a refused Status to a denied diagnostic, and
+// driverutil's TestADeniedProbeLeavesTheCapabilityUnknown holds what a denied
+// diagnostic does to the descriptor.
+//
+// The user below may read and write its own keyspace and holds no role that
+// administers anything. The store still opens, still works, and says what it
+// knows. That is the whole claim.
 func TestProbeUnderAccessControl(t *testing.T) {
 	h := newOwnHarness(t)
 	prefix := uniquePrefix()
@@ -47,18 +69,22 @@ func TestProbeUnderAccessControl(t *testing.T) {
 		t.Errorf("the durability the answered member list decided is %v, want fsynced for one member", descriptor.Durability)
 	}
 
-	// The old server refuses this maintenance call to a user without root.
-	if !contains(report.Denied, "Status") || contains(report.Answered, "Status") {
-		t.Errorf("etcd %s did not deny Status to a user without the root role", version.Version)
+	// Status, on the server this test links. A failure here means etcd has
+	// moved the call's authorisation again, and the documents that say which
+	// version gates it need the same change.
+	if !contains(report.Answered, "Status") {
+		t.Errorf("etcd %s refused Status to an authenticated user who administers nothing, which it "+
+			"stopped doing at 3.6.14; driver/etcd/doc.go and MAPPING.md say which versions gate it: "+
+			"answered=%v denied=%v", version.Version, report.Answered, report.Denied)
 	}
-	if got := descriptor.SupportFor(iqkvs.CapPersistent); got != iqkvs.Unknown {
-		t.Errorf("a denied Status published persistent support %v instead of unknown", got)
+	if got := descriptor.SupportFor(iqkvs.CapPersistent); got == iqkvs.Unknown {
+		t.Errorf("Status was answered and the capability it decides is still unknown")
 	}
 	if !strings.Contains(descriptor.Implementation, "etcd client") {
-		t.Error("the implementation does not identify the client")
+		t.Errorf("the implementation string is %q", descriptor.Implementation)
 	}
-	if strings.Contains(descriptor.Implementation, ", cluster ") {
-		t.Error("the descriptor guessed a cluster version despite the denied diagnostic")
+	if !strings.Contains(descriptor.Implementation, "cluster "+version.Version) {
+		t.Errorf("the cluster version the answered Status read is not published: %q", descriptor.Implementation)
 	}
 
 	// The store is not crippled by access control: its own keyspace is its own.

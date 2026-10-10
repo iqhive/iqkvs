@@ -8,7 +8,7 @@
 const DefaultConnMaxIdleTime = 5 * time.Minute
 const DefaultConnMaxLifetime = 30 * time.Minute
 const DefaultHealthCheckTimeout = 5 * time.Second
-const DefaultIdlePingAfter = time.Second
+const DefaultIdlePingAfter = 30 * time.Second
 const DefaultMaxBatchBytes int64
 const DefaultMaxBatchOps = 1000
 const DefaultMaxConns = 16

@@ -2,7 +2,7 @@
 driver: etcd
 tier: 1
 backend: etcd, through go.etcd.io/etcd/client/v3
-backend_versions: etcd 3.6
+backend_versions: etcd 3.6 and 3.7
 maintainer: "@iqhive/iqkvs-maintainers"
 security_plan: ../../SECURITY.md
 probed: true
@@ -30,12 +30,14 @@ the transaction, say so in their support level.
 
 ## The version window, and where it departs from the design
 
-The front matter states `etcd 3.6`. This stage is tested against the embedded
-server from the recorded etcd input, and does not claim a later backend line.
-The design's own window begins at 3.5; that lower line is not certified
-by these tests. The departure is recorded rather than implied. The package
-documentation states the same lower-bound limitation and the mapping gate
-holds it to the descriptor.
+The front matter states `etcd 3.6 and 3.7`. The design's own window for
+this backend begins at 3.5, and nothing in this repository reaches a 3.5 node:
+the integration stack pins 3.6.7 and 3.7.1, and the in-process server these
+tests run against is 3.6.14. So the window stated here is the window that is
+tested, and the departure from the design is recorded rather than
+implied. Whether 3.5 ought to be supported is a judgement somebody has to make;
+this document says what is tested and `doc.go` says the same sentence, which a
+test compares.
 
 ## What the front matter's `probed: true` means here
 
@@ -45,11 +47,13 @@ what came back. A deployment whose access control refuses them opens perfectly
 well and publishes what each refusal cost, which is per diagnostic rather than
 per store. Which of the two an ordinary user is refused is the server's
 decision and depends on its version. `MemberList` needs no administrator.
-`Status` requires the root role on the linked etcd3.6.6 server. A user who may
-read and write its own keyspace and administer nothing learns durability from
-MemberList, publishes `persistent` as `unknown` because Status was refused,
-and reports `probed: true` because another diagnostic answered. A strict
-`Require` refuses whichever half nobody verified. `probed: false` is what a store reports when every diagnostic was
+`Status` is a maintenance call that etcd 3.6.7 admits only for the root role
+and 3.6.14 admits for any authenticated user. So against the older server a
+store whose user may read and write its own keyspace and administer nothing
+learns its durability from the member list, publishes `persistent` as
+`unknown` because the call that would have decided it was refused, and reports
+`probed: true` because something answered, and against the newer one it learns
+both. A strict `Require` refuses a store for whichever half nobody verified. `probed: false` is what a store reports when every diagnostic was
 refused or when probing was never asked for, which is the default over a
 borrowed client.
 
@@ -263,7 +267,7 @@ application-provided lease, is implemented behind the same seam and refused at
 expiry is the lease's rather than the one the caller asked for, and a store
 cannot report both. The default is `dedicated`, and it stays the default until
 a measurement on an authoritative machine shows a pooled strategy several times
-quicker. The lease comparison is intended to measure that difference; no authoritative
+quicker. Suite `B-ET-01` is that measurement and is registered; no authoritative
 run of it exists, and the etcd lease strategy says so rather than reading as though a default
 had been chosen.
 
@@ -290,7 +294,7 @@ seconds apart gets a lease per write, and makes the requests `dedicated` makes
 and no others, because a pool holding nothing that could be accepted offers
 nothing and no lease is read.
 `bucketed` is the strategy that pools whatever the expiries are, and its wider
-window is what its wider published resolution buys. `etcd lease allocation` writes the
+window is what its wider published resolution buys. `B-ET-01` writes the
 two-second step, so its `reuse` row is that strategy doing what it can rather
 than the `dedicated` row under another name.
 

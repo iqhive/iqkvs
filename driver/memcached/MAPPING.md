@@ -154,7 +154,7 @@ set underneath somebody.
 the only variant that adds a requirement to this module. Two things about it
 were read off the pinned version rather than taken from the memcached protocol choice, which recorded
 the adapter as having no compare-and-swap token, no expiry read and no existence
-check. At `v0.0.0-20250403213759-d7e81fcaebc2` the token is an exported field,
+check. At `v0.0.0-20260422231931-4d751bb6e37c` the token is an exported field,
 `Item.CasID`, and a compare-and-swap write is a method, so the first of those
 three is wrong; the other two are right. What the client still cannot express is
 a delete conditioned on that token, so the variant claims no version anyway, for

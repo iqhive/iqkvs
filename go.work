@@ -37,3 +37,5 @@ use (
 	./middleware/tiered
 	./middleware/validate
 )
+
+replace github.com/iqhive/iqkvs v0.0.0 => ./

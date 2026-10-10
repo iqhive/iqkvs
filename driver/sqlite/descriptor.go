@@ -13,7 +13,7 @@ const (
 	driverName = "sqlite"
 	// ncrucesVersion is the go-sqlite3 release go.mod pins, for the
 	// descriptor's implementation; a test holds it to go.mod.
-	ncrucesVersion = "v0.33.0"
+	ncrucesVersion = "v0.35.6"
 )
 
 // descriptor composes the store's description: the base, what the core

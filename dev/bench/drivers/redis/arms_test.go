@@ -287,10 +287,6 @@ func newGoredisClient(ctx context.Context, d *seamDialer, servers serverSet) (go
 	// than its single-server one, because the single-server client holds one
 	// address and answers a command about a key another node owns with the
 	// redirection rather than with the value.
-	slots, err := compatClusterSlots(ctx, dial, servers.seeds()[0])
-	if err != nil {
-		return nil, err
-	}
 	return goredisReady(ctx, goredisclient.NewClusterClient(&goredisclient.ClusterOptions{
 		Addrs:                 servers.seeds(),
 		MaxRetries:            -1,
@@ -299,10 +295,11 @@ func newGoredisClient(ctx context.Context, d *seamDialer, servers serverSet) (go
 		WriteTimeout:          benchTimeout,
 		PoolSize:              pool,
 		Dialer:                dial,
-		// The older client has no reload-interval option. These benchmark
-		// arms share a fixed snapshot of the isolated cluster's topology,
-		// so background discovery cannot enter one timed arm alone.
-		ClusterSlots: slots,
+		// The slot map is re-read on a redirection whatever this says, so what
+		// the interval decides is only whether the client also re-reads it on a
+		// timer while the family is holding it. [benchQuietGap] says why that
+		// traffic is kept out of a cell's window.
+		ClusterStateReloadInterval: benchQuietGap,
 	}), pool)
 }
 
@@ -1141,17 +1138,4 @@ func benchArms(tb testing.TB) *armCache {
 		}
 	})
 	return arms
-}
-
-// compatClusterSlots snapshots a fixed verification cluster before timing.
-// This is benchmark configuration only; production adapters retain their own
-// native discovery behaviour. Both measured arms call this same constructor.
-func compatClusterSlots(ctx context.Context, dial func(context.Context, string, string) (net.Conn, error), address string) (func(context.Context) ([]goredisclient.ClusterSlot, error), error) {
-	client := goredisclient.NewClient(&goredisclient.Options{Addr: address, MaxRetries: -1, ContextTimeoutEnabled: true, Dialer: dial, PoolSize: 1, ReadTimeout: benchTimeout, WriteTimeout: benchTimeout})
-	defer client.Close()
-	slots, err := client.ClusterSlots(ctx).Result()
-	if err != nil {
-		return nil, err
-	}
-	return func(context.Context) ([]goredisclient.ClusterSlot, error) { return slots, nil }, nil
 }

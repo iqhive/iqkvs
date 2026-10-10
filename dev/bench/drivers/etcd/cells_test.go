@@ -209,4 +209,4 @@ func benchServices(topology string) []integration.Service {
 // with another wants the version a new deployment would run. The older one is
 // reached by an operator who points the service's address variable at it, which
 // is the same run against a different server rather than a second registration.
-const benchService = integration.Etcd36
+const benchService = integration.Etcd37

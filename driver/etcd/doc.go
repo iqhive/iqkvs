@@ -132,10 +132,12 @@
 //
 // A deployment with access control may refuse them separately, and which it
 // refuses is the server's decision rather than this driver's. The member list
-// needs no administrator. On the linked etcd3.6.6 server, Status requires the
-// root role. A user who may use its own keyspace and administer nothing learns
-// durability from MemberList and leaves the capability Status would have
-// decided unknown. A strict [iqkvs.Require] refuses that unverified half.
+// needs no administrator. Status is a maintenance call that etcd 3.6.7 admits
+// only for the root role and 3.6.14 admits for any authenticated user. So
+// against the older server a store whose user may use its own keyspace and
+// administer nothing learns its durability, publishes the capability Status
+// would have decided as unknown, and is refused by a strict [iqkvs.Require]
+// for that half alone, and against the newer one it learns both.
 //
 // The renewal a late write makes is checked too: etcd renews a lease for a user
 // only when that user may write every key the lease carries. A store's leases
