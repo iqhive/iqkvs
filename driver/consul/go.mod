@@ -5,7 +5,7 @@ go 1.27.0
 // Pin the root dependency to the release this module is built with.
 require (
 	github.com/hashicorp/consul/api v1.33.4
-	github.com/iqhive/iqkvs v0.0.0
+	github.com/iqhive/iqkvs v0.8.0
 )
 
 require (
@@ -26,5 +26,3 @@ require (
 	golang.org/x/exp v0.0.0-20250808145144-a408d31f581a // indirect
 	golang.org/x/sys v0.35.0 // indirect
 )
-
-replace github.com/iqhive/iqkvs v0.0.0 => ../..

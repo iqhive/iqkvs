@@ -5,7 +5,9 @@
 // when the block carries a snippet marker, and most of the prose examples do
 // not: a driver page shows a call with the fields that matter and leaves out
 // the error handling around it, which is right for a reader and is not a
-// program. The check catches references to identifiers a local package does not export.
+// program. Nothing then checked them, and docs/drivers/etcd.md published
+// iqkvs.Open for a while, which is a function the root package has never had.
+// The reader who copies it is the person that costs.
 //
 // The check is deliberately narrow. For each fenced Go block it reads the
 // import lines the page itself shows, maps each alias to an import path, and

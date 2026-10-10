@@ -1044,6 +1044,15 @@ type planned struct {
 	class     int8
 	found     bool
 	phys      bool
+	// vis is the physical view the callback was shown, which is phys adjusted
+	// by the earlier steps of the same batch that decided this key: a batch
+	// that sets a key and then updates it again shows the second step a key
+	// that is there, whatever the shard held when the batch was decided. It is
+	// carried because the result reports what the callback was told and a
+	// fresh read at application time cannot know what the batch itself has
+	// decided, which is what made a batch position disagree with its own
+	// callback. It fits in the padding the fields above it already leave.
+	vis bool
 	// gated records that the admission filter has already counted this step's
 	// key, so that applying the step does not count the same write twice. It
 	// fits in the padding the fields above it already leave, so the width this
@@ -1273,6 +1282,7 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn engine.Batc
 			class:     classNeutral,
 			found:     found,
 			phys:      phys,
+			vis:       present,
 		}
 		// Marking only the most recent earlier decision is enough to mark them
 		// all, because that step marked its own predecessor when it was decided.
@@ -1363,7 +1373,7 @@ func (t *Table) applyPlannedLocked(h uint64, p *planned) engine.Result {
 	// plan and not from this read; the accounting below reports what is there,
 	// which is what the store owns.
 	stored, present := s.tbl.Get(h, p.key)
-	res := engine.Result{Action: p.action, Prev: p.cur, PrevFound: p.found, PrevPresent: present}
+	res := engine.Result{Action: p.action, Prev: p.cur, PrevFound: p.found, PrevPresent: p.vis}
 
 	switch p.action {
 	case engine.ActionSet:

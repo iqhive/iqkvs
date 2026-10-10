@@ -4,7 +4,7 @@ go 1.27.0
 
 // Pin the root dependency to the release this module is built with.
 require (
-	github.com/iqhive/iqkvs v0.0.0
+	github.com/iqhive/iqkvs v0.8.0
 	github.com/ncruces/go-sqlite3 v0.33.0
 )
 
@@ -13,5 +13,3 @@ require (
 	github.com/ncruces/julianday v1.0.0 // indirect
 	golang.org/x/sys v0.41.0 // indirect
 )
-
-replace github.com/iqhive/iqkvs v0.0.0 => ../..

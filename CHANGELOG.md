@@ -6,6 +6,24 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each
 module in this repository is versioned and tagged independently; entries name
 the module when the change is not in the root.
 
+## [0.8.0] - 2026-10-10
+### Added
+
+- Add Pebble and SQLite, further service adapters, DynamoDB and Bigtable,
+  and an experimental Firestore driver with explicit conformance boundaries.
+- Add the CLI, driver examples, migration checks, ownership audits and
+  concurrent-history and wrapper-composition checks.
+- Add coordinated fuzz campaigns and API, documentation and driver reviews.
+
+### Changed
+
+- Adopt Go 1.27 and updated codec and client behavior.
+
+### Notes
+
+- The root tag is `v0.8.0`; nested module tags use this version too.
+  All tags are lightweight.
+
 ## [0.7.0] - 2026-03-25
 ### Added
 

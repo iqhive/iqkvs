@@ -4,7 +4,7 @@ go 1.27.0
 
 // Pin the root dependency to the release this module is built with.
 require (
-	github.com/iqhive/iqkvs v0.0.0
+	github.com/iqhive/iqkvs v0.8.0
 	github.com/nats-io/nats-server/v2 v2.12.6
 	github.com/nats-io/nats.go v1.51.0
 )
@@ -21,5 +21,3 @@ require (
 	golang.org/x/sys v0.42.0 // indirect
 	golang.org/x/time v0.15.0 // indirect
 )
-
-replace github.com/iqhive/iqkvs v0.0.0 => ../..

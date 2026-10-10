@@ -4,8 +4,6 @@ package main
 import (
 	"flag"
 	"fmt"
-
-	"iter"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -164,16 +162,7 @@ func checkIdentifiers(entries []entry) error {
 
 func parse(front string) entry {
 	var e entry
-
-	advance, finish := iter.Pull(strings.
-		SplitSeq(front, "\n"))
-	defer finish()
-	for {
-		line, available := advance()
-		if !available {
-			break
-		}
-
+	for line := range strings.SplitSeq(front, "\n") {
 		key, value, ok := strings.Cut(line, ":")
 		if !ok {
 			continue
@@ -204,10 +193,7 @@ func parse(front string) entry {
 		case "raw":
 			e.Raw = value
 		}
-
 	}
-	finish()
-
 	return e
 }
 

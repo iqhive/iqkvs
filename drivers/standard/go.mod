@@ -4,7 +4,7 @@ go 1.27.0
 
 // Coupled base inputs; not historical public releases.
 require (
-	github.com/iqhive/iqkvs v0.0.0
+	github.com/iqhive/iqkvs v0.8.0
 	github.com/iqhive/iqkvs/driver/etcd v0.0.0
 	github.com/iqhive/iqkvs/driver/goredis v0.0.0
 	github.com/iqhive/iqkvs/driver/memcached v0.0.0
@@ -35,5 +35,3 @@ require (
 	google.golang.org/grpc v1.71.1 // indirect
 	google.golang.org/protobuf v1.36.5 // indirect
 )
-
-replace github.com/iqhive/iqkvs v0.0.0 => ../..

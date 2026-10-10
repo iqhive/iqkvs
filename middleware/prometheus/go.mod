@@ -4,7 +4,7 @@ go 1.27.0
 
 // Pin the root dependency to the release this module is built with.
 require (
-	github.com/iqhive/iqkvs v0.0.0
+	github.com/iqhive/iqkvs v0.8.0
 	github.com/prometheus/client_golang v1.23.2
 )
 
@@ -20,5 +20,3 @@ require (
 	golang.org/x/sys v0.35.0 // indirect
 	google.golang.org/protobuf v1.36.8 // indirect
 )
-
-replace github.com/iqhive/iqkvs v0.0.0 => ../..

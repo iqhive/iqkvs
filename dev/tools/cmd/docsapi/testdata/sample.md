@@ -5,22 +5,22 @@ A block that shows its import and uses it correctly:
 ```go
 import (
     "github.com/iqhive/iqkvs/dsn"
-    files "github.com/iqhive/iqkvs/driver/file"
+    reds "github.com/iqhive/iqkvs/driver/redis"
 )
 
-store, err := files.Open(ctx, files.Config{Dir: "/tmp/iqkvs-doc-example"})
+store, err := reds.Open(ctx, reds.Config{Addrs: []string{"redis-0:6379"}})
 ```
 
 A later block on the same page keeps the alias, and this call is wrong:
 
 ```go
-other, err := files.OpenNothing(ctx, files.Config{})
+other, err := reds.OpenNothing(ctx, reds.Config{})
 ```
 
 A seeded package nobody imported on this page, named wrongly:
 
 ```go
-store, err := iqkvs.Open(ctx, "file:///tmp/iqkvs-doc-example")
+store, err := iqkvs.Open(ctx, "redis://redis-0:6379")
 ```
 
 An import path that names no package here:
@@ -48,5 +48,5 @@ A comment naming something that does not exist is prose, not code:
 
 ```go
 // dsn.Opeen is spelt that way in nobody's code.
-store, err := dsn.Open(ctx, "file:///tmp/iqkvs-doc-example")
+store, err := dsn.Open(ctx, "redis://redis-0:6379")
 ```

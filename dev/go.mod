@@ -2,7 +2,7 @@ module github.com/iqhive/iqkvs/dev
 
 go 1.27.0
 
-require github.com/iqhive/iqkvs v0.0.0
+require github.com/iqhive/iqkvs v0.8.0
 
 // The development module is never tagged and never published, so the rule that
 // nested modules resolve the root by version does not apply to it: there is no

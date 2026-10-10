@@ -4,153 +4,153 @@
   "go": [
     "1.27"
   ],
-  "root": "v0.0.0",
+  "root": "v0.8.0",
   "modules": {
     "cmd/iqkvsctl": {
       "path": "github.com/iqhive/iqkvs/cmd/iqkvsctl",
-      "requires_root": "v0.0.0"
+      "requires_root": "v0.8.0"
     },
     "codec/aead": {
       "path": "github.com/iqhive/iqkvs/codec/aead",
-      "requires_root": "v0.0.0"
+      "requires_root": "v0.8.0"
     },
     "codec/cbor": {
       "path": "github.com/iqhive/iqkvs/codec/cbor",
-      "requires_root": "v0.0.0"
+      "requires_root": "v0.8.0"
     },
     "codec/compress": {
       "path": "github.com/iqhive/iqkvs/codec/compress",
-      "requires_root": "v0.0.0"
+      "requires_root": "v0.8.0"
     },
     "codec/msgpack": {
       "path": "github.com/iqhive/iqkvs/codec/msgpack",
-      "requires_root": "v0.0.0"
+      "requires_root": "v0.8.0"
     },
     "codec/proto": {
       "path": "github.com/iqhive/iqkvs/codec/proto",
-      "requires_root": "v0.0.0"
+      "requires_root": "v0.8.0"
     },
     "driver/bbolt": {
       "path": "github.com/iqhive/iqkvs/driver/bbolt",
-      "requires_root": "v0.0.0",
+      "requires_root": "v0.8.0",
       "tier": 2
     },
     "driver/bigtable": {
       "path": "github.com/iqhive/iqkvs/driver/bigtable",
-      "requires_root": "v0.0.0",
+      "requires_root": "v0.8.0",
       "tier": 2
     },
     "driver/consul": {
       "path": "github.com/iqhive/iqkvs/driver/consul",
-      "requires_root": "v0.0.0",
+      "requires_root": "v0.8.0",
       "tier": 2
     },
     "driver/dynamodb": {
       "path": "github.com/iqhive/iqkvs/driver/dynamodb",
-      "requires_root": "v0.0.0",
+      "requires_root": "v0.8.0",
       "tier": 2
     },
     "driver/etcd": {
       "path": "github.com/iqhive/iqkvs/driver/etcd",
-      "requires_root": "v0.0.0",
+      "requires_root": "v0.8.0",
       "tier": 1
     },
     "driver/firestore": {
       "path": "github.com/iqhive/iqkvs/driver/firestore",
-      "requires_root": "v0.0.0",
+      "requires_root": "v0.8.0",
       "tier": 2
     },
     "driver/goredis": {
       "path": "github.com/iqhive/iqkvs/driver/goredis",
-      "requires_root": "v0.0.0",
+      "requires_root": "v0.8.0",
       "tier": 1
     },
     "driver/memcached": {
       "path": "github.com/iqhive/iqkvs/driver/memcached",
-      "requires_root": "v0.0.0",
+      "requires_root": "v0.8.0",
       "tier": 1
     },
     "driver/mysql": {
       "path": "github.com/iqhive/iqkvs/driver/mysql",
-      "requires_root": "v0.0.0",
+      "requires_root": "v0.8.0",
       "tier": 2
     },
     "driver/nats": {
       "path": "github.com/iqhive/iqkvs/driver/nats",
-      "requires_root": "v0.0.0",
+      "requires_root": "v0.8.0",
       "tier": 2
     },
     "driver/pebble": {
       "path": "github.com/iqhive/iqkvs/driver/pebble",
-      "requires_root": "v0.0.0",
+      "requires_root": "v0.8.0",
       "tier": 2
     },
     "driver/postgres": {
       "path": "github.com/iqhive/iqkvs/driver/postgres",
-      "requires_root": "v0.0.0",
+      "requires_root": "v0.8.0",
       "tier": 2
     },
     "driver/redis": {
       "path": "github.com/iqhive/iqkvs/driver/redis",
-      "requires_root": "v0.0.0",
+      "requires_root": "v0.8.0",
       "tier": 1
     },
     "driver/sqlite": {
       "path": "github.com/iqhive/iqkvs/driver/sqlite",
-      "requires_root": "v0.0.0",
+      "requires_root": "v0.8.0",
       "tier": 2
     },
     "drivers/standard": {
       "path": "github.com/iqhive/iqkvs/drivers/standard",
-      "requires_root": "v0.0.0"
+      "requires_root": "v0.8.0"
     },
     "legacy": {
       "path": "github.com/iqhive/iqkvs/legacy",
-      "requires_root": "v0.0.0"
+      "requires_root": "v0.8.0"
     },
     "middleware/breaker": {
       "path": "github.com/iqhive/iqkvs/middleware/breaker",
-      "requires_root": "v0.0.0"
+      "requires_root": "v0.8.0"
     },
     "middleware/failover": {
       "path": "github.com/iqhive/iqkvs/middleware/failover",
-      "requires_root": "v0.0.0"
+      "requires_root": "v0.8.0"
     },
     "middleware/loader": {
       "path": "github.com/iqhive/iqkvs/middleware/loader",
-      "requires_root": "v0.0.0"
+      "requires_root": "v0.8.0"
     },
     "middleware/mirror": {
       "path": "github.com/iqhive/iqkvs/middleware/mirror",
-      "requires_root": "v0.0.0"
+      "requires_root": "v0.8.0"
     },
     "middleware/otel": {
       "path": "github.com/iqhive/iqkvs/middleware/otel",
-      "requires_root": "v0.0.0"
+      "requires_root": "v0.8.0"
     },
     "middleware/prometheus": {
       "path": "github.com/iqhive/iqkvs/middleware/prometheus",
-      "requires_root": "v0.0.0"
+      "requires_root": "v0.8.0"
     },
     "middleware/retry": {
       "path": "github.com/iqhive/iqkvs/middleware/retry",
-      "requires_root": "v0.0.0"
+      "requires_root": "v0.8.0"
     },
     "middleware/sharded": {
       "path": "github.com/iqhive/iqkvs/middleware/sharded",
-      "requires_root": "v0.0.0"
+      "requires_root": "v0.8.0"
     },
     "middleware/slog": {
       "path": "github.com/iqhive/iqkvs/middleware/slog",
-      "requires_root": "v0.0.0"
+      "requires_root": "v0.8.0"
     },
     "middleware/tiered": {
       "path": "github.com/iqhive/iqkvs/middleware/tiered",
-      "requires_root": "v0.0.0"
+      "requires_root": "v0.8.0"
     },
     "middleware/validate": {
       "path": "github.com/iqhive/iqkvs/middleware/validate",
-      "requires_root": "v0.0.0"
+      "requires_root": "v0.8.0"
     }
   }
 }

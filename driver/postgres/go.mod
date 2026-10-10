@@ -4,7 +4,7 @@ go 1.27.0
 
 // Pin the root dependency to the release this module is built with.
 require (
-	github.com/iqhive/iqkvs v0.0.0
+	github.com/iqhive/iqkvs v0.8.0
 	github.com/jackc/pgx/v5 v5.7.2
 	github.com/lib/pq v1.10.9
 )
@@ -17,5 +17,3 @@ require (
 	golang.org/x/sync v0.10.0 // indirect
 	golang.org/x/text v0.21.0 // indirect
 )
-
-replace github.com/iqhive/iqkvs v0.0.0 => ../..

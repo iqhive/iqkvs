@@ -5,7 +5,7 @@ go 1.27.0
 // Pin the root dependency to the release this module is built with.
 require (
 	github.com/cockroachdb/pebble/v2 v2.1.7
-	github.com/iqhive/iqkvs v0.0.0
+	github.com/iqhive/iqkvs v0.8.0
 )
 
 require (
@@ -40,5 +40,3 @@ require (
 	golang.org/x/text v0.14.0 // indirect
 	google.golang.org/protobuf v1.33.0 // indirect
 )
-
-replace github.com/iqhive/iqkvs v0.0.0 => ../..
