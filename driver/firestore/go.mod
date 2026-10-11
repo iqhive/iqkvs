@@ -3,13 +3,13 @@ module github.com/iqhive/iqkvs/driver/firestore
 go 1.27.0
 
 require (
-	cloud.google.com/go/firestore v1.25.0
+	cloud.google.com/go/firestore v1.26.0
 	github.com/googleapis/gax-go/v2 v2.23.0
 	github.com/iqhive/iqkvs v0.0.0
 	go.opentelemetry.io/otel v1.44.0
 	go.opentelemetry.io/otel/trace v1.44.0
 	google.golang.org/api v0.287.1
-	google.golang.org/grpc v1.82.1
+	google.golang.org/grpc v1.83.1
 	google.golang.org/protobuf v1.36.11
 )
 

@@ -24,6 +24,7 @@ use (
 	./driver/redis
 	./driver/sqlite
 	./drivers/standard
+	./examples
 	./legacy
 	./middleware/breaker
 	./middleware/failover

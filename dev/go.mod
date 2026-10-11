@@ -2,8 +2,6 @@ module github.com/iqhive/iqkvs/dev
 
 go 1.27.0
 
-require github.com/iqhive/iqkvs v0.0.0
-
 // The development module is never tagged and never published, so the rule that
 // nested modules resolve the root by version does not apply to it: there is no
 // consumer for whom this replacement could be wrong. It is here because the
@@ -11,11 +9,6 @@ require github.com/iqhive/iqkvs v0.0.0
 // GOWORK=off check would need a pushed tag before the tool that produces the
 // tag's contents could be tested.
 replace github.com/iqhive/iqkvs => ../
-
-require (
-	github.com/iqhive/iqkvs/driver/bbolt v0.0.0
-	go.etcd.io/bbolt v1.5.0
-)
 
 require (
 	cel.dev/expr v0.25.2 // indirect
@@ -149,56 +142,42 @@ require (
 
 replace github.com/iqhive/iqkvs/driver/bbolt => ../driver/bbolt
 
-require (
-	github.com/bradfitz/gomemcache v0.0.0-20260422231931-4d751bb6e37c
-	github.com/iqhive/iqkvs/driver/memcached v0.0.0
-)
-
 replace github.com/iqhive/iqkvs/driver/memcached => ../driver/memcached
-
-require (
-	github.com/alicebob/miniredis/v2 v2.39.0
-	github.com/iqhive/iqkvs/driver/redis v0.0.0
-	github.com/redis/rueidis v1.0.77
-)
 
 replace github.com/iqhive/iqkvs/driver/redis => ../driver/redis
 
-require (
-	github.com/iqhive/iqkvs/driver/goredis v0.0.0
-	github.com/redis/go-redis/v9 v9.22.0
-)
-
 replace github.com/iqhive/iqkvs/driver/goredis => ../driver/goredis
-
-require (
-	github.com/iqhive/iqkvs/driver/etcd v0.0.0
-	go.etcd.io/etcd/client/v3 v3.6.14
-	go.etcd.io/etcd/server/v3 v3.6.14
-	go.uber.org/zap v1.27.0
-	google.golang.org/grpc v1.83.2
-)
 
 replace github.com/iqhive/iqkvs/driver/etcd => ../driver/etcd
 
 require (
 	cloud.google.com/go/bigtable v1.57.0
+	cloud.google.com/go/firestore v1.26.0
 	github.com/VictoriaMetrics/fastcache v1.13.3
-	github.com/allegro/bigcache/v3 v3.1.0
+	github.com/alicebob/miniredis/v2 v2.39.0
+	github.com/allegro/bigcache/v3 v3.2.0
 	github.com/anishathalye/porcupine v1.3.0
 	github.com/aws/aws-sdk-go-v2 v1.47.0
 	github.com/aws/aws-sdk-go-v2/credentials v1.20.5
 	github.com/aws/aws-sdk-go-v2/service/dynamodb v1.69.0
+	github.com/bradfitz/gomemcache v0.0.0-20260422231931-4d751bb6e37c
 	github.com/cockroachdb/pebble/v2 v2.1.7
 	github.com/coocood/freecache v1.2.7
 	github.com/hashicorp/consul/api v1.34.4
+	github.com/iqhive/iqkvs v0.0.0
 	github.com/iqhive/iqkvs/codec/msgpack v0.0.0
 	github.com/iqhive/iqkvs/codec/proto v0.0.0
+	github.com/iqhive/iqkvs/driver/bbolt v0.0.0
 	github.com/iqhive/iqkvs/driver/bigtable v0.0.0
 	github.com/iqhive/iqkvs/driver/consul v0.0.0
 	github.com/iqhive/iqkvs/driver/dynamodb v0.0.0
+	github.com/iqhive/iqkvs/driver/etcd v0.0.0
+	github.com/iqhive/iqkvs/driver/firestore v0.0.0
+	github.com/iqhive/iqkvs/driver/goredis v0.0.0
+	github.com/iqhive/iqkvs/driver/memcached v0.0.0
 	github.com/iqhive/iqkvs/driver/nats v0.0.0
 	github.com/iqhive/iqkvs/driver/pebble v0.0.0
+	github.com/iqhive/iqkvs/driver/redis v0.0.0
 	github.com/iqhive/iqkvs/legacy v0.0.0
 	github.com/iqhive/iqkvs/middleware/breaker v0.0.0
 	github.com/iqhive/iqkvs/middleware/failover v0.0.0
@@ -211,17 +190,24 @@ require (
 	github.com/iqhive/iqkvs/middleware/slog v0.0.0
 	github.com/iqhive/iqkvs/middleware/tiered v0.0.0
 	github.com/iqhive/iqkvs/middleware/validate v0.0.0
-	github.com/jellydator/ttlcache/v3 v3.4.0
+	github.com/jellydator/ttlcache/v3 v3.4.1
 	github.com/maypok86/otter/v2 v2.3.0
 	github.com/nats-io/nats-server/v2 v2.15.0
 	github.com/nats-io/nats.go v1.54.0
 	github.com/prometheus/client_golang v1.24.1
 	github.com/puzpuzpuz/xsync/v4 v4.5.0
+	github.com/redis/go-redis/v9 v9.22.0
+	github.com/redis/rueidis v1.0.77
 	github.com/vmihailenco/msgpack/v5 v5.4.1
+	go.etcd.io/bbolt v1.5.0
+	go.etcd.io/etcd/client/v3 v3.6.14
+	go.etcd.io/etcd/server/v3 v3.6.14
 	go.opentelemetry.io/otel/metric v1.46.0
 	go.opentelemetry.io/otel/trace v1.46.0
+	go.uber.org/zap v1.27.0
 	golang.org/x/exp v0.0.0-20260218203240-3dfff04db8fa
 	google.golang.org/api v0.287.1
+	google.golang.org/grpc v1.83.2
 	google.golang.org/protobuf v1.36.12
 )
 
@@ -262,3 +248,5 @@ replace github.com/iqhive/iqkvs/legacy => ../legacy
 replace github.com/iqhive/iqkvs/codec/msgpack => ../codec/msgpack
 
 replace github.com/iqhive/iqkvs/codec/proto => ../codec/proto
+
+replace github.com/iqhive/iqkvs/driver/firestore => ../driver/firestore

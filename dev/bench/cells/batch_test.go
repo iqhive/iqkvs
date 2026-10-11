@@ -114,7 +114,6 @@ const batchSmallKeys = 10_000
 const batchSmallShards = 64
 
 // batchLargeKeys is the key count of the large store the batched read runs at.
-//
 const batchLargeKeys = 100_000
 
 // batchLargeShards is the shard count the large store is built with.

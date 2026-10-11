@@ -1178,18 +1178,6 @@ func presence(found bool) string {
 	return "does not hold"
 }
 
-// mustSuite returns a registered suite, failing the test when the name is not
-// one, because a test that silently skipped a missing registration would pass
-// after the registration it is about was deleted.
-func mustSuite(t *testing.T, name string) suites.Suite {
-	t.Helper()
-	s, ok := suites.Lookup(name)
-	if !ok {
-		t.Fatalf("no suite is registered as %q", name)
-	}
-	return s
-}
-
 // TestTheSweeperRegistrationRestatesTheCellsOwnWait compares the wait the
 // sweeper suite's registration charges one execution with the wait the sweeper
 // cells actually take.
@@ -1221,4 +1209,16 @@ func TestTheSweeperRegistrationRestatesTheCellsOwnWait(t *testing.T) {
 	if !found {
 		t.Error("the sweeper registration shapes no cell with a wait, and its refresh cells spend the deadline and the watch on the wall clock")
 	}
+}
+
+// mustSuite returns a registered suite, failing the test when the name is not
+// one, because a test that silently skipped a missing registration would pass
+// after the registration it is about was deleted.
+func mustSuite(t *testing.T, name string) suites.Suite {
+	t.Helper()
+	s, ok := suites.Lookup(name)
+	if !ok {
+		t.Fatalf("no suite is registered as %q", name)
+	}
+	return s
 }

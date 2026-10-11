@@ -55,7 +55,7 @@ func TestThePinOfEveryBackendIsReadFromTheComposeFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, service := range []string{"redis8", "memcached", "etcd36"} {
+	for _, service := range []string{"redis8", "memcached", "etcd37"} {
 		b, ok := pinned[service]
 		if !ok {
 			t.Errorf("%s pins no image for the %s service, and a suite names it", composeFile, service)
