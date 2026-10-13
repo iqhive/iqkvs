@@ -2301,6 +2301,21 @@ func evictSuiteOf(c evictCostCell) string {
 
 // TestEvictSuitesStateTheCellsTheyRun holds the three registrations to the
 // cells this file builds.
+//
+// What a suite runs is a selection the registration makes by its match, for
+// the reason the registration gives, so a suite is not held to the whole of
+// its family; it is held to a selection with a shape. The hit suite selects
+// every trace, every column and every access shape at exactly one size, and
+// nothing of the cost families. Every cost cell has exactly one owner, which
+// [evictSuiteOf] names, and no suite selects a cell it does not own: the cost
+// suite owns the read-path rows on the campaign's cap and the mixed rows, the
+// read suite the read-path rows on one processor, and the write suite the
+// write rows. Each family has a row for every store it runs, which for the
+// write family is every store without a filter, and each suite is registered
+// with the count it selects, so that the projection the runner admits it on
+// is the count go test would time. Whether a campaign runs a suite is not
+// this test's question and TestEverySuiteOutsideTheCampaignSaysWhyItIsOut is
+// where it is asked.
 func TestEvictSuitesStateTheCellsTheyRun(t *testing.T) {
 	lookup := func(name string) (suites.Suite, int) {
 		t.Helper()

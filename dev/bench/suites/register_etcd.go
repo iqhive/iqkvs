@@ -37,6 +37,19 @@ import (
 // Three things about the two registrations of the etcd lease strategy that a reader should not
 // have to infer.
 //
+// The cell counts for those two are the sweep the driver's own benchmark file
+// performs, and the test that holds every other suite's count true cannot hold
+// theirs: it enumerates the cells, and those cells are in a test package of
+// another module that this one cannot import. Asking a reader who changes one
+// to change the other was the whole of the mechanism, and it failed twice, the
+// second time by admitting twelve cells to a campaign that ran sixteen. So the
+// counts are now read back from the driver's benchmark file as text, by
+// TestTheEtcdSweepsAreTheOnesTheDriverRuns, which counts the lists the sweep
+// ranges over. That is still weaker than enumerating the cells, because it
+// reads a file rather than running it, and it is what the cells being where the
+// driver is leaves available. The overhead suite is not in that position: its
+// cells are in this module and a test beside them enumerates every one.
+//
 // The bench time of those two is not the standard one. A cell of them makes
 // network round trips, so a tenth of a second of loop already contains several
 // hundred operations and the figure is bound by the wall clock rather than by
@@ -62,6 +75,11 @@ import (
 // counted. They are the lengths of the lists in that package's benchmark file,
 // written out here because this module cannot import them: the cells are in a
 // test package of another module, so no expression here can reach the list.
+//
+// They are no longer only written out. TestTheEtcdSweepsAreTheOnesTheDriverRuns
+// reads that file and counts the lists the sweep ranges over, for the reason the
+// file comment gives: what found the last disagreement was a run the runner
+// refused, which needs a stack and several minutes, and this needs a file.
 const (
 	etcdLeaseStrategies = 4
 	etcdBatchForms      = 2

@@ -162,6 +162,17 @@ type Suite struct {
 	// variable that says the stack is meant to be up, which is the one those
 	// cells read first.
 	//
+	// What that leaves, said here because the gap is the record's and not the
+	// suite's: those two etcd suites choose between the stack's deployments by
+	// a second variable of their own module, so an operator who exported the
+	// first without the second would have them measure a single pinned server
+	// under a manifest naming the cluster. Supply both addresses.
+	// TestTheEtcdSuitesDeclareTheDeploymentTheirCellsDial holds the driver's
+	// chooser to preferring the cluster, so the documented route is covered and
+	// a hand-made environment is not. Closing that would mean a run reading
+	// back which deployment each cell reported rather than which the
+	// registration declared, and the cells name it in their rows already.
+	//
 	// It is a declaration rather than a reading from the run, in the same sense
 	// as the digest beside it: what it records is what the registration says
 	// its cells dial. What holds it to the cells is a test in each driver's
@@ -256,26 +267,26 @@ func loaded() map[string]Suite {
 // campaign as it stands when it arrives, so a refusal names the same suite it
 // named before.
 func registerAll() {
-	registerRedisDel()
-	registerCodec()
-	registerObserve()
-	registerCompetitors()
-
-	registerDynamodb()
-	registerNats()
-	registerConsul()
-	registerBigtable()
-	registerPebble()
-	registerEtcd()
-	registerRedis()
-	registerMemcached()
-	registerBbolt()
 	registerBalsweep()
 	registerBatch()
+	registerBbolt()
+	registerBigtable()
+	registerCodec()
+	registerCompetitors()
+	registerConsul()
+	registerDynamodb()
+	registerEtcd()
 	registerEvict()
 	registerExpiry()
+	registerFirestore()
 	registerHash()
 	registerLayout()
+	registerMemcached()
+	registerNats()
+	registerObserve()
+	registerPebble()
+	registerRedis()
+	registerRedisDel()
 	registerRemote()
 	registerRmsweep()
 	registerStats()
