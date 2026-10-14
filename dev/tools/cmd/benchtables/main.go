@@ -1,11 +1,16 @@
 // Command benchtables renders documentation tables from their definitions.
 //
-// Each generated region takes its rows from a table definition and its stated
-// input artifacts. A table definition does not establish that a benchmark ran.
+// The capability matrix opens stores that can run locally. Remote columns need
+// separately captured descriptors; a render cannot establish their freshness.
+// The committed matrix currently uses stores that can be opened locally.
+// A remote capture must retain its source revision, dirty status, client
+// identity and backend image so its column can be reviewed.
 //
 // Usage:
 //
 //	go run ./dev/tools/cmd/benchtables --check
+//	go run ./dev/tools/cmd/benchtables --matrix
+//	go run ./dev/tools/cmd/benchtables --capture
 package main
 
 import (
@@ -31,11 +36,31 @@ var scanned = []string{"README.md", "docs"}
 const machinesDir = "dev/bench/machines"
 
 func main() {
-	var check bool
+	var check, capturing, matrixOnly bool
 	flag.BoolVar(&check, "check", false, "fail if a generated table is out of date instead of rewriting it")
+	flag.BoolVar(&capturing, "capture", false, "open each remote driver against the running integration stack and write its descriptor down")
+	only := flag.String("only", "", "with -capture, the comma-separated column keys to capture, leaving every other snapshot as it is")
+	flag.BoolVar(&matrixOnly, "matrix", false, "render only the capability matrix, leaving every other region as it is")
 	flag.Parse()
 
+	if capturing {
+		var keys []string
+		if *only != "" {
+			keys = strings.Split(*only, ",")
+		}
+		if err := capture(keys); err != nil {
+			fatal(err)
+		}
+		return
+	}
+
+	// the conformance criteria names this flag as what generates the matrix, so it exists
+	// and does only that. The ordinary run generates it too, along with
+	// everything else.
 	renderer := render
+	if matrixOnly {
+		renderer = renderMatrixOnly
+	}
 
 	files, err := markers.Scan(".", scanned)
 	if err != nil {
@@ -93,6 +118,8 @@ func render(r markers.Region) (string, error) {
 	switch r.Suite + ":" + r.Cell {
 	case "machines:profiles":
 		return renderMachines()
+	case matrixRegion:
+		return renderMatrix()
 	default:
 		return renderResults(r)
 	}

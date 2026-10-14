@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/iqhive/iqkvs/dev/bench/summary"
@@ -30,8 +31,8 @@ func overheadSummary(cells ...summary.Cell) summary.Summary {
 		Schema:    summary.Schema,
 		Machine:   summary.Machine{Name: "refbox-amd64"},
 		Commit:    "aaa",
-		Timestamp: "2025-05-28T23:00:00Z",
-		Runs:      []summary.Run{{Suite: "sample", Timestamp: "2025-05-28T23:00:00Z", Commit: "aaa", Cells: len(cells)}},
+		Timestamp: "2000-01-01T00:00:00Z",
+		Runs:      []summary.Run{{Suite: "sample", Timestamp: "2000-01-01T00:00:00Z", Commit: "aaa", Cells: len(cells)}},
 		Cells:     cells,
 	}
 }
@@ -110,6 +111,64 @@ func TestARowTakesOnlyItsOwnDriversCells(t *testing.T) {
 	}
 }
 
+// TestTheCommittedOverheadTablesRenderFromTheArtifact runs the whole path the
+// check runs, so that a spec naming a cell the campaign did not run is a
+// failure here rather than a surprise in `go run ./dev/tools/cmd/benchtables --check`.
+func TestTheCommittedOverheadTablesRenderFromTheArtifact(t *testing.T) {
+	t.Chdir(repoRoot)
+	for _, name := range []string{"drivers.read", "drivers.write", "drivers.batch", "drivers.history"} {
+		t.Run(name, func(t *testing.T) {
+			spec, _, err := loadSpec("dev/bench/tables/" + name + ".json")
+			if err != nil {
+				t.Fatalf("the committed spec should parse: %v", err)
+			}
+			requireRetainedBenchmark(t, spec.Results)
+			var out string
+			switch spec.Kind {
+			case kindOverhead:
+				out, err = renderOverhead(spec)
+			case kindOverheadHistory:
+				out, err = renderOverheadHistory(spec)
+			default:
+				t.Fatalf("this spec is of kind %q and this test only renders the overhead kinds", spec.Kind)
+			}
+			if err != nil {
+				t.Fatalf("the table this spec defines should render: %v", err)
+			}
+			if strings.Contains(out, "is `[target]` until") {
+				t.Fatalf("a spec pointing at an artifact that exists should draw from it, got:\n%s", out)
+			}
+			if !strings.Contains(out, "`[measured]`") {
+				t.Fatalf("a rendered table should carry its epistemic label, got:\n%s", out)
+			}
+			if len(spec.Rows) < 4 {
+				t.Fatalf("the overhead tables are the four drivers against their raw clients, and this one has %d rows", len(spec.Rows))
+			}
+		})
+	}
+}
+
+// TestThePublishedOverheadSaysWhichMachineItCameFrom is the clause of 3.6c that
+// the table itself has to keep: a figure from a container on a shared host is
+// not authoritative, and a reader meets the table rather than the benchmark policy.
+func TestThePublishedOverheadSaysWhichMachineItCameFrom(t *testing.T) {
+	t.Chdir(repoRoot)
+	spec, _, err := loadSpec("dev/bench/tables/drivers.read.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireRetainedBenchmark(t, spec.Results)
+	out, err := renderOverhead(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"provisional machine", "Not authoritative", "refbox-amd64"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the published table should say %q where a reader sees it, got:\n%s", want, out)
+		}
+	}
+}
+
 // TestANegativeDifferenceIsPrintedAsOne is what a provisional machine
 // produces: an adapter that measured faster than the client it wraps. Printing
 // it at two decimal places would give a reader the impression of a precision
@@ -135,5 +194,27 @@ func TestANegativeDifferenceIsPrintedAsOne(t *testing.T) {
 	}
 	if got := figure(swung, metricOverAlloc); got != "0 ±0.03" {
 		t.Errorf("a cell that did not always allocate the same should say so, got %q", got)
+	}
+}
+
+// TestRenderingTheMatrixAloneLeavesTheOtherRegions is what the flag the conformance criteria
+// names has to be true of: a person with the integration stack up who
+// regenerates the matrix must not also rewrite a benchmark table from an
+// artifact they have not looked at.
+func TestRenderingTheMatrixAloneLeavesTheOtherRegions(t *testing.T) {
+	t.Chdir(repoRoot)
+	held, err := renderMatrixOnly(markerRegion("release", "headline", "a body nothing here should touch"))
+	if err != nil {
+		t.Fatalf("a region this run does not render should be left alone: %v", err)
+	}
+	if held != "a body nothing here should touch" {
+		t.Errorf("the region should be returned as the file has it, got %q", held)
+	}
+	matrix, err := renderMatrixOnly(markerRegion("matrix", "capabilities", "stale"))
+	if err != nil {
+		t.Fatalf("the matrix region should render: %v", err)
+	}
+	if !strings.Contains(matrix, "| Capability |") {
+		t.Errorf("the matrix region should be regenerated, got %q", matrix)
 	}
 }

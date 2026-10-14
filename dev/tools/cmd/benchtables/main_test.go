@@ -1,6 +1,9 @@
 package main
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -40,10 +43,10 @@ func twoSuites() summary.Summary {
 		Schema:    summary.Schema,
 		Machine:   summary.Machine{Name: "refbox-amd64"},
 		Commit:    "aaa",
-		Timestamp: "2025-05-28T09:00:00Z",
+		Timestamp: "2025-05-12T09:00:00Z",
 		Runs: []summary.Run{
-			{Suite: "layout", Timestamp: "2025-05-28T09:00:00Z", Commit: "aaa", Cells: 1},
-			{Suite: "zerocopy", Timestamp: "2025-05-28T09:10:00Z", Commit: "aaa", Cells: 1},
+			{Suite: "layout", Timestamp: "2025-05-12T09:00:00Z", Commit: "aaa", Cells: 1},
+			{Suite: "zerocopy", Timestamp: "2025-05-12T09:10:00Z", Commit: "aaa", Cells: 1},
 		},
 		Cells: []summary.Cell{layoutGet("layout", 111), layoutGet("zerocopy", 222)},
 	}
@@ -103,7 +106,7 @@ func TestRenderPivotRefusesTwoCellsOfOneSuiteInOnePlace(t *testing.T) {
 	sum := summary.Summary{
 		Schema:  summary.Schema,
 		Machine: summary.Machine{Name: "refbox-amd64"},
-		Runs:    []summary.Run{{Suite: "layout", Timestamp: "2025-05-28T09:00:00Z", Cells: 2}},
+		Runs:    []summary.Run{{Suite: "layout", Timestamp: "2025-05-12T09:00:00Z", Cells: 2}},
 		Cells:   []summary.Cell{layoutGet("layout", 111), wide},
 	}
 	_, err := renderPivot(layoutSpec("layout"), sum)
@@ -213,7 +216,7 @@ func TestRenderPivotRefusesATableDrawnFromTwoSuites(t *testing.T) {
 func TestRenderPivotRefusesCellsThatNameNoSuite(t *testing.T) {
 	sum := twoSuites()
 	sum.Cells = []summary.Cell{layoutGet("", 111)}
-	sum.Runs = []summary.Run{{Suite: "", Timestamp: "2025-05-28T09:00:00Z", Cells: 1}}
+	sum.Runs = []summary.Run{{Suite: "", Timestamp: "2025-05-12T09:00:00Z", Cells: 1}}
 	out, err := renderPivot(layoutSpec(""), sum)
 	if err == nil {
 		t.Fatalf("a figure nothing attributes should not be published, got:\n%s", out)
@@ -226,3 +229,73 @@ func TestRenderPivotRefusesCellsThatNameNoSuite(t *testing.T) {
 // repoRoot is where the committed specs and artifacts are, relative to the
 // package this test runs in.
 const repoRoot = "../../../.."
+
+// TestEverySpecRendersFromTheArtifactItNames is the only test that goes
+// through the whole path the check runs: a committed spec, a committed
+// artifact read off the disk through [summary.Load], and a table rendered from
+// it. Every other test here builds its summary in code, so the upgrade of an
+// older artifact and the derivation of the fields a footer prints were held
+// only against literals, and a spec whose suite or benchmark no longer exists
+// in the directory it names would have been found by a person running the
+// generator rather than by anything here.
+func TestEverySpecRendersFromTheArtifactItNames(t *testing.T) {
+	entries, err := os.ReadDir(filepath.Join(repoRoot, tablesDir))
+	if err != nil {
+		t.Fatalf("the committed specs should be where the generator looks for them: %v", err)
+	}
+	rendered := 0
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+			continue
+		}
+		t.Run(e.Name(), func(t *testing.T) {
+			raw, err := os.ReadFile(filepath.Join(repoRoot, tablesDir, e.Name()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var kind struct {
+				Kind string `json:"kind"`
+			}
+			if err := json.Unmarshal(raw, &kind); err != nil {
+				t.Fatalf("a committed spec should parse: %v", err)
+			}
+			if kind.Kind != "" {
+				// A spec of another kind is rendered by another function and
+				// held by another test. Rendering it as a pivot here would
+				// report that a table nobody draws that way cannot be drawn.
+				t.Skipf("this spec is of kind %q, which is rendered elsewhere", kind.Kind)
+			}
+			var spec tableSpec
+			if err := json.Unmarshal(raw, &spec); err != nil {
+				t.Fatalf("a committed spec should parse: %v", err)
+			}
+			f, err := os.Open(filepath.Join(repoRoot, spec.Results, "summary.json"))
+			if err != nil {
+				// A spec may name an artifact no campaign has produced yet,
+				// which the generator renders as a target rather than a
+				// failure. There is nothing to render, so there is nothing to
+				// hold here.
+				t.Skipf("no artifact at %s yet: %v", spec.Results, err)
+			}
+			defer f.Close()
+			sum, err := summary.Load(f)
+			if err != nil {
+				t.Fatalf("the committed artifact at %s should load: %v", spec.Results, err)
+			}
+			out, err := renderPivot(spec, sum)
+			if err != nil {
+				t.Fatalf("the table this spec defines should render from the artifact it names: %v", err)
+			}
+			if !strings.Contains(out, "from suite `") {
+				t.Fatalf("a rendered table should say what measured its figures, got:\n%s", out)
+			}
+			if strings.Contains(out, "is `[target]` until") {
+				t.Fatalf("a spec pointing at an artifact that exists should draw from it rather than stand in for it, got:\n%s", out)
+			}
+			rendered++
+		})
+	}
+	if rendered == 0 {
+		t.Skip("no committed benchmark artifacts are retained; no artifact rendering was validated")
+	}
+}
