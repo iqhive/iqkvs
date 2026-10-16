@@ -33,6 +33,10 @@ import (
 // lockRelPath is where the lock file sits relative to this package.
 const lockRelPath = "../competitors.lock"
 
+// competitorLock mirrors the parts of the lock file this package checks. It is
+// deliberately not the whole schema: dev/tools/cmd/depstable owns the
+// rendering and would be the place a new field is read, and a second full
+// copy of the schema here would be a second thing to keep in step.
 type competitorLock struct {
 	Competitors []struct {
 		Name      string `json:"name"`

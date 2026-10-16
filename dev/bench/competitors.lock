@@ -1,6 +1,6 @@
 {
   "schema": 3,
-  "verified": "2026-06-17",
+  "verified": "2026-09-13",
   "note": "Keep in-process engines and raw-client baselines separate because their workload boundaries differ. Adapter and suite bindings describe comparison coverage, not evidence of completed runs. Each entry needs one standing, and performance conclusions require retained results tied to source revisions.",
   "semantics_note": "The four semantics fields are what make a comparison fair, and they are structural rather than measured: they are properties of the code, they do not move with the machine, and two of the four are checked by a running program rather than asserted. read_side_shared_writes says whether a read writes to memory other cores write to, which bounds how it scales however fast one read is. alloc_on_get and copy_on_read are checked against every wired adapter by TestTheLockFileDescribesWhatTheAdaptersDo in dev/bench/engines: the first by counting allocations over a hit-only loop, the second by writing through the slice a read returned and looking for the change on the next read. gc_pointers_per_entry is the number of pointer words the collector traces for each live entry, counting the index slot that reaches the entry and every pointer inside the entry record; a Go map[string][]byte is two. It is counted by reading the source, the derivation field says from where, and it is left unset rather than guessed where the count depends on a standard-library implementation this repository does not pin.",
   "competitors": [
@@ -13,12 +13,7 @@
       "adapter": "rwmutexmap",
       "structure": "one Go map behind one read-write mutex",
       "derivation": "map[string][]byte: the key's string data pointer and the value's slice data pointer.",
-      "semantics": {
-        "read_side_shared_writes": true,
-        "alloc_on_get": false,
-        "copy_on_read": false,
-        "gc_pointers_per_entry": 2
-      }
+      "semantics": {"read_side_shared_writes": true, "alloc_on_get": false, "copy_on_read": false, "gc_pointers_per_entry": 2}
     },
     {
       "name": "striped map+Mutex",
@@ -29,12 +24,7 @@
       "adapter": "stripedmutexmap",
       "structure": "sixty-four Go maps, one plain mutex each, stripe selected by a hash of the key",
       "derivation": "map[string][]byte per stripe, as for the unsharded baseline.",
-      "semantics": {
-        "read_side_shared_writes": true,
-        "alloc_on_get": false,
-        "copy_on_read": false,
-        "gc_pointers_per_entry": 2
-      }
+      "semantics": {"read_side_shared_writes": true, "alloc_on_get": false, "copy_on_read": false, "gc_pointers_per_entry": 2}
     },
     {
       "name": "striped map+RWMutex",
@@ -45,12 +35,7 @@
       "adapter": "stripedrwmutexmap",
       "structure": "the same sixty-four maps under read-write mutexes, which is the striped baseline with one line changed",
       "derivation": "map[string][]byte per stripe, as for the unsharded baseline.",
-      "semantics": {
-        "read_side_shared_writes": true,
-        "alloc_on_get": false,
-        "copy_on_read": false,
-        "gc_pointers_per_entry": 2
-      }
+      "semantics": {"read_side_shared_writes": true, "alloc_on_get": false, "copy_on_read": false, "gc_pointers_per_entry": 2}
     },
     {
       "name": "sync.Map",
@@ -61,11 +46,7 @@
       "adapter": "syncmap",
       "structure": "the standard library's concurrent map, a lock-free hash trie with a mutex on the slow path",
       "derivation": "Not counted. The standard library replaced this structure wholesale within the versions this repository builds under, and a figure that changes with the toolchain is not a structural fact about the library; this repository does not pin a count it cannot check.",
-      "semantics": {
-        "read_side_shared_writes": false,
-        "alloc_on_get": false,
-        "copy_on_read": false
-      }
+      "semantics": {"read_side_shared_writes": false, "alloc_on_get": false, "copy_on_read": false}
     },
     {
       "name": "xsync",
@@ -76,12 +57,31 @@
       "adapter": "xsync",
       "structure": "buckets of five slots sized to a cache line, a byte of hash metadata per slot, read with plain atomic loads",
       "derivation": "map.go: the bucket's entries[i] unsafe.Pointer reaches a separately allocated entry[K,V] holding the key string and the value slice, so one slot pointer and two inside the entry.",
-      "semantics": {
-        "read_side_shared_writes": false,
-        "alloc_on_get": false,
-        "copy_on_read": false,
-        "gc_pointers_per_entry": 3
-      }
+      "semantics": {"read_side_shared_writes": false, "alloc_on_get": false, "copy_on_read": false, "gc_pointers_per_entry": 3}
+    },
+    {
+      "name": "haxmap",
+      "module": "github.com/alphadose/haxmap",
+      "version": "v1.4.1",
+      "released": "2024-10-27",
+      "class": "concurrent-map",
+      "excluded": "Nearly two years without a release. A lock-free map that nobody is maintaining is not a competitor, and the lock-free read path it is interesting for is the one xsync covers with a release this year."
+    },
+    {
+      "name": "cornelk/hashmap",
+      "module": "github.com/cornelk/hashmap",
+      "version": "v1.0.8",
+      "released": "2022-09-03",
+      "class": "concurrent-map",
+      "excluded": "Four years without a release. It is in this list because the design names it, and it is not measured for the reason it is not maintained."
+    },
+    {
+      "name": "concurrent-map",
+      "module": "github.com/orcaman/concurrent-map/v2",
+      "version": "v2.0.1",
+      "released": "2022-11-08",
+      "class": "concurrent-map",
+      "excluded": "Four years without a release, and its structure is sharded Go maps under read-write mutexes, which is exactly the striped map+RWMutex baseline above. That baseline is measured with no dependency at all, so wiring this one would add a row of the same information and a module to keep pinned."
     },
     {
       "name": "otter",
@@ -92,12 +92,47 @@
       "adapter": "otter",
       "structure": "an xsync-derived table of nodes with a frequency sketch and a striped lossy read buffer beside it",
       "derivation": "internal/hashmap/map.go reaches the node through a bucket slot pointer, and internal/generated/node/bs.go is the node this configuration builds: key, value, prev and next.",
-      "semantics": {
-        "read_side_shared_writes": true,
-        "alloc_on_get": false,
-        "copy_on_read": false,
-        "gc_pointers_per_entry": 5
-      }
+      "semantics": {"read_side_shared_writes": true, "alloc_on_get": false, "copy_on_read": false, "gc_pointers_per_entry": 5}
+    },
+    {
+      "name": "ristretto",
+      "module": "github.com/dgraph-io/ristretto/v2",
+      "version": "v2.4.2",
+      "released": "2026-07-07",
+      "class": "bounded-cache",
+      "excluded": "Maintained, and left out for a semantic difference rather than for neglect. Its Set buffers the write and a background goroutine applies it, so a read that follows a write can miss a key the caller believes is stored. Section 9 requires synchronous visibility of every engine in a comparison, a write cell over this library would be measuring a channel send rather than an insert, and the smallest test in dev/bench/engines, which writes a key set and reads it back, would fail on it. Measuring it needs a cell that drains the buffer and a column that says it did, which is a suite of its own and not a row in this one."
+    },
+    {
+      "name": "theine",
+      "module": "github.com/Yiling-J/theine-go",
+      "version": "v0.6.2",
+      "released": "2025-07-09",
+      "class": "bounded-cache",
+      "excluded": "Over a year without a release, and the design it would bring, a windowed TinyLFU admission policy over a concurrent table, is the design otter brings with a more recent one. One library per design is the rule this field is chosen by."
+    },
+    {
+      "name": "go-freelru",
+      "module": "github.com/elastic/go-freelru",
+      "version": "v0.16.0",
+      "released": "2024-11-20",
+      "class": "bounded-cache",
+      "excluded": "Nearly two years without a release, and its unit is a single-threaded LRU that the caller shards for themselves. What a benchmark of it would measure is the sharding the adapter wrote, which is the striped baseline above under another name."
+    },
+    {
+      "name": "golang-lru",
+      "module": "github.com/hashicorp/golang-lru/v2",
+      "version": "v2.0.7",
+      "released": "2023-09-21",
+      "class": "bounded-cache",
+      "excluded": "Three years without a release. Its design, a strict least-recently-used list under one mutex, is what ttlcache's read path does on every hit, and that is measured."
+    },
+    {
+      "name": "sturdyc",
+      "module": "github.com/viccon/sturdyc",
+      "version": "v1.1.5",
+      "released": "2025-04-04",
+      "class": "bounded-cache",
+      "excluded": "Over a year without a release, and it is a caching layer rather than a store: what it is built for is deduplicating in-flight fetches and refreshing entries behind the caller, none of which a read or write cell exercises. Ranking it here would publish a number about the part of it nobody uses it for."
     },
     {
       "name": "freecache",
@@ -108,28 +143,18 @@
       "adapter": "freecache",
       "structure": "two hundred and fifty-six segments, each a preallocated ring of bytes with a slice of offsets in front of it",
       "derivation": "segment.go: entryPtr holds an offset and two lengths and no pointer, and the entries are bytes in a RingBuf, so the collector walks nothing per entry.",
-      "semantics": {
-        "read_side_shared_writes": true,
-        "alloc_on_get": true,
-        "copy_on_read": true,
-        "gc_pointers_per_entry": 0
-      }
+      "semantics": {"read_side_shared_writes": true, "alloc_on_get": true, "copy_on_read": true, "gc_pointers_per_entry": 0}
     },
     {
       "name": "bigcache",
       "module": "github.com/allegro/bigcache/v3",
-      "version": "v3.1.0",
-      "released": "2022-10-24",
+      "version": "v3.2.0",
+      "released": "2026-08-14",
       "class": "gc-free-cache",
       "adapter": "bigcache",
       "structure": "a byte queue per shard with a map of key hashes to offsets in front of it, dropping from the head of the queue when the shard fills",
       "derivation": "shard.go: the index is map[uint64]uint64 and the entries are bytes in a queue.BytesQueue, so the collector walks nothing per entry.",
-      "semantics": {
-        "read_side_shared_writes": true,
-        "alloc_on_get": true,
-        "copy_on_read": true,
-        "gc_pointers_per_entry": 0
-      }
+      "semantics": {"read_side_shared_writes": true, "alloc_on_get": true, "copy_on_read": true, "gc_pointers_per_entry": 0}
     },
     {
       "name": "fastcache",
@@ -140,29 +165,120 @@
       "adapter": "fastcache",
       "structure": "five hundred and twelve buckets of sixty-four kilobyte chunks taken from memory mapped outside the heap, with a map of key hashes to offsets in front of them",
       "derivation": "fastcache.go: the index is map[uint64]uint64 and the chunks hold the entries, so nothing is walked per entry and the storage itself is outside the heap.",
-      "semantics": {
-        "read_side_shared_writes": true,
-        "alloc_on_get": true,
-        "copy_on_read": true,
-        "gc_pointers_per_entry": 0
-      }
+      "semantics": {"read_side_shared_writes": true, "alloc_on_get": true, "copy_on_read": true, "gc_pointers_per_entry": 0}
     },
     {
       "name": "ttlcache",
       "module": "github.com/jellydator/ttlcache/v3",
-      "version": "v3.4.0",
-      "released": "2025-06-17",
+      "version": "v3.4.1",
+      "released": "2026-06-22",
       "class": "ttl-map",
       "adapter": "ttlcache",
       "structure": "a Go map to the elements of a least-recently-used list, under one mutex over the whole cache, with an expiry heap beside it",
       "derivation": "Counted for the configuration the adapter uses, which sets no time to live and so puts nothing in the expiry heap: two in the map, five in the list element including its interface value, and four in the item, being the key, the value, the location inside its expiry time and its cost function.",
-      "semantics": {
-        "read_side_shared_writes": true,
-        "alloc_on_get": false,
-        "copy_on_read": false,
-        "gc_pointers_per_entry": 11
-      }
+      "semantics": {"read_side_shared_writes": true, "alloc_on_get": false, "copy_on_read": false, "gc_pointers_per_entry": 11}
+    },
+    {
+      "name": "go-cache",
+      "module": "github.com/patrickmn/go-cache",
+      "version": "v2.1.0+incompatible",
+      "released": "2017-07-22",
+      "class": "ttl-map",
+      "note": "the incumbent library's memory backend",
+      "excluded": "Nine years without a release. It is named here because it is what the incumbent runs on and therefore what a caller migrating to this library is migrating from, and it is not measured because ranking against a library abandoned in 2017 tells a reader nothing they can act on. ttlcache is the maintained library with the same shape, a map with an expiry beside it and a lock over the whole of it, and it is measured in its place."
+    },
+    {
+      "name": "gocache",
+      "module": "github.com/eko/gocache/lib/v4",
+      "version": "v4.2.4",
+      "class": "abstraction",
+      "excluded": "An abstraction over other stores. What a benchmark of it measures is whichever store was put underneath it plus the interface call, so it cannot be ranked beside a store."
+    },
+    {
+      "name": "gokv",
+      "module": "github.com/philippgille/gokv",
+      "version": "v0.7.0",
+      "class": "abstraction",
+      "excluded": "An abstraction, left out for the reason gocache is."
     }
   ],
-  "raw_clients": []
+  "raw_clients": [
+    {
+      "name": "rueidis",
+      "module": "github.com/redis/rueidis",
+      "version": "v1.0.77",
+      "class": "raw-client",
+      "measured_by": "B-RD-01, the redis suite, where it is one of the two raw arms. criterion 38 is which of the two Redis client libraries a caller with no existing one should prefer, so the comparison is a client against a client as well as an adapter against an adapter, and all four arms are interleaved inside one run."
+    },
+    {
+      "name": "go-redis",
+      "module": "github.com/redis/go-redis/v9",
+      "version": "v9.22.0",
+      "class": "raw-client",
+      "measured_by": "B-RD-01, the redis suite, where it is the other raw arm. It meets rueidis and the two adapters over them inside one run, because the benchmark policy concluded that this machine cannot compare a number from one run with a number from another."
+    },
+    {
+      "name": "gomemcache",
+      "module": "github.com/bradfitz/gomemcache",
+      "version": "v0.0.0-20260422231931-4d751bb6e37c",
+      "class": "raw-client",
+      "measured_by": "B-MC-01, the memcached suite, where it is the raw arm the four memcached variants are interleaved against, in one run for the reason the benchmark policy gives."
+    },
+    {
+      "name": "etcd clientv3",
+      "module": "go.etcd.io/etcd/client/v3",
+      "version": "v3.6.14",
+      "class": "raw-client",
+      "measured_by": "The etcd overhead cells of the etcdoverhead suite, which carry no identifier because the design names none for them, where it is the raw arm. The version pinned here is the one driver/etcd is built against, because an arm measured at one version and recorded at another is a comparison nobody made."
+    },
+    {
+      "name": "bbolt",
+      "module": "go.etcd.io/bbolt",
+      "version": "v1.5.0",
+      "class": "raw-client",
+      "measured_by": "The bbolt suite, whose cells carry no identifier because the design names none for them, where it is the raw arm driver/bbolt is priced against. It is a library linked into the process rather than a network client, so its cells count no seam figures. The version pinned here is the one driver/bbolt is built against."
+    },
+    {
+      "name": "pebble",
+      "module": "github.com/cockroachdb/pebble/v2",
+      "version": "v2.1.7",
+      "class": "raw-client",
+      "measured_by": "The pebble suite, whose cells carry no identifier because the design names none for them, where it is the raw arm driver/pebble is priced against. It is a library linked into the process rather than a network client, so its cells count no seam figures. The version pinned here is the one driver/pebble is built against."
+    },
+    {
+      "name": "bigtable",
+      "module": "cloud.google.com/go/bigtable",
+      "version": "v1.57.0",
+      "class": "raw-client",
+      "measured_by": "The bigtable suite, whose cells carry no identifier because the design names none for them, where it is the raw arm driver/bigtable is priced against. Both arms talk to bttest, the in-memory server the client's own emulator is built from, over a loopback gRPC connection, so the seam figures are real and the latency is not a managed instance's. The version pinned here is the one driver/bigtable is built against."
+    },
+    {
+      "name": "nats.go",
+      "module": "github.com/nats-io/nats.go",
+      "version": "v1.54.0",
+      "class": "raw-client",
+      "measured_by": "The nats suite, whose cells carry no identifier because the design names none for them, where its jetstream key-value API is the raw arm driver/nats is priced against, over a nats-server in the benchmark's own process. The version pinned here is the one driver/nats is built against."
+    },
+    {
+      "name": "aws-sdk-go-v2 dynamodb",
+      "module": "github.com/aws/aws-sdk-go-v2/service/dynamodb",
+      "version": "v1.69.0",
+      "class": "raw-client",
+      "measured_by": "The dynamodb suite, whose cells carry no identifier because the design names none for them, where it is the raw arm driver/dynamodb is priced against, over DynamoDB Local from the integration stack. The version pinned here is the one driver/dynamodb is built against."
+    },
+    {
+      "name": "consul api",
+      "module": "github.com/hashicorp/consul/api",
+      "version": "v1.34.4",
+      "class": "raw-client",
+      "measured_by": "The consul suite, whose cells carry no identifier because the design names none for them, where its KV client is the raw arm driver/consul is priced against, over the dev-mode agent from the integration stack. The version pinned here is the one driver/consul is built against."
+    },
+    {
+      "name": "firestore",
+      "module": "cloud.google.com/go/firestore",
+      "version": "v1.26.0",
+      "class": "raw-client",
+      "measured_by": "The firestore suite, whose cells carry no identifier because the design names none for them, where its high-level client is the raw arm driver/firestore is priced against, over the Firestore emulator from the integration stack, so the latency is an emulator's on loopback and not a managed database's. The version pinned here is the one driver/firestore is built against."
+    }
+  ]
 }
