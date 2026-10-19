@@ -1,0 +1,17 @@
+{
+  "title": "Read cost by read-to-write ratio",
+  "description": "Compare read cost across read-to-write ratios using retained raw results.",
+  "results": "",
+  "benchmark": "BenchmarkReadMostly",
+  "row": "ratio",
+  "column": "engine",
+  "metric": "ns_op",
+  "unit": "ns/op",
+  "label": "measured",
+  "filter": {
+    "write": "overwrite",
+    "keys": "1e5",
+    "val": "64",
+    "dist": "uniform"
+  }
+}

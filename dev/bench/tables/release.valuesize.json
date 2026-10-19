@@ -1,0 +1,14 @@
+{
+  "title": "Cost of a read by value size",
+  "description": "Compare read cost by value size using retained results of the shape suite.",
+  "results": "",
+  "benchmark": "BenchmarkValueSizes",
+  "row": "val",
+  "column": "engine",
+  "metric": "ns_op",
+  "unit": "ns/op",
+  "label": "measured",
+  "filter": {
+    "ratio": "1e4:1"
+  }
+}

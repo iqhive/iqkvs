@@ -1,0 +1,21 @@
+{
+  "name": "refbox-arm64",
+  "role": "arm64 results if one is ever procured; not required",
+  "provisional": true,
+  "status": "unprocured",
+  "caveat": "No arm64 machine has been procured, and since 2026-09-18 none is required as a reference machine: the benchmark policy's amendment runs decision suites and the release gate on refbox-amd64 alone, so no decision and no release waits on this machine. If one is procured, this profile is captured on it with 'iqkvs-bench env'. An arm64 figure from a hosted runner is relative smoke and is never quoted as authoritative.",
+  "shared_host": false,
+  "cpu": {
+    "model": "server-class Arm, at least 32 physical cores (Graviton or Ampere class)"
+  },
+  "numa": {},
+  "cache": {},
+  "memory": {},
+  "go": {
+    "version": "",
+    "goos": "linux",
+    "goarch": "arm64",
+    "arch_level": "v8.0",
+    "gomaxprocs": 0
+  }
+}

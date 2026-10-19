@@ -140,6 +140,34 @@
 //
 // # Definition of done
 //
+// the driver report, item by item: (1) Open validates, returns no nil pair, creates
+// nothing, makes one bounded set of read-only checks, and Config.String
+// redacts credentials (config.go, firestore.go, printing_test.go); (2) every
+// operation checks its context first, and scans between pages; (3) Close is
+// idempotent and closes only a client the store built (Subject.Borrowed in
+// driverreport_test.go); (4) the conformance suite runs plain and nested under
+// Prefix, Typed, emulate and Faulty against the emulator, over each key
+// encoding (firestore_test.go, raw_test.go, driverreport_test.go); (5) misses are (nil, false, nil) and never errors; (6)
+// the descriptor is built once from the configuration and the probes; (7) keys
+// and values are held to the published limits before any request, and, with
+// KeyEncodingRaw, keys to the raw key rules (raw_stub_test.go); (8) is met
+// with a named deviation: a server's error is reduced to its gRPC code under
+// fixed text, reachable through status.FromError and errors.As with a
+// GRPCStatus method, and the native status and its details are not preserved,
+// because Firestore's messages name the document and so the key; a transport
+// or context error is preserved, a context that ends in flight still matches
+// its own error, writes that may have landed are ambiguous, and nothing is
+// retried; (9) example_test.go is a secure production configuration, checked
+// by example_gate_test.go, and Open itself refuses FIRESTORE_EMULATOR_HOST set
+// with no Emulator; (10) the integration tests use a project per process and a
+// collection per test, and wipe the project; (11) has benchmark cells in
+// dev/bench/drivers/firestore, but no retained run establishes their
+// overhead; (12) fuzz_test.go covers the configuration
+// and connection string, both key codecs, the raw key rules and the version
+// token; (13) deps.allow lists every direct requirement; (14) this comment;
+// (15) the Firestore driver, accepted, names the maintainer, and MAPPING.md names the
+// maintainer and the security plan, which driverreport_test.go checks.
+//
 // # Connection strings
 //
 // firestore://project/database/collection[/document/collection...] with the

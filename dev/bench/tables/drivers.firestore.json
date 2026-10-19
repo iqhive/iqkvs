@@ -1,0 +1,54 @@
+{
+  "kind": "overhead",
+  "results": "",
+  "title": "Firestore: the adapter against the client library",
+  "description": "driver/firestore in its default configuration against a program written against the client library's high-level Firestore client, a document's Get, a Set of a document holding the value in one bytes field and GetAll for a batch, each over a collection of its own in one project of the Firestore emulator from dev/integration/compose.yml, on one goroutine with values of sixty-four bytes. The figures are the client library, the adapter and a loopback gRPC round trip to an emulator, and say nothing about the service. The adapter encodes each key into a document ID and decodes it back, reads the expiry field beside the value and judges it, and turns the client's own retries off on every call. The seam columns are charged at the call site, and each arm dials one connection. The three timed columns do not subtract. Each arm's column is the median of that arm's own samples, and the difference column is the median of the differences the cell took between the two arms inside each sample, so read the difference for what the adapter cost and the arm columns for the scale it cost it against.",
+  "filter": {
+    "driver": "firestore",
+    "val": "64",
+    "p": "1",
+    "topology": "standalone"
+  },
+  "rows": [
+    {
+      "label": "`driver/firestore`, a read of a key that is there",
+      "raw": "cloud.google.com/go/firestore",
+      "suite": "firestore",
+      "benchmark": "BenchmarkFirestoreOverhead",
+      "filter": {
+        "op": "hit",
+        "keys": "1"
+      }
+    },
+    {
+      "label": "`driver/firestore`, a read of a key that is not",
+      "raw": "cloud.google.com/go/firestore",
+      "suite": "firestore",
+      "benchmark": "BenchmarkFirestoreOverhead",
+      "filter": {
+        "op": "miss",
+        "keys": "1"
+      }
+    },
+    {
+      "label": "`driver/firestore`, a write",
+      "raw": "cloud.google.com/go/firestore",
+      "suite": "firestore",
+      "benchmark": "BenchmarkFirestoreOverhead",
+      "filter": {
+        "op": "write",
+        "keys": "1"
+      }
+    },
+    {
+      "label": "`driver/firestore`, a read of ten keys",
+      "raw": "cloud.google.com/go/firestore",
+      "suite": "firestore",
+      "benchmark": "BenchmarkFirestoreOverhead",
+      "filter": {
+        "op": "batch",
+        "keys": "10"
+      }
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 cloud.google.com/go/bigtable
+cloud.google.com/go/firestore
 github.com/VictoriaMetrics/fastcache
 github.com/alicebob/miniredis/v2
 github.com/allegro/bigcache/v3
@@ -18,6 +19,7 @@ github.com/iqhive/iqkvs/driver/bigtable
 github.com/iqhive/iqkvs/driver/consul
 github.com/iqhive/iqkvs/driver/dynamodb
 github.com/iqhive/iqkvs/driver/etcd
+github.com/iqhive/iqkvs/driver/firestore
 github.com/iqhive/iqkvs/driver/goredis
 github.com/iqhive/iqkvs/driver/memcached
 github.com/iqhive/iqkvs/driver/nats

@@ -3,6 +3,24 @@
   "results": "",
   "rows": [
     {
+      "label": "`driver/redis` (rueidis)",
+      "raw": "github.com/redis/rueidis",
+      "suite": "redis",
+      "benchmark": "BenchmarkRedisOverhead",
+      "filter": {
+        "driver": "redis-rueidis"
+      }
+    },
+    {
+      "label": "`driver/goredis` (go-redis)",
+      "raw": "github.com/redis/go-redis/v9",
+      "suite": "redis",
+      "benchmark": "BenchmarkRedisOverhead",
+      "filter": {
+        "driver": "redis-goredis"
+      }
+    },
+    {
       "label": "`driver/memcached`, meta, the default",
       "raw": "github.com/bradfitz/gomemcache",
       "suite": "memcached",
@@ -18,6 +36,15 @@
       "benchmark": "BenchmarkMemcachedOverhead",
       "filter": {
         "driver": "memcached-adapter"
+      }
+    },
+    {
+      "label": "`driver/etcd`",
+      "raw": "go.etcd.io/etcd/client/v3",
+      "suite": "etcdoverhead",
+      "benchmark": "BenchmarkEtcdOverhead",
+      "filter": {
+        "driver": "etcd"
       }
     }
   ],

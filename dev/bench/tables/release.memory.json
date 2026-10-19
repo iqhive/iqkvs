@@ -1,0 +1,15 @@
+{
+  "title": "Bytes allocated per operation, by write type",
+  "description": "Compare allocation cost by write type using retained results of the writes suite.",
+  "results": "",
+  "benchmark": "BenchmarkWriteTypes",
+  "row": "write",
+  "column": "engine",
+  "metric": "b_op",
+  "unit": "B/op",
+  "label": "measured",
+  "filter": {
+    "ratio": "10:1",
+    "keys": "1e5"
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "kind": "matrix",
+  "description": "What each store performs, taken from its own descriptor. `\u2713` is the backend's own operation; `\u2713 strong` and `\u2713 weak` are ones this library composes, keeping the atomicity guarantee or not; `?` is a field only the server can settle that nobody has; `\u2013` is an operation the store does not perform.",
+  "columns": [
+    {
+      "key": "readmostly",
+      "source": "opened"
+    },
+    {
+      "key": "balanced",
+      "source": "opened"
+    },
+    {
+      "key": "file",
+      "source": "opened"
+    },
+    {
+      "key": "bbolt",
+      "source": "opened"
+    },
+    {
+      "key": "pebble",
+      "source": "opened"
+    },
+    {
+      "key": "bigtable",
+      "source": "opened"
+    },
+    {
+      "key": "nats",
+      "source": "opened"
+    },
+    {
+      "key": "null",
+      "source": "opened"
+    }
+  ]
+}

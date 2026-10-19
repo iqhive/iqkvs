@@ -114,6 +114,21 @@ const batchSmallKeys = 10_000
 const batchSmallShards = 64
 
 // batchLargeKeys is the key count of the large store the batched read runs at.
+//
+// It is ten times the small store, and the largest count the population test
+// holds to the setup budget at [batchLargeShards]; no larger count is tried,
+// and no comment here says what one would take. What it means against a
+// cache is set by the payload: a sixteen byte key and a sixty-four byte value
+// per entry at this count is eight megabytes before any index or slot is
+// added, which by the cache sizes the reference machine's record in
+// dev/bench/machines gives is past a core's second-level cache and inside the
+// third-level cache its core complex shares. A probe here therefore misses the
+// private caches and not the shared one, and the batch's overlap of those
+// misses is what the large rows can show; what a probe that goes to memory
+// costs, which is the regime the batch result shape's criterion names at ten million
+// entries, is two orders past the count the population test holds to the
+// guard and is a gap the registration records rather than a row this file
+// fakes.
 const batchLargeKeys = 100_000
 
 // batchLargeShards is the shard count the large store is built with.

@@ -1,0 +1,62 @@
+{
+  "kind": "overhead-history",
+  "results": "",
+  "title": "What the single-key read has cost, release by release",
+  "description": "Compare paired overhead across releases only when their raw benchmark artifacts are retained.",
+  "metric": "over_ns_op",
+  "unit": "ns/op",
+  "filter": {
+    "op": "hit",
+    "keys": "1",
+    "val": "64",
+    "p": "1",
+    "topology": "standalone"
+  },
+  "rows": [
+    {
+      "label": "redis",
+      "raw": "github.com/redis/rueidis",
+      "suite": "redis",
+      "benchmark": "BenchmarkRedisOverhead",
+      "filter": {
+        "driver": "redis-rueidis"
+      }
+    },
+    {
+      "label": "goredis",
+      "raw": "github.com/redis/go-redis/v9",
+      "suite": "redis",
+      "benchmark": "BenchmarkRedisOverhead",
+      "filter": {
+        "driver": "redis-goredis"
+      }
+    },
+    {
+      "label": "memcached (meta)",
+      "raw": "github.com/bradfitz/gomemcache",
+      "suite": "memcached",
+      "benchmark": "BenchmarkMemcachedOverhead",
+      "filter": {
+        "driver": "memcached-meta"
+      }
+    },
+    {
+      "label": "memcached (adapter)",
+      "raw": "github.com/bradfitz/gomemcache",
+      "suite": "memcached",
+      "benchmark": "BenchmarkMemcachedOverhead",
+      "filter": {
+        "driver": "memcached-adapter"
+      }
+    },
+    {
+      "label": "etcd",
+      "raw": "go.etcd.io/etcd/client/v3",
+      "suite": "etcdoverhead",
+      "benchmark": "BenchmarkEtcdOverhead",
+      "filter": {
+        "driver": "etcd"
+      }
+    }
+  ]
+}

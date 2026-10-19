@@ -1,0 +1,6 @@
+{
+  "name": "refbox-amd64",
+  "role": "benchmark target",
+  "provisional": true,
+  "caveat": "Not authoritative: no hardware inventory or measured qualification is committed."
+}
