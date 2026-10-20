@@ -242,3 +242,25 @@ services:
   # client connecting to any of the three finds a cluster rather than three
   # unrelated servers. It is idempotent: a cluster that already has its slots is
   # left alone.
+
+  firestore:
+    # The image the Bigtable emulator runs from, which carries the Firestore
+    # emulator too.
+    # gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators
+    image: gcr.io/google.com/cloudsdktool/google-cloud-cli@sha256:3294e8a543de846703594a8a89bfe009e0e9ffbdd2e495d00133f3de14cabcc0
+    # In memory: every project a test names is created on first use and is
+    # gone with the container.
+    command:
+      - gcloud
+      - emulators
+      - firestore
+      - start
+      - --host-port=0.0.0.0:8080
+    ports: ["28080:8080"]
+    # The emulator is a JVM that takes some seconds to listen, so the stack is
+    # not up until it answers its root path.
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:8080/"]
+      interval: 2s
+      timeout: 2s
+      retries: 30

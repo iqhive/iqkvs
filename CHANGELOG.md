@@ -6,6 +6,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each
 module in this repository is versioned and tagged independently; entries name
 the module when the change is not in the root.
 
+## [0.8.3] - 2026-10-20
+### Added
+
+- Complete benchmark registries, coverage accounting and dependency policy
+  reporting after the client updates in 0.8.2.
+
+### Notes
+
+- This internal maintenance milestone prepares changes for the next public
+  release.
+
 ## [0.8.2] - 2026-10-10
 ### Security
 
