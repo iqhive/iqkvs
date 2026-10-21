@@ -192,4 +192,8 @@ func TestGuestTimeIsCountedOnce(t *testing.T) {
 	if total != 1100 || busy != 270 {
 		t.Errorf("the machine's totals are %d and %d busy, want 1100 and 270", total, busy)
 	}
+	total, busy, found := sumProcessors(raw, []int{1})
+	if found != 1 || total != 550 || busy != 135 {
+		t.Errorf("processor 1's totals are %d and %d busy, over %d processors, want 550 and 135 over one", total, busy, found)
+	}
 }

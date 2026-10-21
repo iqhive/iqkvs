@@ -222,3 +222,94 @@ func TestAWaitSamplesAgainUntilTheMachineHasTheProcessorsFree(t *testing.T) {
 		}
 	})
 }
+
+func TestARunInAManagedJobIsAdmittedOnItsOwnProcessors(t *testing.T) {
+	const procs = harness.MaxProcs
+	job := func(count int, other float64) *machine.JobLoad {
+		return &machine.JobLoad{ID: "1.2.3", CPUs: "16-27,48-59", Count: count, Share: machine.Share{Busy: other, Other: other}, Measured: true}
+	}
+	busyHost := machine.Load{CPUs: 24, Average1: 61, Busy: 30, Other: 60}
+	quietJob, busyJob, narrowJob := busyHost, busyHost, busyHost
+	quietJob.Job, busyJob.Job, narrowJob.Job = job(24, 2.4), job(24, 9), job(12, 0)
+	unjudged := busyHost
+	unjudged.Job = &machine.JobLoad{CPUs: "16-27,48-59", Count: 24, Unjudged: "the kernel's processor counters could not be read"}
+
+	samples := 0
+	pauses := 0
+	always := func(l machine.Load) (func() machine.Load, func(time.Duration)) {
+		samples, pauses = 0, 0
+		return func() machine.Load { samples++; return l }, func(time.Duration) { pauses++ }
+	}
+
+	sample, pause := always(quietJob)
+	if _, err := admit(procs, 0, sample, pause, io.Discard); err != nil {
+		t.Errorf("a run whose own processors had the 16 it uses free was refused for work elsewhere on the host: %v", err)
+	}
+	// The same host judged as a whole is what refused such runs before.
+	sample, pause = always(busyHost)
+	if _, err := admit(procs, 0, sample, pause, io.Discard); err == nil || !strings.Contains(err.Error(), "does not have 16 processors free") {
+		t.Errorf("outside a job a host with sixty processors of other work was not refused as it always was: %v", err)
+	}
+	// A job whose processors could not be judged is judged as the host.
+	sample, pause = always(unjudged)
+	if _, err := admit(procs, 0, sample, pause, io.Discard); err == nil || !strings.Contains(err.Error(), "does not have 16 processors free") {
+		t.Errorf("a job whose processors could not be judged was not judged on the whole host: %v", err)
+	}
+
+	sample, pause = always(busyJob)
+	_, err := admit(procs, 0, sample, pause, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "the 24 processors the launcher allocated to this run do not have 16 free of other work") {
+		t.Errorf("a run with nine processors of other work on its 24 was not refused for it: %v", err)
+	}
+	sample, pause = always(busyJob)
+	_, err = admit(procs, 2*time.Hour, sample, pause, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "the 24 processors the launcher allocated to this run did not have 16 free of other work, which is what this run would use, at any sample in 2h0m0s of waiting") {
+		t.Errorf("a wait that never found the run's processors free does not say so: %v", err)
+	}
+	if samples != 121 || pauses != 120 {
+		t.Errorf("a two hour wait sampled %d times with %d pauses", samples, pauses)
+	}
+
+	sample, pause = always(narrowJob)
+	_, err = admit(procs, 2*time.Hour, sample, pause, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "allocated to this run 12 processors (16-27,48-59), fewer than the 16 it would use") {
+		t.Errorf("a run of 16 in a job of twelve processors was not refused for it: %v", err)
+	}
+	if samples != 1 || pauses != 0 {
+		t.Errorf("a job too narrow for the run was sampled %d times with %d pauses, and waiting cannot widen it", samples, pauses)
+	}
+}
+
+// TestTheManifestRecordsTheJobARunWasIn holds the record of a run made in a
+// managed allocation to naming the job and its processors, beside the
+// machine-wide figures, and the record of a run made outside one to naming
+// none.
+func TestTheManifestRecordsTheJobARunWasIn(t *testing.T) {
+	out := measured("BenchmarkProbe/cell=a")
+	measure := func(suites.Suite) ([]byte, time.Duration, error) { return []byte(out), time.Second, nil }
+
+	t.Setenv("IQKVS_JOB_CPUS", "")
+	outside := t.TempDir()
+	if err := runAt(probeSuite(1), outside, "refbox-amd64", true, harness.MaxProcs, 0, measure); err != nil {
+		t.Fatal(err)
+	}
+	if l := manifestOf(t, outside)[0].Load; l.Before.Job != nil || l.After.Job != nil || l.During.Job != nil {
+		t.Errorf("a run outside a job records one: %+v, %+v, %+v", l.Before.Job, l.After.Job, l.During.Job)
+	}
+
+	t.Setenv("IQKVS_JOB_CPUS", "16-27,48-59")
+	t.Setenv("IQKVS_JOB_ID", "example-job")
+	inside := t.TempDir()
+	if err := runAt(probeSuite(1), inside, "refbox-amd64", true, harness.MaxProcs, 0, measure); err != nil {
+		t.Fatal(err)
+	}
+	l := manifestOf(t, inside)[0].Load
+	for name, j := range map[string]*machine.JobLoad{"before": l.Before.Job, "after": l.After.Job} {
+		if j == nil || j.CPUs != "16-27,48-59" || j.Count != 24 || j.ID != "example-job" {
+			t.Errorf("the sample %s the run records the job as %+v", name, j)
+		}
+	}
+	if l.Before.CPUs == 0 {
+		t.Error("a run in a job no longer records the machine-wide figures beside the job's")
+	}
+}

@@ -351,6 +351,11 @@ const waitStep = time.Minute
 // that frees up, or never does, without waiting for one, and each sample that
 // is waited on is reported to report, so that a log shows why a run has not
 // started.
+//
+// Inside a managed allocation that gave the run processors of its own, a
+// sample is judged on those processors, as [machine.Load.ContendedAt] says,
+// and the refusal says that is what it judged. A job with fewer processors
+// than the run uses is refused at once, since waiting cannot give it more.
 func admit(procs int, wait time.Duration, sample func() machine.Load, pause func(time.Duration), report io.Writer) (machine.Load, error) {
 	var waited time.Duration
 	for {
@@ -363,6 +368,15 @@ func admit(procs int, wait time.Duration, sample func() machine.Load, pause func
 		short, refused, wasShort := fmt.Sprintf("the machine does not have %d processors free of other work", procs),
 			fmt.Sprintf("the machine does not have %d processors free of other work, which is what this run would use", procs),
 			fmt.Sprintf("the machine did not have %d processors free of other work, which is what this run would use, at any sample", procs)
+		if l.JudgedOnJob() {
+			if procs > l.Job.Count {
+				return l, fmt.Errorf("the launcher allocated to this run %d processors (%s), fewer than the %d it would use, and waiting will not give it more; "+
+					"run it in a job of the tool's default width", l.Job.Count, l.Job.CPUs, procs)
+			}
+			short = fmt.Sprintf("the %d processors the launcher allocated to this run do not have %d free of other work", l.Job.Count, procs)
+			refused = short + ", which is what this run would use"
+			wasShort = fmt.Sprintf("the %d processors the launcher allocated to this run did not have %d free of other work, which is what this run would use, at any sample", l.Job.Count, procs)
+		}
 		if waited >= wait {
 			if waited == 0 {
 				return l, fmt.Errorf(

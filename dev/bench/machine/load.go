@@ -1,6 +1,7 @@
 package machine
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"runtime"
@@ -61,6 +62,11 @@ type Load struct {
 	// it, which is what lets two samples describe the run between them rather
 	// than the machine at either end.
 	Counters Counters `json:"counters"`
+	// Job is what was running on the processors a managed allocation gave this
+	// run, inside such a job, and nil everywhere else. Where it was measured
+	// it decides whether the run is contended, and every figure above is
+	// context; see [JobLoad].
+	Job *JobLoad `json:"job,omitempty"`
 }
 
 // Neighbour is one other process.
@@ -99,6 +105,13 @@ type Counters struct {
 	// that a window over two such samples says it measured nothing rather than
 	// reporting an idle machine.
 	Read bool `json:"read"`
+	// JobTotal and JobBusy are Total and Busy summed over the processors of
+	// the managed-job job this run is in alone, and JobProcessors is how many
+	// of those processors /proc/stat listed. All three are zero outside such
+	// a job.
+	JobTotal      uint64 `json:"job_total,omitempty"`
+	JobBusy       uint64 `json:"job_busy,omitempty"`
+	JobProcessors int    `json:"job_processors,omitempty"`
 }
 
 // sampleInterval is how far apart the two readings of a sample are taken.
@@ -110,7 +123,13 @@ type Counters struct {
 const sampleInterval = 200 * time.Millisecond
 
 // CaptureLoad samples what else is running.
+//
+// The current process and its children are excluded, because a benchmark
+// competing with itself is the benchmark. Inside a managed allocation that
+// pinned this run, the processors it was given are sampled on their own as
+// well; see [JobLoad].
 func CaptureLoad() Load {
+	j := currentJob()
 	l := Load{CPUs: runtime.NumCPU()}
 
 	if raw, err := os.ReadFile("/proc/loadavg"); err == nil {
@@ -122,16 +141,19 @@ func CaptureLoad() Load {
 		}
 	}
 
-	first := readProcesses()
+	first := readProcesses(j)
 	time.Sleep(sampleInterval)
-	second := readProcesses()
-	return l.between(first, second)
+	second := readProcesses(j)
+	return l.between(j, first, second)
 }
 
-func (l Load) between(first, second snapshot) Load {
+// between is l with what two readings, first and second, say about the
+// interval between them, for a run in job j, or in none.
+func (l Load) between(j *job, first, second snapshot) Load {
 	l.Counters = second.counters
 	l.Sampled = second.counters.At.Sub(first.counters.At).Round(time.Millisecond).String()
 	l.Neighbours, l.Busy, l.Other = share(first, second, l.CPUs)
+	l.Job = jobLoad(j, first.counters, second.counters)
 	return l
 }
 
@@ -150,9 +172,11 @@ type process struct {
 	ticks   uint64
 }
 
-func readProcesses() snapshot {
+// readProcesses reads the kernel's processor counters, the job's processors'
+// among them inside a job, and every process's.
+func readProcesses(j *job) snapshot {
 	s := snapshot{processes: map[int]process{}}
-	s.counters = readCounters()
+	s.counters = readCounters(j)
 
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
@@ -210,11 +234,14 @@ func parseProcessStat(raw string) (process, bool) {
 	return process{parent: parent, command: command, ticks: user + system}, true
 }
 
+// readCounters reads the machine's processor time and this run's own, and
+// inside a job the job's processors' time.
+//
 // This run's own is this process plus every child it has waited for, which is
 // where the benchmark's time lands: the subprocess that runs the cells is gone
 // by the time the second sample is taken, so counting only live processes
 // would attribute the whole of a run to its neighbours.
-func readCounters() Counters {
+func readCounters(j *job) Counters {
 	at := time.Now()
 	raw, err := os.ReadFile("/proc/stat")
 	if err != nil {
@@ -224,14 +251,23 @@ func readCounters() Counters {
 	if err != nil {
 		self = nil
 	}
-	return countersFrom(at, string(raw), string(self))
+	var cpus []int
+	if j != nil {
+		cpus = j.list
+	}
+	return countersFrom(at, string(raw), string(self), cpus)
 }
 
-func countersFrom(at time.Time, stat, self string) Counters {
+// countersFrom is [readCounters] from the text of /proc/stat and of
+// /proc/self/stat, read at at, for a job pinned to cpus, or to none.
+func countersFrom(at time.Time, stat, self string, cpus []int) Counters {
 	c := Counters{At: at}
 	var ok bool
 	if c.Total, c.Busy, c.Processors, ok = parseStat(stat); !ok {
 		return c
+	}
+	if len(cpus) > 0 {
+		c.JobTotal, c.JobBusy, c.JobProcessors = sumProcessors(stat, cpus)
 	}
 
 	closed := strings.LastIndexByte(self, ')')
@@ -383,6 +419,12 @@ func ownProcesses(processes map[int]process) map[int]bool {
 // comment here used to describe a threshold of a quarter of the processors,
 // which is not what any version of this computed.
 //
+// Inside a managed allocation whose processors were measured, the rule is the
+// same on those processors alone: the run is contended when they do not have
+// procs free of other work, half a processor of it allowed where the run uses
+// all of them. The readings below are kept as context and decide nothing
+// there; see [JobLoad] for why.
+//
 // Three readings are asked, because they miss different things. The neighbour
 // sample misses work that is not one process and work in a namespace this
 // process cannot list. The kernel's own totals see both of those and name
@@ -405,6 +447,9 @@ func (l Load) Contended() bool { return l.ContendedAt(harness.MaxProcs) }
 // of the machine than the default: the rule is the same, and only the number
 // of processors a run needs free changes with it.
 func (l Load) ContendedAt(procs int) bool {
+	if l.JudgedOnJob() {
+		return procs > l.Job.Count || l.Job.Other > jobSpare(l.Job.Count, procs)
+	}
 	if l.CPUs == 0 {
 		return false
 	}
@@ -412,9 +457,21 @@ func (l Load) ContendedAt(procs int) bool {
 	return l.Busy > free || l.Other > free || l.Average1 > free
 }
 
+// JudgedOnJob reports whether the sample measured the processors a job of
+// the launcher allocated to this run, so that they decide whether it is contended.
+func (l Load) JudgedOnJob() bool { return l.Job != nil && l.Job.Measured }
+
 // Describe renders the load for a person, naming what was running.
 func (l Load) Describe() string {
 	var b strings.Builder
+	switch j := l.Job; {
+	case j == nil:
+	case j.Measured:
+		fmt.Fprintf(&b, "on the %d processors the launcher allocated to this run (%s), %.1f processors' worth of work that is not this run's beside %.1f of its own; on the whole machine, ",
+			j.Count, j.CPUs, j.Other, j.Own)
+	default:
+		fmt.Fprintf(&b, "the processors the launcher allocated to this run (%s) could not be judged, because %s; on the whole machine, ", j.CPUs, j.Unjudged)
+	}
 	switch n := l.Counters.Processors; {
 	case n > l.CPUs:
 		fmt.Fprintf(&b, "load average %.2f, %.2f, %.2f over %d processors, %d of them this run's to use",
@@ -448,7 +505,12 @@ type Window struct {
 	// During is what the machine spent between the two samples, which is the
 	// run itself rather than the moments either side of it.
 	During Occupancy `json:"during"`
-
+	// Contended is true when either end was busy, so a reader does not have to
+	// apply the rule themselves. Inside a managed allocation it is true when the
+	// processors the job gave the run were short of the ones it used at either
+	// end or over the run between them, and also when other work on them over
+	// the run came to more than the kernel's own housekeeping, though it left
+	// the run the processors it used; see [NewWindowAt].
 	Contended bool `json:"contended"`
 	// Note says in words what the reader should conclude.
 	Note string `json:"note"`
@@ -474,6 +536,9 @@ type Occupancy struct {
 	// Measured is false when either end's counters could not be read, so that
 	// zeroes here are never read as a quiet machine.
 	Measured bool `json:"measured"`
+	// Job is the same means over the processors a managed allocation gave
+	// this run, where both ends measured them, and nil otherwise.
+	Job *Share `json:"job,omitempty"`
 }
 
 // NewWindow builds the record from two samples.
@@ -481,9 +546,22 @@ func NewWindow(before, after Load) Window { return NewWindowAt(before, after, ha
 
 // NewWindowAt is [NewWindow] for a run that used procs processors, which is
 // what decides whether either end was contended; see [Load.ContendedAt].
+//
+// Inside a managed allocation whose processors both ends measured, the run is
+// judged on those processors at both ends and over the run between them, and
+// is contended when other work on them took any of the processors it used at
+// any of the three, which is when that work came to more than the processors
+// of the job the run leaves spare. It is contended as well when other work on
+// them over the run came to more than [jobAllowance], wherever on them it
+// ran: [admit] lets a run start beside up to the processors it leaves spare,
+// and the record does not call such a run clean. Work elsewhere on the
+// machine is recorded and decides nothing; see [JobLoad].
 func NewWindowAt(before, after Load, procs int) Window {
 	w := Window{Before: before, After: after}
 	w.During = occupancy(before, after)
+	if before.JudgedOnJob() && after.JudgedOnJob() {
+		return jobWindow(w, procs)
+	}
 	contendedBefore, contendedAfter := before.ContendedAt(procs), after.ContendedAt(procs)
 	w.Contended = contendedBefore || contendedAfter
 
@@ -497,11 +575,69 @@ func NewWindowAt(before, after Load, procs int) Window {
 	default:
 		w.Note = "Neither end of this run found the machine short of the processors a run takes."
 	}
+	if j := cmp.Or(before.Job, after.Job); j != nil {
+		w.Note = fmt.Sprintf("The processors the launcher allocated to this run (%s) could not be judged at both ends, so it is judged on the whole machine. ", j.CPUs) + w.Note
+	}
 	switch {
 	case w.During.Measured:
 		w.Note += fmt.Sprintf(" Over the run the machine averaged %.1f processors of work, %.1f of them this run's own.", w.During.Busy, w.During.Own)
 	default:
 		w.Note += " What the machine did between the two samples was not measured, so the ends are all this says."
+	}
+	return w
+}
+
+// jobWindow is [NewWindowAt] for a run judged on its job's processors.
+//
+// A run that other work left the processors it used is still contended when
+// that work came to more than [jobAllowance] over the run, because no
+// processor of the job is one a run can share without paying for it. A
+// managed-job job is both threads of whole cores, and a run's threads move over
+// all of them, so work on a processor the run left spare is on the second
+// thread of a core one of the run's threads may be on, and slows that thread,
+// if by less than a neighbour on its own processor would. Work on any of them
+// shares the cores' caches as well. The kernel's counters do not say which
+// processors the run's own time was on, so the record cannot tell work beside
+// the run's threads from work on a core the run left idle, and it counts all
+// of it.
+func jobWindow(w Window, procs int) Window {
+	j := w.Before.Job
+	during := "not measured"
+	contendedDuring := false
+	// shared is the other work on the job's processors over the run, or, where
+	// that was not measured, the more of what the two ends found.
+	shared := max(j.Other, w.After.Job.Other)
+	if o := w.During.Job; o != nil {
+		during = fmt.Sprintf("%.1f", o.Other)
+		contendedDuring = o.Other > jobSpare(j.Count, procs)
+		shared = o.Other
+	}
+	took := w.Before.ContendedAt(procs) || contendedDuring || w.After.ContendedAt(procs)
+	w.Contended = took || shared > jobAllowance
+
+	w.Note = fmt.Sprintf("Judged on the %d processors the launcher allocated to this run (%s)", j.Count, j.CPUs)
+	if j.ID != "" {
+		w.Note += " in job " + j.ID
+	}
+	figures := fmt.Sprintf("%.1f processors' worth before the run, %s over it and %.1f after it, against the %.1f a run of %d leaves and the %.1f that is the kernel's own",
+		j.Other, during, w.After.Job.Other, jobSpare(j.Count, procs), procs, jobAllowance)
+	switch {
+	case procs > j.Count:
+		w.Note += fmt.Sprintf(", which are fewer than the %d it uses, so it competed with itself. Other work on them came to %s.", procs, figures)
+	case took:
+		w.Note += fmt.Sprintf(", and other work took some of the processors it used: %s. These numbers describe a run that shared its processors, not this code alone.", figures)
+	case w.Contended:
+		w.Note += fmt.Sprintf(", and other work on them left it the processors it used but was more than the kernel's own: %s. "+
+			"Work there runs on the second thread of a core the run's threads use, or beside them in the cores' shared cache, "+
+			"so these numbers describe a run that shared its cores, not this code alone.", figures)
+	default:
+		w.Note += fmt.Sprintf(", and other work on them was no more than the kernel's own: %s.", figures)
+	}
+	switch {
+	case w.During.Measured:
+		w.Note += fmt.Sprintf(" Over the run the whole machine averaged %.1f processors of work, %.1f of them this run's own; work off this run's processors is recorded and does not make it contended.", w.During.Busy, w.During.Own)
+	default:
+		w.Note += " What the whole machine did between the two samples was not measured."
 	}
 	return w
 }
@@ -536,5 +672,10 @@ func occupancy(before, after Load) Occupancy {
 		Measured: true,
 	}
 	o.Other = max(o.Busy-o.Own, 0)
+	if before.JudgedOnJob() && after.JudgedOnJob() && before.Job.CPUs == after.Job.CPUs {
+		if s, ok := jobShare(before.Counters, after.Counters); ok {
+			o.Job = &s
+		}
+	}
 	return o
 }
