@@ -9,3 +9,6 @@ for a local run artifact; keep that output outside version control.
 
 Run artifacts record the conditions of a measurement. A target definition
 alone establishes neither reference-machine qualification nor performance.
+
+A launcher can supply `IQKVS_JOB_CPUS` and `IQKVS_JOB_ID`. The runner
+validates the allocation and records competing work on those processors.

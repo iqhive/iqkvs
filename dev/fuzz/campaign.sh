@@ -61,6 +61,9 @@ case "${FUZZ_WORKER_OUTPUT:-}" in ''|/*) ;; *) FUZZ_WORKER_OUTPUT="$PWD/$FUZZ_WO
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$root"
 
+# This run, and every fuzz worker it starts, keeps to IQKVS_MAXPROCS
+# processors, 16 unless explicitly configured otherwise.
+bash dev/tools/cpucap/cpucap.sh --pid $$ > /dev/null
 [ -n "$ledger" ] || ledger="dev/fuzz/ledger.json"
 
 # A list with no target in it is a list that was emptied or could not be read,
