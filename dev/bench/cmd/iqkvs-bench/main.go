@@ -11,6 +11,7 @@
 //	iqkvs-bench budget
 //	iqkvs-bench run -suite <name> -out <dir> [-procs <n>] [-wait <duration>]
 //	iqkvs-bench compare -baseline <dir> -out <dir>
+//	iqkvs-bench ab -base <ref>
 //
 // A suite is run only when its projected cost is known and within the budget
 // the harness package declares, and a suite that runs away is killed by this
@@ -59,6 +60,8 @@ func main() {
 		runCmd(os.Args[2:])
 	case "compare":
 		compareCmd(os.Args[2:])
+	case "ab":
+		abCmd(os.Args[2:])
 	case "-h", "--help", "help":
 		usage()
 	default:
