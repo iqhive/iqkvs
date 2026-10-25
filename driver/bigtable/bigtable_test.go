@@ -57,7 +57,7 @@ func TestOpenCreatesNothing(t *testing.T) {
 	if !errors.Is(err, iqkvs.ErrInvalidArgument) {
 		t.Fatalf("opening a missing table returned %v, want ErrInvalidArgument", err)
 	}
-	if !strings.Contains(err.Error(), "administration client") {
+	if !strings.Contains(err.Error(), "bigtable-admin") {
 		t.Errorf("the error does not say what provisions a table: %v", err)
 	}
 	tables, lerr := e.admin.Tables(t.Context())

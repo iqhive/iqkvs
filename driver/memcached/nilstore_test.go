@@ -10,7 +10,6 @@ import (
 
 // TestAFailedOpenReturnsNoStore holds OpenDSN to returning a nil iqkvs.Store
 // beside its error.
-//
 func TestAFailedOpenReturnsNoStore(t *testing.T) {
 	u, err := dsn.Parse("memcached://127.0.0.1:1?dialtimeout=-1s")
 	if err != nil {

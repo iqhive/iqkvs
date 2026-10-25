@@ -1,1 +1,8 @@
+# Direct dependencies permitted in this module.
+#
+# One module path per line. Comments and blank lines are ignored.
+#
+# This middleware is standard-library only. It holds two stores and decides
+# which one a call goes to, and a dependency here would be one every user of it
+# inherits for the sake of that decision.
 github.com/iqhive/iqkvs

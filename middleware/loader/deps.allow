@@ -1,1 +1,12 @@
+# Direct dependencies permitted in this module.
+#
+# One module path per line. Comments and blank lines are ignored.
+#
+# This middleware is standard-library only, and the single-flight it needs is
+# the reason that is worth saying twice. golang.org/x/sync/singleflight is the
+# obvious library and is third-party: a module that took it would hand the
+# dependency to everyone who used this middleware. The root's
+# internal/singleflight is a map of in-flight calls behind a mutex, which is a
+# small amount of standard library and is shared with the tiered store that
+# needs the same thing.
 github.com/iqhive/iqkvs

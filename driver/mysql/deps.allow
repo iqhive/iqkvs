@@ -1,2 +1,11 @@
-github.com/go-sql-driver/mysql
+# Direct dependencies permitted in this module.
+#
+# One module path per line. Comments and blank lines are ignored.
+#
 github.com/iqhive/iqkvs
+
+# go-sql-driver/mysql (MPL-2.0, used unmodified): the database/sql driver
+# for MySQL and MariaDB, pure Go, the one most Go programs already use, so a
+# pool a caller lends to New is usually one. Its one dependency,
+# filippo.io/edwards25519, is indirect.
+github.com/go-sql-driver/mysql

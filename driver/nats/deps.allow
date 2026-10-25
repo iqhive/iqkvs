@@ -1,3 +1,17 @@
+# Direct dependencies permitted in this module.
+#
+# One module path per line. Comments and blank lines are ignored.
+#
+# This is a driver module rather than the root, so it may take the dependencies
+# an adapter needs. Each one is here because something in this module imports
+# it, and depcheck fails the module for a requirement that is not listed and for
+# a listing that nothing requires.
 github.com/iqhive/iqkvs
-github.com/nats-io/nats-server/v2
+
+# The client library this driver adapts.
 github.com/nats-io/nats.go
+
+# A server started in the test process, which is what lets conformance, the
+# the driver report and the mapping check run in every build without a
+# container. Nothing a caller links imports it.
+test github.com/nats-io/nats-server/v2

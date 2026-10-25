@@ -1,2 +1,9 @@
+# Direct dependencies permitted in this module.
+#
+# One module path per line. Comments and blank lines are ignored.
+#
+# AES-GCM is in the standard library and ChaCha20-Poly1305 is not, which is the
+# whole of why this module exists outside the root. Nothing else is permitted
+# here: a dependency in a module that holds keys is a dependency that holds keys.
 github.com/iqhive/iqkvs
 golang.org/x/crypto

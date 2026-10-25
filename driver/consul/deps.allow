@@ -1,2 +1,12 @@
-github.com/hashicorp/consul/api
+# Direct dependencies permitted in this module.
+#
+# One module path per line. Comments and blank lines are ignored.
+#
+# This is a driver module rather than the root, so it may take the dependencies
+# an adapter needs. Each one is here because something in this module imports
+# it, and depcheck fails the module for a requirement that is not listed and for
+# a listing that nothing requires.
 github.com/iqhive/iqkvs
+
+# The client library this driver adapts.
+github.com/hashicorp/consul/api

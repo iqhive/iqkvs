@@ -1,1 +1,10 @@
+# Direct dependencies permitted in this module.
+#
+# One module path per line. Comments and blank lines are ignored.
+#
+# This middleware is standard-library only, and that is the reason it is a
+# module of its own rather than one composite package holding all three shapes.
+# The ring is a consistent-hash implementation, and a dependency taken for it
+# here is one every user of a mirror or a cache would inherit for the sake of a
+# router they never built.
 github.com/iqhive/iqkvs

@@ -1,1 +1,8 @@
+# Direct dependencies permitted in this module.
+#
+# One module path per line. Comments and blank lines are ignored.
+#
+# This middleware is standard-library only. A breaker is a counter and a clock
+# in front of a store, and a dependency here would be one every user of it
+# inherits for the sake of a state machine written in a switch.
 github.com/iqhive/iqkvs

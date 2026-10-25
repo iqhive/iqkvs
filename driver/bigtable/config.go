@@ -42,10 +42,6 @@ const (
 //
 //dsn:generate scheme=bigtable
 type Config struct {
-	// Project, Instance and Table name the table. Construction opens it and
-	// creates nothing: provision the table before opening it. In a
-	// connection string they are bigtable://project/instance/table, which is
-	// the incumbent's location string with a scheme in front.
 	Project  string `dsn:"-"`
 	Instance string `dsn:"-"`
 	Table    string `dsn:"-"`

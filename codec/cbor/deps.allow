@@ -1,2 +1,8 @@
-github.com/fxamacker/cbor/v2
+# Direct dependencies permitted in this module.
+#
+# One module path per line. Comments and blank lines are ignored.
+#
+# The encoder is why this module exists outside the root, which takes no
+# third-party dependency in tests or otherwise.
 github.com/iqhive/iqkvs
+github.com/fxamacker/cbor/v2

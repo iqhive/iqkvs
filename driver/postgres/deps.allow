@@ -1,3 +1,17 @@
+# Direct dependencies permitted in this module.
+#
+# One module path per line. Comments and blank lines are ignored.
+#
 github.com/iqhive/iqkvs
+
+# pgx v5 (MIT): the PostgreSQL client Open runs on natively, through pgxpool,
+# for its statement cache and its batches; its database/sql driver (stdlib)
+# is imported by tests alone, for New over a borrowed pool. It is the most
+# used Go client for PostgreSQL and needs no cgo. Its own dependencies
+# (pgpassfile, pgservicefile, puddle, x/sync, x/text) are indirect.
 github.com/jackc/pgx/v5
+
+# lib/pq (MIT), imported by tests alone: New is held to a database/sql pool
+# that is not pgx's own, which sends arrays as text literals and replays
+# nothing. It has no dependencies.
 github.com/lib/pq

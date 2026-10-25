@@ -40,48 +40,46 @@ func TestLegacyScannerAdapterOwnsTheIterator(t *testing.T) {
 	for _, keysOnly := range []bool{false, true} {
 		for _, stopEarly := range []bool{false, true} {
 			stopEarly := stopEarly
-			{
-				fake := kvtest.NewFake(kvtest.FakeOptions{})
-				ctx := context.Background()
-				for _, key := range []string{"a", "b", "c"} {
-					if err := fake.Set(ctx, key, []byte("value")); err != nil {
-						t.Fatal(err)
-					}
-				}
-				closed := 0
-				store := legacyIteratorOnly{Store: fake, fake: fake, closed: &closed}
-				scanner, ok := iqkvs.ScannerOf(iqkvs.FeaturesOf(store))
-				if !ok {
-					t.Fatal("iterator-only store has no scanner adapter")
-				}
-				seen := 0
-				consume := func(err error) bool {
-					if err != nil {
-						t.Fatal(err)
-					}
-					seen++
-					return !stopEarly
-				}
-				if keysOnly {
-					scanner.Keys(ctx, iqkvs.ScanOptions{Limit: 3})(func(_ string, err error) bool { return consume(err) })
-				} else {
-					scanner.Scan(ctx, iqkvs.ScanOptions{Values: true, Limit: 3})(func(entry iqkvs.ScanEntry, err error) bool {
-						if err == nil && string(entry.Value) != "value" {
-							t.Error("scan lost its requested value")
-						}
-						return consume(err)
-					})
-				}
-				want := 3
-				if stopEarly {
-					want = 1
-				}
-				if seen != want || closed != 1 {
-					t.Fatalf("keys=%v early=%v: yielded %d, closed %d", keysOnly, stopEarly, seen, closed)
-				}
-				if err := fake.Close(); err != nil {
+			fake := kvtest.NewFake(kvtest.FakeOptions{})
+			ctx := context.Background()
+			for _, key := range []string{"a", "b", "c"} {
+				if err := fake.Set(ctx, key, []byte("value")); err != nil {
 					t.Fatal(err)
 				}
+			}
+			closed := 0
+			store := legacyIteratorOnly{Store: fake, fake: fake, closed: &closed}
+			scanner, ok := iqkvs.ScannerOf(iqkvs.FeaturesOf(store))
+			if !ok {
+				t.Fatal("iterator-only store has no scanner adapter")
+			}
+			seen := 0
+			consume := func(err error) bool {
+				if err != nil {
+					t.Fatal(err)
+				}
+				seen++
+				return !stopEarly
+			}
+			if keysOnly {
+				scanner.Keys(ctx, iqkvs.ScanOptions{Limit: 3})(func(_ string, err error) bool { return consume(err) })
+			} else {
+				scanner.Scan(ctx, iqkvs.ScanOptions{Values: true, Limit: 3})(func(entry iqkvs.ScanEntry, err error) bool {
+					if err == nil && string(entry.Value) != "value" {
+						t.Error("scan lost its requested value")
+					}
+					return consume(err)
+				})
+			}
+			want := 3
+			if stopEarly {
+				want = 1
+			}
+			if seen != want || closed != 1 {
+				t.Fatalf("keys=%v early=%v: yielded %d, closed %d", keysOnly, stopEarly, seen, closed)
+			}
+			if err := fake.Close(); err != nil {
+				t.Fatal(err)
 			}
 		}
 	}

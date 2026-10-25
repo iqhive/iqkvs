@@ -1,1 +1,8 @@
+# Direct dependencies permitted in this module.
+#
+# One module path per line. Comments and blank lines are ignored.
+#
+# This middleware is standard-library only. A retry wrapper is the layer a
+# caller puts between their program and an unwell backend, and a dependency here
+# would be one every user of it inherits for the sake of a loop and a timer.
 github.com/iqhive/iqkvs

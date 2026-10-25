@@ -1,1 +1,10 @@
+# Direct dependencies permitted in this module.
+#
+# One module path per line. Comments and blank lines are ignored.
+#
+# log/slog is standard library, so this module could have been a root package
+# and is not. Section 13 lists slog among middleware/{...} with otel and
+# prometheus, and middleware/validate is already a module whose own deps.allow
+# says it is standard-library only: a wrapper's home follows the layer it
+# belongs to rather than the size of its dependency list.
 github.com/iqhive/iqkvs

@@ -1,2 +1,16 @@
-github.com/bradfitz/gomemcache
+# Direct dependencies permitted in this module.
+#
+# One module path per line. Comments and blank lines are ignored.
+#
+# This is a driver module rather than the root, so it may take the dependencies
+# an adapter needs. Each one is here because something in this module imports
+# it, and depcheck fails the module for a requirement that is not listed and for
+# a listing that nothing requires.
 github.com/iqhive/iqkvs
+
+# The maintained memcached client this driver adapts. It is the one requirement
+# this module has, and it is here for one of the four variants criterion
+# criterion 35 ships: the text, binary and meta clients are written in this package and
+# import nothing. A caller who selects one of those three still links this
+# library, which is the cost of shipping the comparison rather than its winner.
+github.com/bradfitz/gomemcache

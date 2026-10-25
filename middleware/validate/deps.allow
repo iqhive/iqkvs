@@ -1,1 +1,8 @@
+# Direct dependencies permitted in this module.
+#
+# One module path per line. Comments and blank lines are ignored.
+#
+# This middleware is standard-library only. Its whole purpose is to fail a
+# request before it reaches a backend, and a dependency here would be one every
+# user of it inherits.
 github.com/iqhive/iqkvs

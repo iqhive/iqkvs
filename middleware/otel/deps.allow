@@ -1,3 +1,15 @@
+# Direct dependencies permitted in this module.
+#
+# One module path per line. Comments and blank lines are ignored.
+#
+# go.opentelemetry.io/ is one of the two prefixes dev/tools/cmd/depcheck forbids
+# the root module's graph from reaching, which is why this wrapper is a module
+# rather than a package: a program that wants no tracing should not acquire the
+# API by depending on a key-value store.
+#
+# The API modules and not the SDK. A library instruments; a program decides what
+# to do with the instrumentation, and a library that pulled in an exporter would
+# be deciding that for it.
 github.com/iqhive/iqkvs
 go.opentelemetry.io/otel
 go.opentelemetry.io/otel/metric

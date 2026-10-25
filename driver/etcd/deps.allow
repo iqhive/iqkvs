@@ -1,7 +1,44 @@
+# Direct dependencies permitted in this module.
+#
+# One module path per line. Comments and blank lines are ignored.
+#
+# This is a driver module rather than the root, so it may take the dependencies
+# an adapter needs. Each one is here because something in this module imports
+# it, and depcheck fails the module for a requirement that is not listed and for
+# a listing that nothing requires.
 github.com/iqhive/iqkvs
-go.etcd.io/etcd/api/v3
+
+# The client library this driver adapts. It is the whole reason the module
+# exists.
 go.etcd.io/etcd/client/v3
-go.etcd.io/etcd/server/v3
-go.uber.org/goleak
-go.uber.org/zap
+
+# The cluster's own error values and its key-and-value type. Classification is
+# the half of a remote driver that decides whether a failed write may have been
+# applied, and it is decided on these errors rather than on their text; the
+# watch and the enumeration read the entries the cluster sends back, which are
+# this module's type.
+go.etcd.io/etcd/api/v3
+
+# The transport's status codes, for the failures the cluster produces that have
+# no named error of their own. A request that ended in Unavailable during a
+# leader change is a write that may already be in the raft log, and the code is
+# what says so.
 google.golang.org/grpc
+
+# The client library builds its own logger and writes to standard error when it
+# is given none, which principle 6 forbids a library this one links to from
+# doing on a caller's behalf. A no-op logger is the only way to turn that off,
+# and the logger's type is this module's.
+go.uber.org/zap
+
+# An in-process etcd, used only by this module's tests. It is what lets the
+# conformance suite, the driver report, the lease proofs and the cluster
+# tests run without a container: a member started this way is a real server
+# over a real socket with a real raft log, and several of them are a real
+# cluster that can lose a leader. It is not imported by anything a caller links.
+test go.etcd.io/etcd/server/v3
+
+# Goroutine leak detection for the tests, which is what decides the driver report item
+# 3's clause that Close leaves no watch goroutine, keepalive goroutine or
+# connection behind. Nothing a caller links imports it.
+test go.uber.org/goleak

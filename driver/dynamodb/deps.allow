@@ -1,5 +1,21 @@
-github.com/aws/aws-sdk-go-v2
-github.com/aws/aws-sdk-go-v2/credentials
-github.com/aws/aws-sdk-go-v2/service/dynamodb
-github.com/aws/smithy-go
+# Direct dependencies permitted in this module.
+#
+# One module path per line. Comments and blank lines are ignored.
+#
+# This is a driver module rather than the root, so it may take the dependencies
+# an adapter needs. Each one is here because something in this module imports
+# it, and depcheck fails the module for a requirement that is not listed and for
+# a listing that nothing requires.
 github.com/iqhive/iqkvs
+
+# The SDK's configuration type and the DynamoDB client this driver adapts.
+github.com/aws/aws-sdk-go-v2
+github.com/aws/aws-sdk-go-v2/service/dynamodb
+
+# The SDK's error interface, which is how a service error's code is read
+# rather than its message, which can quote the request.
+github.com/aws/smithy-go
+
+# Static credentials for DynamoDB Local in the integration tests. Nothing a
+# caller links imports it.
+test github.com/aws/aws-sdk-go-v2/credentials

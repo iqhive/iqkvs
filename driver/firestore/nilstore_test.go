@@ -10,7 +10,6 @@ import (
 
 // TestAFailedOpenReturnsNoStore holds OpenDSN and New, which return
 // interfaces, to returning a nil one beside their error.
-//
 func TestAFailedOpenReturnsNoStore(t *testing.T) {
 	u, err := dsn.Parse("firestore://project/(default)/collection?opentimeout=-1s")
 	if err != nil {

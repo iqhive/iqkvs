@@ -103,7 +103,7 @@ func Open(ctx context.Context, cfg Config) (*Store, error) {
 		_ = s.release()
 		if status, ok := grpcCode(err); ok && status == codeNotFound {
 			return nil, driverutil.Wrap(iqkvs.OpOpen, driverName,
-				fmt.Errorf("%w: bigtable: the table %s does not exist; this driver creates nothing; provision it with an administration client",
+				fmt.Errorf("%w: bigtable: the table %s does not exist; this driver creates nothing, and examples/bigtable-admin provisions one",
 					iqkvs.ErrInvalidArgument, cfg.Table),
 				driverutil.Classification{Kind: iqkvs.KindInvalid, Retry: iqkvs.RetryNever})
 		}

@@ -1,2 +1,10 @@
+# Direct dependencies permitted in this module.
+#
+# One module path per line. Comments and blank lines are ignored.
+#
+# Pebble is the backend, linked in rather than reached over a socket. Its own
+# dependency set is large and is Pebble's: this module requires Pebble and
+# nothing else, so the allowlist says what this module chose and not what
+# Pebble did.
 github.com/cockroachdb/pebble/v2
 github.com/iqhive/iqkvs

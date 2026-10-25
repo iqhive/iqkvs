@@ -1,3 +1,20 @@
-github.com/alicebob/miniredis/v2
+# Direct dependencies permitted in this module.
+#
+# One module path per line. Comments and blank lines are ignored.
+#
+# This is a driver module rather than the root, so it may take the dependencies
+# an adapter needs. Each one is here because something in this module imports
+# it, and depcheck fails the module for a requirement that is not listed and for
+# a listing that nothing requires.
 github.com/iqhive/iqkvs
+
+# The client library this driver adapts. It is the whole reason the module
+# exists: rueidis is the first of the two Redis clients the design names,
+# and driver/goredis is the second, so neither client is a dependency of the
+# other's module.
 github.com/redis/rueidis
+
+# An in-process Redis, used only by this module's tests. It is what lets the
+# conformance suite, the driver report and the probe run without a
+# container, and it is not imported by anything a caller links.
+test github.com/alicebob/miniredis/v2

@@ -1,2 +1,15 @@
+# Direct dependencies permitted in this module.
+#
+# One module path per line. Comments and blank lines are ignored.
 github.com/iqhive/iqkvs
+
+# SQLite 3.53.4, translated to Go by wasm2go and carried by go-sqlite3-wasm/v6
+# (indirect, MIT-0): no cgo in substance (mattn's cgo0 stub fails at run time);
+# 3.5 MB of downloads against modernc's 42.5 MB. Production code imports only
+# the root sqlite3 package. The driver subpackage is imported by tests alone,
+# because its init registers "sqlite3", the name mattn registers. Pre-1.0:
+# pinned exactly; each minor release is reviewed against the golden statements
+# and the certification report. SQLite's own CVEs are invisible to govulncheck,
+# so the security plan tracks sqlite.org/cves.html against the embedded version
+# (v6.3.35304 = 3.53.4).
 github.com/ncruces/go-sqlite3

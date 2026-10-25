@@ -1,3 +1,12 @@
+# Direct dependencies permitted in this module.
+#
+# One module path per line. Comments and blank lines are ignored.
+#
+# Compression is why this module exists and why it cannot live in the root: the
+# root takes no third-party dependency, in tests or otherwise. Two libraries
+# rather than three, because klauspost's module carries both the zstd encoder
+# and a snappy implementation, and a second snappy would be a second thing to
+# track for no gain.
 github.com/iqhive/iqkvs
 github.com/klauspost/compress
 github.com/pierrec/lz4/v4

@@ -1,4 +1,23 @@
-cloud.google.com/go/bigtable
+# Direct dependencies permitted in this module.
+#
+# One module path per line. Comments and blank lines are ignored.
+#
+# This is a driver module rather than the root, so it may take the dependencies
+# an adapter needs. Each one is here because something in this module imports
+# it, and depcheck fails the module for a requirement that is not listed and for
+# a listing that nothing requires.
 github.com/iqhive/iqkvs
+
+# The client library this driver adapts, and the in-memory server its tests
+# run against, which is a package of the same module.
+cloud.google.com/go/bigtable
+
+# The client library's options: credentials, an endpoint, a connection. A
+# caller passes them through Config.ClientOptions and the emulator path builds
+# one, and the type is this module's.
 google.golang.org/api
+
+# The transport. The emulator path dials an insecure connection, and every
+# failure the server reports is classified by its status code rather than its
+# text, which carries the row key.
 google.golang.org/grpc
