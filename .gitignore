@@ -1,7 +1,59 @@
+# Editor and OS noise
+*~
+.DS_Store
+*.swp
+*.swo
 
+# Go build and test artefacts
+*.test
+*.out
+*.prof
+*.pprof
+/bin/
+# Default-output Go binaries belong outside version control. Ignore known
+# tool names for convenience; the content check also covers renamed binaries.
+/dev/benchtables
+/dev/fuzzledger
+/dev/iqkvs-bench
+/dev/iqkvs-soak
+/lockstep
+/register
+/cmd/iqkvsctl/iqkvsctl
+/cmd/iqkvsctl/iqkvsctl.exe
+/coverage.txt
+# The consumer fixture is built during checks; its binary is never committed.
+/dev/consumer/*/iqkvs-consumer-*
+
+# The package dev/tools/cmd/docsbuild compiles the documentation's Go blocks
+# in. The tool removes it however a run ends short of being killed, and a
+# removal that fails is reported and fails the run; this is for a run that was
+# killed, whose leftover would otherwise make the release runner call the tree
+# dirty. Delete one if it is there: git ignores it, and the go tool compiles
+# it until the next docsbuild run removes it before writing any block.
+/dev/docsbuildwork/
+
+# Fuzzing corpus cache (checked-in corpora live in testdata/fuzz)
+/dev/fuzz/cache/
+
+# Temporary benchmark output
+/dev/bench/results/**/raw/*.tmp
+# The pull request comparison 'iqkvs-bench ab' writes. It is a comment on a
+# pull request rather than an artefact, and it is ignored rather than left
+# untracked because the runner counts an untracked file as a dirty tree: one
+# local run would otherwise make every later iqkvs-bench command record its
+# artefact as measured on a tree nobody can name, which is what the capability
+# matrix had to be re-captured for.
 /benchstat.md
-
+# What writeAtomic writes beside that target before it renames, which its own
+# comment says a process killed before the rename leaves behind. Ignoring the
+# report and not its temporary would leave the same defect open through the
+# one path a person is most likely to take, since interrupting a comparison
+# that is measuring is the ordinary way to stop it.
 /.benchstat.md.tmp*
+
+# Documentation build output
+/site/
+/.venv/
 
 # Local benchmark artifacts can contain private host inventory.
 /dev/bench/results/
