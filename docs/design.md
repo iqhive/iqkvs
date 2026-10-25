@@ -153,6 +153,10 @@ Compare maintained-client and in-house protocol implementations on equivalent op
 
 Embedded and remote adapters are separate modules. Describe each backend by its actual schema and maturity; a candidate backend need not be implemented.
 
+## 34 Redis
+
+Compare client implementations under equivalent semantics. Compare-and-swap and watch strategies must account for the server capabilities they require, transaction isolation and event loss.
+
 ## Conformance criteria
 
 These criteria define questions to investigate. An implementation choice must
@@ -209,10 +213,6 @@ list records neither a winner nor the completion of an experiment.
 The library targets 64-bit platforms. Big-endian builds must preserve stored
 image portability. Any reference-machine result must state its measurement conditions and limitations.
 
-## 34 Redis
-
-Compare client implementations under equivalent semantics. Compare-and-swap and watch strategies must account for the server capabilities they require, transaction isolation and event loss.
-
 ## 35 etcd
 
 Publish revision, compaction, transaction and lease semantics. Compare lease allocation and bounded multi-key read strategies without weakening expiry guarantees.
@@ -224,3 +224,7 @@ Keep command usage and documentation entry points consistent with the implemente
 ## 37 Fuzz campaigns
 
 Separate smoke execution from sustained campaigns. Record actual per-target budgets, executions and corpus provenance instead of presenting a smoke run as broad assurance.
+
+## 38 Acceptance ledger
+
+Acceptance requires both executable checks and external evidence. An absent application trial or external driver author remains blocked.
