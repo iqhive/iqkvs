@@ -14,7 +14,7 @@ func TestModulesLeavesOutDotDirectories(t *testing.T) {
 	for _, dir := range []string{
 		".",
 		"driver/x",
-		"dev/consumer/probe",
+		"dev/consumer/memoryonly",
 		".cache/checkouts/revision-1",
 		".cache/checkouts/revision-1/driver/x",
 		"driver/x/.cache/y",
