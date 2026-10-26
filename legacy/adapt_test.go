@@ -11,9 +11,7 @@ import (
 	"github.com/iqhive/iqkvs/memory"
 )
 
-// These cases preserve the incumbent adapter semantics during migration.
-
-// TestQ01ThreeMissRepresentations checks compatibility case Q-01.
+// TestQ01ThreeMissRepresentations is register row Q-01.
 func TestQ01ThreeMissRepresentations(t *testing.T) {
 	t.Run("TheDefaultIsAnError", func(t *testing.T) {
 		g := legacy.Adapt(memory.NewBalanced(memory.Config{}))
@@ -51,7 +49,7 @@ func TestQ01ThreeMissRepresentations(t *testing.T) {
 	})
 }
 
-// TestQ02ExpireOnAnAbsentKey checks compatibility case Q-02.
+// TestQ02ExpireOnAnAbsentKey is register row Q-02.
 func TestQ02ExpireOnAnAbsentKey(t *testing.T) {
 	t.Run("MemorySemanticsAre404", func(t *testing.T) {
 		g := legacy.Adapt(memory.NewBalanced(memory.Config{}))
@@ -68,7 +66,7 @@ func TestQ02ExpireOnAnAbsentKey(t *testing.T) {
 	})
 }
 
-// TestQ03SaveAndExpireWereTwoCalls checks compatibility case Q-03.
+// TestQ03SaveAndExpireWereTwoCalls is register row Q-03.
 func TestQ03SaveAndExpireWereTwoCalls(t *testing.T) {
 	t.Run("OffByDefaultTheValueIsWrittenImmediately", func(t *testing.T) {
 		store := memory.NewBalanced(memory.Config{})
@@ -191,7 +189,7 @@ func TestQ04PrefixScan(t *testing.T) {
 	})
 }
 
-// TestQ05AnEmptyScanReturnsNil checks compatibility case Q-05.
+// TestQ05AnEmptyScanReturnsNil is register row Q-05.
 func TestQ05AnEmptyScanReturnsNil(t *testing.T) {
 	g := legacy.Adapt(memory.NewBalanced(memory.Config{}))
 	keys, err := g.StoragePrefixScan("nothing-here")
@@ -281,7 +279,7 @@ func (n nativeCounters) Descriptor() iqkvs.Descriptor {
 	return d
 }
 
-// TestQ12ReadyIsALiveCheck checks compatibility case Q-12.
+// TestQ12ReadyIsALiveCheck is register row Q-12.
 func TestQ12ReadyIsALiveCheck(t *testing.T) {
 	t.Run("AStoreWithNoPingerIsAlwaysReady", func(t *testing.T) {
 		g := legacy.Adapt(noPinger{kvtest.NewFake(kvtest.FakeOptions{})})
@@ -352,7 +350,7 @@ func TestQ17ANonPositiveExpiry(t *testing.T) {
 	})
 }
 
-// TestQ18DeletingAnAbsentKeyIsNotAnError checks compatibility case Q-18.
+// TestQ18DeletingAnAbsentKeyIsNotAnError is register row Q-18.
 func TestQ18DeletingAnAbsentKeyIsNotAnError(t *testing.T) {
 	g := legacy.Adapt(memory.NewBalanced(memory.Config{}))
 	if err := g.StorageDelete("absent"); err != nil {

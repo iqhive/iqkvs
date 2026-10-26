@@ -10,6 +10,12 @@ import (
 
 // TestAFailedOpenReturnsNoStore holds OpenDSN and New, which return
 // interfaces, to returning a nil one beside their error.
+//
+// Open returns a *Store, and returning what it returned as it stands would put
+// a refused Open's nil pointer inside an interface that is not itself nil,
+// which a caller's `if store != nil` on a failure path reads as a store to
+// close. dev/grammars holds every registered scheme to the same rule through
+// its opener. Both refusals here are Validate's, so no backend is needed.
 func TestAFailedOpenReturnsNoStore(t *testing.T) {
 	u, err := dsn.Parse("firestore://project/(default)/collection?opentimeout=-1s")
 	if err != nil {
