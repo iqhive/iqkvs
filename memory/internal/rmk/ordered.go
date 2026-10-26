@@ -88,9 +88,10 @@ func (g *generation) searchOrd(key string) (int, error) {
 			return 0, fmt.Errorf("%w: rmk: the ordered index names payload %d, whose key is not in the arena",
 				iqkvs.ErrCorrupt, g.ord[mid])
 		}
-		if compareKeys(stored, key) < 0 {
+		switch {
+		case compareKeys(stored, key) < 0:
 			lo = mid + 1
-		} else {
+		default:
 			hi = mid
 		}
 	}

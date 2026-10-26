@@ -497,9 +497,10 @@ func (t *Table) Update(h uint64, key string, now int64, fn engine.UpdateFunc) (e
 // key's is returned separately rather than folded into a total.
 func setDeltas(key string, next, prev engine.Record, present bool) (count, keyBytes, valBytes int64) {
 	valBytes = int64(len(next.Val))
-	if present {
+	switch {
+	case present:
 		valBytes -= int64(len(prev.Val))
-	} else {
+	default:
 		keyBytes = int64(len(key))
 		count = 1
 	}

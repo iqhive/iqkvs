@@ -60,9 +60,10 @@ func TestChainNeverGrowsPastMaxChain(t *testing.T) {
 
 		for i := range 500 {
 			k := "k" + strconv.Itoa(i%37)
-			if i%5 == 4 {
+			switch i % 5 {
+			case 4:
 				del(t, tbl, k)
-			} else {
+			default:
 				set(t, tbl, k, strconv.Itoa(i))
 			}
 			if got := delta.ChainLenForTest(tbl, h); got > maxChain {
@@ -177,6 +178,87 @@ func TestCollapseDropsATombstoneWhoseKeyIsAbsentFromTheBase(t *testing.T) {
 	}
 	if _, ok := tbl.Get(h, "ephemeral", 0); ok {
 		t.Error("a deleted key came back after the collapse")
+	}
+}
+
+// TestAWalkOverAChainPassesOverAnExpiredBaseEntry keeps an expired base entry
+// out of a walk of a view that has layers above its base. The base is then
+// walked after the layers and under their shadowing, in a loop of its own with
+// its own expiry test.
+func TestAWalkOverAChainPassesOverAnExpiredBaseEntry(t *testing.T) {
+	tbl, h, kept := expiredInBase(t)
+	set(t, tbl, "top", "v")
+	if delta.ChainLenForTest(tbl, h) == 0 {
+		t.Fatal("the last write collapsed the chain, so the walk below does not walk one")
+	}
+	walkPassesOverGone(t, tbl, append(kept, "top"))
+}
+
+// TestAWalkOfABaseAlonePassesOverAnExpiredEntry keeps an expired base entry
+// out of a walk of a view that has no layers above its base, which is how a
+// view stands straight after a collapse. That base is walked in a loop of its
+// own, apart from the one that walks a base beneath layers.
+func TestAWalkOfABaseAlonePassesOverAnExpiredEntry(t *testing.T) {
+	tbl, h, kept := expiredInBase(t)
+	if n := delta.ChainLenForTest(tbl, h); n != 0 {
+		t.Fatalf("the collapse left %d layers above the base, so the walk below walks a chain", n)
+	}
+	walkPassesOverGone(t, tbl, kept)
+}
+
+// expiredInBase returns a one-shard table whose base holds "gone", written to
+// expire at 1000, with the view exactly as the collapse that put it there left
+// it, and the keys it wrote besides "gone", none of which expires.
+func expiredInBase(t *testing.T) (*delta.Table, uint64, []string) {
+	t.Helper()
+	tbl := delta.New(delta.Config{Shards: 1, MaxChain: 2})
+	h := tbl.Hash("gone")
+
+	setTTL(t, tbl, "gone", "v", 1000, 0)
+	var kept []string
+	for i := 0; !delta.BaseHasForTest(tbl, h, "gone"); i++ {
+		if i == 8 {
+			t.Fatal("eight writes to a table whose chain holds two layers did not collapse it")
+		}
+		key := "kept" + strconv.Itoa(i)
+		set(t, tbl, key, "v")
+		kept = append(kept, key)
+	}
+	return tbl, h, kept
+}
+
+// walkPassesOverGone walks tbl at 2000 and requires it to hand back each key
+// in live exactly once and nothing else, where live is every key the table was
+// given but "gone".
+func walkPassesOverGone(t *testing.T, tbl *delta.Table, live []string) {
+	t.Helper()
+	// Len counts what is held, the expired entry included, so this says the
+	// entry the walk must pass over is still there to be passed over.
+	if held := tbl.Len(); held != int64(len(live))+1 {
+		t.Fatalf("the table holds %d entries, want the %d live ones and the expired one", held, len(live))
+	}
+	seen := make(map[string]int, len(live))
+	tbl.Range(2000, func(key string, _ engine.Record) bool {
+		seen[key]++
+		return true
+	})
+	if seen["gone"] != 0 {
+		t.Error("a walk handed back a base entry whose expiry had passed")
+	}
+	missed, repeated := 0, 0
+	for _, key := range live {
+		switch n := seen[key]; {
+		case n == 0:
+			missed++
+		case n > 1:
+			repeated++
+		}
+		delete(seen, key)
+	}
+	delete(seen, "gone")
+	if missed != 0 || repeated != 0 || len(seen) != 0 {
+		t.Errorf("of the %d live entries a walk missed %d and handed back %d more than once, "+
+			"and it handed back %d keys the table was never given", len(live), missed, repeated, len(seen))
 	}
 }
 
@@ -300,9 +382,10 @@ func TestAKeyPresentThroughoutIsNeverMissed(t *testing.T) {
 			for i := range 2000 {
 				k := "churn" + strconv.Itoa(w) + "-" + strconv.Itoa(i%16)
 				var err error
-				if i%3 == 2 {
+				switch i % 3 {
+				case 2:
 					err = deleteKey(tbl, k)
-				} else {
+				default:
 					err = writeKey(tbl, k, strconv.Itoa(i), 0, 0)
 				}
 				if err != nil {
@@ -374,9 +457,10 @@ func TestRangeDoesNotMissAKeyPresentThroughout(t *testing.T) {
 		for i := range 4000 {
 			k := "churn" + strconv.Itoa(i%24)
 			var err error
-			if i%4 == 3 {
+			switch i % 4 {
+			case 3:
 				err = deleteKey(tbl, k)
-			} else {
+			default:
 				err = writeKey(tbl, k, strconv.Itoa(i), 0, 0)
 			}
 			if err != nil {

@@ -135,10 +135,11 @@ func (s *S3FIFO) Insert(id uint64, cost int64) {
 	}
 
 	s.entries[id] = e
-	if e.q == s3Main {
+	switch e.q {
+	case s3Main:
 		s.main = append(s.main, id)
 		s.mainN++
-	} else {
+	default:
 		s.small = append(s.small, id)
 		s.smallN++
 	}
@@ -304,9 +305,10 @@ func (s *S3FIFO) popLocked(q *[]uint64, head *int, want uint8) (uint64, bool) {
 func (s *S3FIFO) dropLocked(e s3Entry) {
 	delete(s.entries, e.id)
 	s.addCostLocked(e.q, -e.cost)
-	if e.q == s3Main {
+	switch e.q {
+	case s3Main:
 		s.mainN--
-	} else {
+	default:
 		s.smallN--
 	}
 	s.cost.Add(-e.cost)

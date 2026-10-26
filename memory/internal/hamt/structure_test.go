@@ -432,9 +432,10 @@ func TestSweepingLeavesAWellFormedTree(t *testing.T) {
 	for i := range n {
 		key := "key" + strconv.Itoa(i)
 		exp := int64(0)
-		if i%2 == 0 {
+		switch i % 2 {
+		case 0:
 			exp = 1000
-		} else {
+		default:
 			permanent[key] = true
 		}
 		_, err := tbl.Update(tbl.Hash(key), key, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {

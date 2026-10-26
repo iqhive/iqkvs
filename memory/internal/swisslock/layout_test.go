@@ -92,9 +92,10 @@ func TestGCPointersPerEntryMatchesTheLayout(t *testing.T) {
 		// The entry element is the one holding the key, which is the only
 		// string in either type. Identifying it by what it holds rather than by
 		// what it is called keeps this case working when a field is renamed.
-		if hasStringField(elem) {
+		switch {
+		case hasStringField(elem):
 			perEntry, entryName = pointerWords(elem), elem.String()
-		} else {
+		default:
 			perGroup, groupName = pointerWords(elem), elem.String()
 		}
 	}

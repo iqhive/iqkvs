@@ -5,7 +5,6 @@ import (
 	"testing"
 	// unsafe appears here as a type to describe and as Sizeof, which is what a
 	// test file may use it for. Nothing here reinterprets memory.
-
 	"unsafe"
 )
 

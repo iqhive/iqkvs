@@ -444,18 +444,20 @@ func (t *Table) applyLocked(s *shard, key string, now int64, fn engine.UpdateFun
 		updated[key] = slot{rec: next}
 		res.Next = next
 
-		if present {
+		switch {
+		case present:
 			s.valBytes.Add(int64(len(next.Val)) - int64(len(held.Val)))
-		} else {
+		default:
 			s.keyBytes.Add(int64(len(key)))
 			s.valBytes.Add(int64(len(next.Val)))
 		}
 		s.noteExpiryLocked(next.Exp)
 
 	case engine.ActionDelete:
-		if _, inFrozen := frozen[key]; inFrozen {
+		switch _, inFrozen := frozen[key]; {
+		case inFrozen:
 			updated[key] = slot{dead: true}
-		} else {
+		default:
 			delete(updated, key)
 		}
 		s.keyBytes.Add(-int64(len(key)))
@@ -664,17 +666,19 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn engine.Batc
 		case engine.ActionSet:
 			m[p.key] = slot{rec: p.next}
 			results[i].Next = p.next
-			if p.present {
+			switch {
+			case p.present:
 				p.s.valBytes.Add(int64(len(p.next.Val)) - int64(len(p.held.Val)))
-			} else {
+			default:
 				p.s.keyBytes.Add(int64(len(p.key)))
 				p.s.valBytes.Add(int64(len(p.next.Val)))
 			}
 			p.s.noteExpiryLocked(p.next.Exp)
 		case engine.ActionDelete:
-			if _, inFrozen := (*p.s.frozen.Load())[p.key]; inFrozen {
+			switch _, inFrozen := (*p.s.frozen.Load())[p.key]; {
+			case inFrozen:
 				m[p.key] = slot{dead: true}
-			} else {
+			default:
 				delete(m, p.key)
 			}
 			p.s.keyBytes.Add(-int64(len(p.key)))
@@ -923,9 +927,10 @@ func (t *Table) SweepShard(idx int, now int64, budget int, onExpire func(string,
 		}
 		keyGone += int64(len(k))
 		valGone += int64(len(r.Val))
-		if _, inFrozen := frozen[k]; inFrozen {
+		switch _, inFrozen := frozen[k]; {
+		case inFrozen:
 			updated[k] = slot{dead: true}
-		} else {
+		default:
 			delete(updated, k)
 		}
 	}
@@ -986,9 +991,10 @@ func (t *Table) ExpireKeys(shard int, now int64, keys []string, onExpire func(st
 		valGone += int64(len(v.rec.Val))
 		// A frozen entry cannot be deleted, only shadowed, which is what the
 		// dead slot is for; one that lives in the overlay alone simply goes.
-		if _, inFrozen := frozen[v.key]; inFrozen {
+		switch _, inFrozen := frozen[v.key]; {
+		case inFrozen:
 			updated[v.key] = slot{dead: true}
-		} else {
+		default:
 			delete(updated, v.key)
 		}
 	}

@@ -442,7 +442,19 @@ func (s *shard) applyLocked(h uint64, key string, action engine.Action, prev eng
 		// pays per write.
 		val := next.Val
 
-		if sl == nil {
+		switch {
+		case sl != nil:
+			if !present {
+				// Reusing the tombstone this key left behind. The key is
+				// already in the slot and must not be written again.
+				s.tombs.Add(-1)
+				s.live.Add(1)
+				s.keyBytes.Add(int64(len(key)))
+			}
+			sl.ver.Store(next.Ver)
+			sl.exp.Store(next.Exp)
+			sl.val.Store(&val)
+		default:
 			// Guaranteed non-nil: the caller called ensureRoomLocked, which
 			// leaves the array below its load factor, and an array below its
 			// load factor has a hole in every probe run.
@@ -458,17 +470,6 @@ func (s *shard) applyLocked(h uint64, key string, action engine.Action, prev eng
 			sl.hash.Store(stamp(h))
 			s.live.Add(1)
 			s.keyBytes.Add(int64(len(key)))
-		} else {
-			if !present {
-				// Reusing the tombstone this key left behind. The key is
-				// already in the slot and must not be written again.
-				s.tombs.Add(-1)
-				s.live.Add(1)
-				s.keyBytes.Add(int64(len(key)))
-			}
-			sl.ver.Store(next.Ver)
-			sl.exp.Store(next.Exp)
-			sl.val.Store(&val)
 		}
 
 		s.valBytes.Add(int64(len(next.Val)) - int64(len(prev.Val)))

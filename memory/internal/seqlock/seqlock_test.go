@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
@@ -164,14 +165,33 @@ func TestAReturnedValueSurvivesLaterWrites(t *testing.T) {
 // things: no read ever produces a value nobody wrote, every write is visible to
 // a read that follows it, and the retry path is actually taken rather than
 // being dead code that the other tests never reach.
+//
+// A retry needs a read and a write in the same shard at the same instant, which
+// is a matter of how many goroutines the machine runs at once. With sixteen
+// processors the fixed rounds overlap thousands of times; on a CI runner with
+// two, twelve goroutines take turns on two processors and the rounds finished
+// without one read retrying, on Linux without the race detector and on Windows
+// with it. So each writer goes on past its rounds while no read has retried,
+// for up to overlap from the moment its rounds end: a counter that is never
+// checked still counts nothing however long they write, and a machine that
+// runs two goroutines at once overlaps them within that. The overlap is timed
+// from the end of each writer's rounds rather than from the start of the test,
+// because the rounds alone can take longer than any overlap worth waiting for
+// on a slow runner, and a deadline taken at the start would then add nothing.
 func TestReadsAreCorrectAndRetryWhileWritersRun(t *testing.T) {
 	const (
 		writers = 4
 		readers = 8
 		keys    = 64
 		rounds  = 2000
+		// overlap is how long each writer goes on past its rounds while no
+		// read has retried.
+		overlap = 10 * time.Second
 	)
 	tbl := seqlock.New(seqlock.Config{Shards: 2})
+	// With one processor nothing overlaps and the retry count is not asserted
+	// below, so the writers stop at their rounds.
+	extend := runtime.GOMAXPROCS(0) >= 2
 
 	var writeWG, readWG sync.WaitGroup
 	stop := make(chan struct{})
@@ -182,7 +202,17 @@ func TestReadsAreCorrectAndRetryWhileWritersRun(t *testing.T) {
 	// legitimate and the visibility assertion below meaningless.
 	for w := range writers {
 		writeWG.Go(func() {
-			for i := range rounds {
+			var until time.Time
+			for i := 0; ; i++ {
+				if i == rounds {
+					if !extend {
+						break
+					}
+					until = time.Now().Add(overlap)
+				}
+				if i >= rounds && (tbl.Retries() != 0 || !time.Now().Before(until)) {
+					break
+				}
 				k := "k" + strconv.Itoa(w+writers*(i%(keys/writers)))
 				value := strconv.Itoa(w*rounds + i)
 				set(t, tbl, k, value)
@@ -232,8 +262,8 @@ func TestReadsAreCorrectAndRetryWhileWritersRun(t *testing.T) {
 		return
 	}
 	if tbl.Retries() == 0 {
-		t.Error("not one read retried during two thousand rounds of writing per writer, " +
-			"so either the counter is not being checked or the readers never overlapped a write")
+		t.Errorf("not one read retried during two thousand rounds of writing per writer and %v more from the end of each writer's rounds, "+
+			"so either the counter is not being checked or the readers never overlapped a write", overlap)
 	}
 }
 

@@ -308,7 +308,7 @@ func TestCompactionLaysAnOrderedShardOutInKeyOrder(t *testing.T) {
 // rmk.go alone was how a site in ordered.go would have gone uncounted, which is
 // the way this count went wrong the first two times, only quieter.
 //
-// A site is an if whose condition is the ordered flag or a local that flag
+// A site is an if or switch whose condition is the ordered flag or a local that flag
 // decided, which is what the documentation means by the predicate. A site
 // reached per entry is one inside a loop, or inside a function literal, since
 // the only function literal holding one is the per-entry copy a rebuild's loop
@@ -326,8 +326,21 @@ func TestTheDocumentedPredicateSitesAreTheOnesInTheSource(t *testing.T) {
 		if n == nil {
 			return
 		}
-		if stmt, ok := n.(*ast.IfStmt); ok {
-			kind := predicateKind(stmt.Cond)
+
+		var conditions []ast.Expr
+		switch stmt := n.(type) {
+		case *ast.IfStmt:
+			conditions = append(conditions, stmt.Cond)
+		case *ast.SwitchStmt:
+			conditions = append(conditions, stmt.Tag)
+			if stmt.Tag == nil {
+				for _, clause := range stmt.Body.List {
+					conditions = append(conditions, clause.(*ast.CaseClause).List...)
+				}
+			}
+		}
+		for _, condition := range conditions {
+			kind := predicateKind(condition)
 			switch kind {
 			case predicateFlag:
 				total++
@@ -424,7 +437,7 @@ func parsePackage(t *testing.T) ([]*ast.File, string) {
 	return files, doc
 }
 
-// predicate names what an if in this package is testing.
+// predicate names what a conditional in this package is testing.
 type predicate int
 
 const (

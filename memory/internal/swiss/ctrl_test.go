@@ -87,9 +87,10 @@ func TestMatchersAgreeWithReadingTheBytes(t *testing.T) {
 
 		var free, occupied uint64
 		for s := range GroupSize {
-			if want[s]&0x80 != 0 {
+			switch {
+			case want[s]&0x80 != 0:
 				free |= 0x80 << (s * 8)
-			} else {
+			default:
 				occupied |= 0x80 << (s * 8)
 			}
 		}

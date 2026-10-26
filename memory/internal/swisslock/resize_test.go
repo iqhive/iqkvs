@@ -373,9 +373,10 @@ func TestOnlyCooperativeReadersFinishTheMigration(t *testing.T) {
 			}
 
 			if got := migrating(e); got != c.expect {
-				if c.expect {
+				switch {
+				case c.expect:
 					t.Error("reads finished the migration under Incremental, where a read is supposed to change nothing")
-				} else {
+				default:
 					t.Error("reads did not finish the migration under Cooperative, which is the only thing it costs a write lock for")
 				}
 			}

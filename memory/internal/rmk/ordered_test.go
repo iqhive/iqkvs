@@ -135,9 +135,10 @@ func TestAnOrderedRangeSurvivesExpiryAndItsSweep(t *testing.T) {
 	var want []string
 	for i, k := range scrambledKeys(600) {
 		exp := int64(0)
-		if i%2 == 0 {
+		switch i % 2 {
+		case 0:
 			exp = now // Expired at now, and not before it.
-		} else {
+		default:
 			want = append(want, k)
 		}
 		put(t, tbl, k, "v", exp)
@@ -306,9 +307,10 @@ func TestAnOrderedRangeIsBytewiseWhileWritesAreInFlight(t *testing.T) {
 				default:
 				}
 				k := "key-" + strconv.Itoa(r.IntN(4000))
-				if r.IntN(2) == 0 {
+				switch r.IntN(2) {
+				case 0:
 					set(t, tbl, k, "v")
-				} else {
+				default:
 					del(t, tbl, k)
 				}
 			}

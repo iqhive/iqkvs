@@ -637,9 +637,10 @@ func Run(t *testing.T, newTable Factory) {
 			e := newTable(t)
 			for i := range 40 {
 				key := "k" + strconv.Itoa(i)
-				if i%2 == 0 {
+				switch i % 2 {
+				case 0:
 					put(t, e, key, "value of "+key, deadline)
-				} else {
+				default:
 					put(t, e, key, "value of "+key, 0)
 				}
 			}
@@ -1253,7 +1254,16 @@ func Run(t *testing.T, newTable Factory) {
 			writers = 4
 			readers = 8
 			rounds  = 500
+			// held is how many of each writer's writes are held inside the
+			// table until a read has begun, as described below.
+			held = 5
 		)
+		keys := make([]string, 64)
+		hs := make([]uint64, len(keys))
+		for i := range keys {
+			keys[i] = "k" + strconv.Itoa(i)
+			hs[i] = e.Hash(keys[i])
+		}
 
 		// Two wait groups, not one. Sharing a group here deadlocks: the readers
 		// run until the writers finish, so waiting for the writers on a group
@@ -1262,13 +1272,98 @@ func Run(t *testing.T, newTable Factory) {
 		stop := make(chan struct{})
 		var failures atomic.Int64
 
+		// readAll reads every key once and reports whether every value it
+		// found was whole: a torn read would show a value that was never
+		// written.
+		readAll := func() bool {
+			for i := range keys {
+				if r, ok := e.Get(hs[i], keys[i], 0); ok {
+					if _, err := strconv.Atoi(r.Val); err != nil {
+						failures.Add(1)
+						return false
+					}
+				}
+			}
+			return true
+		}
+
+		// The readers meet a write only if the scheduler happens to run one of
+		// them while a write is inside the table, and nothing makes it: on a
+		// busy machine a writer's thread can make every one of its writes in
+		// time slices that no reader's thread is given, and the check then
+		// passes a table that tears every read it lets meet a write. So some
+		// writes are held inside the table, in their update function, until a
+		// goroutine kept for the purpose, the probe, has begun reading. The
+		// writer waits only for the read to begin, never for it to finish: a
+		// table whose reads take the lock the write is holding would never let
+		// it finish. Blocking in the update function is what [engine.UpdateFunc]
+		// tells a front end never to do; here, as in FenceCoversEverySection,
+		// it is the only way to put a read inside a write rather than wait for
+		// one to land there.
+		//
+		// What is left to chance is small. The held writer cannot leave the
+		// table until it has been woken and has run again, and the probe,
+		// which is running when it wakes the writer, is inside the table's Get
+		// a handful of calls later. Its read begins after the write has left
+		// only if its thread loses the processor within those calls and stays
+		// off it while the writer finishes. Losing it within a stretch that
+		// short one time in a hundred would take a scheduler that switched the
+		// thread out tens of thousands of times a second. Even at that rate,
+		// the writers*held reads, each begun for a different write at an
+		// unrelated moment, all miss less than once in 10^40 runs.
+		//
+		// The reads are kept in a goroutine of their own because a reader
+		// already inside the table when a write is held may be waiting for
+		// that write's lock, and could not answer. This one is given a write
+		// only when it is idle, which it says by sending on idle.
+		idle := make(chan struct{})
+		inside := make(chan chan struct{})
+		var probe sync.WaitGroup
+		probe.Go(func() {
+			for {
+				select {
+				case idle <- struct{}{}:
+				case <-stop:
+					return
+				}
+				begun := <-inside
+				close(begun)
+				readAll()
+			}
+		})
+		// hold is called by a writer that has been given the probe, inside
+		// the table if the table calls the update function: it hands the probe
+		// the write and waits until the probe is reading.
+		hold := func() {
+			begun := make(chan struct{})
+			inside <- begun
+			<-begun
+		}
+
 		for w := range writers {
 			writeWG.Go(func() {
 				for i := range rounds {
 					k := "k" + strconv.Itoa((w*rounds+i)%64)
+					// The held writes come after the writer's first 64, by
+					// which time it has written every key, so every read the
+					// probe makes finds a value to check.
+					probed := i%(rounds/held) == rounds/held-1
+					if probed {
+						<-idle
+					}
+					waited := false
 					_, err := e.Update(e.Hash(k), k, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
+						if probed && !waited {
+							waited = true
+							hold()
+						}
 						return engine.Record{Val: strconv.Itoa(i)}, engine.ActionSet, nil
 					})
+					if probed && !waited {
+						// The table did not call the update function, and the
+						// probe is waiting for the write it was promised.
+						hold()
+					}
 					if err != nil {
 						failures.Add(1)
 						return
@@ -1284,16 +1379,8 @@ func Run(t *testing.T, newTable Factory) {
 						return
 					default:
 					}
-					for i := range 64 {
-						k := "k" + strconv.Itoa(i)
-						// The value must be whole: a torn read would show a
-						// value that was never written.
-						if r, ok := e.Get(e.Hash(k), k, 0); ok {
-							if _, err := strconv.Atoi(r.Val); err != nil {
-								failures.Add(1)
-								return
-							}
-						}
+					if !readAll() {
+						return
 					}
 				}
 			})
@@ -1302,6 +1389,7 @@ func Run(t *testing.T, newTable Factory) {
 		writeWG.Wait()
 		close(stop)
 		readWG.Wait()
+		probe.Wait()
 
 		if n := failures.Load(); n != 0 {
 			t.Errorf("%d concurrent operation(s) produced a value that was never written or failed", n)

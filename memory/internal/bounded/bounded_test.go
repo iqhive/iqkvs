@@ -1108,9 +1108,10 @@ func batchCost(t *testing.T, hostile bool) time.Duration {
 		for i := range keys {
 			// One key the store has not got, whatever the shape, so that the
 			// batch needs room at all and the reservation runs.
-			if hostile && i < batch-1 {
+			switch {
+			case hostile && i < batch-1:
 				keys[i] = old[i]
-			} else {
+			default:
 				keys[i] = "new" + strconv.Itoa(i)
 			}
 		}
@@ -1612,9 +1613,10 @@ func TestAWriteIsOneSightingByWhicheverPathItArrives(t *testing.T) {
 		r := rand.New(rand.NewPCG(seed, seed^1))
 		out := make([]string, writes)
 		for i := range out {
-			if r.IntN(5) < 3 {
+			switch {
+			case r.IntN(5) < 3:
 				out[i] = "hot-" + strconv.Itoa(r.IntN(hot))
-			} else {
+			default:
 				out[i] = "cold-" + strconv.Itoa(r.IntN(cold))
 			}
 		}
@@ -1634,9 +1636,10 @@ func TestAWriteIsOneSightingByWhicheverPathItArrives(t *testing.T) {
 		accepted := make([]bool, len(keys))
 		for i, k := range keys {
 			var err error
-			if batched {
+			switch {
+			case batched:
 				_, err = e.UpdateMany([]uint64{e.Hash(k)}, []string{k}, 0, setNth("v"), true)
-			} else {
+			default:
 				_, err = e.Update(e.Hash(k), k, 0, setTo("v"))
 			}
 			accepted[i] = err == nil

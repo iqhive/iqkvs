@@ -143,9 +143,10 @@ func (l *LRU) allocLocked() int32 {
 func (l *LRU) pushBackLocked(i int32) {
 	l.nodes[i].prev = l.tail
 	l.nodes[i].next = lruNil
-	if l.tail == lruNil {
+	switch l.tail {
+	case lruNil:
 		l.head = i
-	} else {
+	default:
 		l.nodes[l.tail].next = i
 	}
 	l.tail = i
@@ -154,14 +155,16 @@ func (l *LRU) pushBackLocked(i int32) {
 // unlinkLocked takes node i out of the order without freeing it.
 func (l *LRU) unlinkLocked(i int32) {
 	prev, next := l.nodes[i].prev, l.nodes[i].next
-	if prev == lruNil {
+	switch prev {
+	case lruNil:
 		l.head = next
-	} else {
+	default:
 		l.nodes[prev].next = next
 	}
-	if next == lruNil {
+	switch next {
+	case lruNil:
 		l.tail = prev
-	} else {
+	default:
 		l.nodes[next].prev = prev
 	}
 	l.nodes[i].prev = lruNil

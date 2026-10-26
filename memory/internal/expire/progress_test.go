@@ -42,11 +42,14 @@ func drive(t *testing.T, w *expire.Wheel, now int64, budget, maxSteps int, deadl
 		offered := 0
 		_, next := w.Step(now, budget, func(key string) bool {
 			offered++
-			if deadline, ok := deadlines[key]; ok && deadline < last {
+			switch deadline, ok := deadlines[key]; {
+			case ok && deadline < last:
 				t.Fatalf("step %d at %d offered %q, due at %d, after a key due at %d: the wheel is not reclaiming in deadline order, so its budget goes on whichever keys it happened to look at first",
 					steps, now, key, deadline, last)
-			} else if ok {
-				last = deadline
+			default:
+				if ok {
+					last = deadline
+				}
 			}
 			offer(key, now)
 			return true

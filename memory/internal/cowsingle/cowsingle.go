@@ -471,13 +471,16 @@ func (t *Table) SweepShard(_ int, now int64, budget int, onExpire func(string, e
 			continue
 		}
 		if r.Expired(now) {
-			if len(expired) < budget {
+			switch {
+			case len(expired) < budget:
 				expired = append(expired, k)
 				keyGone += int64(len(k))
 				valGone += int64(len(r.Val))
-			} else if next == 0 || r.Exp < next {
-				// Beyond the budget: remember it so the next sweep comes back.
-				next = r.Exp
+			default:
+				if next == 0 || r.Exp < next {
+					// Beyond the budget: remember it so the next sweep comes back.
+					next = r.Exp
+				}
 			}
 			continue
 		}

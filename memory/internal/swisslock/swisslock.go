@@ -522,9 +522,10 @@ func (t *Table) applyLocked(s *shard, h uint64, key string, now int64, fn engine
 
 	case engine.ActionDelete:
 		if present {
-			if inOld {
+			switch {
+			case inOld:
 				s.old.Delete(h, key)
-			} else {
+			default:
 				s.cur.Delete(h, key)
 			}
 			s.keyBytes -= int64(len(key))
@@ -662,9 +663,10 @@ func (t *Table) UpdateMany(hs []uint64, keys []string, now int64, fn engine.Batc
 			}
 		case engine.ActionDelete:
 			if present {
-				if inOld {
+				switch {
+				case inOld:
 					p.s.old.Delete(p.h, p.key)
-				} else {
+				default:
 					p.s.cur.Delete(p.h, p.key)
 				}
 				p.s.keyBytes -= int64(len(p.key))
@@ -867,9 +869,10 @@ func (t *Table) SweepShard(idx int, now int64, budget int, onExpire func(string,
 		// one it holds. The sweeper is a background path, so a hash per
 		// reclaimed entry is affordable where one per read would not be.
 		h := t.hasher.String(v.key)
-		if v.inOld {
+		switch {
+		case v.inOld:
 			s.old.Delete(h, v.key)
-		} else {
+		default:
 			s.cur.Delete(h, v.key)
 		}
 		s.keyBytes -= int64(len(v.key))
@@ -905,9 +908,10 @@ func (t *Table) ExpireKeys(shard int, now int64, keys []string, onExpire func(st
 		if onExpire != nil {
 			onExpire(k, r)
 		}
-		if inOld {
+		switch {
+		case inOld:
 			s.old.Delete(h, k)
-		} else {
+		default:
 			s.cur.Delete(h, k)
 		}
 		s.keyBytes -= int64(len(k))

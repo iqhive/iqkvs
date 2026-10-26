@@ -736,14 +736,15 @@ func (t *Table) applyLocked(g *generation, head *bucket, h uint64, key string, n
 	case engine.ActionSet:
 		next.Ver = st.rev.Add(1)
 		fresh := &entry{key: key, rec: next, hash: h}
-		if present {
+		switch {
+		case present:
 			// The key is already there, so the tag is already right and the
 			// slot is simply repointed at a new immutable entry. Keeping the
 			// stored key string means an overwrite does not change which string
 			// the table retains.
 			fresh.key = old.key
 			holder.slots[slot].Store(fresh)
-		} else {
+		default:
 			placeLocked(g, head, fresh)
 			st.n.Add(1)
 			st.keyBytes.Add(int64(len(key)))
@@ -1039,11 +1040,12 @@ func (t *Table) applyBatchLocked(g *generation, hs []uint64, keys []string, now 
 			rec := plan[i].next
 			rec.Ver = st.rev.Add(1)
 			fresh := &entry{key: k, rec: rec, hash: h}
-			if old != nil {
+			switch {
+			case old != nil:
 				fresh.key = old.key
 				holder.slots[slot].Store(fresh)
 				st.valBytes.Add(int64(len(rec.Val)) - int64(len(old.rec.Val)))
-			} else {
+			default:
 				placeLocked(g, head, fresh)
 				st.n.Add(1)
 				st.keyBytes.Add(int64(len(k)))

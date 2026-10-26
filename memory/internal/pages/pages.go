@@ -326,11 +326,12 @@ func (v *Vector) Append(e Entry) (*Vector, ID, error) {
 
 	off := v.n & v.mask
 	next := &Vector{pages: slices.Clone(v.pages), n: v.n + 1, shift: v.shift, mask: v.mask}
-	if off == 0 {
+	switch off {
+	case 0:
 		// The entry starts a page, so there is nothing to copy: a page nobody
 		// has seen yet can be written in place.
 		next.pages = append(next.pages, make([]Entry, uint32(1)<<v.shift))
-	} else {
+	default:
 		last := len(next.pages) - 1
 		next.pages[last] = slices.Clone(next.pages[last])
 	}

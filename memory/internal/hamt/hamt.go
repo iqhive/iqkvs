@@ -515,12 +515,13 @@ func (t *Table) applyLocked(g generation, h uint64, key string, now int64, fn en
 		root, added := assoc(g.root, 0, &leaf{hash: h, key: key, rec: next})
 		g.root = root
 		made := changePayload
-		if added {
+		switch {
+		case added:
 			made = changeShape
 			g.count++
 			g.keyBytes += int64(len(key))
 			g.valBytes += int64(len(next.Val))
-		} else {
+		default:
 			// The key is already there, expired or not, so only the value's
 			// size changes. Counting the key again because the old entry had
 			// expired would inflate the total for as long as the sweeper took.

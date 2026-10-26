@@ -737,11 +737,12 @@ func (t *Table) set(s *shard, g *generation, h uint64, key string, st site, next
 	ng.rev = g.rev + 1
 	e := pages.Entry{Ver: ng.rev, Exp: next.Exp}
 
-	if class == classMetadata {
+	switch class {
+	case classMetadata:
 		// The bytes this write would append are the bytes already there, so
 		// the arena is not touched and neither is what it holds.
 		e.Off, e.KeyLen, e.ValLen = st.e.Off, st.e.KeyLen, st.e.ValLen
-	} else {
+	default:
 		if class == classStructural && g.entries >= maxShardEntries {
 			return nil, engine.Record{}, fmt.Errorf("%w: rmk: a shard holds at most %d entries", iqkvs.ErrCapacity, int64(maxShardEntries))
 		}
@@ -768,14 +769,15 @@ func (t *Table) set(s *shard, g *generation, h uint64, key string, st site, next
 			return nil, engine.Record{}, fmt.Errorf("%w: rmk: the payload vector issued the identifier %d, which names no payload", iqkvs.ErrCorrupt, id)
 		}
 		x := g.idx
-		if x.full() {
+		switch {
+		case x.full():
 			// Rebuilding at the size the live entries want is what drops the
 			// tombstones, so a shard churned at a steady size does not grow
 			// for ever.
 			if x, err = t.rehash(g, x.live+1); err != nil {
 				return nil, engine.Record{}, err
 			}
-		} else {
+		default:
 			x = x.clone()
 		}
 		x.place(h, sid)
@@ -807,13 +809,14 @@ func (t *Table) set(s *shard, g *generation, h uint64, key string, st site, next
 		// the pair with one offset, so the old key's bytes become waste and
 		// the new copy of them replaces the count that was already there.
 		ng.liveValBytes = g.liveValBytes - int64(st.e.ValLen) + int64(len(next.Val))
-		if class == classPayload {
+		switch class {
+		case classPayload:
 			// The pair the entry named is now waste. The key is wasted along
 			// with the value because the entry names both with one offset,
 			// which is what makes it thirty-two bytes and pointer-free.
 			ng.dead = g.dead + old
 			s.payload.Add(1)
-		} else {
+		default:
 			s.metadata.Add(1)
 		}
 	}
@@ -1012,7 +1015,8 @@ func (t *Table) compact(s *shard, g *generation) (*generation, bool) {
 		return true
 	}
 
-	if t.ordered {
+	switch {
+	case t.ordered:
 		// In key order, which renumbers the identifiers into key order too and
 		// lays the arena out that way, so an ordered walk of a compacted shard
 		// reads the arena forwards. Rebuilding the order is free here because
@@ -1022,7 +1026,7 @@ func (t *Table) compact(s *shard, g *generation) (*generation, bool) {
 				return nil, false
 			}
 		}
-	} else {
+	default:
 		for _, sl := range g.idx.slots {
 			if sl.id == idEmpty || sl.id == idDead {
 				continue

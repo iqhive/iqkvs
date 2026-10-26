@@ -37,9 +37,10 @@ func TestReadersOfOldGenerationsAreUnaffectedByAWriter(t *testing.T) {
 				next *pages.Vector
 				err  error
 			)
-			if i%4 == 3 {
+			switch i % 4 {
+			case 3:
 				next, _, err = v.Append(entry(uint64(i) + 1_000))
-			} else {
+			default:
 				id := pages.ID(i%v.Len()) + 1
 				next, err = v.With(id, entry(uint64(i)+2_000_000))
 			}

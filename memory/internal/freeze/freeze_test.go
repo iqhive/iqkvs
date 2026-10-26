@@ -3,6 +3,7 @@ package freeze_test
 import (
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
@@ -190,9 +191,30 @@ func TestTheAmortisationFactorIsReported(t *testing.T) {
 	if stats.OverlayEntries >= limit {
 		t.Errorf("the overlay holds %d entries at rest, which is not below the limit of %d", stats.OverlayEntries, limit)
 	}
-	if stats.RebuildNanosTotal == 0 || stats.RebuildNanosMax == 0 {
+	if stats.RebuildNanosMax > stats.RebuildNanosTotal {
+		t.Errorf("the longest rebuild took %dns and all of them %dns", stats.RebuildNanosMax, stats.RebuildNanosTotal)
+	}
+	// Where the monotonic clock steps more coarsely than a rebuild takes, as
+	// on Windows, every rebuild can measure zero, so the time is required
+	// only where the clock could have seen it.
+	if (stats.RebuildNanosTotal == 0 || stats.RebuildNanosMax == 0) && clockStep() < time.Microsecond {
 		t.Errorf("rebuild time was not recorded: total=%d max=%d", stats.RebuildNanosTotal, stats.RebuildNanosMax)
 	}
+}
+
+// clockStep is the smallest step the monotonic clock took in five tries.
+func clockStep() time.Duration {
+	best := time.Duration(1<<63 - 1)
+	for range 5 {
+		start := time.Now()
+		for {
+			if d := time.Since(start); d > 0 {
+				best = min(best, d)
+				break
+			}
+		}
+	}
+	return best
 }
 
 // A threshold larger than a shard's working set can leave every key in the

@@ -62,9 +62,10 @@ func (s *Incremental) Record(key string, deadline int64) {
 		s.Forget(key)
 		return
 	}
-	if i, ok := s.index[key]; ok {
+	switch i, ok := s.index[key]; {
+	case ok:
 		s.entries[i].deadline = deadline
-	} else {
+	default:
 		s.index[key] = len(s.entries)
 		s.entries = append(s.entries, incrEntry{key: key, deadline: deadline})
 	}

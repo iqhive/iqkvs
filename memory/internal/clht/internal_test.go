@@ -232,6 +232,56 @@ func TestClearFreezesTheOldArrayRatherThanAbandoningIt(t *testing.T) {
 	}
 }
 
+// A generation has room for one successor, so Clear finishes a move already
+// in flight before it publishes its own. A Clear that finds a grow published,
+// as maybeGrow leaves one, and none of its buckets moved completes the grow,
+// counts it as the resize it is, and then empties the grown table.
+func TestClearFinishesAResizeAlreadyInFlight(t *testing.T) {
+	// Presized so that the setup writes do not grow the table on their own.
+	tbl := New(Config{Shards: 2, ExpectedEntries: 300})
+	keys := keyList(200)
+	for _, k := range keys {
+		setKey(t, tbl, k, "v")
+	}
+	g := tbl.cur.Load()
+	resizes := tbl.resizes.Load()
+	grown := newGeneration(len(g.buckets)*2, false)
+	g.next.Store(grown)
+
+	tbl.Clear()
+
+	if n := tbl.resizes.Load() - resizes; n != 1 {
+		t.Errorf("a Clear over a grow in flight counted %d resizes, want the one it finished", n)
+	}
+	if g.next.Load() != grown {
+		t.Fatal("the Clear replaced the successor the grow had published")
+	}
+	for i := range grown.buckets {
+		if !grown.buckets[i].moved() {
+			t.Fatalf("bucket %d of the grown array was not frozen, so the Clear did not start from it", i)
+		}
+	}
+	cur := tbl.cur.Load()
+	if cur == g || cur == grown || !grown.next.Load().discard {
+		t.Fatal("the table is not in the generation the Clear published")
+	}
+	if len(cur.buckets) != len(grown.buckets) {
+		t.Errorf("the cleared table has %d buckets, want the %d the grow gave it", len(cur.buckets), len(grown.buckets))
+	}
+	if n := tbl.Len(); n != 0 {
+		t.Errorf("the cleared table holds %d entries", n)
+	}
+	for _, k := range keys {
+		if _, ok := tbl.Get(tbl.Hash(k), k, 0); ok {
+			t.Fatal("a key written before the Clear is still there")
+		}
+	}
+	setKey(t, tbl, "after", "v")
+	if r, ok := tbl.Get(tbl.Hash("after"), "after", 0); !ok || r.Val != "v" {
+		t.Error("a write after the Clear does not read back")
+	}
+}
+
 // Growth is triggered by overflow pressure rather than by an entry count,
 // because an entry count is a shared counter on the write path. The rule has to
 // actually fire, or the table degenerates into one long chain per bucket and

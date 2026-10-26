@@ -432,11 +432,12 @@ func (w *Wheel) Step(now int64, budget int, expire func(key string) bool) (int, 
 	// sign. What raising it did instead was hold the hand at the epoch for
 	// every store whose clock is set before it, so nothing ever cascaded and
 	// every entry that reached the pending list was due at once.
-	if !w.started {
+	switch {
+	case !w.started:
 		w.started = true
 		w.curTick = w.tickFor(now)
 		w.restage()
-	} else {
+	default:
 		w.advance(w.tickFor(now))
 	}
 
