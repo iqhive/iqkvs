@@ -67,6 +67,13 @@ const theReplyHoldOff = 150 * time.Millisecond
 // dial row fails, printing the licence it broke. A copy that always answers
 // false fails the other two instead, which is what holds the signal to the dial
 // rather than letting it widen.
+//
+// Four of the eight shapes can be caused without a proxy and those are the
+// four here. The rest are caused through the stack's toxiproxy by
+// TestWireFaultsAgainstTheRedisDriver in dev/integration, and MAPPING.md
+// records what each of them classified as. The transport security row is
+// caused here by a server that refuses the handshake with an alert, and
+// there by a listener that does not speak TLS at all.
 func TestTheDriverDecidesWhetherTheRequestWasSent(t *testing.T) {
 	for _, row := range []struct {
 		shape   string

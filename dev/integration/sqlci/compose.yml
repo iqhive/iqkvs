@@ -1,0 +1,82 @@
+# The SQL servers the transport and socket tests want beside the sql profile of
+# ../compose.yml: a certificate this run made, TLS turned off, and a socket the
+# test process can reach. They need files that exist only once up.sh has made
+# them (a throwaway CA and two server certificates, and the directories the
+# sockets appear in), so they live here rather than in the profile, which a
+# person starts with nothing prepared. Start them with up.sh, never directly.
+#
+# Each extends a service of ../compose.yml, so the image digests stay in the one
+# file `go run ./dev/tools/cmd/imagepin dev/integration/compose.yml` refreshes, and resets that service's profile and
+# ports. IQKVS_SQLCI_DIR is the directory up.sh prepared.
+
+name: iqkvs-integration-sqlci
+
+services:
+  # PostgreSQL 18 with ssl=on and a certificate the run's CA signed. The server
+  # refuses a key file it does not own at 0600, and a bind-mounted file belongs
+  # to whoever ran up.sh, so the entrypoint copies the pair into place first.
+  pgtlsca:
+    extends: {file: ../compose.yml, service: postgres18}
+    profiles: !reset []
+    ports: !override ["25420:5432"]
+    volumes: ["${IQKVS_SQLCI_DIR:?run up.sh}/certs:/certs:ro"]
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        install -o postgres -m 600 /certs/server-ca.key /tmp/server.key
+        install -o postgres -m 644 /certs/server-ca.crt /tmp/server.crt
+        exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tmp/server.crt -c ssl_key_file=/tmp/server.key
+
+  # The same with a self-signed certificate, which prefer reaches as unverified
+  # TLS and verify-full refuses. Its socket directory is the run's, for
+  # TestOverAUnixSocket.
+  pgtlsself:
+    extends: {file: ../compose.yml, service: postgres18}
+    profiles: !reset []
+    ports: !override ["25421:5432"]
+    volumes:
+      - "${IQKVS_SQLCI_DIR:?run up.sh}/certs:/certs:ro"
+      - "${IQKVS_SQLCI_DIR:?run up.sh}/sock/pg:/var/run/postgresql"
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        install -o postgres -m 600 /certs/server-self.key /tmp/server.key
+        install -o postgres -m 644 /certs/server-self.crt /tmp/server.crt
+        exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tmp/server.crt -c ssl_key_file=/tmp/server.key
+
+  # MySQL 8.4 with a certificate the run's CA signed.
+  mysqltlsca:
+    extends: {file: ../compose.yml, service: mysql84}
+    profiles: !reset []
+    ports: !override ["23385:3306"]
+    volumes: ["${IQKVS_SQLCI_DIR:?run up.sh}/certs:/certs:ro"]
+    # This command replaces mysql84's, so it turns the binary log off again.
+    command: ["--ssl-ca=/certs/ca.crt", "--ssl-cert=/certs/server-ca.crt", "--ssl-key=/certs/server-ca.key", "--skip-log-bin"]
+
+  # MySQL 8.4 with TLS turned off, the plaintext rung of the ladder. Its socket
+  # directory is the run's.
+  mysqlnotls:
+    extends: {file: ../compose.yml, service: mysql84}
+    profiles: !reset []
+    ports: !override ["23386:3306"]
+    volumes: ["${IQKVS_SQLCI_DIR:?run up.sh}/sock/mysql:/var/run/mysqld"]
+    # As mysqltlsca's, this replaces mysql84's command.
+    command: ["--tls-version=", "--skip-log-bin"]
+    # Without TLS the root account's caching_sha2_password wants the server's
+    # public key before it accepts a password over TCP.
+    healthcheck:
+      test: !override ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-piqkvs", "--get-server-public-key"]
+
+  # MariaDB 11.8 for its socket alone: no port is published. The SQL suite it
+  # runs over the socket counts no prepared statements, so performance_schema,
+  # which mariadb118 turns on for item 25, is off here, as MariaDB starts.
+  mariadbsock:
+    extends: {file: ../compose.yml, service: mariadb118}
+    profiles: !reset []
+    ports: !reset []
+    command: ["--performance-schema=OFF"]
+    volumes: ["${IQKVS_SQLCI_DIR:?run up.sh}/sock/mariadb:/run/mysqld"]

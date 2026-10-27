@@ -1,5 +1,63 @@
-name: iqkvs-base
+# Backends for the driver integration tests.
+#
+# Every image is pinned by digest, not by tag: a tag is a mutable pointer, and
+# a benchmark or conformance result against "whatever redis:8.2 meant that day"
+# is not reproducible. Refresh them with:
+#
+#     go run ./dev/tools/cmd/imagepin dev/integration/compose.yml
+#
+# Start the stack and run the tests with:
+#
+#     docker compose -f dev/integration/compose.yml up --wait
+#     IQKVS_IT=1 go test -count=1 ./dev/integration/...
+#
+# The tests skip themselves unless IQKVS_IT is set, so an ordinary unit test run
+# never depends on containers being up.
+
+name: iqkvs-integration
+
 services:
+  redis7:
+    # redis:7.4
+    image: redis@sha256:71da9275c5f3fcb97d0fa0c8c5b36cc995327265420f17a04bfd544f458059f7
+    command: ["redis-server", "--notify-keyspace-events", "KEA", "--appendonly", "no"]
+    ports: ["16379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  redis8:
+    # redis:8.2
+    image: redis@sha256:7d1e4ce8b9395088377ab382d1f6cfdbd13b3690795198a0399ab8d683064d6d
+    command: ["redis-server", "--notify-keyspace-events", "KEA", "--appendonly", "yes"]
+    ports: ["16380:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  valkey8:
+    # valkey/valkey:8.1
+    image: valkey/valkey@sha256:3fbd2e3e4b6e85e046c1e7c215e8f79087bc0357789184305806664e320996f3
+    command: ["valkey-server", "--notify-keyspace-events", "KEA"]
+    ports: ["16381:6379"]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  memcached:
+    # memcached:1.6
+    image: memcached@sha256:75c93cc91e76853da7c029e74d6e8dbd44774dd3713c93be8cd1971ad26120a4
+    # A deliberately small item limit, so the driver's own limit validation and
+    # the descriptor's probed value are exercised rather than assumed.
+    command: ["-m", "64", "-I", "2m"]
+    ports: ["21211:11211"]
+
   etcd36:
     # quay.io/coreos/etcd:v3.6.7
     image: quay.io/coreos/etcd@sha256:5e1f10a335d3e0f0274f1062f6ea5def062027ddeb2d5d3d5d6ae5a4383f5bc3
@@ -13,6 +71,225 @@ services:
       interval: 2s
       timeout: 2s
       retries: 15
+
+  etcd37:
+    # quay.io/coreos/etcd:v3.7.1
+    image: quay.io/coreos/etcd@sha256:3c66a5191d37a11af19f50ad49beed162a988bd1752eabc9fe6b164f7ee443e5
+    command:
+      - /usr/local/bin/etcd
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://127.0.0.1:2379
+    ports: ["22380:2379"]
+    healthcheck:
+      test: ["CMD", "etcdctl", "endpoint", "health"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+
+  # A Redis whose default user is denied CONFIG, so that the probe's refusal to
+  # guess is exercised against a server that really refuses rather than against
+  # a scripted responder. A managed Redis commonly denies it, and a descriptor
+  # field the probe cannot read must be Unknown rather than a default.
+  redisacl:
+    # redis:8.2
+    image: redis@sha256:7d1e4ce8b9395088377ab382d1f6cfdbd13b3690795198a0399ab8d683064d6d
+    command:
+      - redis-server
+      - --appendonly
+      - "no"
+      - --notify-keyspace-events
+      - KEA
+      # One argument per token: a quoted line reads as a username, and a
+      # username may not contain a space, so the server refuses to start.
+      - --user
+      - default
+      - "on"
+      - nopass
+      - ~*
+      - "&*"
+      - +@all
+      - -config
+    ports: ["16383:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  # Valkey 9, which section 30 names and which criterion 34's criterion
+  # means by "everywhere": a strategy that passes on Redis and fails here has
+  # not passed everywhere.
+  valkey9:
+    # valkey/valkey:9.1
+    image: valkey/valkey@sha256:c123e3715db63d06d4ad6964884037aa0d5d4d703939b9929954112889708e1d
+    command: ["valkey-server", "--notify-keyspace-events", "KEA"]
+    ports: ["16382:6379"]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  # The second memcached the ketama comparison needs. Two servers are the
+  # smallest deployment in which a hashing difference between two clients moves
+  # a key from one server to another, which is a migration that loses a cache
+  # and is therefore worth a service of its own.
+  memcached2:
+    # memcached:1.6
+    image: memcached@sha256:75c93cc91e76853da7c029e74d6e8dbd44774dd3713c93be8cd1971ad26120a4
+    command: ["-m", "64", "-I", "2m"]
+    ports: ["21212:11211"]
+
+  rediscluster1:
+    # redis:8.2
+    image: redis@sha256:7d1e4ce8b9395088377ab382d1f6cfdbd13b3690795198a0399ab8d683064d6d
+    # On the host's network namespace rather than the compose network, and that
+    # is the whole difficulty of running a cluster clients reach from outside.
+    # A cluster node gossips the address it announces, so a node announcing
+    # 127.0.0.1 from inside its own namespace sends its peers to themselves and
+    # the cluster never forms; a node announcing its container address gives a
+    # client on the host an address it cannot reach. Sharing the host's
+    # namespace makes one address true for both, and the node binds to loopback
+    # so that sharing it exposes nothing.
+    network_mode: host
+    command:
+      - redis-server
+      - --bind
+      - 127.0.0.1
+      - --port
+      - "16384"
+      - --cluster-enabled
+      - "yes"
+      - --cluster-node-timeout
+      - "5000"
+      - --cluster-announce-ip
+      - 127.0.0.1
+      - --cluster-announce-port
+      - "16384"
+      - --cluster-announce-bus-port
+      - "26384"
+      - --notify-keyspace-events
+      - KEA
+      - --appendonly
+      - "no"
+    healthcheck:
+      test: ["CMD", "redis-cli", "-h", "127.0.0.1", "-p", "16384", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  rediscluster2:
+    # redis:8.2
+    image: redis@sha256:7d1e4ce8b9395088377ab382d1f6cfdbd13b3690795198a0399ab8d683064d6d
+    # On the host's network namespace rather than the compose network, and that
+    # is the whole difficulty of running a cluster clients reach from outside.
+    # A cluster node gossips the address it announces, so a node announcing
+    # 127.0.0.1 from inside its own namespace sends its peers to themselves and
+    # the cluster never forms; a node announcing its container address gives a
+    # client on the host an address it cannot reach. Sharing the host's
+    # namespace makes one address true for both, and the node binds to loopback
+    # so that sharing it exposes nothing.
+    network_mode: host
+    command:
+      - redis-server
+      - --bind
+      - 127.0.0.1
+      - --port
+      - "16385"
+      - --cluster-enabled
+      - "yes"
+      - --cluster-node-timeout
+      - "5000"
+      - --cluster-announce-ip
+      - 127.0.0.1
+      - --cluster-announce-port
+      - "16385"
+      - --cluster-announce-bus-port
+      - "26385"
+      - --notify-keyspace-events
+      - KEA
+      - --appendonly
+      - "no"
+    healthcheck:
+      test: ["CMD", "redis-cli", "-h", "127.0.0.1", "-p", "16385", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  rediscluster3:
+    # redis:8.2
+    image: redis@sha256:7d1e4ce8b9395088377ab382d1f6cfdbd13b3690795198a0399ab8d683064d6d
+    # On the host's network namespace rather than the compose network, and that
+    # is the whole difficulty of running a cluster clients reach from outside.
+    # A cluster node gossips the address it announces, so a node announcing
+    # 127.0.0.1 from inside its own namespace sends its peers to themselves and
+    # the cluster never forms; a node announcing its container address gives a
+    # client on the host an address it cannot reach. Sharing the host's
+    # namespace makes one address true for both, and the node binds to loopback
+    # so that sharing it exposes nothing.
+    network_mode: host
+    command:
+      - redis-server
+      - --bind
+      - 127.0.0.1
+      - --port
+      - "16386"
+      - --cluster-enabled
+      - "yes"
+      - --cluster-node-timeout
+      - "5000"
+      - --cluster-announce-ip
+      - 127.0.0.1
+      - --cluster-announce-port
+      - "16386"
+      - --cluster-announce-bus-port
+      - "26386"
+      - --notify-keyspace-events
+      - KEA
+      - --appendonly
+      - "no"
+    healthcheck:
+      test: ["CMD", "redis-cli", "-h", "127.0.0.1", "-p", "16386", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  # The three nodes above are a cluster only once somebody says so. This runs
+  # once, joins them, waits for the slots to be assigned and exits, so that a
+  # client connecting to any of the three finds a cluster rather than three
+  # unrelated servers. It is idempotent: a cluster that already has its slots is
+  # left alone.
+  redisclusterinit:
+    # redis:8.2
+    image: redis@sha256:7d1e4ce8b9395088377ab382d1f6cfdbd13b3690795198a0399ab8d683064d6d
+    network_mode: host
+    depends_on:
+      rediscluster1: {condition: service_healthy}
+      rediscluster2: {condition: service_healthy}
+      rediscluster3: {condition: service_healthy}
+    restart: "no"
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        if redis-cli -h 127.0.0.1 -p 16384 cluster info | grep -q 'cluster_state:ok'; then
+          echo "the cluster already has its slots"
+          exit 0
+        fi
+        redis-cli --cluster create \
+          127.0.0.1:16384 127.0.0.1:16385 127.0.0.1:16386 \
+          --cluster-yes
+        for i in $$(seq 1 60); do
+          if redis-cli -h 127.0.0.1 -p 16384 cluster info | grep -q 'cluster_state:ok'; then
+            echo "the cluster is up"
+            exit 0
+          fi
+          sleep 1
+        done
+        echo "the cluster did not reach cluster_state:ok" >&2
+        exit 1
 
   etcdc1:
     # quay.io/coreos/etcd:v3.7.1
@@ -77,172 +354,42 @@ services:
   # Fault injection: the driver tests drive this to cut connections before a
   # request is sent (not ambiguous) and after it is sent (ambiguous), which is
   # the distinction the error model rests on.
+  toxiproxy:
+    # ghcr.io/shopify/toxiproxy:2.12.0
+    image: ghcr.io/shopify/toxiproxy@sha256:9378ed52a28bc50edc1350f936f518f31fa95f0d15917d6eb40b8e376d1a214e
+    ports: ["18474:8474", "18666:8666", "18667:8667", "18668:8668"]
+
+  bigtable:
+    # gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators
+    image: gcr.io/google.com/cloudsdktool/google-cloud-cli@sha256:3294e8a543de846703594a8a89bfe009e0e9ffbdd2e495d00133f3de14cabcc0
+    command:
+      - gcloud
+      - beta
+      - emulators
+      - bigtable
+      - start
+      - --host-port=0.0.0.0:8086
+    ports: ["18086:8086"]
 
   dynamodb:
-    # Historical input: amazon/dynamodb-local:3.1.0
-    image: amazon/dynamodb-local@sha256:7ef4a2c45b58c2901e70a4f28e0953a422c2c631baaaf5e2c15e0805740c7752
-    command: ["-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb", "-disableTelemetry"]
+    # amazon/dynamodb-local, the image current on 2026-09-21
+    image: amazon/dynamodb-local@sha256:ff89bd48ff32cd8d9be5fee8873b65b8854dc408f1afe881be6eb00247bc0dab
+    # In memory and one database for every access key, so a test's tables are
+    # gone with the container and every client sees the same ones.
+    command: ["-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb"]
     ports: ["28000:8000"]
 
-  etcd37:
-    # quay.io/coreos/etcd:v3.7.1
-    image: quay.io/coreos/etcd@sha256:3c66a5191d37a11af19f50ad49beed162a988bd1752eabc9fe6b164f7ee443e5
-    command:
-      - /usr/local/bin/etcd
-      - --listen-client-urls=http://0.0.0.0:2379
-      - --advertise-client-urls=http://127.0.0.1:2379
-    ports: ["22380:2379"]
+  consul:
+    # hashicorp/consul:2.0.4
+    image: hashicorp/consul@sha256:1c59f007df8ea1c21b2558dc73ef8d99047bc895d9e52e635d1e745e35fe9a54
+    # A dev-mode agent: one server, in memory, its own leader.
+    command: ["agent", "-dev", "-client=0.0.0.0"]
+    ports: ["28500:8500"]
     healthcheck:
-      test: ["CMD", "etcdctl", "endpoint", "health"]
+      test: ["CMD", "consul", "members"]
       interval: 2s
       timeout: 2s
       retries: 15
-
-
-  # A Redis whose default user is denied CONFIG, so that the probe's refusal to
-  # guess is exercised against a server that really refuses rather than against
-  # a scripted responder. A managed Redis commonly denies it, and a descriptor
-  # field the probe cannot read must be Unknown rather than a default.
-
-  redis8:
-    # redis:8.2.1
-    image: redis@sha256:5fa2edb1e408fa8235e6db8fab01d1afaaae96c9403ba67b70feceb8661e8621
-    command: ["redis-server", "--notify-keyspace-events", "KEA", "--appendonly", "yes"]
-    ports: ["16380:6379"]
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 2s
-      timeout: 2s
-      retries: 15
-
-  memcached:
-    # memcached:1.6.39
-    image: memcached@sha256:462fa779babc9b64a235a69dd843cb79fb3591f229ee1f3ff6cb2ca058d8a759
-    command: ["-m", "64", "-I", "2m"]
-    ports: ["21211:11211"]
-
-  rediscluster1:
-    # redis:8.2.1
-    image: redis@sha256:5fa2edb1e408fa8235e6db8fab01d1afaaae96c9403ba67b70feceb8661e8621
-    # On the host's network namespace rather than the compose network, and that
-    # is the whole difficulty of running a cluster clients reach from outside.
-    # A cluster node gossips the address it announces, so a node announcing
-    # 127.0.0.1 from inside its own namespace sends its peers to themselves and
-    # the cluster never forms; a node announcing its container address gives a
-    # client on the host an address it cannot reach. Sharing the host's
-    # namespace makes one address true for both, and the node binds to loopback
-    # so that sharing it exposes nothing.
-    network_mode: host
-    command:
-      - redis-server
-      - --bind
-      - 127.0.0.1
-      - --port
-      - "16384"
-      - --cluster-enabled
-      - "yes"
-      - --cluster-node-timeout
-      - "5000"
-      - --cluster-announce-ip
-      - 127.0.0.1
-      - --cluster-announce-port
-      - "16384"
-      - --cluster-announce-bus-port
-      - "26384"
-      - --notify-keyspace-events
-      - KEA
-      - --appendonly
-      - "no"
-    healthcheck:
-      test: ["CMD", "redis-cli", "-h", "127.0.0.1", "-p", "16384", "ping"]
-      interval: 2s
-      timeout: 2s
-      retries: 15
-
-
-  rediscluster2:
-    # redis:8.2.1
-    image: redis@sha256:5fa2edb1e408fa8235e6db8fab01d1afaaae96c9403ba67b70feceb8661e8621
-    # On the host's network namespace rather than the compose network, and that
-    # is the whole difficulty of running a cluster clients reach from outside.
-    # A cluster node gossips the address it announces, so a node announcing
-    # 127.0.0.1 from inside its own namespace sends its peers to themselves and
-    # the cluster never forms; a node announcing its container address gives a
-    # client on the host an address it cannot reach. Sharing the host's
-    # namespace makes one address true for both, and the node binds to loopback
-    # so that sharing it exposes nothing.
-    network_mode: host
-    command:
-      - redis-server
-      - --bind
-      - 127.0.0.1
-      - --port
-      - "16385"
-      - --cluster-enabled
-      - "yes"
-      - --cluster-node-timeout
-      - "5000"
-      - --cluster-announce-ip
-      - 127.0.0.1
-      - --cluster-announce-port
-      - "16385"
-      - --cluster-announce-bus-port
-      - "26385"
-      - --notify-keyspace-events
-      - KEA
-      - --appendonly
-      - "no"
-    healthcheck:
-      test: ["CMD", "redis-cli", "-h", "127.0.0.1", "-p", "16385", "ping"]
-      interval: 2s
-      timeout: 2s
-      retries: 15
-
-
-  rediscluster3:
-    # redis:8.2.1
-    image: redis@sha256:5fa2edb1e408fa8235e6db8fab01d1afaaae96c9403ba67b70feceb8661e8621
-    # On the host's network namespace rather than the compose network, and that
-    # is the whole difficulty of running a cluster clients reach from outside.
-    # A cluster node gossips the address it announces, so a node announcing
-    # 127.0.0.1 from inside its own namespace sends its peers to themselves and
-    # the cluster never forms; a node announcing its container address gives a
-    # client on the host an address it cannot reach. Sharing the host's
-    # namespace makes one address true for both, and the node binds to loopback
-    # so that sharing it exposes nothing.
-    network_mode: host
-    command:
-      - redis-server
-      - --bind
-      - 127.0.0.1
-      - --port
-      - "16386"
-      - --cluster-enabled
-      - "yes"
-      - --cluster-node-timeout
-      - "5000"
-      - --cluster-announce-ip
-      - 127.0.0.1
-      - --cluster-announce-port
-      - "16386"
-      - --cluster-announce-bus-port
-      - "26386"
-      - --notify-keyspace-events
-      - KEA
-      - --appendonly
-      - "no"
-    healthcheck:
-      test: ["CMD", "redis-cli", "-h", "127.0.0.1", "-p", "16386", "ping"]
-      interval: 2s
-      timeout: 2s
-      retries: 15
-
-  # The three nodes above are a cluster only once somebody says so. This runs
-  # once, joins them, waits for the slots to be assigned and exits, so that a
-  # client connecting to any of the three finds a cluster rather than three
-  # unrelated servers. It is idempotent: a cluster that already has its slots is
-  # left alone.
-
   firestore:
     # The image the Bigtable emulator runs from, which carries the Firestore
     # emulator too.
@@ -264,3 +411,169 @@ services:
       interval: 2s
       timeout: 2s
       retries: 30
+
+  # ------------------------------------------------------------ SQL engines
+  #
+  # The SQL drivers' servers (the SQL driver design, accepted) run only under the compose
+  # profile sql, because they are seven servers that only the SQL suites need:
+  #
+  #     docker compose -f dev/integration/compose.yml --profile sql up --wait
+  #
+  # Each service here carries `profiles: ["sql"]`. The group that builds each
+  # driver adds its services inside its own block, after the block's heading,
+  # so that branches built in parallel merge without touching each other's
+  # lines: PostgreSQL 15 on 25415 and PostgreSQL 18 on 25418 (postgres-base);
+  # MySQL 8.4 on 23384 and MariaDB 11.8 on 23318 (mysql-base); MySQL 9 on
+  # 23397, MariaDB 12 on 23312 and PgBouncer in front of PostgreSQL 18 on 25440
+  # (coverage). The password is iqkvs and the database iqkvs on each; the tests
+  # provision their tables.
+
+  # --- SQL: postgres-base
+  postgres15:
+    # postgres:15.19-alpine
+    image: postgres@sha256:f7d23353e1b15400d22ebe31189f4d314b87a4c129cc400c8c2d8d4ca127bf81
+    profiles: ["sql"]
+    environment: {POSTGRES_PASSWORD: iqkvs, POSTGRES_DB: iqkvs}
+    tmpfs: ["/var/lib/postgresql/data"]
+    ports: ["25415:5432"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "iqkvs"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  postgres18:
+    # postgres:18.6-alpine
+    image: postgres@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
+    profiles: ["sql"]
+    environment: {POSTGRES_PASSWORD: iqkvs, POSTGRES_DB: iqkvs}
+    tmpfs: ["/var/lib/postgresql"]
+    ports: ["25418:5432"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "iqkvs"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  # --- SQL: mysql-base
+  # MySQL generates a self-signed certificate for itself, so the default
+  # sslmode reaches tls-unverified here, and the transport tests use it as
+  # their self-signed server.
+  mysql84:
+    # mysql:8.4
+    image: mysql@sha256:6ea90827b1100f8f2ae306a539f86d2c264a26ed435a2a9f75551dd5c3aeb242
+    profiles: ["sql"]
+    environment: {MYSQL_ROOT_PASSWORD: iqkvs, MYSQL_DATABASE: iqkvs}
+    # These isolated tests do not read replication logs. Disable them
+    # so repeated writes do not retain extra data in the tmpfs volume.
+    command: ["--skip-log-bin"]
+    tmpfs: ["/var/lib/mysql"]
+    ports: ["23384:3306"]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-piqkvs"]
+      interval: 2s
+      timeout: 2s
+      retries: 60
+
+  mariadb118:
+    # mariadb:11.8
+    image: mariadb@sha256:6422478cb8e159f080fb1d8ccf65101e26fe51385787fde7d16c3b165a331f15
+    profiles: ["sql"]
+    environment: {MARIADB_ROOT_PASSWORD: iqkvs, MARIADB_DATABASE: iqkvs}
+    # MariaDB starts with performance_schema off, where MySQL starts with it
+    # on, and the SQL suite's item 25 counts the statements a store keeps
+    # prepared in its prepared_statements_instances. That table needs the
+    # schema on, its threads and its statement classes, and nothing else, so
+    # everything else is sized to nothing: the per-account, per-host and
+    # per-user summaries, the histories, the digests, the memory, wait, stage,
+    # table, lock and program instruments, and a statement stack deeper than
+    # one. sqlci's mariadbsock extends this service and turns the
+    # schema off.
+    command: &mariadb-command
+      - --performance-schema=ON
+      - --performance-schema-accounts-size=0
+      - --performance-schema-hosts-size=0
+      - --performance-schema-users-size=0
+      - --performance-schema-digests-size=0
+      - --performance-schema-max-digest-length=0
+      - --performance-schema-events-stages-history-size=0
+      - --performance-schema-events-stages-history-long-size=0
+      - --performance-schema-events-statements-history-size=0
+      - --performance-schema-events-statements-history-long-size=0
+      - --performance-schema-events-transactions-history-size=0
+      - --performance-schema-events-transactions-history-long-size=0
+      - --performance-schema-events-waits-history-size=0
+      - --performance-schema-events-waits-history-long-size=0
+      - --performance-schema-max-cond-classes=0
+      - --performance-schema-max-mutex-classes=0
+      - --performance-schema-max-rwlock-classes=0
+      - --performance-schema-max-file-classes=0
+      - --performance-schema-max-socket-classes=0
+      - --performance-schema-max-stage-classes=0
+      - --performance-schema-max-memory-classes=0
+      - --performance-schema-max-table-handles=0
+      - --performance-schema-max-table-instances=0
+      - --performance-schema-max-index-stat=0
+      - --performance-schema-max-table-lock-stat=0
+      - --performance-schema-max-metadata-locks=0
+      - --performance-schema-max-program-instances=0
+      - --performance-schema-max-statement-stack=1
+      - --performance-schema-session-connect-attrs-size=0
+    tmpfs: ["/var/lib/mysql"]
+    ports: ["23318:3306"]
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 2s
+      timeout: 2s
+      retries: 60
+
+  # --- SQL: coverage
+  # The newest of each line the version check admits: MySQL 9 (with the
+  # self-signed certificate it generates) and MariaDB 12.
+  mysql9:
+    # mysql:9.7.2
+    image: mysql@sha256:e2bde46db6563855d7177adb5f0b57b9dc663f5a20927a90f4259d3312068497
+    profiles: ["sql"]
+    environment: {MYSQL_ROOT_PASSWORD: iqkvs, MYSQL_DATABASE: iqkvs}
+    # As mysql84's.
+    command: ["--skip-log-bin"]
+    tmpfs: ["/var/lib/mysql"]
+    ports: ["23397:3306"]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-piqkvs"]
+      interval: 2s
+      timeout: 2s
+      retries: 60
+
+  mariadb12:
+    # mariadb:12.3.3
+    image: mariadb@sha256:2bdff1534a7e569fecaf4b10b66ad0d410806e382d9db29ba305448addda97c4
+    profiles: ["sql"]
+    environment: {MARIADB_ROOT_PASSWORD: iqkvs, MARIADB_DATABASE: iqkvs}
+    # As mariadb118's.
+    command: *mariadb-command
+    tmpfs: ["/var/lib/mysql"]
+    ports: ["23312:3306"]
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 2s
+      timeout: 2s
+      retries: 60
+
+  # PgBouncer in transaction pooling mode, keeping no prepared statements
+  # (max_prepared_statements = 0, as before 1.21), in front of postgres18: the
+  # pooler ExecMode exec is for.
+  pgbouncer:
+    # edoburu/pgbouncer:v1.25.2-p0
+    image: edoburu/pgbouncer@sha256:7d7a27d9e90985cab5cf42256f5c13a3120baa4b055b69df37beb272b89b2340
+    profiles: ["sql"]
+    environment:
+      DB_HOST: postgres18
+      DB_USER: postgres
+      DB_PASSWORD: iqkvs
+      AUTH_TYPE: scram-sha-256
+      POOL_MODE: transaction
+      MAX_PREPARED_STATEMENTS: "0"
+    ports: ["25440:5432"]
+    depends_on:
+      postgres18: {condition: service_healthy}

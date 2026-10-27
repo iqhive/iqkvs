@@ -1,8 +1,10 @@
 package integration
 
 import (
+	"context"
 	"errors"
 	"net"
+	"os"
 	"strconv"
 	"testing"
 
@@ -282,6 +284,47 @@ func TestRequireSkipsUnlessTheStackIsMeantToBeUp(t *testing.T) {
 	running.run(func() { Require(running) })
 	if running.skipped() {
 		t.Error("a test was skipped although the stack is meant to be up")
+	}
+}
+
+// With the stack up, every service the README names answers, except the
+// emulator no driver of this phase opens and the one-shot that has no listener
+// at all. With it down this skips, which is the property that lets verify run.
+//
+// An empty address allows a run to skip services absent from the selected compose profile.
+func TestEveryServiceIsReachable(t *testing.T) {
+	Require(t)
+
+	ctx, cancel := context.WithTimeout(t.Context(), dialTimeout)
+	defer cancel()
+
+	absent := map[Service]string{}
+	for _, d := range backendDefaults() {
+		if v, set := os.LookupEnv(d.variable); set && v == "" {
+			for _, svc := range d.services {
+				absent[svc] = d.variable
+			}
+		}
+	}
+
+	for _, svc := range Services() {
+		if svc == Bigtable {
+
+			continue
+		}
+		if svc.Placement() == PlacementNone {
+			// It joins the cluster and exits, so there is nothing to dial and
+			// the node checks below are what say the joining worked.
+			continue
+		}
+		t.Run(string(svc), func(t *testing.T) {
+			if variable, ok := absent[svc]; ok {
+				t.Skipf("%s is exported empty, so this run has no %s", variable, svc)
+			}
+			if err := Reachable(ctx, Address(t, svc)); err != nil {
+				t.Errorf("%v", err)
+			}
+		})
 	}
 }
 

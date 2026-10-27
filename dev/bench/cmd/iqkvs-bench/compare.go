@@ -268,6 +268,7 @@ func pairMetrics(old, now summary.Cell) []pairedMetric {
 	return out
 }
 
+// gate is a machine's calibration, as dev/bench/gates holds it.
 type gate struct {
 	// Machine is whose calibration this is.
 	Machine string `json:"machine"`
