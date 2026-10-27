@@ -1,8 +1,0 @@
-# Exported API of ./codec/proto, recorded by dev/tools/cmd/apisnapshot.
-#
-# A diff here is an API change. Before v1 that is allowed and expected; the
-# point is that it is visible in review rather than discovered downstream.
-# Documentation is excluded on purpose: a comment change is not an API change.
-#
-# Regenerate with: go run ./dev/tools/cmd/apisnapshot --update --pkg ./codec/proto --out dev/gates/api-codec-proto.txt
-func Codec[T proto.Message]() (iqkvs.Codec[T])

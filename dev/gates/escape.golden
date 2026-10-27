@@ -114,7 +114,22 @@ internal/clock/clock.go: &Coarse{...} escapes to heap
 internal/clock/clock.go: &Fake{} escapes to heap
 internal/clock/clock.go: System{} escapes to heap
 internal/clock/clock.go: func literal escapes to heap
-internal/hash/xxh3.go: &XXH3{...} escapes to heap
+internal/hash/iqhash.go: &IQHash{...} escapes to heap
+internal/observe/forward.go: &iqkvs.OpError{...} escapes to heap
+internal/observe/forward.go: func literal escapes to heap
+internal/observe/forward.go: iqkvs.scansByIterator{...} escapes to heap
+internal/observe/forward.go: moved to heap: #state1
+internal/observe/forward.go: moved to heap: bytes
+internal/observe/forward.go: moved to heap: delivered
+internal/observe/forward.go: moved to heap: entries
+internal/observe/forward.go: moved to heap: failure
+internal/observe/observe.go: "iqkvs/" + name + ": Wrap requires a recorder" escapes to heap
+internal/observe/observe.go: "iqkvs/" + name + ": Wrap requires a store" escapes to heap
+internal/observe/observe.go: &Store{...} escapes to heap
+internal/observe/observe.go: &iqkvs.OpError{...} escapes to heap
+internal/observe/observe.go: c.Retries escapes to heap
+internal/observe/observe.go: st.Stats escapes to heap
+internal/observe/observe.go: z.Len escapes to heap
 internal/rcu/ring.go: "rcu: Publish of a slot that does not belong to this ring" escapes to heap
 internal/rcu/ring.go: "rcu: Publish of a slot that is not reserved" escapes to heap
 internal/rcu/ring.go: "rcu: Publish of the slot that is already published" escapes to heap
@@ -123,6 +138,8 @@ internal/rcu/ring.go: "rcu: Retire of a slot that was not reserved or was alread
 internal/rcu/ring.go: "rcu: Retire of the generation that is currently published" escapes to heap
 internal/rcu/ring.go: append escapes to heap
 internal/rcu/ring.go: moved to heap: rcu.grown
+internal/singleflight/singleflight.go: &sync.Cond{...} escapes to heap
+internal/singleflight/singleflight.go: func literal escapes to heap
 internal/unsafeutil/convert_safe.go: ([]byte)(s) escapes to heap
 internal/unsafeutil/convert_safe.go: []byte{} escapes to heap
 internal/unsafeutil/convert_safe.go: string(b) escapes to heap
@@ -388,6 +405,193 @@ memory/writer.go: string(value) escapes to heap
 memory/writer.go: sw.SetString escapes to heap
 memory/zz_dsn.go: []dsn.Param{...} escapes to heap
 memory/zz_dsn.go: []string{...} escapes to heap
+middleware/breaker/breaker.go: "calls are refused for " + ~r0 + " after " + ~r0 + " failures of the backend inside " + ~r0 + ", and one call is let through afterwards to find out whether it has ... + "a refusal is reported as an unavailable backend that is worth trying... escapes to heap
+middleware/breaker/breaker.go: "iqkvs/breaker: Wrap requires a store" escapes to heap
+middleware/breaker/breaker.go: "state(" + ~r0 + ")" escapes to heap
+middleware/breaker/breaker.go: &Store{...} escapes to heap
+middleware/breaker/breaker.go: &errors.errorString{...} escapes to heap
+middleware/breaker/breaker.go: &iqkvs.OpError{...} escapes to heap
+middleware/breaker/breaker.go: append escapes to heap
+middleware/breaker/breaker.go: fmt.Sprintf("iqkvs/breaker: Cooldown is %s", ... argument...) escapes to heap
+middleware/breaker/breaker.go: fmt.Sprintf("iqkvs/breaker: Failures is %d; a breaker that opens on no failure re..., ... argument...) escapes to heap
+middleware/breaker/breaker.go: fmt.Sprintf("iqkvs/breaker: Window is %s", ... argument...) escapes to heap
+middleware/breaker/breaker.go: func literal escapes to heap
+middleware/breaker/breaker.go: moved to heap: o
+middleware/breaker/breaker.go: o.Cooldown escapes to heap
+middleware/breaker/breaker.go: o.Failures escapes to heap
+middleware/breaker/breaker.go: o.Window escapes to heap
+middleware/breaker/breaker.go: s.opts.Failures escapes to heap
+middleware/breaker/breaker.go: s.opts.Window escapes to heap
+middleware/breaker/breaker.go: wallClock{} escapes to heap
+middleware/breaker/forward.go: &iqkvs.OpError{...} escapes to heap
+middleware/breaker/forward.go: func literal escapes to heap
+middleware/breaker/forward.go: iqkvs.scansByIterator{...} escapes to heap
+middleware/breaker/forward.go: moved to heap: #state1
+middleware/breaker/forward.go: moved to heap: failure
+middleware/failover/failover.go: "iqkvs/failover: Wrap requires a primary store" escapes to heap
+middleware/failover/failover.go: "iqkvs/failover: Wrap requires a secondary store" escapes to heap
+middleware/failover/failover.go: "iqkvs/failover: the primary and the secondary are the same store, wh... escapes to heap
+middleware/failover/failover.go: "the primary is pinged every " + ~r0 + " while the secondary is in use, on the next call rather than on a ti... escapes to heap
+middleware/failover/failover.go: &Store{...} escapes to heap
+middleware/failover/failover.go: &errors.errorString{...} escapes to heap
+middleware/failover/failover.go: &errors.joinError{...} escapes to heap
+middleware/failover/failover.go: &iqkvs.OpError{...} escapes to heap
+middleware/failover/failover.go: []string{...} escapes to heap
+middleware/failover/failover.go: append escapes to heap
+middleware/failover/failover.go: func literal escapes to heap
+middleware/failover/failover.go: make([]error, 0, errors.n) escapes to heap
+middleware/failover/failover.go: moved to heap: o
+middleware/failover/failover.go: op escapes to heap
+middleware/failover/failover.go: wallClock{} escapes to heap
+middleware/failover/forward.go: &iqkvs.OpError{...} escapes to heap
+middleware/failover/forward.go: func literal escapes to heap
+middleware/failover/forward.go: iqkvs.scansByIterator{...} escapes to heap
+middleware/failover/forward.go: moved to heap: #state1
+middleware/loader/forward.go: &iqkvs.OpError{...} escapes to heap
+middleware/loader/forward.go: append escapes to heap
+middleware/loader/forward.go: func literal escapes to heap
+middleware/loader/forward.go: iqkvs.scansByIterator{...} escapes to heap
+middleware/loader/forward.go: string(loaded) escapes to heap
+middleware/loader/loader.go: ", and for a further " + ~r0 + " while it is refreshed behind the caller" escapes to heap
+middleware/loader/loader.go: "a loaded value is served for " + ~r0 + " before it is loaded again" escapes to heap
+middleware/loader/loader.go: "a miss is remembered for " + ~r0 + ", so a read may report no value without asking the store, and a key ... + "during that window is not seen" escapes to heap
+middleware/loader/loader.go: "a value may be refreshed before it expires, with a probability that ... + ~r0 + ")" escapes to heap
+middleware/loader/loader.go: "iqkvs/loader: CacheFailures without a negative-cache window; there i... escapes to heap
+middleware/loader/loader.go: "iqkvs/loader: EarlyRefresh without Fresh; there is no expiry to refr... escapes to heap
+middleware/loader/loader.go: "iqkvs/loader: Fresh needs a store that accepts an expiry, and this o... escapes to heap
+middleware/loader/loader.go: "iqkvs/loader: Stale and EarlyRefresh need a store that reports how l... escapes to heap
+middleware/loader/loader.go: "iqkvs/loader: Stale without Fresh; a value that never stops being fr... escapes to heap
+middleware/loader/loader.go: "iqkvs/loader: Wrap requires a load function" escapes to heap
+middleware/loader/loader.go: "iqkvs/loader: Wrap requires a store" escapes to heap
+middleware/loader/loader.go: &Store{...} escapes to heap
+middleware/loader/loader.go: &iqkvs.OpError{...} escapes to heap
+middleware/loader/loader.go: &semaphore{...} escapes to heap
+middleware/loader/loader.go: &sync.Cond{...} escapes to heap
+middleware/loader/loader.go: []string{...} escapes to heap
+middleware/loader/loader.go: append escapes to heap
+middleware/loader/loader.go: context.backgroundCtx{} escapes to heap
+middleware/loader/loader.go: fmt.Sprintf("iqkvs/loader: EarlyRefresh is %v", ... argument...) escapes to heap
+middleware/loader/loader.go: fmt.Sprintf("iqkvs/loader: Fresh is %s", ... argument...) escapes to heap
+middleware/loader/loader.go: fmt.Sprintf("iqkvs/loader: Negative is %s", ... argument...) escapes to heap
+middleware/loader/loader.go: fmt.Sprintf("iqkvs/loader: Stale is %s", ... argument...) escapes to heap
+middleware/loader/loader.go: func literal escapes to heap
+middleware/loader/loader.go: make(map[string]time.Time) escapes to heap
+middleware/loader/loader.go: moved to heap: o
+middleware/loader/loader.go: o.EarlyRefresh escapes to heap
+middleware/loader/loader.go: o.Fresh escapes to heap
+middleware/loader/loader.go: o.Negative escapes to heap
+middleware/loader/loader.go: o.Stale escapes to heap
+middleware/loader/loader.go: s.flightContext escapes to heap
+middleware/loader/loader.go: wallClock{} escapes to heap
+middleware/loader/semaphore.go: &semaphore{...} escapes to heap
+middleware/otel/otel.go: &metric.attrOpt{...} escapes to heap
+middleware/otel/otel.go: &recorder{...} escapes to heap
+middleware/otel/otel.go: ... argument escapes to heap
+middleware/otel/otel.go: []metric.AddOption{...} escapes to heap
+middleware/otel/otel.go: []metric.RecordOption{...} escapes to heap
+middleware/otel/otel.go: context.backgroundCtx{} escapes to heap
+middleware/otel/otel.go: func literal escapes to heap
+middleware/otel/otel.go: make([][4]options, 30) escapes to heap
+middleware/otel/otel.go: metric.descOpt("How long an operation took.") escapes to heap
+middleware/otel/otel.go: metric.descOpt("Keys of a batch that failed while others succeeded.") escapes to heap
+middleware/otel/otel.go: metric.descOpt("Keys per batch.") escapes to heap
+middleware/otel/otel.go: metric.descOpt("Operations completed, by driver, operation and result class.") escapes to heap
+middleware/otel/otel.go: metric.descOpt("Value bytes read. Keys and protocol framing are not counted.") escapes to heap
+middleware/otel/otel.go: metric.descOpt("Value bytes written. Keys and protocol framing are not counted.") escapes to heap
+middleware/otel/otel.go: metric.unitOpt("By") escapes to heap
+middleware/otel/otel.go: metric.unitOpt("s") escapes to heap
+middleware/otel/otel.go: moved to heap: o
+middleware/otel/otel.go: trace.attributeOption(trace.attributes) escapes to heap
+middleware/prometheus/prometheus.go: "ExponentialBuckets needs a factor greater than 1" escapes to heap
+middleware/prometheus/prometheus.go: "ExponentialBuckets needs a positive count" escapes to heap
+middleware/prometheus/prometheus.go: "ExponentialBuckets needs a positive start value" escapes to heap
+middleware/prometheus/prometheus.go: &Metrics{...} escapes to heap
+middleware/prometheus/prometheus.go: &bound{...} escapes to heap
+middleware/prometheus/prometheus.go: &series{} escapes to heap
+middleware/prometheus/prometheus.go: []prometheus.Collector{...} escapes to heap
+middleware/prometheus/prometheus.go: []string{...} escapes to heap
+middleware/prometheus/prometheus.go: []string{} escapes to heap
+middleware/prometheus/prometheus.go: append escapes to heap
+middleware/prometheus/prometheus.go: context.backgroundCtx{} escapes to heap
+middleware/prometheus/prometheus.go: func literal escapes to heap
+middleware/prometheus/prometheus.go: make([]float64, 11) escapes to heap
+middleware/prometheus/prometheus.go: make([]float64, 7) escapes to heap
+middleware/prometheus/prometheus.go: moved to heap: o
+middleware/prometheus/prometheus.go: prometheus.UnconstrainedLabels(prometheus.labelNames) escapes to heap
+middleware/prometheus/prometheus.go: prometheus.UnconstrainedLabels(prometheus.variableLabels) escapes to heap
+middleware/retry/forward.go: &iqkvs.OpError{...} escapes to heap
+middleware/retry/forward.go: func literal escapes to heap
+middleware/retry/forward.go: iqkvs.scansByIterator{...} escapes to heap
+middleware/retry/retry.go: "iqkvs/retry: Wrap requires a store" escapes to heap
+middleware/retry/retry.go: "strings: illegal use of non-zero Builder copied by value" escapes to heap
+middleware/retry/retry.go: &Store{...} escapes to heap
+middleware/retry/retry.go: &budget{...} escapes to heap
+middleware/retry/retry.go: &errors.errorString{...} escapes to heap
+middleware/retry/retry.go: &iqkvs.OpError{...} escapes to heap
+middleware/retry/retry.go: append escapes to heap
+middleware/retry/retry.go: fmt.Sprintf("iqkvs/retry: BaseDelay is %s", ... argument...) escapes to heap
+middleware/retry/retry.go: fmt.Sprintf("iqkvs/retry: MaxAttempts is %d; one means never retry and fewer mean..., ... argument...) escapes to heap
+middleware/retry/retry.go: fmt.Sprintf("iqkvs/retry: MaxDelay is %s and BaseDelay is %s, so the interval wou..., ... argument...) escapes to heap
+middleware/retry/retry.go: func literal escapes to heap
+middleware/retry/retry.go: moved to heap: batch
+middleware/retry/retry.go: moved to heap: o
+middleware/retry/retry.go: o.BaseDelay escapes to heap
+middleware/retry/retry.go: o.MaxAttempts escapes to heap
+middleware/retry/retry.go: o.MaxDelay escapes to heap
+middleware/retry/rules.go: map[iqkvs.Operation]rule{...} escapes to heap
+middleware/slog/slog.go: "iqkvs/slog: Wrap requires a logger" escapes to heap
+middleware/slog/slog.go: &recorder{...} escapes to heap
+middleware/slog/slog.go: func literal escapes to heap
+middleware/slog/slog.go: moved to heap: o
+middleware/slog/slog.go: slog.Kind(2) escapes to heap
+middleware/slog/slog.go: slog.Kind(4) escapes to heap
+middleware/validate/forward.go: &checkedTx{...} escapes to heap
+middleware/validate/forward.go: &iqkvs.OpError{...} escapes to heap
+middleware/validate/forward.go: &iqkvs.wrappedError{...} escapes to heap
+middleware/validate/forward.go: func literal escapes to heap
+middleware/validate/validate.go: "iqkvs/validate: Wrap requires a store" escapes to heap
+middleware/validate/validate.go: &Store{...} escapes to heap
+middleware/validate/validate.go: &errors.errorString{...} escapes to heap
+middleware/validate/validate.go: &iqkvs.OpError{...} escapes to heap
+middleware/validate/validate.go: &iqkvs.wrappedError{...} escapes to heap
+middleware/validate/validate.go: append escapes to heap
+middleware/validate/validate.go: declared escapes to heap
+middleware/validate/validate.go: fmt.Sprintf("iqkvs/validate: %s is %d but the store accepts at most %d; a limit t..., ... argument...) escapes to heap
+middleware/validate/validate.go: fmt.Sprintf("iqkvs/validate: %s is %d", ... argument...) escapes to heap
+middleware/validate/validate.go: func literal escapes to heap
+middleware/validate/validate.go: iqkvs.scansByIterator{...} escapes to heap
+middleware/validate/validate.go: len(key) escapes to heap
+middleware/validate/validate.go: len(o.Prefix) escapes to heap
+middleware/validate/validate.go: len(value) escapes to heap
+middleware/validate/validate.go: moved to heap: o
+middleware/validate/validate.go: n escapes to heap
+middleware/validate/validate.go: name escapes to heap
+middleware/validate/validate.go: requested escapes to heap
+middleware/validate/validate.go: s.maxBatch escapes to heap
+middleware/validate/validate.go: s.maxKey escapes to heap
+middleware/validate/validate.go: s.maxValue escapes to heap
+namespace/namespace.go: "namespace: Prefix requires a non-empty prefix; an empty one scopes n... escapes to heap
+namespace/namespace.go: "namespace: Prefix requires a store" escapes to heap
+namespace/namespace.go: &Store{...} escapes to heap
+namespace/namespace.go: &iqkvs.OpError{...} escapes to heap
+namespace/namespace.go: &iqkvs.seqIterator{...} escapes to heap
+namespace/namespace.go: append escapes to heap
+namespace/namespace.go: func literal escapes to heap
+namespace/namespace.go: iqkvs.scansByIterator{...} escapes to heap
+namespace/namespace.go: make([]iqkvs.TypedItem[[]uint8], len(items)) escapes to heap
+namespace/namespace.go: make([]string, len(keys)) escapes to heap
+namespace/namespace.go: map[iqkvs.Capability]iqkvs.SupportLevel{...} escapes to heap
+namespace/namespace.go: map[iqkvs.Capability]iqkvs.SupportLevel{} escapes to heap
+namespace/namespace.go: moved to heap: #rv1
+namespace/namespace.go: moved to heap: #state1
+namespace/namespace.go: moved to heap: keys
+namespace/namespace.go: prefixedTx{...} escapes to heap
+namespace/namespace.go: s.prefix + k escapes to heap
+namespace/namespace.go: s.prefix + o.End escapes to heap
+namespace/namespace.go: s.prefix + o.Prefix escapes to heap
+namespace/namespace.go: s.prefix + o.Start escapes to heap
+namespace/namespace.go: s.prefix + prefix escapes to heap
+namespace/namespace.go: string(buf[:n]) escapes to heap
 options.go: &OpError{...} escapes to heap
 options.go: &wrappedError{...} escapes to heap
 rebuild.go: "iqkvs: " + r.Wrapper + " adds " + Capability.String(c) + " as " + ~r0 + "; a wrapper's own implementation is emulation, never native" escapes to heap

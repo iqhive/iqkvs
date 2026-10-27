@@ -1,9 +1,0 @@
-# Exported API of ./codec/msgpack, recorded by dev/tools/cmd/apisnapshot.
-#
-# A diff here is an API change. Before v1 that is allowed and expected; the
-# point is that it is visible in review rather than discovered downstream.
-# Documentation is excluded on purpose: a comment change is not an API change.
-#
-# Regenerate with: go run ./dev/tools/cmd/apisnapshot --update --pkg ./codec/msgpack --out dev/gates/api-codec-msgpack.txt
-const MaxNesting = 64
-func Codec[T any]() (iqkvs.Codec[T])

@@ -1,9 +1,36 @@
-# Foundation packages checked with the locked compiler.
+# Packages whose escape analysis is watched, one pattern per line, and
+# optionally the functions to watch within them ("func <name>").
+#
+# A new "escapes to heap" or "moved to heap" line for a watched function fails
+# the build: on these paths an escape is an allocation, and an allocation on a
+# designated zero-allocation path blocks a release unconditionally.
+#
 github.com/iqhive/iqkvs
+github.com/iqhive/iqkvs/internal/hash
 github.com/iqhive/iqkvs/internal/clock
 github.com/iqhive/iqkvs/internal/unsafeutil
-github.com/iqhive/iqkvs/internal/hash
-github.com/iqhive/iqkvs/codec
 github.com/iqhive/iqkvs/memory
 github.com/iqhive/iqkvs/memory/internal/cow
 github.com/iqhive/iqkvs/memory/internal/striped
+github.com/iqhive/iqkvs/codec
+github.com/iqhive/iqkvs/namespace
+# The wrapper layer. Nothing under middleware/ was watched until checkpoint 4.4,
+# not even the validating wrapper, which is the one package the design
+# gives a zero-allocation requirement to: a wrapper sits in front of every call
+# a program makes, so an allocation here is one per operation for the whole
+# program, and until now the instrument this repository already owned had never
+# been pointed at the layer.
+# The instrumentation layer, which is the one wrapper a program puts in front of
+# every call it makes deliberately. An allocation here is one per operation for
+# the whole program and is paid whether the telemetry is enabled or not, which
+# is the cost section 1's "emit nothing by default" exists to avoid.
+github.com/iqhive/iqkvs/internal/observe
+github.com/iqhive/iqkvs/middleware/otel
+github.com/iqhive/iqkvs/middleware/prometheus
+github.com/iqhive/iqkvs/middleware/slog
+
+github.com/iqhive/iqkvs/middleware/breaker
+github.com/iqhive/iqkvs/middleware/failover
+github.com/iqhive/iqkvs/middleware/loader
+github.com/iqhive/iqkvs/middleware/retry
+github.com/iqhive/iqkvs/middleware/validate
