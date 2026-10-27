@@ -1,1 +1,11 @@
+# Direct dependencies permitted in this module.
+#
+# One module path per line. Comments and blank lines are ignored.
+#
+# This module is standard-library only, and that is the whole reason it
+# redeclares the incumbent's interface instead of importing it. Importing the
+# incumbent would bring apierror, iqlog, go-cache, redigo and the Bigtable
+# client into this repository, two of them private modules CI cannot fetch. Go
+# satisfies interfaces structurally, so the incumbent's own types satisfy the
+# interface declared here without either side importing the other.
 github.com/iqhive/iqkvs

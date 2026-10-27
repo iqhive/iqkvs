@@ -1,0 +1,6 @@
+# What consumer-check asserts about this module.
+#
+# Two is section 2 item 2's own criterion: the module itself and iqkvs, and
+# nothing else. It is the reason this target exists and it does not move.
+modules=2
+stdlib_only=true

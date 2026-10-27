@@ -263,6 +263,7 @@
 # no reason. That is the shape of finding phase 2 recorded about every suite's
 # first run, and it is why the first run of a target is evidence about the
 # target.
+./dev/drivers/redis     FuzzRedisDrivers_Differential   25
 
 # ------------------------------------------------ added when the list was held
 #
@@ -279,6 +280,8 @@
 ./memory               FuzzMemoryConnectionString       5
 ./kvtest               FuzzDrivers_Differential        15
 ./kvtest               FuzzErrorMapping                10
+./legacy               FuzzLegacyAdapter               15
+./legacy               FuzzRedisLocation                5
 ./middleware/sharded   FuzzSharded_Differential        15
 ./middleware/tiered    FuzzTiered_Model                15
 ./middleware/tiered    FuzzTiered_ModelWritingAround   10
@@ -289,6 +292,10 @@
 ./driver/nats          FuzzNATSConfig                   5
 ./driver/dynamodb      FuzzDynamoDBConfig               5
 ./driver/consul        FuzzConsulConfig                 5
+./driver/firestore     FuzzFirestoreConfig              5
+./driver/firestore     FuzzFirestoreKeyCodec            5
+./driver/firestore     FuzzFirestoreRawKey              5
+./driver/firestore     FuzzFirestoreVersionToken        5
 
 # ---------------------------------------------------------------- SQL drivers
 #
@@ -325,10 +332,3 @@
 # --- SQL: mysql-ops-a
 
 # --- SQL: mysql-ops-b
-./dev/drivers/redis FuzzRedisDrivers_Differential 5
-./driver/firestore FuzzFirestoreConfig 5
-./driver/firestore FuzzFirestoreKeyCodec 5
-./driver/firestore FuzzFirestoreRawKey 5
-./driver/firestore FuzzFirestoreVersionToken 5
-./legacy FuzzLegacyAdapter 5
-./legacy FuzzRedisLocation 5

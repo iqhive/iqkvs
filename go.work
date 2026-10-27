@@ -39,4 +39,28 @@ use (
 	./middleware/validate
 )
 
+// A module of this repository that another module of this repository requires
+// is replaced here, at the version it requires.
+//
+// The `use` list above is not enough for that case and the go tool says so: a
+// module in the workspace overrides its own version, but a requirement on it
+// from another workspace member is still resolved through the module graph,
+// and these versions are not published yet. Without this, building
+// cmd/iqkvsctl fails with "unknown revision drivers/standard/v0.0.0", which is
+// a true statement about an unpublished module and says nothing about the code.
+//
+// Each line goes when the version it names is tagged.
+replace (
+	github.com/iqhive/iqkvs/driver/bigtable v0.0.0 => ./driver/bigtable
+	github.com/iqhive/iqkvs/driver/etcd v0.0.0 => ./driver/etcd
+	github.com/iqhive/iqkvs/driver/goredis v0.0.0 => ./driver/goredis
+	github.com/iqhive/iqkvs/driver/memcached v0.0.0 => ./driver/memcached
+	github.com/iqhive/iqkvs/driver/redis v0.0.0 => ./driver/redis
+	github.com/iqhive/iqkvs/drivers/standard v0.0.0 => ./drivers/standard
+	github.com/iqhive/iqkvs/middleware/breaker v0.0.0 => ./middleware/breaker
+	github.com/iqhive/iqkvs/middleware/retry v0.0.0 => ./middleware/retry
+	github.com/iqhive/iqkvs/middleware/slog v0.0.0 => ./middleware/slog
+	github.com/iqhive/iqkvs/middleware/validate v0.0.0 => ./middleware/validate
+)
+
 replace github.com/iqhive/iqkvs v0.0.0 => ./

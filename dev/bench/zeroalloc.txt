@@ -1,0 +1,7 @@
+# Paths designated zero-allocation.
+#
+# A new allocation, or any increase in bytes per operation, on a cell listed
+# here blocks a release unconditionally. There is no noise threshold: an
+# allocation is a discrete event, not a measurement.
+#
+# One benchmark cell pattern per line. Populated as the engines land.

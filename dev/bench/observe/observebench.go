@@ -38,4 +38,7 @@
 // than decides into a prediction met rather than a disappointment.
 //
 // # The half that is decidable either way
+//
+// Allocation counts need no timing calibration. Every cell reports them, and the criterion's
+// allocation half is answered by counting whatever the timings do.
 package observebench

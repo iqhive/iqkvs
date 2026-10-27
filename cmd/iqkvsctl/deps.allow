@@ -1,2 +1,15 @@
+# Direct dependencies permitted in this module.
+#
+# One module path per line. Comments and blank lines are ignored.
+#
+# The tool takes no third-party dependency of its own and has no business
+# wanting one. A tool that adds a flag library or a table renderer has taken a
+# dependency to save itself work that its users pay for in a binary they
+# operate, and the standard library has a flag package and a tabwriter.
+#
+# Every third-party client reaches it through the bundle, which settles by
+# construction the question of whether the tool and the bundle answer the
+# bundling problem consistently: the tool has no separate answer because it is a
+# consumer of the bundle.
 github.com/iqhive/iqkvs
 github.com/iqhive/iqkvs/drivers/standard

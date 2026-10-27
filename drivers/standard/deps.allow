@@ -1,5 +1,32 @@
+# Direct dependencies permitted in this module.
+#
+# One module path per line. Comments and blank lines are ignored.
+#
+# This is the one module in the repository whose purpose is to depend on things.
+# A caller who wants one import and does not want to know which drivers exist
+# takes this, and what it costs them is the union of every client below. The
+# page says so plainly, because being a considered choice rather than a trap is
+# the whole of what section 26 means by clearly documented.
+#
+# driver/goredis is deliberately absent. It claims the same four schemes as
+# driver/redis, a registry cannot hold both, and which of them answers redis://
+# inside this bundle is the one decision this module makes. A program that wants
+# the other builds a registry with dsn.NewRegistry, which is what the two
+# drivers' own register subpackages already point at.
+#
+# driver/file, memory and null are in the root module, so they cost this graph
+# nothing and are registered too: they are what lets a tool built on this bundle
+# be exercised with no container running.
 github.com/iqhive/iqkvs
 github.com/iqhive/iqkvs/driver/etcd
-github.com/iqhive/iqkvs/driver/goredis
 github.com/iqhive/iqkvs/driver/memcached
 github.com/iqhive/iqkvs/driver/redis
+
+# The other Redis driver, reached only by this module's own tests.
+#
+# The one decision this module makes is which of the two answers redis://, and
+# the way to decide it rather than assert it is to try registering the other on
+# the bundle's registry and require the refusal. That needs the package, and a
+# test dependency is still a dependency, so it is here rather than left to a
+# reader to notice in the go.mod.
+test github.com/iqhive/iqkvs/driver/goredis

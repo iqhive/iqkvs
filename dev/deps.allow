@@ -1,58 +1,265 @@
-cloud.google.com/go/bigtable
-cloud.google.com/go/firestore
-github.com/VictoriaMetrics/fastcache
-github.com/alicebob/miniredis/v2
-github.com/allegro/bigcache/v3
-github.com/anishathalye/porcupine
-github.com/aws/aws-sdk-go-v2
-github.com/aws/aws-sdk-go-v2/credentials
-github.com/aws/aws-sdk-go-v2/service/dynamodb
-github.com/bradfitz/gomemcache
-github.com/cockroachdb/pebble/v2
-github.com/coocood/freecache
-github.com/hashicorp/consul/api
+# Direct dependencies permitted in the development module.
+#
+# One module path per line. Comments and blank lines are ignored. This module
+# is never released; it exists so that benchmark competitors, container test
+# harnesses and linearizability checkers never reach the root module.
+
+# The root module itself. The tools generate code against its API, so they are
+# tested against it; this is a workspace replacement, not a released dependency.
 github.com/iqhive/iqkvs
+
+# The linearizability checker. dev/lincheck runs recorded histories through it;
+# kvtest ships a standard-library checker so that a consumer inherits nothing.
+github.com/anishathalye/porcupine
+
+# The benchmark competitors, adapted in dev/bench/engines/competitors.go and
+# pinned in dev/bench/competitors.lock. the design names a
+# longer field than this; the lock file records which of the rest were left out
+# and why, because an unmaintained or unreachable library in a published table
+# is a claim that ages badly. Every one of these is reached only from the
+# development module, and a third-party import in the root module is the one
+# rule this repository has no exception for.
+
+# The maintained concurrent map: cache-line buckets read with plain atomic
+# loads, which is the design the seqlock and RCU candidates are alternatives to.
+github.com/puzpuzpuz/xsync/v4
+
+# The maintained cache built on the admission policy the bounded candidate uses,
+# which makes it the closest like-for-like ranking the field has.
+github.com/maypok86/otter/v2
+
+# The three stores that keep the collector away from their entries and copy the
+# value out on every read, which is the pair of properties the positioning claim
+# of the design rests on.
+github.com/coocood/freecache
+github.com/allegro/bigcache/v3
+github.com/VictoriaMetrics/fastcache
+
+# The maintained library with the shape the incumbent's memory backend has, a
+# map with an expiry beside it, measured with the expiry configured off.
+github.com/jellydator/ttlcache/v3
+
+# The memcached driver and the client it adapts, for B-MC-01.
+#
+# The comparison criterion 35 rests on is a client against a client, so
+# the cells take both sides: the driver module for the four values of
+# Config.Protocol, and the maintained client for the arm they are measured
+# against. Both are reached only from dev/bench/drivers/memcached, which is a
+# package of its own so that the memory sweeps go on linking neither.
+github.com/iqhive/iqkvs/driver/memcached
+github.com/bradfitz/gomemcache
+
+# Two codec modules, for B-CD-01.
+#
+# criterion 6 is which shape a codec interface takes, and its criterion
+# is allocations per operation with buffer reuse for JSON, msgpack and protobuf.
+# JSON is in the root; the other two are third-party and so are modules of their
+# own, and the cells that measure them can therefore only live here. They are
+# reached only from dev/bench/codecs, which is a package of its own so that
+# nothing else in the development module links an encoder it does not use.
 github.com/iqhive/iqkvs/codec/msgpack
 github.com/iqhive/iqkvs/codec/proto
-github.com/iqhive/iqkvs/driver/bbolt
-github.com/iqhive/iqkvs/driver/bigtable
-github.com/iqhive/iqkvs/driver/consul
-github.com/iqhive/iqkvs/driver/dynamodb
-github.com/iqhive/iqkvs/driver/etcd
-github.com/iqhive/iqkvs/driver/firestore
-github.com/iqhive/iqkvs/driver/goredis
-github.com/iqhive/iqkvs/driver/memcached
-github.com/iqhive/iqkvs/driver/nats
-github.com/iqhive/iqkvs/driver/pebble
-github.com/iqhive/iqkvs/driver/redis
-github.com/iqhive/iqkvs/legacy
+
+# The two encoders those modules are built on, for the other arm of B-CD-01.
+#
+# The comparison is a shape against a shape, so the cells take both sides, the
+# way the driver suites take a raw client as well as the adapter over it.
+# Candidate (b) of criterion 6 is Marshal and Unmarshal, and the only place those
+# functions exist is the library itself: an arm that called the module's codec
+# would be candidate (a) measured twice. Both are reached only from
+# dev/bench/codecs.
+github.com/vmihailenco/msgpack/v5
+google.golang.org/protobuf
+
+# The breaking and failing-over middleware, for the wrapper gate, on the same
+# terms: a gate can only call a constructor its own module requires.
 github.com/iqhive/iqkvs/middleware/breaker
 github.com/iqhive/iqkvs/middleware/failover
+
+# The loading middleware, for the wrapper gate, on the same terms.
 github.com/iqhive/iqkvs/middleware/loader
 github.com/iqhive/iqkvs/middleware/mirror
 github.com/iqhive/iqkvs/middleware/otel
 github.com/iqhive/iqkvs/middleware/prometheus
+
+# The retrying middleware, for the wrapper gate, on the terms the validating one
+# is here: a gate can only call a constructor its own module requires, the root
+# may not require a nested module, so every wrapper module the tree has is here.
 github.com/iqhive/iqkvs/middleware/retry
 github.com/iqhive/iqkvs/middleware/sharded
 github.com/iqhive/iqkvs/middleware/slog
 github.com/iqhive/iqkvs/middleware/tiered
+
+# The validating middleware, for the wrapper gate.
+#
+# dev/wrappers runs the descriptor consistency check and the conformance suite
+# over every wrapper constructor the repository declares, and a test can only
+# call a constructor its own module requires. The root module may not require a
+# nested one, so the gate lives here and this module takes every wrapper module
+# the tree has. The middleware has no dependency of its own beyond the root.
 github.com/iqhive/iqkvs/middleware/validate
-github.com/jellydator/ttlcache/v3
-github.com/maypok86/otter/v2
-github.com/nats-io/nats-server/v2
-github.com/nats-io/nats.go
-github.com/prometheus/client_golang
-github.com/puzpuzpuz/xsync/v4
-github.com/redis/go-redis/v9
+
+# The two Redis drivers and the two clients they adapt, for the cross-driver
+# agreement and for B-RD-01.
+#
+# the design ships two drivers for one backend and deprecates
+# neither, which creates a class of defect a single driver cannot have: two
+# adapters are one store only if they answer the same program the same way and
+# write the same bytes. Nothing inside either module can decide that, because a
+# module that imported the other would put both clients in a consumer's graph,
+# so the checks that drive both live here and this module takes both.
+#
+# The clients are here for the same reason twice over. B-RD-01 is a client
+# against a client as well as an adapter against an adapter: criterion
+# criterion 38 is which client a caller with no existing one should prefer, and a
+# comparison whose raw arms were missing would be measuring the adapters alone.
+# dev/bench/competitors.lock records both as the raw arms of that suite rather
+# than as absences, which is why they are excluded from the memory bake-off.
+github.com/iqhive/iqkvs/driver/redis
+github.com/iqhive/iqkvs/driver/goredis
 github.com/redis/rueidis
-github.com/vmihailenco/msgpack/v5
-go.etcd.io/bbolt
+github.com/redis/go-redis/v9
+
+# An in-process Redis, so that the cross-driver checks and the differential run
+# need no container. It is what makes them affordable on a pull request, which
+# is why a differential between two live Redis servers is not proposed instead.
+github.com/alicebob/miniredis/v2
+
+# The etcd driver and the client library it adapts, for the overhead cells
+# the driver report's eleventh item asks of every Tier 1 driver.
+#
+# The comparison is a client against a client, like the memcached one, so the
+# cells take both sides: the driver module for the adapter arm and the client
+# library for the arm it is measured against. Both are reached only from
+# dev/bench/drivers/etcd, which is a package of its own so that the memory
+# sweeps go on linking neither. The two suites of the etcd lease strategy are not why either of
+# these is here: their cells are in the driver module and the runner reaches them
+# by package path.
+github.com/iqhive/iqkvs/driver/etcd
 go.etcd.io/etcd/client/v3
-go.etcd.io/etcd/server/v3
-go.opentelemetry.io/otel/metric
-go.opentelemetry.io/otel/trace
-go.uber.org/zap
-golang.org/x/exp
-google.golang.org/api
+
+# The transport this client speaks, for the seam the overhead cells count at.
+#
+# Section 10 asks a remote cell for its requests, its round trips and its
+# connections, and none of the three is a property of a store surface. A
+# statistics handler is where a client of this library lets somebody else count
+# them, and the handler's interface and the dial option that installs it are this
+# module's. driver/etcd counts its own connections at the same seam and says
+# there that the request count is the benchmark's to take at its own interceptor.
 google.golang.org/grpc
-google.golang.org/protobuf
+
+# The logger this client library refuses to do without.
+#
+# It builds its own and writes to standard error when it is given none, which
+# principle 6 forbids a library this one links to from doing on a caller's
+# behalf, and a benchmark whose rows were interleaved with a client's log is a
+# raw file benchstat cannot read. A no-op logger is the only way to turn it off
+# and the logger's type is this module's; driver/etcd does the same for the same
+# reason.
+go.uber.org/zap
+
+# An in-process etcd, used only by the overhead cells' own tests.
+#
+# Every cell of that suite needs a cluster and none is running, so without this
+# the assertion each cell makes would be a gate nobody had ever executed a line
+# of. A member started this way is a real server over a real socket, which is
+# enough to show the assertion passing over the arms this repository builds and
+# failing when one arm is configured to hold a different conversation. It is what
+# the driver module already uses for its own tests, and nothing a caller links
+# imports it.
+test go.etcd.io/etcd/server/v3
+
+# Wrapper conformance tests supply their own Prometheus registry and
+# OpenTelemetry providers so each test controls its instrumentation.
+test github.com/prometheus/client_golang
+test go.opentelemetry.io/otel/metric
+test go.opentelemetry.io/otel/trace
+
+# The bbolt driver and the library it adapts, for the overhead cells Notes
+# G's eleventh item asks of every driver in a module of its own. The raw arm is a
+# program written against bbolt directly and the adapter arm is driver/bbolt,
+# both reached only from dev/bench/drivers/bbolt.
+github.com/iqhive/iqkvs/driver/bbolt
+go.etcd.io/bbolt
+
+# The Pebble driver and the library it adapts, for the same cells: the raw arm
+# is a program written against Pebble directly and the adapter arm is
+# driver/pebble, both reached only from dev/bench/drivers/pebble.
+github.com/iqhive/iqkvs/driver/pebble
+github.com/cockroachdb/pebble/v2
+
+# The Bigtable driver, the client library it adapts, and the client's options
+# type, for the overhead cells in dev/bench/drivers/bigtable, whose raw arm is
+# a program written against the client the way the incumbent's backend was,
+# and for dev/legacyport, which runs the incumbent's own Bigtable test against
+# a reimplementation of its backend and against legacy.Adapt over the driver.
+# Both reach bttest, the in-memory server the client library ships.
+github.com/iqhive/iqkvs/driver/bigtable
+cloud.google.com/go/bigtable
+google.golang.org/api
+
+# The NATS driver, the client library it adapts, and the server its overhead
+# cells start in the benchmark process, for dev/bench/drivers/nats.
+github.com/iqhive/iqkvs/driver/nats
+github.com/nats-io/nats.go
+github.com/nats-io/nats-server/v2
+
+# The DynamoDB driver and the SDK it adapts, for dev/bench/drivers/dynamodb,
+# whose raw arm is a program written against the SDK's client and whose
+# fixture creates tables in the stack's DynamoDB Local with static
+# credentials.
+github.com/iqhive/iqkvs/driver/dynamodb
+github.com/aws/aws-sdk-go-v2
+github.com/aws/aws-sdk-go-v2/credentials
+github.com/aws/aws-sdk-go-v2/service/dynamodb
+
+# The Firestore driver and the client library it adapts, for
+# dev/bench/drivers/firestore, whose raw arm is a program written against the
+# library's high-level client, and for the capability matrix's capture of the
+# driver's descriptor. Both reach the stack's Firestore emulator; the library's
+# options and gRPC are listed above for Bigtable.
+github.com/iqhive/iqkvs/driver/firestore
+cloud.google.com/go/firestore
+
+# The Consul driver and the client it adapts, for dev/bench/drivers/consul.
+github.com/iqhive/iqkvs/driver/consul
+github.com/hashicorp/consul/api
+
+# The legacy adapter, for dev/legacyport. It is standard-library only, which is
+# why the Bigtable arm of the incumbent's suite is ported here rather than in
+# its own tests.
+github.com/iqhive/iqkvs/legacy
+
+# apidiff, which dev/tools/cmd/apidiffgate compares each released package's
+# exported surface with, against the release it came from.
+golang.org/x/exp
+
+# ---------------------------------------------------------------- SQL drivers
+#
+# The SQL drivers over internal/sqlkv (the SQL driver design, accepted). Each group of the
+# SQL build adds its development dependencies inside its own block below,
+# with the reason, in the commit that adds the requirement.
+#
+# The SQLite driver, for dev/grammars, which holds every shipped scheme's
+# opener to returning no store beside its error.
+github.com/iqhive/iqkvs/driver/sqlite
+
+# --- SQL: postgres-base
+
+# --- SQL: mysql-base
+
+# --- SQL: sqlite-certify
+
+# --- SQL: pg-ops-a
+
+# --- SQL: pg-ops-b
+
+# --- SQL: mysql-ops-a
+
+# --- SQL: mysql-ops-b
+
+# --- SQL: docs-bench
+
+# --- SQL: opt-pg
+
+# --- SQL: opt-mysql
