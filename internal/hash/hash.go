@@ -1,3 +1,43 @@
+// Package hash supplies the hash functions the memory engines use.
+//
+// The hash sits on the hot path of every lookup, so its cost matters. Its
+// quality matters just as much and less obviously: a weak hash lengthens probe
+// sequences, so the fastest hash function is not automatically the fastest
+// lookup. criterion 3 therefore selects on end-to-end latency with an
+// acceptable key distribution, not on the hash benchmark alone. Every candidate
+// implements Hasher, and a caller can supply its own.
+//
+// # The candidates
+//
+// Maphash is the default. IQHash and WyHash are the two published
+// alternatives, each pinned to the test vectors of the implementation it comes
+// from, so that either can be adopted without the digest becoming something
+// only this module can reproduce. IQHash is ported from
+// github.com/iqhive/iqhash v1.0.2, whose copyright notice and licence its file
+// carries; WyHash is transcribed from the wyhash reference implementation.
+// Mix64Hasher is not a general string hash, and its doc comment says what it
+// is for instead; it is here so that the bake-off can measure what handling
+// arbitrary keys costs, and so that the generic store can select it for a key
+// that is one machine word.
+//
+// # Seeding
+//
+// Hashing is seeded per store instance. An attacker who can choose keys and
+// observe timing can otherwise drive every key into one bucket and turn a
+// constant-time lookup into a linear scan. A per-instance seed means such a set
+// of keys is not portable between processes, or even between two stores in one
+// process.
+//
+// A caller that wants reproducible hashing across runs, for a test or a
+// persisted image, passes an explicit seed. That is a deliberate trade of flood
+// resistance for reproducibility, and it is why the seeded constructors exist
+// alongside the random ones.
+//
+// # The equivalence invariant
+//
+// Every implementation must satisfy String(s) == Bytes([]byte(s)). The engines
+// rely on it: a key arrives as a string on one path and as bytes on another,
+// and the two must find the same entry. FuzzHasher checks it.
 package hash
 
 import "hash/maphash"

@@ -1654,7 +1654,7 @@ func TestTwoStoresBuiltWithOneSeedGiveOneHitCountOnOneTrace(t *testing.T) {
 				t.Run(policy+"/"+filterName+"/"+door.name, func(t *testing.T) {
 					cfg := Config{
 						Eviction: policy, Admission: filter, MaxEntries: bound, Shards: shards,
-						EvictionSeed: seed, Hasher: hash.NewXXH3Seeded(seed),
+						EvictionSeed: seed, Hasher: hash.NewIQHashSeeded(seed),
 					}
 					first := replayReadThrough(t, door.build(cfg), trace)
 					second := replayReadThrough(t, door.build(cfg), trace)

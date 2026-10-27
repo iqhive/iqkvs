@@ -12,6 +12,23 @@ type byteSource interface {
 	~string | ~[]byte
 }
 
+// readLE32 returns the little-endian 32-bit word at offset i.
+//
+// The hash functions in this package are all defined over little-endian reads,
+// so a big-endian machine must byte-swap rather than load natively, or it would
+// produce different digests from the same key and break every pinned test
+// vector. Assembling the word from bytes is how that is expressed portably: the
+// compiler recognises the pattern and emits a single unaligned load plus, where
+// needed, one byte swap, so the portable spelling costs nothing against a cast
+// and keeps this package clear of unsafe.
+//
+// The word is sliced out first, and that is what makes the read cheap. Indexed
+// straight out of the key at i, i+1 and onwards, each byte is a separate bounds
+// check, because the compiler proves each index on its own, so a four-byte read
+// costs four compares and branches around its one load. Slicing costs one
+// check, and the constant indexes into the slice then need none. The spelling
+// is the one github.com/iqhive/iqhash uses for its own reads, and the word read
+// is the same either way, so no digest in this package depends on the choice.
 func readLE32[T byteSource](d T, i int) uint32 {
 	b := d[i : i+4]
 	return uint32(b[0]) | uint32(b[1])<<8 | uint32(b[2])<<16 | uint32(b[3])<<24

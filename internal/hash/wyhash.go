@@ -19,6 +19,25 @@ const (
 	wySecret3 = 0x589965cc75374cc3
 )
 
+// WyHash hashes with wyhash, final version 3, in pure Go.
+//
+// It is a candidate because of its short-key path, and short keys are the case
+// that matters here: a cache key is usually tens of bytes, not thousands. A
+// key of 16 bytes or fewer is two reads, one 128-bit multiply and a fold, with
+// no loop, no table and no secret to load.
+//
+// The other side of that is a narrower long-key path than IQHash has. It
+// carries three accumulator chains over 48 bytes a round against IQHash's four
+// over 64, so it has less independent work to offer a wide machine as keys
+// grow, and all of its diffusion comes from the 128-bit multiply, so an
+// architecture where that multiply is slow has nothing else to fall back on;
+// IQHash leans on the same multiply and has no more to fall back on either,
+// which leaves the width of the loop as the difference. Which of those
+// trade-offs wins on the machines this module runs on is what criterion 3
+// measures, and it measures it end to end rather than here.
+//
+// The digest matches the reference implementation, which is what
+// TestWyHashPublishedVectors pins.
 type WyHash struct {
 	// seed is retained so that a store can record it alongside a persisted
 	// image and reconstruct the same hasher later.

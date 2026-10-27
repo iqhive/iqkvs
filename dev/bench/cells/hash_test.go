@@ -1,5 +1,59 @@
 package cells
 
+// This file is suite B-MEM-01, the measurement criterion 3 rests on:
+// which hash function the engines use. The candidates live in internal/hash
+// behind hash.Hasher and a caller picks one with memory.Config.Hasher, so a
+// bake-off is a configuration change and nothing here reaches into a table.
+//
+// Four benchmarks, because the criterion in the hash encoding has two halves that must
+// be read off separately: the lowest end-to-end latency, and an acceptable
+// distribution. BenchmarkHashFunction is the cost of the hash alone, which
+// internal/hash already measures and which decides nothing on its own; it is
+// here so the campaign's tables carry it beside the number that does.
+// BenchmarkHashGet is the end-to-end read: on string keys through the byte
+// engines whose tables index by the hash, which is where a cheap hash that
+// clusters pays for its clustering in probe length, with the two shipped
+// defaults beside them as controls; and on int64 keys through the two
+// structures of memory/generic, which are the only stores that take one.
+// BenchmarkHashDistribution is the distribution, reported as statistics rather
+// than asserted, over the bits each consumer of a hash reads.
+// BenchmarkHashSeedIsolation is the property that makes hash flooding an
+// attack on one store rather than on the library.
+//
+// The candidates are the four hashers internal/hash builds, and on an int64
+// they are two of them. The generic store hashes a K only through an entry
+// point that takes a K, which hash/maphash's comparable hashing has for any K
+// and the splitmix64 finaliser has for a builtin integer, and it refuses the
+// two published byte hashes by type, because their only entry points read
+// bytes and it never renders a K as bytes; the byte stores take a string and
+// nothing else. So an int64 reaches iqhash and wyhash through no store, and the
+// integer corpus is hashed by the two hashers a store hashes it through, each
+// by the function that store runs, restated here because the store does not
+// hand its hash function out and held to the store by
+// TestHashIntegerRoutesAreTheGenericStores. Integer-to-byte encoding is
+// excluded because no store takes that route and those hash costs would have
+// no store-latency row to pair with. register_hash.go explains what the
+// eight-byte string rows cover. The design's fifth
+// candidate, a copied-source runtime memhash behind a build tag, is not built,
+// and register_hash.go records it as not built rather than leaving its absence
+// to be inferred. The criterion is per architecture, and no cell reads the
+// architecture: the runner's manifest records the one a run was on, and
+// register_hash.go says what the record needs from each.
+//
+// The hashers are built through the constructors a store uses when
+// Config.Hasher is nil, so every cell draws its own seed the way a store does.
+// The seed is deliberately not fixed, and this is the one place the harness's
+// rule that seeds are fixed does not hold: maphash's seed cannot be chosen at
+// all, and fixing the other three would measure one seed's distribution and
+// report it as the hasher's. Each sample the suite takes of a cell, harness.Count
+// of them, is therefore a fresh seed, and the median across them is what a
+// store gets. Everything else, the traces and the corpora, is seeded from
+// harness.Seed as every other cell is.
+//
+// Every cell prepares under harness.Setup, so a setup that outruns the budget
+// fails the cell by name and the cost of each setup is reported beside the
+// cell's own numbers.
+
 import (
 	"context"
 	"errors"
@@ -169,8 +223,8 @@ func hashCandidates() []hashCandidate {
 			},
 		},
 		{
-			name: "xxh3",
-			new:  func() ihash.Hasher { return ihash.NewXXH3() },
+			name: "iqhash",
+			new:  func() ihash.Hasher { return ihash.NewIQHash() },
 		},
 		{
 			name: "wyhash",
@@ -1186,6 +1240,33 @@ func hashChiSquared(b *testing.B, hashes []uint64, f hashBins) (chi2df, sigma, w
 	return chi2 / float64(df), (chi2 - float64(df)) / math.Sqrt(2*float64(df)), worst
 }
 
+// BenchmarkHashSeedIsolation measures whether two hashers built the same way
+// agree on where a key goes.
+//
+// A per-instance seed is what makes hash flooding an attack on one store
+// rather than on the library: a key set that all lands in one shard of one
+// store should spread evenly over the shards of another. Two metrics.
+// agree/key is the fraction of the corpus that both instances put in the same
+// shard, which for independent seeds is about one over the shard count.
+// carried/key is the sharper one: take the keys the first instance puts in
+// one shard, which is exactly the set an attacker who had probed that store
+// would use, and report the largest fraction of them the second instance puts
+// in any one of its shards. Portable flooding is one; isolation is again
+// about one over the shard count. expect/key carries that baseline beside
+// both so a table reads without arithmetic.
+//
+// It runs over every corpus the distribution cells hash, and not one, because
+// a hasher applies its seed differently at different lengths: iqhash has
+// separate paths for keys of up to 16 bytes, where the key words it reads are
+// chosen by the length, for keys of up to 128 bytes and for longer ones, each
+// reading a different selection of the key words its seed expands into, and a
+// seed reaching some of them and not another is exactly what one corpus would
+// miss.
+//
+// It asserts the gross failure only. More than half of one instance's flood
+// set landing in one shard of the other is not a distribution to be judged
+// but a seed that is not reaching the shard choice, and a cell that reported
+// it as a number would be a table entry that reads as a curiosity.
 func BenchmarkHashSeedIsolation(b *testing.B) { hashRunCells(b, hashSeedIsolationCells()) }
 
 // hashSeedIsolationCells builds the seed isolation cells.

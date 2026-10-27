@@ -19,12 +19,22 @@ func benchHashers() []struct {
 		h    hash.Hasher
 	}{
 		{"maphash", hash.NewMaphash()},
-		{"xxh3", hash.NewXXH3()},
+		{"iqhash", hash.NewIQHash()},
 		{"wyhash", hash.NewWyHash()},
 		{"mix64", hash.NewMix64Hasher()},
 	}
 }
 
+// benchKeySizes are the key lengths this benchmark reports.
+//
+// Eight and sixteen bytes are what an integer or a short identifier costs, and
+// they are the sizes at which the fixed cost of a hash function dominates.
+// Sixty-four bytes is a namespaced key of ordinary length, which IQHash reads
+// as four 16-byte chunks, two from each end. Two hundred and fifty-six bytes
+// is a long key: seven 32-byte steps of IQHash's four-lane loop and its final
+// 32 bytes, and five rounds of wyhash's 48-byte loop, so it is the first size
+// at which the algorithms are doing genuinely different amounts of work per
+// byte.
 func benchKeySizes() []int { return []int{8, 16, 64, 256} }
 
 // BenchmarkHasher measures each implementation over each key size.

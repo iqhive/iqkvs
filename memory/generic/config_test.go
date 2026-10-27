@@ -31,7 +31,7 @@ func TestConfigRefusesFieldsItCannotHonour(t *testing.T) {
 		cfg  memory.Config
 		want string
 	}{
-		{"a byte hasher", memory.Config{Hasher: hash.NewXXH3()}, "Hasher"},
+		{"a byte hasher", memory.Config{Hasher: hash.NewIQHash()}, "Hasher"},
 		{"max key bytes", memory.Config{MaxKeyBytes: 64}, "MaxKeyBytes"},
 		{"max value bytes", memory.Config{MaxValueBytes: 64}, "MaxValueBytes"},
 		{"eviction", memory.Config{Eviction: "lru", MaxEntries: 10}, "Eviction"},
@@ -140,7 +140,7 @@ func refusalCases(forEngine memory.EngineKind) []struct {
 		set  []string
 	}
 	cases := []refusal{
-		{"a published byte hash", memory.Config{Hasher: hash.NewXXH3()}, []string{"Hasher"}},
+		{"a published byte hash", memory.Config{Hasher: hash.NewIQHash()}, []string{"Hasher"}},
 		{"the other published byte hash", memory.Config{Hasher: hash.NewWyHash()}, []string{"Hasher"}},
 		{"a hasher of the caller's own", memory.Config{Hasher: byteHasher{}}, []string{"Hasher"}},
 		{"a maphash with no seed", memory.Config{Hasher: hash.Maphash{}}, []string{"Hasher"}},
@@ -1865,7 +1865,7 @@ func TestAHasherThatHashesBytesAloneIsRefused(t *testing.T) {
 		h    memory.Hasher
 		want []string
 	}{
-		{"xxh3", hash.NewXXH3(), []string{"hash.XXH3", "String and Bytes", "hash.Maphash", "hash.Mix64Hasher"}},
+		{"iqhash", hash.NewIQHash(), []string{"hash.IQHash", "String and Bytes", "hash.Maphash", "hash.Mix64Hasher"}},
 		{"wyhash", hash.NewWyHash(), []string{"hash.WyHash", "String and Bytes", "hash.Maphash", "hash.Mix64Hasher"}},
 		{"the caller's own", byteHasher{}, []string{"generic_test.byteHasher", "hash.Maphash", "hash.Mix64Hasher"}},
 		{"a maphash with no seed", hash.Maphash{}, []string{"hash.Maphash", "seed", "NewMaphashSeeded"}},

@@ -2,6 +2,79 @@ package suites
 
 import "github.com/iqhive/iqkvs/dev/bench/harness"
 
+// This file registers the hash suite, B-MEM-01, which criterion 3 is
+// decided from. It is a file of its own rather than a case in registry.go so
+// that the component suites can be added without every agent building one
+// editing the same registration block.
+//
+// Binary size is named in the design for this criterion and no
+// cell measures it, because a benchmark cannot see the size of the binary it
+// is running in. It is taken instead from the symbol table of the compiled
+// benchmark, which holds every candidate: from the development module,
+// `go test -c -o /tmp/cells.test ./bench/cells` and then
+// `go tool nm -size -sort size /tmp/cells.test | grep 'iqkvs/internal/hash\.'`
+// lists the code size of each hasher's symbols, and the sum for a candidate is
+// what choosing it would cost or save. That is a static measurement, so it is
+// taken once per toolchain rather than per run, and it is recorded in the
+// decision beside the cells rather than in a results directory.
+//
+// The suite requires one run on refbox-amd64. Architecture belongs in the
+// environment manifest rather than in cell names, because the same cells can
+// run on another target and their results must remain attributable to it.
+// A run on another target needs its own manifest and does not change the
+// required target for this suite.
+//
+// A copied-source runtime memhash could provide a platform-specific comparison.
+// No such candidate is built. internal/hash holds no such file, no build tag
+// selects one, and the sweep has the four candidates the cells file lists. It
+// is recorded here as not built rather than left to be inferred from its
+// absence, because the hash encoding says the copy can never be a default, so its
+// number would say what the default costs against the fastest thing possible
+// and nothing else, and the record should say that number is missing rather
+// than that it was never asked for. When the copy is built it joins the cells
+// file's candidate list in a file compiled under its tag, hashCandidates here
+// moves to five, and the suite registers the tag, as the unsafe suite
+// registers its own.
+//
+// The IQHash candidate is a port of github.com/iqhive/iqhash v1.0.2.
+// Rows labelled hasher=xxh3 and hasher=iqhash measure different code and must
+// not be combined as samples of one implementation. Keep the source revision
+// with results so comparisons identify the implementation actually measured.
+//
+// The criterion's int64 half is ranked between two of the four candidates,
+// on the two structures of memory/generic, and no other store or hasher is
+// in it. The generic store is the only store that takes an int64 key, and it
+// hashes a K only through an entry point that takes a K, which hash/maphash's
+// comparable hashing has for any K and the splitmix64 finaliser has for a
+// builtin integer; it refuses the two published byte hashes, iqhash and
+// wyhash, by type, because their only entry points read bytes and it never
+// renders a K as bytes. The byte stores take a string and nothing else. So
+// there is no store an int64 reaches iqhash or wyhash through, and a row that
+// ranked them on an int64 would be a number for a store that does not exist.
+// Integer-to-byte encoding is excluded because no store takes that route,
+// so those hash costs would have no store-latency row to pair with.
+// A caller who encodes an integer into eight bytes and hands it to a byte store
+// hashes an eight-byte string, and the klen=8 rows are where that is ranked.
+// They hash the padded corpus, which is
+// a decimal index with a constant tail and not an encoded integer, so they
+// say what an eight-byte key costs and not how a byte hash spreads dense
+// integers, and the record should cite them as the former only.
+//
+// Both generic structures are map tables. A Go map hashes the key again for
+// itself, so on them the hash the store computes chooses the shard and reaches
+// nothing else, exactly as on the string sweep's two controls, and what a
+// hasher changes on an int64 is its own cost and how evenly it fills the
+// shards. That is all any store lets a hasher change on an integer key, since
+// no table that indexes by the store's hash holds a K, and it is what the
+// int64 half of the criterion ranks the two candidates on. Each int64 cell
+// checks from the inside that its store reports the hasher the cell is named
+// for, and a test in the cells file holds the integer route every int64 cell
+// hashes by to the function the store runs.
+//
+// Every cell runs on one goroutine, so nothing here names harness.MaxProcs.
+// The hash is computed on the goroutine that reads, and a second reader would
+// add contention in the table to a number that is meant to be the hash's.
+
 // The sweep sizes of the hash suite, each the length of a list in the cells
 // package's hash file, which TestHashSuiteCountsItsCells there holds this file
 // to: the candidate hashers, and how many of them a store hashes an int64

@@ -509,7 +509,7 @@ func timedFigures(c comparison) []figureRow { return figureRows(c, false) }
 func renderCounted(b *strings.Builder, c comparison) {
 	b.WriteString("## Counted differences\n\n")
 	b.WriteString("Allocations and bytes per operation, wherever either rose. These block\n")
-	b.WriteString("unconditionally under the allocation-regression policy.\n\n")
+	b.WriteString("unconditionally under the rule in `dev/bench/gates/README.md`.\n\n")
 	rows := 0
 	var table strings.Builder
 	table.WriteString("| Suite | Cell | Metric | Baseline | This run |\n|---|---|---|---|---|\n")

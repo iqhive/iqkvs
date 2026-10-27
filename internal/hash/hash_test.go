@@ -29,14 +29,22 @@ func hashers() map[string]hash.Hasher {
 	return map[string]hash.Hasher{
 		"maphash":        hash.NewMaphash(),
 		"maphash/seeded": hash.NewMaphashSeeded(seed),
-		"xxh3":           hash.NewXXH3(),
-		"xxh3/seeded":    hash.NewXXH3Seeded(fixedSeed),
+		"iqhash":         hash.NewIQHash(),
+		"iqhash/seeded":  hash.NewIQHashSeeded(fixedSeed),
 		"wyhash":         hash.NewWyHash(),
 		"wyhash/seeded":  hash.NewWyHashSeeded(fixedSeed),
 		"mix64":          hash.NewMix64Hasher(),
 	}
 }
 
+// keyLengths returns one key of every length that sits on a boundary inside one
+// of the implementations: the 3/4, 7/8, 8/9 and 16/17 byte splits between
+// IQHash's short paths, the splits every 16 bytes from 32/33 to 128/129 at
+// which it reads one more chunk, and the lengths at which its long path's loop
+// takes one more 32-byte step; the 16 and 48 byte cases of wyhash; and the
+// eight-byte block of Mix64Hasher. An implementation that is wrong is nearly
+// always wrong at a boundary, so the invariants below are checked at all of
+// them rather than at a few round numbers.
 func keyLengths() []string {
 	sizes := []int{
 		0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 15, 16, 17, 31, 32, 33, 47, 48, 49,
