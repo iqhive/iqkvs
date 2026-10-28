@@ -18,9 +18,10 @@ import (
 )
 
 // RequiredMachines identifies the configured reference platform.
-// Additional machine profiles may be retained without asserting that their
-// benchmark artifacts are required for this provisional release policy.
-
+//
+// An available profile does not establish qualification or make its results
+// mandatory. Keep that release policy separate from profile discovery. Return
+// a fresh slice so a caller cannot change the requirement for other callers.
 func RequiredMachines() []string { return []string{"refbox-amd64"} }
 
 // Environment is the part of a machine's environment.json that decides whether

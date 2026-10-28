@@ -41,13 +41,25 @@ type version struct {
 
 func main() {
 	var (
-		tag  string
-		root string
+		tag      string
+		root     string
+		printing bool
 	)
-	flag.StringVar(&tag, "tag", "", "tag to validate, for example driver/redis/v0.3.0 (required)")
+	flag.StringVar(&tag, "tag", "", "tag to validate, for example driver/redis/v0.3.0 (required without -plan)")
 	flag.StringVar(&root, "root", ".", "repository root")
+	flag.BoolVar(&printing, "plan", false,
+		"print the order this release's tags are cut in, and what each step leaves the next one able to do")
 	flag.Parse()
 
+	if printing {
+		report, err := plan(root)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "tagcheck:", err)
+			os.Exit(1)
+		}
+		fmt.Print(report)
+		return
+	}
 	if tag == "" {
 		fmt.Fprintln(os.Stderr, "tagcheck: -tag is required")
 		os.Exit(2)

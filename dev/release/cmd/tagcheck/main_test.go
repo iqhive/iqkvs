@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -246,6 +248,78 @@ func TestNestedTagOfAModuleTheManifestDoesNotList(t *testing.T) {
 	err := check(dir, "driver/redis/v0.3.0")
 	if err == nil || !strings.Contains(err.Error(), "does not list") {
 		t.Fatalf("err = %v, want an unlisted-module error", err)
+	}
+}
+
+// The order is the rule this command already enforces, read forwards: the root
+// tag is first because every module tag is refused until it exists.
+func TestThePlansOrderPutsTheRootFirst(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "compatibility.json"), []byte(`{
+		"root":"v0.3.0",
+		"modules":{"middleware/validate":{},"driver/redis":{},"driver/etcd":{}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	man, err := manifest(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := man.steps()
+	want := []string{".", "driver/etcd", "driver/redis", "middleware/validate"}
+	if len(got) != len(want) {
+		t.Fatalf("steps = %v", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("steps = %v, want %v", got, want)
+		}
+	}
+}
+
+// A plan is useful only if it tells a refusal that waits from a refusal that
+// stops. The first is cleared by an earlier step of the same release; the
+// second is a tree to repair, and reading them out of one message would send
+// whoever is cutting the release straight through the second.
+func TestThePlanTellsAnOrderingFromARepair(t *testing.T) {
+	ordering := describeTag(false, unpublishedRoot{dir: "driver/redis", version: "v0.3.0"})
+	if !strings.Contains(ordering, "step 1 is what clears it") {
+		t.Errorf("an unpublished root is an ordering: %q", ordering)
+	}
+	wrapped := describeTag(false, fmt.Errorf("checking: %w", unpublishedRoot{dir: "driver/redis", version: "v0.3.0"}))
+	if !strings.Contains(wrapped, "step 1 is what clears it") {
+		t.Errorf("it is an ordering however it is wrapped: %q", wrapped)
+	}
+	repair := describeTag(false, errors.New("driver/redis/go.mod contains a replace directive"))
+	if !strings.Contains(repair, "no other step of this release clears it") {
+		t.Errorf("every other refusal stops the release: %q", repair)
+	}
+	if got := describeTag(true, nil); !strings.Contains(got, "already published") {
+		t.Errorf("a published tag is a step already done: %q", got)
+	}
+	if got := describeTag(false, nil); !strings.Contains(got, "accepts this tag today") {
+		t.Errorf("got %q", got)
+	}
+}
+
+// A tag must exist locally before the plan pushes it.
+func TestThePlanMakesEachTagBeforePushingIt(t *testing.T) {
+	dir := repo(t, "v0.10.0")
+	if err := os.WriteFile(filepath.Join(dir, "compatibility.json"), []byte(`{
+		"root":"v0.10.0",
+		"modules":{"driver/redis":{}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	report, err := plan(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tag := range []string{"v0.10.0", "driver/redis/v0.10.0"} {
+		made := strings.Index(report, "git tag "+tag+"\n")
+		pushed := strings.Index(report, "git push origin "+tag+"\n")
+
+		if made < 0 || pushed <= made {
+			t.Errorf("the plan does not make and push %s in that order:\n%s", tag, report)
+		}
 	}
 }
 

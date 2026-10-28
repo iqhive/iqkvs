@@ -228,3 +228,7 @@ Separate smoke execution from sustained campaigns. Record actual per-target budg
 ## 38 Acceptance ledger
 
 Acceptance requires both executable checks and external evidence. An absent application trial or external driver author remains blocked.
+
+## 39 Overhead waivers
+
+A driver above its allocation or latency budget requires a recorded investigation, tracking issue and matching measured artefact. A waiver does not turn an over-budget result into a passing measurement.
