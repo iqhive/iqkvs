@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -240,6 +241,13 @@ func artefact(t *testing.T, root, tag, commit string, provisional bool) {
 // benchgateCommand is how the release workflow runs this command.
 const benchgateCommand = "go run ./dev/release/cmd/benchgate"
 
+// workflowFlags are the flags the workflow test lets the release workflow pass
+// benchgate. It supplies -root itself, so one the workflow passed would never
+// be exercised; -allow-provisional is left for the verdicts to judge.
+var workflowFlags = map[string]bool{
+	"tag": true, "commit": true, "provisional-before-v1": true, "allow-provisional": true,
+}
+
 // workflowStep is a step of a workflow that runs this command.
 type workflowStep struct {
 	line    int      // the line the step begins on, counting from one
@@ -469,4 +477,82 @@ func workflowKey(line string) (key, value string, ok bool) {
 		return "", "", false
 	}
 	return key, strings.TrimSpace(value), true
+}
+
+// expressions returns every ${{ }} expression in s, as written.
+func expressions(s string) []string {
+	var out []string
+	for {
+		i := strings.Index(s, "${{")
+		if i < 0 {
+			return out
+		}
+		j := strings.Index(s[i:], "}}")
+		if j < 0 {
+			return append(out, s[i:])
+		}
+		out = append(out, s[i:i+j+2])
+		s = s[i+j+2:]
+	}
+}
+
+// shellWords splits a command line into words the way a shell would for the
+// quoting the workflow uses, which is double quotes and nothing else. Any
+// other quoting, an expansion, or an operator such as || or ; is an error: the
+// words would not be what the shell runs, or the step's exit status would not
+// be the command's. Outside double quotes that includes the characters of
+// brace, tilde, pathname and history expansion.
+func shellWords(s string) ([]string, error) {
+	var (
+		words         []string
+		word          strings.Builder
+		inWord, quote bool
+	)
+	for _, r := range s {
+		switch {
+		case r == '"':
+			quote = !quote
+			inWord = true
+		case strings.ContainsRune("'`$\\|&;<>()#\n", r),
+			!quote && strings.ContainsRune("{}~*?[]!", r):
+			return nil, fmt.Errorf("the benchgate step uses quoting, an expansion or an operator this test does "+
+				"not model (%q)", r)
+		case !quote && (r == ' ' || r == '\t'):
+			if inWord {
+				words = append(words, word.String())
+				word.Reset()
+				inWord = false
+			}
+		default:
+			word.WriteRune(r)
+			inWord = true
+		}
+	}
+	if quote {
+		return nil, errors.New("the benchgate step has an unterminated double quote")
+	}
+	if inWord {
+		words = append(words, word.String())
+	}
+	return words, nil
+}
+
+// repoRoot is the directory holding go.work, which is the checkout this test
+// runs in.
+func repoRoot(t *testing.T) string {
+	t.Helper()
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for {
+		if _, serr := os.Stat(filepath.Join(dir, "go.work")); serr == nil {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			t.Fatal("no go.work above the test's directory")
+		}
+		dir = parent
+	}
 }

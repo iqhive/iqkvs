@@ -155,6 +155,13 @@ func TestAnUnknownCommitIsNotARefusal(t *testing.T) {
 	}
 }
 
+// The notes, tagcheck and benchgate, which the release workflow runs with
+// -provisional-before-v1, all decide whether the provisional opt-in was
+// available with this function, so they cannot disagree about what the gate
+// saw. TestTheWorkflowLeavesTheProvisionalRuleToTheGate in benchgate holds the
+// workflow to that. The table is the rule as PreV1's comment, benchgate's and
+// the release process state it: a v0 tag or any pre-release tag, a beta and a
+// later major version's release candidate among them, and no other.
 func TestPreV1IsTheOptInTheWorkflowPasses(t *testing.T) {
 	for tag, want := range map[string]bool{
 		"v0.3.0":              true,
