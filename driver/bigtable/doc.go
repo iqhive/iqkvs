@@ -44,6 +44,15 @@
 //
 // # Backend configuration the descriptor depends on
 //
+// Whether the app profile routes to one cluster or several decides whether
+// reads are linearizable or eventual, and the data API cannot report it, so
+// Config.MultiCluster says it and the descriptor follows. The table's
+// garbage-collection policies are not read, because that needs the admin API
+// and this driver holds no admin client; a policy that removes the latest cell
+// of a column removes the key, and the descriptor's retention says the backend
+// decides. Construction creates nothing: examples/bigtable-admin provisions a
+// table and closes its admin client.
+//
 // # Transport security
 //
 // A store reaches Bigtable over TLS, verified and authenticated by the client

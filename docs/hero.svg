@@ -1,0 +1,475 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="836" height="498" viewBox="0 0 836 498" role="img" aria-labelledby="hero-title hero-desc">
+<title id="hero-title">iqkvs — key-value storage for Go</title>
+<desc id="hero-desc">The uppercase IQKVS wordmark resolves from decorative hexadecimal noise. Real in-memory operations show a stored greeting, a hit and an explicit miss without an error; a point-in-time snapshot retains draft while the live store advances to live. A project title card is followed by the IQ Hive logo. Reduced motion displays the project title card.</desc>
+<style>
+.a{visibility:hidden;animation:25s step-end infinite}.l{visibility:visible}
+@media (prefers-reduced-motion:reduce){.a{animation:none!important}}
+.t{font:16.5px ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono","DejaVu Sans Mono",monospace;font-variant-ligatures:none}
+.title{font:16.5px ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono","DejaVu Sans Mono",monospace;font-size:13px}
+.c0{fill:#c9d1d9}.c1{fill:#444c56}.c2{fill:#8b949e}.c3{fill:#f0f6fc;font-weight:700}.c4{fill:#a5d6ff}.c5{fill:#f5a524;font-weight:700}.c6{fill:#58a6ff}.c8{fill:#58a6ff}.c9{fill:#3fb950;font-weight:700}.c10{fill:#0d1117}.g10{fill:#c9d1d9}.c11{fill:#fff343;font-weight:700}.g11{fill:#4a4a22}.c12{fill:#ffe334;font-weight:700}.g12{fill:#4a461e}.c15{fill:#ffb40b;font-weight:700}.g15{fill:#4a3a14}.c16{fill:#ffac0c;font-weight:700}.g16{fill:#4a3814}.c17{fill:#ffa30c;font-weight:700}.g17{fill:#4a3614}.c19{fill:#ff920d;font-weight:700}.g19{fill:#4a3115}.c20{fill:#ff870d;font-weight:700}.g20{fill:#4a2f15}.c21{fill:#ff7c0d;font-weight:700}.g21{fill:#4a2c15}.c22{fill:#ff720d;font-weight:700}.g22{fill:#4a2915}.c23{fill:#ff5c0d;font-weight:700}.g23{fill:#4a2415}.c24{fill:#ff440c;font-weight:700}.g24{fill:#4a1e14}.c26{fill:#ff120b;font-weight:700}.g26{fill:#4a1114}.c27{fill:#2dd4bf;font-weight:700}.g27{fill:#154241}.c28{fill:#4cb1f9;font-weight:700}.g28{fill:#1d3950}.c29{fill:#a78bfa;font-weight:700}.g29{fill:#343050}
+.k0{animation-name:k0}.k1{animation-name:k1}.k2{animation-name:k2}.k3{animation-name:k3}.k4{animation-name:k4}.k5{animation-name:k5}.k6{animation-name:k6}.k7{animation-name:k7}.k8{animation-name:k8}.k9{animation-name:k9}.k10{animation-name:k10}.k11{animation-name:k11}.k12{animation-name:k12}.k13{animation-name:k13}.k14{animation-name:k14}.k15{animation-name:k15}.k16{animation-name:k16}.k17{animation-name:k17}.k18{animation-name:k18}.k19{animation-name:k19}.k20{animation-name:k20}.k21{animation-name:k21}.k22{animation-name:k22}.k23{animation-name:k23}.k24{animation-name:k24}.k25{animation-name:k25}.k26{animation-name:k26}.k27{animation-name:k27}.k28{animation-name:k28}.k29{animation-name:k29}.k30{animation-name:k30}.k31{animation-name:k31}.k32{animation-name:k32}.k33{animation-name:k33}.k34{animation-name:k34}.k35{animation-name:k35}.k36{animation-name:k36}.k37{animation-name:k37}.k38{animation-name:k38}.k39{animation-name:k39}.k40{animation-name:k40}.k41{animation-name:k41}.k42{animation-name:k42}.k43{animation-name:k43}.k44{animation-name:k44}.k45{animation-name:k45}.k46{animation-name:k46}.k47{animation-name:k47}.k48{animation-name:k48}.k49{animation-name:k49}.k50{animation-name:k50}.k51{animation-name:k51}.k52{animation-name:k52}.k53{animation-name:k53}.k54{animation-name:k54}.k55{animation-name:k55}.k56{animation-name:k56}.k57{animation-name:k57}.k58{animation-name:k58}.k59{animation-name:k59}.k60{animation-name:k60}.k61{animation-name:k61}.k62{animation-name:k62}.k63{animation-name:k63}.k64{animation-name:k64}.k65{animation-name:k65}.k66{animation-name:k66}.k67{animation-name:k67}.k68{animation-name:k68}.k69{animation-name:k69}.k70{animation-name:k70}.k71{animation-name:k71}.k72{animation-name:k72}.k73{animation-name:k73}.k74{animation-name:k74}.k75{animation-name:k75}.k76{animation-name:k76}.k77{animation-name:k77}.k78{animation-name:k78}.k79{animation-name:k79}.k80{animation-name:k80}.k81{animation-name:k81}.k82{animation-name:k82}.k83{animation-name:k83}.k84{animation-name:k84}.k85{animation-name:k85}.k86{animation-name:k86}.k87{animation-name:k87}.k88{animation-name:k88}.k89{animation-name:k89}.k90{animation-name:k90}.k91{animation-name:k91}.k92{animation-name:k92}.k93{animation-name:k93}.k94{animation-name:k94}.k95{animation-name:k95}.k96{animation-name:k96}.k97{animation-name:k97}.k98{animation-name:k98}.k99{animation-name:k99}.k100{animation-name:k100}.k101{animation-name:k101}.k102{animation-name:k102}.k103{animation-name:k103}.k104{animation-name:k104}.k105{animation-name:k105}.k106{animation-name:k106}.k107{animation-name:k107}.k108{animation-name:k108}.k109{animation-name:k109}.k110{animation-name:k110}.k111{animation-name:k111}.k112{animation-name:k112}.k113{animation-name:k113}.k114{animation-name:k114}.k115{animation-name:k115}.k116{animation-name:k116}.k117{animation-name:k117}.k118{animation-name:k118}.k119{animation-name:k119}.k120{animation-name:k120}.k121{animation-name:k121}.k122{animation-name:k122}.k123{animation-name:k123}.k124{animation-name:k124}.k125{animation-name:k125}.k126{animation-name:k126}.k127{animation-name:k127}.k128{animation-name:k128}.k129{animation-name:k129}.k130{animation-name:k130}.k131{animation-name:k131}.k132{animation-name:k132}.k133{animation-name:k133}.k134{animation-name:k134}.k135{animation-name:k135}.k136{animation-name:k136}.k137{animation-name:k137}.k138{animation-name:k138}.k139{animation-name:k139}.k140{animation-name:k140}.k141{animation-name:k141}.k142{animation-name:k142}.k143{animation-name:k143}.k144{animation-name:k144}.k145{animation-name:k145}.k146{animation-name:k146}.k147{animation-name:k147}.k148{animation-name:k148}.k149{animation-name:k149}.k150{animation-name:k150}.k151{animation-name:k151}.k152{animation-name:k152}.k153{animation-name:k153}.k154{animation-name:k154}.k155{animation-name:k155}.k156{animation-name:k156}.k157{animation-name:k157}.k158{animation-name:k158}.k159{animation-name:k159}.k160{animation-name:k160}.k161{animation-name:k161}.k162{animation-name:k162}.k163{animation-name:k163}.k164{animation-name:k164}.k165{animation-name:k165}.k166{animation-name:k166}.k167{animation-name:k167}.k168{animation-name:k168}.k169{animation-name:k169}.k170{animation-name:k170}.k171{animation-name:k171}.k172{animation-name:k172}.k173{animation-name:k173}.k174{animation-name:k174}.k175{animation-name:k175}.k176{animation-name:k176}
+@keyframes k0{0.6%,100%{visibility:hidden}0%{visibility:visible}}
+@keyframes k1{0%,1.2%,100%{visibility:hidden}0.6%{visibility:visible}}
+@keyframes k2{0%,0.9%,100%{visibility:hidden}0.6%{visibility:visible}}
+@keyframes k3{0%,1.2%,100%{visibility:hidden}0.9%{visibility:visible}}
+@keyframes k4{0%,19.64%,96%,100%{visibility:hidden}0.9%,80.08%{visibility:visible}}
+@keyframes k5{0%,1.5%,100%{visibility:hidden}1.2%{visibility:visible}}
+@keyframes k6{0%,19.64%,96%,100%{visibility:hidden}1.2%,80.08%{visibility:visible}}
+@keyframes k7{0%,1.8%,100%{visibility:hidden}1.2%{visibility:visible}}
+@keyframes k8{0%,1.8%,100%{visibility:hidden}1.5%{visibility:visible}}
+@keyframes k9{0%,19.64%,96%,100%{visibility:hidden}1.5%,80.08%{visibility:visible}}
+@keyframes k10{0%,2.4%,100%{visibility:hidden}1.8%{visibility:visible}}
+@keyframes k11{0%,2.1%,100%{visibility:hidden}1.8%{visibility:visible}}
+@keyframes k12{0%,19.64%,96%,100%{visibility:hidden}1.8%,80.08%{visibility:visible}}
+@keyframes k13{0%,3.3%,100%{visibility:hidden}1.8%{visibility:visible}}
+@keyframes k14{0%,2.7%,100%{visibility:hidden}1.8%{visibility:visible}}
+@keyframes k15{0%,2.4%,100%{visibility:hidden}2.1%{visibility:visible}}
+@keyframes k16{0%,19.64%,96%,100%{visibility:hidden}2.1%,80.08%{visibility:visible}}
+@keyframes k17{0%,3%,100%{visibility:hidden}2.1%{visibility:visible}}
+@keyframes k18{0%,2.7%,100%{visibility:hidden}2.1%{visibility:visible}}
+@keyframes k19{0%,2.7%,100%{visibility:hidden}2.4%{visibility:visible}}
+@keyframes k20{0%,19.64%,96%,100%{visibility:hidden}2.4%,80.08%{visibility:visible}}
+@keyframes k21{0%,3%,100%{visibility:hidden}2.4%{visibility:visible}}
+@keyframes k22{0%,3.6%,100%{visibility:hidden}2.4%{visibility:visible}}
+@keyframes k23{0%,3.3%,100%{visibility:hidden}2.4%{visibility:visible}}
+@keyframes k24{0%,3%,100%{visibility:hidden}2.7%{visibility:visible}}
+@keyframes k25{0%,19.64%,96%,100%{visibility:hidden}2.7%,80.08%{visibility:visible}}
+@keyframes k26{0%,3.3%,100%{visibility:hidden}2.7%{visibility:visible}}
+@keyframes k27{0%,4.2%,100%{visibility:hidden}2.7%{visibility:visible}}
+@keyframes k28{0%,3.3%,100%{visibility:hidden}3%{visibility:visible}}
+@keyframes k29{0%,19.64%,96%,100%{visibility:hidden}3%,80.08%{visibility:visible}}
+@keyframes k30{0%,3.6%,100%{visibility:hidden}3%{visibility:visible}}
+@keyframes k31{0%,4.2%,100%{visibility:hidden}3%{visibility:visible}}
+@keyframes k32{0%,3.6%,100%{visibility:hidden}3.3%{visibility:visible}}
+@keyframes k33{0%,19.64%,96%,100%{visibility:hidden}3.3%,80.08%{visibility:visible}}
+@keyframes k34{0%,4.5%,100%{visibility:hidden}3.3%{visibility:visible}}
+@keyframes k35{0%,3.9%,100%{visibility:hidden}3.3%{visibility:visible}}
+@keyframes k36{0%,4.2%,100%{visibility:hidden}3.6%{visibility:visible}}
+@keyframes k37{0%,3.9%,100%{visibility:hidden}3.6%{visibility:visible}}
+@keyframes k38{0%,19.64%,96%,100%{visibility:hidden}3.6%,80.08%{visibility:visible}}
+@keyframes k39{0%,4.2%,100%{visibility:hidden}3.9%{visibility:visible}}
+@keyframes k40{0%,19.64%,96%,100%{visibility:hidden}3.9%,80.08%{visibility:visible}}
+@keyframes k41{0%,4.8%,100%{visibility:hidden}3.9%{visibility:visible}}
+@keyframes k42{0%,4.5%,100%{visibility:hidden}4.2%{visibility:visible}}
+@keyframes k43{0%,4.8%,100%{visibility:hidden}4.2%{visibility:visible}}
+@keyframes k44{0%,19.64%,96%,100%{visibility:hidden}4.2%,80.08%{visibility:visible}}
+@keyframes k45{0%,4.8%,100%{visibility:hidden}4.5%{visibility:visible}}
+@keyframes k46{0%,19.64%,96%,100%{visibility:hidden}4.5%,80.08%{visibility:visible}}
+@keyframes k47{0%,5.1%,100%{visibility:hidden}4.5%{visibility:visible}}
+@keyframes k48{0%,5.1%,100%{visibility:hidden}4.8%{visibility:visible}}
+@keyframes k49{0%,5.4%,100%{visibility:hidden}4.8%{visibility:visible}}
+@keyframes k50{0%,19.64%,96%,100%{visibility:hidden}4.8%,80.08%{visibility:visible}}
+@keyframes k51{0%,5.4%,100%{visibility:hidden}5.1%{visibility:visible}}
+@keyframes k52{0%,19.64%,96%,100%{visibility:hidden}5.1%,80.08%{visibility:visible}}
+@keyframes k53{0%,5.7%,100%{visibility:hidden}5.4%{visibility:visible}}
+@keyframes k54{0%,8.04%,100%{visibility:hidden}7.24%{visibility:visible}}
+@keyframes k55{0%,8.84%,100%{visibility:hidden}8.04%{visibility:visible}}
+@keyframes k56{0%,19.64%,96%,100%{visibility:hidden}8.84%,80.08%{visibility:visible}}
+@keyframes k57{0%,19.64%,96%,100%{visibility:hidden}9.64%,80.08%{visibility:visible}}
+@keyframes k58{0%,54.52%,100%{visibility:hidden}19.64%{visibility:visible}}
+@keyframes k59{0%,19.76%,54.64%,100%{visibility:hidden}19.64%,54.52%{visibility:visible}}
+@keyframes k60{0%,19.88%,100%{visibility:hidden}19.76%{visibility:visible}}
+@keyframes k61{0%,19.88%,54.76%,100%{visibility:hidden}19.76%,54.64%{visibility:visible}}
+@keyframes k62{0%,20%,100%{visibility:hidden}19.88%{visibility:visible}}
+@keyframes k63{0%,20%,54.88%,100%{visibility:hidden}19.88%,54.76%{visibility:visible}}
+@keyframes k64{0%,20.12%,100%{visibility:hidden}20%{visibility:visible}}
+@keyframes k65{0%,20.12%,55%,100%{visibility:hidden}20%,54.88%{visibility:visible}}
+@keyframes k66{0%,20.24%,100%{visibility:hidden}20.12%{visibility:visible}}
+@keyframes k67{0%,20.24%,55.12%,100%{visibility:hidden}20.12%,55%{visibility:visible}}
+@keyframes k68{0%,20.36%,100%{visibility:hidden}20.24%{visibility:visible}}
+@keyframes k69{0%,20.36%,55.24%,100%{visibility:hidden}20.24%,55.12%{visibility:visible}}
+@keyframes k70{0%,20.48%,100%{visibility:hidden}20.36%{visibility:visible}}
+@keyframes k71{0%,20.48%,55.36%,100%{visibility:hidden}20.36%,55.24%{visibility:visible}}
+@keyframes k72{0%,20.6%,100%{visibility:hidden}20.48%{visibility:visible}}
+@keyframes k73{0%,20.6%,55.48%,100%{visibility:hidden}20.48%,55.36%{visibility:visible}}
+@keyframes k74{0%,20.72%,100%{visibility:hidden}20.6%{visibility:visible}}
+@keyframes k75{0%,20.72%,55.6%,100%{visibility:hidden}20.6%,55.48%{visibility:visible}}
+@keyframes k76{0%,20.84%,100%{visibility:hidden}20.72%{visibility:visible}}
+@keyframes k77{0%,20.84%,55.72%,100%{visibility:hidden}20.72%,55.6%{visibility:visible}}
+@keyframes k78{0%,20.96%,100%{visibility:hidden}20.84%{visibility:visible}}
+@keyframes k79{0%,20.96%,55.84%,100%{visibility:hidden}20.84%,55.72%{visibility:visible}}
+@keyframes k80{0%,21.08%,100%{visibility:hidden}20.96%{visibility:visible}}
+@keyframes k81{0%,21.08%,55.96%,100%{visibility:hidden}20.96%,55.84%{visibility:visible}}
+@keyframes k82{0%,21.2%,100%{visibility:hidden}21.08%{visibility:visible}}
+@keyframes k83{0%,21.2%,56.08%,100%{visibility:hidden}21.08%,55.96%{visibility:visible}}
+@keyframes k84{0%,21.32%,100%{visibility:hidden}21.2%{visibility:visible}}
+@keyframes k85{0%,21.44%,100%{visibility:hidden}21.32%{visibility:visible}}
+@keyframes k86{0%,21.56%,100%{visibility:hidden}21.44%{visibility:visible}}
+@keyframes k87{0%,21.68%,100%{visibility:hidden}21.56%{visibility:visible}}
+@keyframes k88{0%,21.8%,100%{visibility:hidden}21.68%{visibility:visible}}
+@keyframes k89{0%,21.92%,100%{visibility:hidden}21.8%{visibility:visible}}
+@keyframes k90{0%,22.04%,100%{visibility:hidden}21.92%{visibility:visible}}
+@keyframes k91{0%,22.16%,100%{visibility:hidden}22.04%{visibility:visible}}
+@keyframes k92{0%,22.28%,100%{visibility:hidden}22.16%{visibility:visible}}
+@keyframes k93{0%,54.52%,100%{visibility:hidden}22.28%{visibility:visible}}
+@keyframes k94{0%,22.46%,100%{visibility:hidden}22.28%{visibility:visible}}
+@keyframes k95{0%,22.64%,100%{visibility:hidden}22.46%{visibility:visible}}
+@keyframes k96{0%,22.82%,100%{visibility:hidden}22.64%{visibility:visible}}
+@keyframes k97{0%,23%,100%{visibility:hidden}22.82%{visibility:visible}}
+@keyframes k98{0%,23.18%,100%{visibility:hidden}23%{visibility:visible}}
+@keyframes k99{0%,23.36%,100%{visibility:hidden}23.18%{visibility:visible}}
+@keyframes k100{0%,23.54%,100%{visibility:hidden}23.36%{visibility:visible}}
+@keyframes k101{0%,23.72%,100%{visibility:hidden}23.54%{visibility:visible}}
+@keyframes k102{0%,23.9%,100%{visibility:hidden}23.72%{visibility:visible}}
+@keyframes k103{0%,54.52%,100%{visibility:hidden}23.9%{visibility:visible}}
+@keyframes k104{0%,24.2%,39.08%,100%{visibility:hidden}24.08%,38.96%{visibility:visible}}
+@keyframes k105{0%,24.32%,39.2%,100%{visibility:hidden}24.2%,39.08%{visibility:visible}}
+@keyframes k106{0%,24.44%,39.32%,100%{visibility:hidden}24.32%,39.2%{visibility:visible}}
+@keyframes k107{0%,24.56%,39.44%,100%{visibility:hidden}24.44%,39.32%{visibility:visible}}
+@keyframes k108{0%,24.68%,39.56%,100%{visibility:hidden}24.56%,39.44%{visibility:visible}}
+@keyframes k109{0%,24.8%,39.68%,100%{visibility:hidden}24.68%,39.56%{visibility:visible}}
+@keyframes k110{0%,24.92%,39.8%,100%{visibility:hidden}24.8%,39.68%{visibility:visible}}
+@keyframes k111{0%,25.04%,39.92%,100%{visibility:hidden}24.92%,39.8%{visibility:visible}}
+@keyframes k112{0%,25.16%,40.04%,100%{visibility:hidden}25.04%,39.92%{visibility:visible}}
+@keyframes k113{0%,25.28%,40.16%,100%{visibility:hidden}25.16%,40.04%{visibility:visible}}
+@keyframes k114{0%,25.4%,100%{visibility:hidden}25.28%{visibility:visible}}
+@keyframes k115{0%,25.4%,40.28%,100%{visibility:hidden}25.28%,40.16%{visibility:visible}}
+@keyframes k116{0%,25.52%,100%{visibility:hidden}25.4%{visibility:visible}}
+@keyframes k117{0%,25.52%,40.4%,100%{visibility:hidden}25.4%,40.28%{visibility:visible}}
+@keyframes k118{0%,25.64%,100%{visibility:hidden}25.52%{visibility:visible}}
+@keyframes k119{0%,25.64%,40.52%,100%{visibility:hidden}25.52%,40.4%{visibility:visible}}
+@keyframes k120{0%,25.76%,100%{visibility:hidden}25.64%{visibility:visible}}
+@keyframes k121{0%,25.76%,40.64%,100%{visibility:hidden}25.64%,40.52%{visibility:visible}}
+@keyframes k122{0%,25.88%,100%{visibility:hidden}25.76%{visibility:visible}}
+@keyframes k123{0%,25.88%,40.76%,100%{visibility:hidden}25.76%,40.64%{visibility:visible}}
+@keyframes k124{0%,26%,100%{visibility:hidden}25.88%{visibility:visible}}
+@keyframes k125{0%,26%,40.88%,100%{visibility:hidden}25.88%,40.76%{visibility:visible}}
+@keyframes k126{0%,26.12%,100%{visibility:hidden}26%{visibility:visible}}
+@keyframes k127{0%,26.12%,41%,100%{visibility:hidden}26%,40.88%{visibility:visible}}
+@keyframes k128{0%,26.24%,100%{visibility:hidden}26.12%{visibility:visible}}
+@keyframes k129{0%,26.24%,41.12%,100%{visibility:hidden}26.12%,41%{visibility:visible}}
+@keyframes k130{0%,26.36%,100%{visibility:hidden}26.24%{visibility:visible}}
+@keyframes k131{0%,26.36%,41.24%,100%{visibility:hidden}26.24%,41.12%{visibility:visible}}
+@keyframes k132{0%,26.48%,100%{visibility:hidden}26.36%{visibility:visible}}
+@keyframes k133{0%,26.48%,41.36%,100%{visibility:hidden}26.36%,41.24%{visibility:visible}}
+@keyframes k134{0%,26.6%,100%{visibility:hidden}26.48%{visibility:visible}}
+@keyframes k135{0%,26.6%,41.48%,100%{visibility:hidden}26.48%,41.36%{visibility:visible}}
+@keyframes k136{0%,26.72%,100%{visibility:hidden}26.6%{visibility:visible}}
+@keyframes k137{0%,26.72%,41.6%,100%{visibility:hidden}26.6%,41.48%{visibility:visible}}
+@keyframes k138{0%,26.84%,100%{visibility:hidden}26.72%{visibility:visible}}
+@keyframes k139{0%,26.84%,41.72%,100%{visibility:hidden}26.72%,41.6%{visibility:visible}}
+@keyframes k140{0%,26.96%,100%{visibility:hidden}26.84%{visibility:visible}}
+@keyframes k141{0%,38.96%,100%{visibility:hidden}26.96%{visibility:visible}}
+@keyframes k142{0%,41.72%,100%{visibility:hidden}26.96%{visibility:visible}}
+@keyframes k143{0%,40.28%,100%{visibility:hidden}40.16%{visibility:visible}}
+@keyframes k144{0%,40.4%,100%{visibility:hidden}40.28%{visibility:visible}}
+@keyframes k145{0%,40.52%,100%{visibility:hidden}40.4%{visibility:visible}}
+@keyframes k146{0%,40.64%,100%{visibility:hidden}40.52%{visibility:visible}}
+@keyframes k147{0%,40.76%,100%{visibility:hidden}40.64%{visibility:visible}}
+@keyframes k148{0%,40.88%,100%{visibility:hidden}40.76%{visibility:visible}}
+@keyframes k149{0%,41%,100%{visibility:hidden}40.88%{visibility:visible}}
+@keyframes k150{0%,41.12%,100%{visibility:hidden}41%{visibility:visible}}
+@keyframes k151{0%,41.24%,100%{visibility:hidden}41.12%{visibility:visible}}
+@keyframes k152{0%,41.36%,100%{visibility:hidden}41.24%{visibility:visible}}
+@keyframes k153{0%,41.48%,100%{visibility:hidden}41.36%{visibility:visible}}
+@keyframes k154{0%,41.6%,100%{visibility:hidden}41.48%{visibility:visible}}
+@keyframes k155{0%,54.52%,100%{visibility:hidden}41.6%{visibility:visible}}
+@keyframes k156{0%,54.52%,100%{visibility:hidden}41.72%{visibility:visible}}
+@keyframes k157{0%,80.08%,100%{visibility:hidden}54.52%{visibility:visible}}
+@keyframes k158{0%,54.76%,100%{visibility:hidden}54.64%{visibility:visible}}
+@keyframes k159{0%,54.88%,100%{visibility:hidden}54.76%{visibility:visible}}
+@keyframes k160{0%,55%,100%{visibility:hidden}54.88%{visibility:visible}}
+@keyframes k161{0%,55.12%,100%{visibility:hidden}55%{visibility:visible}}
+@keyframes k162{0%,55.24%,100%{visibility:hidden}55.12%{visibility:visible}}
+@keyframes k163{0%,55.36%,100%{visibility:hidden}55.24%{visibility:visible}}
+@keyframes k164{0%,55.48%,100%{visibility:hidden}55.36%{visibility:visible}}
+@keyframes k165{0%,55.6%,100%{visibility:hidden}55.48%{visibility:visible}}
+@keyframes k166{0%,55.72%,100%{visibility:hidden}55.6%{visibility:visible}}
+@keyframes k167{0%,55.84%,100%{visibility:hidden}55.72%{visibility:visible}}
+@keyframes k168{0%,55.96%,100%{visibility:hidden}55.84%{visibility:visible}}
+@keyframes k169{0%,80.08%,100%{visibility:hidden}55.96%{visibility:visible}}
+@keyframes k170{0%,80.08%,100%{visibility:hidden}56.08%{visibility:visible}}
+@keyframes k171{0%,60.08%,100%{visibility:hidden}56.08%{visibility:visible}}
+@keyframes k172{0%,64.08%,100%{visibility:hidden}60.08%{visibility:visible}}
+@keyframes k173{0%,68.08%,100%{visibility:hidden}64.08%{visibility:visible}}
+@keyframes k174{0%,80.08%,100%{visibility:hidden}68.08%{visibility:visible}}
+@keyframes k175{0%,80.08%,100%{visibility:hidden}72.08%{visibility:visible}}
+@keyframes k176{0%{visibility:hidden}96%,100%{visibility:visible}}
+</style>
+<rect width="836" height="498" rx="10" fill="#0d1117"/>
+<path d="M0 10a10 10 0 0 1 10-10h816a10 10 0 0 1 10 10v22H0z" fill="#161b22"/>
+<path d="M0 32.5h836" stroke="#30363d"/>
+<rect x=".5" y=".5" width="835" height="497" rx="9.5" fill="none" stroke="#30363d"/>
+<circle cx="20" cy="16" r="6" fill="#ff5f57"/><circle cx="40" cy="16" r="6" fill="#febc2e"/><circle cx="60" cy="16" r="6" fill="#28c840"/>
+<text x="418" y="21" text-anchor="middle" fill="#8b949e" class="title">go run ./examples/hero</text>
+<g class="t" transform="translate(18 44)">
+<g class="a k0"><g class="c1"><text x="110" y="38" textLength="580">b2fe2717a93f2205885e4667fd40c4a0e44b32d48198d24af1796efc6f</text><text x="110" y="60" textLength="580">71b81341282bd7d0ce0e7d6799648ee63a70a4f472961b8f85163e3414</text><text x="110" y="82" textLength="580">83565b01730353471a4d3ce19345270b789e83eadba7a24ceffadd89f5</text><text x="110" y="104" textLength="580">3a619ba8ad615d1e8eb07a333e5125d6510860c7450f5c917ec8d32bf8</text><text x="110" y="126" textLength="580">a08927f48628a7a04e1f41b89397725c20d32e525951d8bcb8a4a84640</text><text x="110" y="148" textLength="580">3d10d01bd681f77d177cfc4b1fe55d4e027e4296c94ca1e51462250ac8</text><text x="110" y="170" textLength="580">280dd48f905b43a31f46e3e7c44de2c3688d71d5513c315a8dfa71dda7</text><text x="110" y="192" textLength="580">ff37b52dbc4e74b8c66bcfdf7f43b7f611af234253306ff410710e1370</text><text x="110" y="214" textLength="580">e849eeefbe7771a8e42646fa18ef354980ab221a224e4df035c63dbff6</text><text x="110" y="236" textLength="580">3ac79c9a5e2927d1f9eb3e229798fbcbaedd2ef806c32ae2e87a7fa860</text><text x="110" y="258" textLength="580">79f81fcf85730a0df23a3fe5f745d140dc47dc990b34aa08b87feb93c5</text></g></g>
+<g class="a k1"><g class="c1"><text x="110" y="38" textLength="580">a0c576e76817a505a3c4984f195e1ecc2fc483083e156cb0a036f1f2a5</text><text x="110" y="82" textLength="580">66eaec5c09f4784dcaf150bc942d384c8ddc348ce573c4da8bdd74eec5</text><text x="110" y="104" textLength="580">326b25e9776e443fbf7fad3edccc8d7e9ff5b8b0ba3df3d8176d1a68fb</text><text x="110" y="170" textLength="580">96361150b46a76758d83975534ea4fadf927b79f3c7229bdb9a44501b8</text><text x="110" y="192" textLength="580">107c86a52d8174ebc03fd87398a5008624acb9de68db4c3c1cb2fa256f</text><text x="110" y="214" textLength="580">d0fcb09041222128e7226bc62af1f05c8d904238da6392f0ad2d162d5a</text><text x="110" y="236" textLength="580">8586aae987580ff92c40e28b2f2190360753a67fb073c8802ac7eff789</text><text x="110" y="258" textLength="580">0983794113faffd08b4a88f98fd34ba55972e3b0bc0bb28cfa7e3a5e4e</text></g></g>
+<g class="a k2"><g class="c1"><text x="110" y="60" textLength="580">5960e2bcaf337d69cb5b72442b2f535fc06b9f60776ac2de8cc7ffaa79</text><text x="110" y="126" textLength="580">f8b3b9ecf1fd1af90bfd71c894193fbd1dbb55b1c3ff92c3b68d32c9ff</text><text x="110" y="148" textLength="580">aba2954ccaeb59920fced13408e0d19a09f66dbd6bfe9dfaed05611e45</text></g></g>
+<g class="a k3"><g class="c1"><text x="110" y="60" textLength="50">5960e</text><text x="170" y="60" textLength="520">bcaf337d69cb5b72442b2f535fc06b9f60776ac2de8cc7ffaa79</text><text x="110" y="126" textLength="50">f8b3b</text><text x="170" y="126" textLength="520">ecf1fd1af90bfd71c894193fbd1dbb55b1c3ff92c3b68d32c9ff</text><text x="110" y="148" textLength="40">aba2</text><text x="160" y="148" textLength="530">54ccaeb59920fced13408e0d19a09f66dbd6bfe9dfaed05611e45</text></g></g>
+<g class="a l k4"><path class="g12" d="M160 44h10v22h-10zM160 110h10v22h-10z"/><g class="c12"><text x="160" y="60" textLength="10">c</text><text x="160" y="126" textLength="10">6</text></g><path class="g11" d="M150 132h10v22h-10z"/><g class="c11"><text x="150" y="148" textLength="10">9</text></g></g>
+<g class="a k5"><g class="c1"><text x="110" y="38" textLength="580">6b4e245c9ef8c92c1c18f23f92a0940f3eb6564ee435b5c7839ad497d9</text><text x="110" y="60" textLength="50">ea56f</text><text x="170" y="60" textLength="40">a84c</text><text x="220" y="60" textLength="470">87253cf67b45d6a2b0f490e6972627f461292205b123530</text><text x="120" y="82" textLength="40">f555</text><text x="110" y="104" textLength="580">845898add6d1a495920b3946f349c9d4bc3c1a6b8c46adc27b30aee5e2</text><text x="110" y="126" textLength="50">4e 95</text><text x="170" y="148" textLength="520">5600e8f653a7791485aad60c81c9f5b0016db05dd2f2708ffe13</text><text x="160" y="170" textLength="530">e49f99ad8d44a420bc5072e41348b54e0493ddc3bbc58b3ec31cb</text><text x="110" y="192" textLength="580">220293898109009aef6715b01ffaffc82c7ada501b2e3150bb8c2c291c</text><text x="110" y="214" textLength="580">d 1785dceff24f788f6561e6bbe2b6b9af4f9938dacbe42daa8913ab52</text><text x="130" y="236" textLength="560">76c2794d6c732311d8334dd5d967dd10be5dddf447f8093fee1fcbdc</text><text x="110" y="258" textLength="580">81a9 61a8fec5fb5b07a474165c6d8a7be3365293dafe942d655ba41e5</text></g><g class="c0"><text x="190" y="302" textLength="30">Cap</text></g></g>
+<g class="a l k6"><path class="g17" d="M210 44h10v22h-10z"/><g class="c17"><text x="210" y="60" textLength="10">e</text></g><path class="g12" d="M160 66h10v22h-10zM160 132h10v22h-10z"/><g class="c12"><text x="160" y="82" textLength="10">2</text><text x="160" y="148" textLength="10">c</text></g><path class="g11" d="M150 154h10v22h-10z"/><g class="c11"><text x="150" y="170" textLength="10">6</text></g></g>
+<g class="a k7"><g class="c1"><text x="170" y="82" textLength="520">f949d422b773a9c961ee5d573f9b6fd8ee0c05f10ac3759f3bc0</text><text x="170" y="126" textLength="520">9f6dc07ebf5b23f6c7ec37bc18781fffdfa7b09b371de2dff8bb</text><text x="110" y="148" textLength="40">df9d</text><text x="110" y="170" textLength="30">d69</text></g></g>
+<g class="a k8"><g class="c1"><text x="110" y="38" textLength="580">6 4e245c ef8c92c1c18f23f92a0940f3eb6564ee435b5c7839ad497d9</text><text x="110" y="60" textLength="50">ea 6f</text><text x="170" y="60" textLength="30">a84</text><text x="220" y="60" textLength="30">872</text><text x="260" y="60" textLength="430">3cf67b45d6a2b0f490e6972627f461292205b123530</text><text x="130" y="82" textLength="20">55</text><text x="120" y="104" textLength="30">4 8</text><text x="170" y="104" textLength="520">add6d1a495920b3946f349c9d4bc3c1a6b8c46adc27b30aee5e2</text><text x="110" y="126" textLength="20">4e</text><text x="170" y="148" textLength="70">5 00e8f</text><text x="250" y="148" textLength="440">53a7791485aad60c81c9f5b0016db05dd2f2708ffe13</text><text x="160" y="170" textLength="100">e49f99ad8d</text><text x="270" y="170" textLength="420">4a420bc5072e41348b54e0493ddc3bbc58b3ec31cb</text><text x="120" y="192" textLength="30">2 2</text><text x="160" y="192" textLength="50">38981</text><text x="220" y="192" textLength="470">9009aef6715b01ffaffc82c7ada501b2e3150bb8c2c291c</text><text x="150" y="214" textLength="540">85dceff24f788f6561e6bbe2b6b9af4f9938dacbe42daa8913ab52</text><text x="130" y="236" textLength="560">7 c2794d c732311d8334dd5d967dd10be5dddf447f8093fee1fcbdc</text><text x="120" y="258" textLength="30">1a9</text><text x="200" y="258" textLength="490">f c5fb5b07a474165c6d8a7be3365293dafe942d655ba41e5</text></g><g class="c0"><text x="190" y="302" textLength="80">Capabili</text></g></g>
+<g class="a l k9"><path class="g22" d="M250 44h10v22h-10z"/><g class="c22"><text x="250" y="60" textLength="10">8</text></g><path class="g11" d="M150 66h10v22h-10zM150 88h10v22h-10zM150 110h10v22h-10zM150 176h10v22h-10z"/><g class="c11"><text x="150" y="82" textLength="10">8</text><text x="150" y="104" textLength="10">c</text><text x="150" y="126" textLength="10">3</text><text x="150" y="192" textLength="10">4</text></g><path class="g12" d="M160 88h10v22h-10z"/><g class="c12"><text x="160" y="104" textLength="10">1</text></g><path class="g21" d="M240 132h10v22h-10z"/><g class="c21"><text x="240" y="148" textLength="10">0</text></g><path class="g23" d="M260 154h10v22h-10z"/><g class="c23"><text x="260" y="170" textLength="10">7</text></g><path class="g17" d="M210 176h10v22h-10z"/><g class="c17"><text x="210" y="192" textLength="10">c</text></g></g>
+<g class="a k10"><g class="c1"><text x="110" y="38" textLength="10">9</text><text x="180" y="60" textLength="10">d</text><text x="220" y="60" textLength="10">f</text><text x="240" y="60" textLength="10">2</text><text x="330" y="60" textLength="360">d704457b6088aecbc9915edf1bc3fb0dd421</text><text x="320" y="82" textLength="370">0ce8fb623f5f7421892dd6b5aea308da34960</text><text x="140" y="104" textLength="10">4</text><text x="170" y="104" textLength="40">7 b0</text><text x="290" y="104" textLength="20">f2</text><text x="320" y="104" textLength="370">6011ca5aaef7e307b88b447b0be8d29d54c9f</text><text x="120" y="126" textLength="10">7</text><text x="170" y="126" textLength="10">9</text><text x="170" y="148" textLength="70">2 643 1</text><text x="250" y="148" textLength="20">51</text><text x="110" y="170" textLength="30">95e</text><text x="280" y="192" textLength="410">d134f9e98e0ee8798a59d563ad4fa50e580399ef2</text></g><path class="g27" d="M310 88h10v22h-10z"/><g class="c27"><text x="310" y="104" textLength="10">1</text></g></g>
+<g class="a k11"><g class="c1"><text x="160" y="38" textLength="530">d16 3f8e11 814f7d34efc52ef024bc6d5a6e59bc36e93f618a01</text><text x="110" y="60" textLength="50">e7 0a</text><text x="260" y="60" textLength="60">0c6598</text><text x="170" y="82" textLength="140">ff694c668 423c</text><text x="230" y="104" textLength="50">e17fb</text><text x="210" y="126" textLength="480">332f98eae039862a5fa71b14e96b1bf1078086fa9a33338f</text><text x="110" y="148" textLength="30">5 8</text><text x="290" y="148" textLength="400">9034e7d30ffb101978de256e19dff2f4fb029073</text><text x="160" y="170" textLength="100">386266205a</text><text x="270" y="170" textLength="50">a64b7</text><text x="330" y="170" textLength="360">b357578b620d9430e1c0cf02764e18070f08</text><text x="120" y="192" textLength="30">2 b</text><text x="160" y="192" textLength="50">b 03d</text><text x="220" y="192" textLength="40">41d9</text><text x="150" y="214" textLength="540">c5c73e84fdc0bfa02fe1fcf1dbe6034407e9cee3d6ebe20534ba03</text><text x="130" y="236" textLength="560">a 47e 01 5e1afb546def7d00104deca42807bf0a41b1a87c42b571a</text><text x="120" y="258" textLength="30">08d</text><text x="220" y="258" textLength="470">79edb745560a132cbb7e610ead821d40251179e38707d2e</text></g><g class="c0"><text x="190" y="302" textLength="140">Capability-awa</text></g></g>
+<g class="a l k12"><path class="g20" d="M230 44h10v22h-10z"/><g class="c20"><text x="230" y="60" textLength="10">5</text></g><path class="g26" d="M280 88h10v22h-10zM280 132h10v22h-10z"/><g class="c26"><text x="280" y="104" textLength="10">e</text><text x="280" y="148" textLength="10">b</text></g><path class="g15" d="M190 110h10v22h-10z"/><g class="c15"><text x="190" y="126" textLength="10">8</text></g><path class="g16" d="M200 110h10v22h-10z"/><g class="c16"><text x="200" y="126" textLength="10">f</text></g><path class="g24" d="M270 132h10v22h-10zM270 176h10v22h-10z"/><g class="c24"><text x="270" y="148" textLength="10">a</text><text x="270" y="192" textLength="10">e</text></g></g>
+<g class="a k13"><path class="g27" d="M320 44h10v22h-10zM320 154h10v22h-10z"/><g class="c27"><text x="320" y="60" textLength="10">4</text><text x="320" y="170" textLength="10">b</text></g></g>
+<g class="a k14"><g class="c1"><text x="130" y="82" textLength="20">ff</text></g><path class="g27" d="M310 66h10v22h-10z"/><g class="c27"><text x="310" y="82" textLength="10">5</text></g></g>
+<g class="a k15"><g class="c1"><text x="180" y="38" textLength="510">6 3f8 11 814f7 34efc52ef024bc6d5a6e59bc36e93f618a01</text><text x="120" y="60" textLength="40">7 0a</text><text x="270" y="60" textLength="50">c65 8</text><text x="170" y="82" textLength="140">f 694 668 423c</text><text x="240" y="104" textLength="40">17fb</text><text x="210" y="126" textLength="480">3 2f98eae039862a5fa71b14e96b1bf1078086fa9a33338f</text><text x="110" y="148" textLength="10">5</text><text x="290" y="148" textLength="30">903</text><text x="330" y="148" textLength="360">e7d30ffb101978de256e19dff2f4fb029073</text><text x="170" y="170" textLength="30">862</text><text x="220" y="170" textLength="40">20 a</text><text x="270" y="170" textLength="50">a64 7</text><text x="330" y="170" textLength="40">b357</text><text x="380" y="170" textLength="310">78b620d9430e1c0cf02764e18070f08</text><text x="160" y="192" textLength="10">b</text><text x="190" y="192" textLength="10">3</text><text x="220" y="192" textLength="10">4</text><text x="240" y="192" textLength="20">d9</text><text x="170" y="214" textLength="520">c7 e 4f c0b a02fe1fcf1dbe6034407e9cee3d6ebe20534ba03</text><text x="130" y="236" textLength="10">a</text><text x="170" y="236" textLength="40">e 01</text><text x="240" y="236" textLength="450">1 fb546d f7d00104deca42807bf0a41b1a87c42b571a</text><text x="220" y="258" textLength="470">79ed 745 60a132cbb7e610ead821d40251179e38707d2e</text></g><g class="c0"><text x="190" y="302" textLength="190">Capability-aware ke</text></g></g>
+<g class="a l k16"><path class="g23" d="M260 44h10v22h-10z"/><g class="c23"><text x="260" y="60" textLength="10">0</text></g><path class="g12" d="M160 154h10v22h-10z"/><g class="c12"><text x="160" y="170" textLength="10">2</text></g><path class="g16" d="M200 154h10v22h-10z"/><g class="c16"><text x="200" y="170" textLength="10">d</text></g><path class="g20" d="M230 176h10v22h-10z"/><g class="c20"><text x="230" y="192" textLength="10">8</text></g></g>
+<g class="a k17"><path class="g27" d="M320 132h10v22h-10z"/><g class="c27"><text x="320" y="148" textLength="10">4</text></g></g>
+<g class="a k18"><path class="g27" d="M370 154h10v22h-10z"/><g class="c27"><text x="370" y="170" textLength="10">e</text></g></g>
+<g class="a k19"><g class="c1"><text x="110" y="38" textLength="10">a</text><text x="180" y="38" textLength="510">f 9b9 57 d d6a 37ac472c034c786899022ccc9f5ae6fd3f37</text><text x="120" y="60" textLength="30">a 5</text><text x="180" y="60" textLength="10">7</text><text x="360" y="60" textLength="330">ab0a6c9e43b07ca96dfc8f337e086e5a8</text><text x="190" y="82" textLength="10">6</text><text x="210" y="82" textLength="100">b b18 fc a</text><text x="320" y="82" textLength="50">75 66</text><text x="380" y="82" textLength="310">d821bd75a0c9387afa09947a8a139fc</text><text x="140" y="104" textLength="10">9</text><text x="250" y="104" textLength="30">f9a</text><text x="290" y="104" textLength="10">a</text><text x="350" y="126" textLength="340">c646f60ff1522ee8b8218e1c097c7d6faf</text><text x="170" y="148" textLength="40">b 0d</text><text x="230" y="148" textLength="10">2</text><text x="330" y="148" textLength="20">0e</text><text x="370" y="148" textLength="320">b43113cb6c38edd8365f1a3fbc0a75e5</text><text x="110" y="170" textLength="30">d d</text><text x="170" y="170" textLength="30">ccb</text><text x="380" y="170" textLength="310">4f5418e9bd608dc87a9b062e8fa40ac</text><text x="330" y="192" textLength="360">9 d dea0bc69fb83b3b32689d1057c217021</text><text x="200" y="214" textLength="40">e f2</text><text x="260" y="214" textLength="430">ef c16364782ec72a433e2093430090a87feb5dfe24</text><text x="240" y="236" textLength="450">1 73990f 7f11f5eb665e7d144abeefe74de81905d8bc</text><text x="220" y="258" textLength="470">a28c 168 dabdd 07ea311cca7fc493fcbeff98515ef055</text></g><g class="c0"><text x="190" y="302" textLength="240">Capability-aware key-val</text></g></g>
+<g class="a l k20"><path class="g11" d="M150 44h10v22h-10z"/><g class="c11"><text x="150" y="60" textLength="10">8</text></g><path class="g21" d="M240 44h10v22h-10z"/><g class="c21"><text x="240" y="60" textLength="10">a</text></g><path class="g16" d="M200 66h10v22h-10zM200 88h10v22h-10z"/><g class="c16"><text x="200" y="82" textLength="10">b</text><text x="200" y="104" textLength="10">7</text></g><path class="g15" d="M190 88h10v22h-10z"/><g class="c15"><text x="190" y="104" textLength="10">8</text></g><path class="g27" d="M310 88h20v22h-20zM350 132h20v22h-20z"/><g class="c27"><text x="310" y="104" textLength="20">10</text><text x="350" y="148" textLength="20">3a</text></g><path class="g12" d="M160 176h10v22h-10z"/><g class="c12"><text x="160" y="192" textLength="10">b</text></g><path class="g19" d="M220 176h10v22h-10z"/><g class="c19"><text x="220" y="192" textLength="10">e</text></g></g>
+<g class="a k21"><g class="c1"><text x="220" y="60" textLength="10">8</text><text x="270" y="60" textLength="50">4db 5</text><text x="170" y="104" textLength="10">3</text><text x="330" y="104" textLength="30">6 a</text><text x="380" y="104" textLength="310">90691a097a990b1c90a0ab5e01e26a1</text><text x="170" y="126" textLength="10">4</text><text x="210" y="126" textLength="10">1</text><text x="240" y="126" textLength="70">15 4a8e</text><text x="330" y="126" textLength="10">0</text><text x="260" y="148" textLength="10">5</text><text x="300" y="148" textLength="20">59</text><text x="230" y="170" textLength="30">2 f</text><text x="280" y="170" textLength="40">98 8</text><text x="350" y="170" textLength="20">db</text><text x="190" y="192" textLength="10">a</text><text x="240" y="192" textLength="20">30</text><text x="280" y="192" textLength="40">1406</text><text x="170" y="214" textLength="10">0</text><text x="170" y="236" textLength="10">6</text><text x="200" y="236" textLength="10">9</text></g><path class="g27" d="M310 110h20v22h-20zM340 110h10v22h-10z"/><g class="c27"><text x="310" y="126" textLength="20">d4</text><text x="340" y="126" textLength="10">1</text></g></g>
+<g class="a k22"><path class="g27" d="M370 66h10v22h-10z"/><g class="c27"><text x="370" y="82" textLength="10">e</text></g></g>
+<g class="a k23"><path class="g27" d="M360 88h10v22h-10zM320 176h10v22h-10z"/><g class="c27"><text x="360" y="104" textLength="10">3</text><text x="320" y="192" textLength="10">0</text></g></g>
+<g class="a k24"><g class="c1"><text x="180" y="38" textLength="10">f</text><text x="240" y="38" textLength="40">57 d</text><text x="300" y="38" textLength="390">6a 37a 472c034c786899022ccc9f5ae6fd3f37</text><text x="370" y="60" textLength="320">b a6c9e43b07ca96dfc8f337e086e5a8</text><text x="210" y="82" textLength="30">b b</text><text x="270" y="82" textLength="10">f</text><text x="330" y="82" textLength="40">5 66</text><text x="380" y="82" textLength="310">d821 d75a0c9387afa09947a8a139fc</text><text x="350" y="126" textLength="80">c646f 0f</text><text x="440" y="126" textLength="250">1522ee8b8218e1c097c7d6faf</text><text x="340" y="148" textLength="10">e</text><text x="370" y="148" textLength="320">b 3 1 cb6c38edd8365f1a3fbc0a75e5</text><text x="170" y="170" textLength="20">cc</text><text x="390" y="170" textLength="300">f 4 8e9bd608dc87a9b062e8fa40ac</text><text x="330" y="192" textLength="30">9 d</text><text x="380" y="192" textLength="20">ea</text><text x="410" y="192" textLength="60">bc69fb</text><text x="480" y="192" textLength="210">3b3b32689d1057c217021</text><text x="200" y="214" textLength="30">e f</text><text x="270" y="214" textLength="60">f c 63</text><text x="350" y="214" textLength="340">7 2ec72 433e2093430090a87feb5dfe24</text><text x="240" y="236" textLength="450">1 73990f 7f11f5e 6 5e7d144abeefe74de81905d8bc</text><text x="220" y="258" textLength="80">a 8c 168</text><text x="320" y="258" textLength="370">a dd 07 a311cca7fc493fcbeff98515ef055</text></g><path class="g28" d="M470 176h10v22h-10z"/><g class="c28"><text x="470" y="192" textLength="10">1</text></g><g class="c0"><text x="190" y="302" textLength="290">Capability-aware key-value st</text></g></g>
+<g class="a l k25"><path class="g15" d="M190 66h10v22h-10zM190 132h10v22h-10zM190 154h10v22h-10z"/><g class="c15"><text x="190" y="82" textLength="10">a</text><text x="190" y="148" textLength="10">5</text><text x="190" y="170" textLength="10">a</text></g><path class="g26" d="M280 66h10v22h-10z"/><g class="c26"><text x="280" y="82" textLength="10">d</text></g><path class="g27" d="M310 66h20v22h-20zM370 154h20v22h-20z"/><g class="c27"><text x="310" y="82" textLength="20">5b</text><text x="370" y="170" textLength="20">e5</text></g><path class="g24" d="M270 88h10v22h-10z"/><g class="c24"><text x="270" y="104" textLength="10">c</text></g><path class="g16" d="M200 132h10v22h-10z"/><g class="c16"><text x="200" y="148" textLength="10">a</text></g><path class="g20" d="M230 132h10v22h-10z"/><g class="c20"><text x="230" y="148" textLength="10">8</text></g></g>
+<g class="a k26"><g class="c1"><text x="300" y="82" textLength="10">a</text></g><path class="g27" d="M400 176h10v22h-10z"/><g class="c27"><text x="400" y="192" textLength="10">3</text></g></g>
+<g class="a k27"><path class="g28" d="M430 110h10v22h-10z"/><g class="c28"><text x="430" y="126" textLength="10">f</text></g></g>
+<g class="a k28"><g class="c1"><text x="240" y="38" textLength="10">c</text><text x="310" y="38" textLength="50">9 9 4</text><text x="390" y="38" textLength="300">27ec96d9 94ece5ef4964825436997</text><text x="280" y="60" textLength="40">11 c</text><text x="370" y="60" textLength="30">0 9</text><text x="450" y="60" textLength="240">d89a167483c360453652314e</text><text x="380" y="82" textLength="310">af48 f7a aba46ed2fb539cff80acc4</text><text x="330" y="104" textLength="30">2 3</text><text x="380" y="104" textLength="50">12ae1</text><text x="440" y="104" textLength="250">6e5c85159f497ad9daf52618f</text><text x="270" y="126" textLength="10">3</text><text x="300" y="126" textLength="10">3</text><text x="350" y="126" textLength="70">3 ab1 e</text><text x="440" y="126" textLength="80">20e43aed</text><text x="530" y="126" textLength="160">10d2e2233dc07fa3</text><text x="260" y="148" textLength="10">6</text><text x="300" y="148" textLength="10">e</text><text x="430" y="148" textLength="260">8fc242143b698c9b1150f2f9b3</text><text x="230" y="170" textLength="10">3</text><text x="280" y="170" textLength="40">e1 e</text><text x="390" y="170" textLength="10">9</text><text x="430" y="170" textLength="260">2 e11235715069f90233b2c1a0</text><text x="250" y="192" textLength="10">c</text><text x="290" y="192" textLength="30">cd7</text><text x="380" y="192" textLength="20">29</text><text x="410" y="192" textLength="60">141aec</text><text x="490" y="192" textLength="200">55f34fb8a4e4cde440ee</text><text x="220" y="214" textLength="10">d</text><text x="270" y="214" textLength="10">0</text><text x="310" y="214" textLength="20">a9</text><text x="350" y="214" textLength="10">d</text><text x="380" y="214" textLength="310">5511 2c8aafbe7d67a980fa49cfc5cf</text><text x="240" y="236" textLength="70">b 75 df</text><text x="330" y="236" textLength="30">e a</text><text x="380" y="236" textLength="310">79 6 8e c71d1df94b01a9849c26d1a</text><text x="220" y="258" textLength="30">8 9</text><text x="270" y="258" textLength="20">e8</text><text x="320" y="258" textLength="40">3 76</text><text x="450" y="258" textLength="240">197455acd0a8ca5d648787e5</text></g><path class="g27" d="M400 44h10v22h-10z"/><g class="c27"><text x="400" y="60" textLength="10">a</text></g><path class="g28" d="M430 88h10v22h-10zM520 110h10v22h-10z"/><g class="c28"><text x="430" y="104" textLength="10">1</text><text x="520" y="126" textLength="10">d</text></g><g class="c0"><text x="190" y="302" textLength="340">Capability-aware key-value storage</text></g></g>
+<g class="a l k29"><path class="g19" d="M220 44h10v22h-10z"/><g class="c19"><text x="220" y="60" textLength="10">3</text></g><path class="g24" d="M270 66h10v22h-10z"/><g class="c24"><text x="270" y="82" textLength="10">a</text></g><path class="g26" d="M280 110h10v22h-10zM280 176h10v22h-10z"/><g class="c26"><text x="280" y="126" textLength="10">3</text><text x="280" y="192" textLength="10">3</text></g><path class="g27" d="M310 110h40v22h-40zM310 132h20v22h-20z"/><g class="c27"><text x="310" y="126" textLength="40">d4b1</text><text x="310" y="148" textLength="20">04</text></g><path class="g22" d="M250 154h10v22h-10z"/><g class="c22"><text x="250" y="170" textLength="10">8</text></g><path class="g21" d="M240 176h10v22h-10z"/><g class="c21"><text x="240" y="192" textLength="10">f</text></g><path class="g28" d="M470 176h20v22h-20z"/><g class="c28"><text x="470" y="192" textLength="20">1e</text></g></g>
+<g class="a k30"><g class="c1"><text x="430" y="60" textLength="10">d</text><text x="330" y="82" textLength="40">c 2a</text><text x="390" y="148" textLength="10">1</text><text x="350" y="170" textLength="20">cd</text><text x="330" y="192" textLength="30">f d</text><text x="380" y="258" textLength="50">0 1db</text></g></g>
+<g class="a k31"><path class="g28" d="M440 44h10v22h-10z"/><g class="c28"><text x="440" y="60" textLength="10">0</text></g></g>
+<g class="a k32"><g class="c1"><text x="400" y="38" textLength="30">7ec</text><text x="450" y="38" textLength="20">d9</text><text x="490" y="38" textLength="200">4ece5ef4964825436997</text><text x="280" y="60" textLength="20">11</text><text x="370" y="60" textLength="10">0</text><text x="450" y="60" textLength="240">d89 1 74 3c360453652314e</text><text x="380" y="82" textLength="30">af4</text><text x="430" y="82" textLength="260">f7a ab 46ed2fb539cff80acc4</text><text x="380" y="104" textLength="50">12a 1</text><text x="460" y="104" textLength="230">5c85 59f497ad9daf52618f</text><text x="350" y="126" textLength="10">3</text><text x="390" y="126" textLength="30">1 e</text><text x="440" y="126" textLength="30">20e</text><text x="500" y="126" textLength="10">e</text><text x="530" y="126" textLength="40">10d2</text><text x="580" y="126" textLength="110">2233dc07fa3</text><text x="440" y="148" textLength="250">f 24 143b698c9b1150f2f9b3</text><text x="280" y="170" textLength="10">e</text><text x="430" y="170" textLength="70">2 e1123</text><text x="520" y="170" textLength="170">15069f90233b2c1a0</text><text x="290" y="192" textLength="20">cd</text><text x="380" y="192" textLength="10">2</text><text x="410" y="192" textLength="50">1 1ae</text><text x="490" y="192" textLength="10">5</text><text x="520" y="192" textLength="50">34fb8</text><text x="580" y="192" textLength="110">4e4cde440ee</text><text x="320" y="214" textLength="10">9</text><text x="380" y="214" textLength="90">5511 2c8a</text><text x="490" y="214" textLength="200">be7d67a980fa49cfc5cf</text><text x="290" y="236" textLength="20">df</text><text x="350" y="236" textLength="10">a</text><text x="380" y="236" textLength="20">79</text><text x="460" y="236" textLength="230">c 1d1df94b01a9849c26d1a</text><text x="280" y="258" textLength="10">8</text><text x="340" y="258" textLength="20">76</text><text x="450" y="258" textLength="240">197 5 acd0a8ca5d648787e5</text></g><g class="c0"><text x="190" y="302" textLength="400">Capability-aware key-value storage for G</text></g></g>
+<g class="a l k33"><path class="g27" d="M310 44h20v22h-20zM390 44h20v22h-20zM350 88h20v22h-20zM310 154h20v22h-20zM310 176h20v22h-20zM390 176h20v22h-20z"/><g class="c27"><text x="310" y="60" textLength="20">04</text><text x="390" y="60" textLength="20">3a</text><text x="350" y="104" textLength="20">93</text><text x="310" y="170" textLength="20">5b</text><text x="310" y="192" textLength="20">10</text><text x="390" y="192" textLength="20">93</text></g><path class="g28" d="M430 88h20v22h-20zM510 110h20v22h-20z"/><g class="c28"><text x="430" y="104" textLength="20">1e</text><text x="510" y="126" textLength="20">5d</text></g><path class="g24" d="M270 110h10v22h-10z"/><g class="c24"><text x="270" y="126" textLength="10">e</text></g></g>
+<g class="a k34"><path class="g29" d="M570 110h10v22h-10z"/><g class="c29"><text x="570" y="126" textLength="10">c</text></g><path class="g28" d="M500 154h10v22h-10z"/><g class="c28"><text x="500" y="170" textLength="10">b</text></g></g>
+<g class="a k35"><path class="g28" d="M430 132h10v22h-10z"/><g class="c28"><text x="430" y="148" textLength="10">5</text></g><path class="g29" d="M570 176h10v22h-10z"/><g class="c29"><text x="570" y="192" textLength="10">c</text></g></g>
+<g class="a k36"><g class="c1"><text x="420" y="38" textLength="10">7</text><text x="460" y="38" textLength="10">c</text><text x="430" y="60" textLength="10">b</text><text x="550" y="60" textLength="30">295</text><text x="590" y="60" textLength="10">9</text><text x="620" y="60" textLength="70">f228dd4</text><text x="390" y="82" textLength="10">9</text><text x="500" y="126" textLength="10">1</text><text x="430" y="170" textLength="10">d</text><text x="630" y="192" textLength="60">7d6476</text><text x="500" y="214" textLength="30">e79</text><text x="490" y="258" textLength="200">7 f13505515c379ba715</text></g><path class="g29" d="M580 44h10v22h-10zM600 44h20v22h-20z"/><g class="c29"><text x="580" y="60" textLength="10">f</text><text x="600" y="60" textLength="20">04</text></g></g>
+<g class="a k37"><g class="c1"><text x="500" y="38" textLength="190">059 04a 2833ee38078</text><text x="370" y="60" textLength="10">9</text><text x="450" y="60" textLength="80">ec6 3 72</text><text x="350" y="82" textLength="10">0</text><text x="440" y="82" textLength="40">78 e</text><text x="500" y="82" textLength="190">572e89da884f309d6a3</text><text x="390" y="104" textLength="20">94</text><text x="460" y="104" textLength="230">ad 9 e74 99b4f76a7aab9e</text><text x="410" y="126" textLength="10">2</text><text x="440" y="126" textLength="30">00f</text><text x="540" y="126" textLength="30">a40</text><text x="580" y="126" textLength="110">da225852371</text><text x="390" y="148" textLength="10">9</text><text x="440" y="148" textLength="250">d c5 9223e7dbd9adb5ad08c3</text><text x="460" y="170" textLength="40">ac34</text><text x="520" y="170" textLength="170">b1 35052c72f8e06c</text><text x="410" y="192" textLength="50">3 4b1</text><text x="490" y="192" textLength="10">a</text><text x="530" y="192" textLength="40">8677</text><text x="580" y="192" textLength="40">552f</text><text x="390" y="214" textLength="80">6b8 f 59</text><text x="550" y="214" textLength="140">8 8f922cbc0c87</text><text x="350" y="236" textLength="10">b</text><text x="380" y="236" textLength="10">2</text><text x="460" y="236" textLength="230">8 f 49a766e b43f8d949ea</text><text x="340" y="258" textLength="10">6</text><text x="380" y="258" textLength="10">f</text><text x="410" y="258" textLength="10">4</text></g><path class="g28" d="M430 66h10v22h-10zM450 154h10v22h-10z"/><g class="c28"><text x="430" y="82" textLength="10">c</text><text x="450" y="170" textLength="10">c</text></g><path class="g29" d="M620 176h10v22h-10z"/><g class="c29"><text x="620" y="192" textLength="10">e</text></g></g>
+<g class="a l k38"><path class="g27" d="M370 66h20v22h-20z"/><g class="c27"><text x="370" y="82" textLength="20">e5</text></g><g class="c0"><text x="190" y="302" textLength="420">Capability-aware key-value storage for Go.</text></g></g>
+<g class="a k39"><g class="c1"><text x="500" y="38" textLength="190">059 04a 28 3 e38078</text><text x="470" y="60" textLength="50">6 3 7</text><text x="470" y="82" textLength="10">e</text><text x="500" y="82" textLength="40">572e</text><text x="560" y="82" textLength="130">da884 309d6a3</text><text x="460" y="104" textLength="110">ad 9 e74 99</text><text x="590" y="104" textLength="100">f76 7aab9e</text><text x="440" y="126" textLength="30">0 f</text><text x="540" y="126" textLength="30">a 0</text><text x="580" y="126" textLength="20">da</text><text x="610" y="126" textLength="80">25852371</text><text x="460" y="148" textLength="170">c5 9223 7dbd9adb5</text><text x="650" y="148" textLength="40">08c3</text><text x="480" y="170" textLength="20">34</text><text x="520" y="170" textLength="110">b1 35 52c72</text><text x="650" y="170" textLength="40">e06c</text><text x="410" y="192" textLength="10">3</text><text x="440" y="192" textLength="20">b1</text><text x="530" y="192" textLength="30">867</text><text x="580" y="192" textLength="30">552</text><text x="390" y="214" textLength="30">6 8</text><text x="570" y="214" textLength="120">8f922c c0c87</text><text x="460" y="236" textLength="50">8 f 4</text><text x="530" y="236" textLength="160">766e b43f8d949ea</text></g><path class="g28" d="M520 44h10v22h-10z"/><g class="c28"><text x="520" y="60" textLength="10">6</text></g><path class="g29" d="M550 66h10v22h-10zM560 176h20v22h-20z"/><g class="c29"><text x="550" y="82" textLength="10">c</text><text x="560" y="192" textLength="20">4c</text></g></g>
+<g class="a l k40"><path class="g28" d="M430 66h20v22h-20zM430 132h20v22h-20zM450 154h20v22h-20z"/><g class="c28"><text x="430" y="82" textLength="20">c1</text><text x="430" y="148" textLength="20">50</text><text x="450" y="170" textLength="20">c1</text></g><path class="g29" d="M630 132h20v22h-20zM630 154h20v22h-20z"/><g class="c29"><text x="630" y="148" textLength="20">80</text><text x="630" y="170" textLength="20">4b</text></g></g>
+<g class="a k41"><path class="g29" d="M600 110h10v22h-10zM610 176h20v22h-20z"/><g class="c29"><text x="600" y="126" textLength="10">4</text><text x="610" y="192" textLength="20">ce</text></g></g>
+<g class="a k42"><g class="c1"><text x="460" y="38" textLength="10">b</text><text x="540" y="38" textLength="60">3 2 e1</text><text x="470" y="60" textLength="10">e</text><text x="640" y="60" textLength="50">a0ad1</text><text x="470" y="82" textLength="10">9</text><text x="510" y="82" textLength="10">8</text><text x="570" y="82" textLength="70">e 27 da</text><text x="460" y="104" textLength="10">d</text><text x="490" y="104" textLength="50">4 8ca</text><text x="540" y="126" textLength="30">e f</text><text x="580" y="126" textLength="20">b6</text><text x="610" y="126" textLength="70">0966d63</text><text x="470" y="148" textLength="10">e</text><text x="510" y="148" textLength="10">a</text><text x="550" y="148" textLength="20">09</text><text x="590" y="148" textLength="40">107f</text><text x="650" y="148" textLength="40">d77f</text><text x="430" y="170" textLength="10">e</text><text x="480" y="170" textLength="20">1b</text><text x="520" y="170" textLength="20">87</text><text x="560" y="170" textLength="70">f cb593</text><text x="650" y="170" textLength="40">c8d9</text><text x="530" y="192" textLength="30">62a</text><text x="630" y="192" textLength="60">2fce12</text><text x="500" y="214" textLength="30">340</text><text x="580" y="214" textLength="110">24 21 d0e 3</text><text x="500" y="236" textLength="10">d</text><text x="530" y="236" textLength="40">7 e3</text><text x="590" y="236" textLength="100">4b2fed1afe</text><text x="510" y="258" textLength="180">8 1 e 0b83bcbcb 2b</text></g><path class="g29" d="M630 44h10v22h-10zM560 176h30v22h-30z"/><g class="c29"><text x="630" y="60" textLength="10">1</text><text x="560" y="192" textLength="30">4c7</text></g><path class="g28" d="M520 66h10v22h-10zM520 132h10v22h-10z"/><g class="c28"><text x="520" y="82" textLength="10">b</text><text x="520" y="148" textLength="10">6</text></g></g>
+<g class="a k43"><g class="c1"><text x="630" y="38" textLength="60">1 f011</text><text x="550" y="60" textLength="30">4f8</text><text x="620" y="60" textLength="10">a</text><text x="530" y="82" textLength="10">1</text><text x="660" y="82" textLength="30">d68</text><text x="560" y="104" textLength="10">b</text><text x="600" y="104" textLength="90">5a 509290</text><text x="590" y="192" textLength="20">62</text></g><path class="g29" d="M580 44h40v22h-40zM550 88h10v22h-10z"/><g class="c29"><text x="580" y="60" textLength="40">f804</text><text x="550" y="104" textLength="10">4</text></g></g>
+<g class="a l k44"><path class="g28" d="M430 44h20v22h-20zM510 44h20v22h-20zM430 110h20v22h-20z"/><g class="c28"><text x="430" y="60" textLength="20">50</text><text x="510" y="60" textLength="20">a6</text><text x="430" y="126" textLength="20">f7</text></g><path class="g29" d="M550 66h20v22h-20z"/><g class="c29"><text x="550" y="82" textLength="20">c7</text></g></g>
+<g class="a k45"><g class="c1"><text x="590" y="38" textLength="10">1</text><text x="670" y="60" textLength="10">d</text><text x="590" y="82" textLength="40">27 d</text><text x="490" y="104" textLength="10">4</text><text x="530" y="104" textLength="10">a</text><text x="540" y="126" textLength="10">e</text><text x="590" y="126" textLength="10">6</text><text x="610" y="126" textLength="70">0966 63</text><text x="550" y="148" textLength="10">0</text><text x="590" y="148" textLength="40">1 7f</text><text x="650" y="148" textLength="30">d77</text><text x="520" y="170" textLength="10">8</text><text x="560" y="170" textLength="70">f c 593</text><text x="650" y="170" textLength="40">c8 9</text><text x="530" y="192" textLength="20">62</text><text x="640" y="192" textLength="40">fce1</text><text x="500" y="214" textLength="10">3</text><text x="580" y="214" textLength="40">24 2</text><text x="640" y="214" textLength="50">d0e 3</text><text x="550" y="236" textLength="20">e3</text><text x="600" y="236" textLength="90">b fed a e</text><text x="530" y="258" textLength="10">1</text><text x="590" y="258" textLength="20">83</text><text x="630" y="258" textLength="60">bcb 2b</text></g><path class="g29" d="M630 44h20v22h-20zM570 110h20v22h-20z"/><g class="c29"><text x="630" y="60" textLength="20">14</text><text x="570" y="126" textLength="20">ce</text></g></g>
+<g class="a l k46"><path class="g28" d="M510 66h20v22h-20zM510 88h20v22h-20zM510 132h20v22h-20zM490 154h20v22h-20z"/><g class="c28"><text x="510" y="82" textLength="20">7b</text><text x="510" y="104" textLength="20">cc</text><text x="510" y="148" textLength="20">a6</text><text x="490" y="170" textLength="20">7b</text></g></g>
+<g class="a k47"><path class="g29" d="M550 176h40v22h-40z"/><g class="c29"><text x="550" y="192" textLength="40">14c7</text></g></g>
+<g class="a k48"><g class="c1"><text x="590" y="38" textLength="10">2</text><text x="550" y="60" textLength="20">97</text><text x="670" y="60" textLength="10">f</text><text x="590" y="82" textLength="40">94 8</text><text x="610" y="104" textLength="80">2 9 2a06</text><text x="610" y="126" textLength="20">8b</text><text x="550" y="148" textLength="10">2</text><text x="590" y="148" textLength="40">4 01</text><text x="650" y="148" textLength="30">d0f</text><text x="600" y="170" textLength="30">8b4</text><text x="650" y="170" textLength="20">88</text><text x="540" y="192" textLength="10">d</text><text x="590" y="192" textLength="10">0</text><text x="580" y="214" textLength="20">1d</text><text x="680" y="214" textLength="10">8</text><text x="550" y="236" textLength="20">fc</text><text x="600" y="236" textLength="50">4 001</text><text x="590" y="258" textLength="20">78</text><text x="640" y="258" textLength="50">5f d3</text></g><path class="g29" d="M570 110h40v22h-40zM600 176h30v22h-30z"/><g class="c29"><text x="570" y="126" textLength="40">cee4</text><text x="600" y="192" textLength="30">ace</text></g></g>
+<g class="a k49"><g class="c1"><text x="630" y="38" textLength="60">d 8 eb</text><text x="660" y="82" textLength="30">3 d</text><text x="660" y="126" textLength="20">e2</text><text x="640" y="192" textLength="20">e9</text><text x="640" y="214" textLength="10">3</text><text x="680" y="236" textLength="10">9</text></g></g>
+<g class="a l k50"><path class="g29" d="M570 44h80v22h-80zM550 88h20v22h-20z"/><g class="c29"><text x="570" y="60" textLength="80">6f804b14</text><text x="550" y="104" textLength="20">4a</text></g></g>
+<g class="a k51"><g class="c1"><text x="650" y="104" textLength="10">2</text><text x="680" y="104" textLength="10">6</text><text x="590" y="148" textLength="30">4 0</text><text x="650" y="148" textLength="10">d</text><text x="610" y="170" textLength="10">b</text><text x="660" y="170" textLength="10">8</text><text x="640" y="236" textLength="10">1</text><text x="640" y="258" textLength="20">5f</text><text x="680" y="258" textLength="10">3</text></g></g>
+<g class="a l k52"><path class="g29" d="M570 110h60v22h-60zM550 176h80v22h-80z"/><g class="c29"><text x="570" y="126" textLength="60">cee46f</text><text x="550" y="192" textLength="80">14c74ace</text></g></g>
+<g class="a k53"><g class="c1"><text x="670" y="38" textLength="20">62</text><text x="660" y="82" textLength="10">b</text><text x="660" y="126" textLength="20">ad</text><text x="650" y="148" textLength="10">0</text><text x="640" y="192" textLength="20">8f</text><text x="640" y="258" textLength="20">4f</text><text x="680" y="258" textLength="10">4</text></g></g>
+<g class="a k54"><g class="c2"><text x="20" y="324" textLength="190">one small interface</text></g></g>
+<g class="a k55"><g class="c2"><text x="20" y="324" textLength="530">one small interface · all your favourite KVS backends</text></g></g>
+<g class="a l k56"><g class="c2"><text x="20" y="324" textLength="760">one small interface · all your favourite KVS backends · dependency-free core</text></g></g>
+<g class="a l k57"><g class="c9"><text x="240" y="390" textLength="10">$</text></g><g class="c0"><text x="260" y="390" textLength="300">go get github.com/iqhive/iqkvs</text></g></g>
+<g class="a k58"><g class="c2"><text x="40" y="38" textLength="210">01 / EXACT-KEY LOOKUP</text></g><g class="c0"><text x="40" y="82" textLength="460">store := memory.NewReadMostly(memory.Config{})</text></g></g>
+<g class="a k59"><path class="g10" d="M40 110h10v22h-10z"/><g class="c10"><text x="40" y="126" textLength="10">▏</text></g></g>
+<g class="a k60"><g class="c0"><text x="40" y="126" textLength="20">st</text></g></g>
+<g class="a k61"><path class="g10" d="M60 110h10v22h-10z"/><g class="c10"><text x="60" y="126" textLength="10">▏</text></g></g>
+<g class="a k62"><g class="c0"><text x="40" y="126" textLength="40">stor</text></g></g>
+<g class="a k63"><path class="g10" d="M80 110h10v22h-10z"/><g class="c10"><text x="80" y="126" textLength="10">▏</text></g></g>
+<g class="a k64"><g class="c0"><text x="40" y="126" textLength="60">store.</text></g></g>
+<g class="a k65"><path class="g10" d="M100 110h10v22h-10z"/><g class="c10"><text x="100" y="126" textLength="10">▏</text></g></g>
+<g class="a k66"><g class="c0"><text x="40" y="126" textLength="80">store.Se</text></g></g>
+<g class="a k67"><path class="g10" d="M120 110h10v22h-10z"/><g class="c10"><text x="120" y="126" textLength="10">▏</text></g></g>
+<g class="a k68"><g class="c0"><text x="40" y="126" textLength="100">store.Set(</text></g></g>
+<g class="a k69"><path class="g10" d="M140 110h10v22h-10z"/><g class="c10"><text x="140" y="126" textLength="10">▏</text></g></g>
+<g class="a k70"><g class="c0"><text x="40" y="126" textLength="120">store.Set(ct</text></g></g>
+<g class="a k71"><path class="g10" d="M160 110h10v22h-10z"/><g class="c10"><text x="160" y="126" textLength="10">▏</text></g></g>
+<g class="a k72"><g class="c0"><text x="40" y="126" textLength="140">store.Set(ctx,</text></g></g>
+<g class="a k73"><path class="g10" d="M180 110h10v22h-10z"/><g class="c10"><text x="180" y="126" textLength="10">▏</text></g></g>
+<g class="a k74"><g class="c0"><text x="40" y="126" textLength="160">store.Set(ctx, "</text></g></g>
+<g class="a k75"><path class="g10" d="M200 110h10v22h-10z"/><g class="c10"><text x="200" y="126" textLength="10">▏</text></g></g>
+<g class="a k76"><g class="c0"><text x="40" y="126" textLength="180">store.Set(ctx, "gr</text></g></g>
+<g class="a k77"><path class="g10" d="M220 110h10v22h-10z"/><g class="c10"><text x="220" y="126" textLength="10">▏</text></g></g>
+<g class="a k78"><g class="c0"><text x="40" y="126" textLength="200">store.Set(ctx, "gree</text></g></g>
+<g class="a k79"><path class="g10" d="M240 110h10v22h-10z"/><g class="c10"><text x="240" y="126" textLength="10">▏</text></g></g>
+<g class="a k80"><g class="c0"><text x="40" y="126" textLength="220">store.Set(ctx, "greeti</text></g></g>
+<g class="a k81"><path class="g10" d="M260 110h10v22h-10z"/><g class="c10"><text x="260" y="126" textLength="10">▏</text></g></g>
+<g class="a k82"><g class="c0"><text x="40" y="126" textLength="240">store.Set(ctx, "greeting</text></g></g>
+<g class="a k83"><path class="g10" d="M280 110h10v22h-10z"/><g class="c10"><text x="280" y="126" textLength="10">▏</text></g></g>
+<g class="a k84"><g class="c0"><text x="40" y="126" textLength="260">store.Set(ctx, "greeting",</text></g><path class="g10" d="M300 110h10v22h-10z"/><g class="c10"><text x="300" y="126" textLength="10">▏</text></g></g>
+<g class="a k85"><g class="c0"><text x="40" y="126" textLength="280">store.Set(ctx, "greeting", [</text></g><path class="g10" d="M320 110h10v22h-10z"/><g class="c10"><text x="320" y="126" textLength="10">▏</text></g></g>
+<g class="a k86"><g class="c0"><text x="40" y="126" textLength="300">store.Set(ctx, "greeting", []b</text></g><path class="g10" d="M340 110h10v22h-10z"/><g class="c10"><text x="340" y="126" textLength="10">▏</text></g></g>
+<g class="a k87"><g class="c0"><text x="40" y="126" textLength="320">store.Set(ctx, "greeting", []byt</text></g><path class="g10" d="M360 110h10v22h-10z"/><g class="c10"><text x="360" y="126" textLength="10">▏</text></g></g>
+<g class="a k88"><g class="c0"><text x="40" y="126" textLength="340">store.Set(ctx, "greeting", []byte(</text></g><path class="g10" d="M380 110h10v22h-10z"/><g class="c10"><text x="380" y="126" textLength="10">▏</text></g></g>
+<g class="a k89"><g class="c0"><text x="40" y="126" textLength="360">store.Set(ctx, "greeting", []byte("h</text></g><path class="g10" d="M400 110h10v22h-10z"/><g class="c10"><text x="400" y="126" textLength="10">▏</text></g></g>
+<g class="a k90"><g class="c0"><text x="40" y="126" textLength="380">store.Set(ctx, "greeting", []byte("hel</text></g><path class="g10" d="M420 110h10v22h-10z"/><g class="c10"><text x="420" y="126" textLength="10">▏</text></g></g>
+<g class="a k91"><g class="c0"><text x="40" y="126" textLength="400">store.Set(ctx, "greeting", []byte("hello</text></g><path class="g10" d="M440 110h10v22h-10z"/><g class="c10"><text x="440" y="126" textLength="10">▏</text></g></g>
+<g class="a k92"><g class="c0"><text x="40" y="126" textLength="420">store.Set(ctx, "greeting", []byte("hello")</text></g><path class="g10" d="M460 110h10v22h-10z"/><g class="c10"><text x="460" y="126" textLength="10">▏</text></g></g>
+<g class="a k93"><g class="c0"><text x="40" y="126" textLength="430">store.Set(ctx, "greeting", []byte("hello"))</text></g><g class="c2"><text x="90" y="192" textLength="30">KEY</text><text x="490" y="192" textLength="50">VALUE</text></g><g class="c4"><text x="90" y="236" textLength="80">greeting</text></g><g class="c3"><text x="490" y="236" textLength="50">hello</text></g></g>
+<g class="a k94"><path class="c6" d="M251 222h18v18h-18z"/></g>
+<g class="a k95"><path class="c6" d="M251 222h18v18h-18zM271 222h18v18h-18z"/></g>
+<g class="a k96"><path class="c6" d="M251 222h18v18h-18zM271 222h18v18h-18zM291 222h18v18h-18z"/></g>
+<g class="a k97"><path class="c6" d="M251 222h18v18h-18zM271 222h18v18h-18zM291 222h18v18h-18zM311 222h18v18h-18z"/></g>
+<g class="a k98"><path class="c6" d="M251 222h18v18h-18zM271 222h18v18h-18zM291 222h18v18h-18zM311 222h18v18h-18zM331 222h18v18h-18z"/></g>
+<g class="a k99"><path class="c6" d="M251 222h18v18h-18zM271 222h18v18h-18zM291 222h18v18h-18zM311 222h18v18h-18zM331 222h18v18h-18zM351 222h18v18h-18z"/></g>
+<g class="a k100"><path class="c6" d="M251 222h18v18h-18zM271 222h18v18h-18zM291 222h18v18h-18zM311 222h18v18h-18zM331 222h18v18h-18zM351 222h18v18h-18zM371 222h18v18h-18z"/></g>
+<g class="a k101"><path class="c6" d="M251 222h18v18h-18zM271 222h18v18h-18zM291 222h18v18h-18zM311 222h18v18h-18zM331 222h18v18h-18zM351 222h18v18h-18zM371 222h18v18h-18zM391 222h18v18h-18z"/></g>
+<g class="a k102"><path class="c6" d="M251 222h18v18h-18zM271 222h18v18h-18zM291 222h18v18h-18zM311 222h18v18h-18zM331 222h18v18h-18zM351 222h18v18h-18zM371 222h18v18h-18zM391 222h18v18h-18zM411 222h18v18h-18z"/></g>
+<g class="a k103"><path class="c6" d="M251 222h18v18h-18zM271 222h18v18h-18zM291 222h18v18h-18zM311 222h18v18h-18zM331 222h18v18h-18zM351 222h18v18h-18zM371 222h18v18h-18zM391 222h18v18h-18zM411 222h18v18h-18zM431 222h18v18h-18z"/></g>
+<g class="a k104"><path class="g10" d="M40 286h10v22h-10z"/><g class="c10"><text x="40" y="302" textLength="10">▏</text></g></g>
+<g class="a k105"><g class="c0"><text x="40" y="302" textLength="20">va</text></g><path class="g10" d="M60 286h10v22h-10z"/><g class="c10"><text x="60" y="302" textLength="10">▏</text></g></g>
+<g class="a k106"><g class="c0"><text x="40" y="302" textLength="40">valu</text></g><path class="g10" d="M80 286h10v22h-10z"/><g class="c10"><text x="80" y="302" textLength="10">▏</text></g></g>
+<g class="a k107"><g class="c0"><text x="40" y="302" textLength="60">value,</text></g><path class="g10" d="M100 286h10v22h-10z"/><g class="c10"><text x="100" y="302" textLength="10">▏</text></g></g>
+<g class="a k108"><g class="c0"><text x="40" y="302" textLength="80">value, f</text></g><path class="g10" d="M120 286h10v22h-10z"/><g class="c10"><text x="120" y="302" textLength="10">▏</text></g></g>
+<g class="a k109"><g class="c0"><text x="40" y="302" textLength="100">value, fou</text></g><path class="g10" d="M140 286h10v22h-10z"/><g class="c10"><text x="140" y="302" textLength="10">▏</text></g></g>
+<g class="a k110"><g class="c0"><text x="40" y="302" textLength="120">value, found</text></g><path class="g10" d="M160 286h10v22h-10z"/><g class="c10"><text x="160" y="302" textLength="10">▏</text></g></g>
+<g class="a k111"><g class="c0"><text x="40" y="302" textLength="130">value, found,</text></g><path class="g10" d="M180 286h10v22h-10z"/><g class="c10"><text x="180" y="302" textLength="10">▏</text></g></g>
+<g class="a k112"><g class="c0"><text x="40" y="302" textLength="160">value, found, er</text></g><path class="g10" d="M200 286h10v22h-10z"/><g class="c10"><text x="200" y="302" textLength="10">▏</text></g></g>
+<g class="a k113"><g class="c0"><text x="40" y="302" textLength="170">value, found, err</text></g><path class="g10" d="M220 286h10v22h-10z"/><g class="c10"><text x="220" y="302" textLength="10">▏</text></g></g>
+<g class="a k114"><g class="c0"><text x="40" y="302" textLength="200">value, found, err :=</text></g></g>
+<g class="a k115"><path class="g10" d="M240 286h10v22h-10z"/><g class="c10"><text x="240" y="302" textLength="10">▏</text></g></g>
+<g class="a k116"><g class="c0"><text x="40" y="302" textLength="220">value, found, err := s</text></g></g>
+<g class="a k117"><path class="g10" d="M260 286h10v22h-10z"/><g class="c10"><text x="260" y="302" textLength="10">▏</text></g></g>
+<g class="a k118"><g class="c0"><text x="40" y="302" textLength="240">value, found, err := sto</text></g></g>
+<g class="a k119"><path class="g10" d="M280 286h10v22h-10z"/><g class="c10"><text x="280" y="302" textLength="10">▏</text></g></g>
+<g class="a k120"><g class="c0"><text x="40" y="302" textLength="260">value, found, err := store</text></g></g>
+<g class="a k121"><path class="g10" d="M300 286h10v22h-10z"/><g class="c10"><text x="300" y="302" textLength="10">▏</text></g></g>
+<g class="a k122"><g class="c0"><text x="40" y="302" textLength="280">value, found, err := store.G</text></g></g>
+<g class="a k123"><path class="g10" d="M320 286h10v22h-10z"/><g class="c10"><text x="320" y="302" textLength="10">▏</text></g></g>
+<g class="a k124"><g class="c0"><text x="40" y="302" textLength="300">value, found, err := store.Get</text></g></g>
+<g class="a k125"><path class="g10" d="M340 286h10v22h-10z"/><g class="c10"><text x="340" y="302" textLength="10">▏</text></g></g>
+<g class="a k126"><g class="c0"><text x="40" y="302" textLength="320">value, found, err := store.Get(c</text></g></g>
+<g class="a k127"><path class="g10" d="M360 286h10v22h-10z"/><g class="c10"><text x="360" y="302" textLength="10">▏</text></g></g>
+<g class="a k128"><g class="c0"><text x="40" y="302" textLength="340">value, found, err := store.Get(ctx</text></g></g>
+<g class="a k129"><path class="g10" d="M380 286h10v22h-10z"/><g class="c10"><text x="380" y="302" textLength="10">▏</text></g></g>
+<g class="a k130"><g class="c0"><text x="40" y="302" textLength="350">value, found, err := store.Get(ctx,</text></g></g>
+<g class="a k131"><path class="g10" d="M400 286h10v22h-10z"/><g class="c10"><text x="400" y="302" textLength="10">▏</text></g></g>
+<g class="a k132"><g class="c0"><text x="40" y="302" textLength="380">value, found, err := store.Get(ctx, "g</text></g></g>
+<g class="a k133"><path class="g10" d="M420 286h10v22h-10z"/><g class="c10"><text x="420" y="302" textLength="10">▏</text></g></g>
+<g class="a k134"><g class="c0"><text x="40" y="302" textLength="400">value, found, err := store.Get(ctx, "gre</text></g></g>
+<g class="a k135"><path class="g10" d="M440 286h10v22h-10z"/><g class="c10"><text x="440" y="302" textLength="10">▏</text></g></g>
+<g class="a k136"><g class="c0"><text x="40" y="302" textLength="420">value, found, err := store.Get(ctx, "greet</text></g></g>
+<g class="a k137"><path class="g10" d="M460 286h10v22h-10z"/><g class="c10"><text x="460" y="302" textLength="10">▏</text></g></g>
+<g class="a k138"><g class="c0"><text x="40" y="302" textLength="440">value, found, err := store.Get(ctx, "greetin</text></g></g>
+<g class="a k139"><path class="g10" d="M480 286h10v22h-10z"/><g class="c10"><text x="480" y="302" textLength="10">▏</text></g></g>
+<g class="a k140"><g class="c0"><text x="40" y="302" textLength="460">value, found, err := store.Get(ctx, "greeting"</text></g><path class="g10" d="M500 286h10v22h-10z"/><g class="c10"><text x="500" y="302" textLength="10">▏</text></g></g>
+<g class="a k141"><g class="c0"><text x="40" y="302" textLength="470">value, found, err := store.Get(ctx, "greeting")</text></g></g>
+<g class="a k142"><g class="c3"><text x="40" y="346" textLength="70">"hello"</text><text x="140" y="346" textLength="110">found: true</text><text x="280" y="346" textLength="100">err: &lt;nil&gt;</text></g></g>
+<g class="a k143"><g class="c0"><text x="40" y="302" textLength="190">value, found, err =</text></g></g>
+<g class="a k144"><g class="c0"><text x="40" y="302" textLength="220">value, found, err = st</text></g></g>
+<g class="a k145"><g class="c0"><text x="40" y="302" textLength="240">value, found, err = stor</text></g></g>
+<g class="a k146"><g class="c0"><text x="40" y="302" textLength="260">value, found, err = store.</text></g></g>
+<g class="a k147"><g class="c0"><text x="40" y="302" textLength="280">value, found, err = store.Ge</text></g></g>
+<g class="a k148"><g class="c0"><text x="40" y="302" textLength="300">value, found, err = store.Get(</text></g></g>
+<g class="a k149"><g class="c0"><text x="40" y="302" textLength="320">value, found, err = store.Get(ct</text></g></g>
+<g class="a k150"><g class="c0"><text x="40" y="302" textLength="340">value, found, err = store.Get(ctx,</text></g></g>
+<g class="a k151"><g class="c0"><text x="40" y="302" textLength="360">value, found, err = store.Get(ctx, "</text></g></g>
+<g class="a k152"><g class="c0"><text x="40" y="302" textLength="380">value, found, err = store.Get(ctx, "ab</text></g></g>
+<g class="a k153"><g class="c0"><text x="40" y="302" textLength="400">value, found, err = store.Get(ctx, "abse</text></g></g>
+<g class="a k154"><g class="c0"><text x="40" y="302" textLength="420">value, found, err = store.Get(ctx, "absent</text></g></g>
+<g class="a k155"><g class="c0"><text x="40" y="302" textLength="440">value, found, err = store.Get(ctx, "absent")</text></g></g>
+<g class="a k156"><g class="c5"><text x="40" y="346" textLength="90">nil: true</text><text x="160" y="346" textLength="120">found: false</text><text x="310" y="346" textLength="100">err: &lt;nil&gt;</text></g><g class="c2"><text x="40" y="412" textLength="480">A miss is an ordinary result. No error required.</text></g></g>
+<g class="a k157"><g class="c2"><text x="40" y="38" textLength="270">02 / POINT-IN-TIME SNAPSHOT</text></g><g class="c0"><text x="40" y="82" textLength="390">store.Set(ctx, "mode", []byte("draft"))</text></g></g>
+<g class="a k158"><g class="c0"><text x="40" y="126" textLength="20">sn</text></g></g>
+<g class="a k159"><g class="c0"><text x="40" y="126" textLength="40">snap</text></g></g>
+<g class="a k160"><g class="c0"><text x="40" y="126" textLength="60">snap :</text></g></g>
+<g class="a k161"><g class="c0"><text x="40" y="126" textLength="70">snap :=</text></g></g>
+<g class="a k162"><g class="c0"><text x="40" y="126" textLength="100">snap := st</text></g></g>
+<g class="a k163"><g class="c0"><text x="40" y="126" textLength="120">snap := stor</text></g></g>
+<g class="a k164"><g class="c0"><text x="40" y="126" textLength="140">snap := store.</text></g></g>
+<g class="a k165"><g class="c0"><text x="40" y="126" textLength="160">snap := store.Sn</text></g></g>
+<g class="a k166"><g class="c0"><text x="40" y="126" textLength="180">snap := store.Snap</text></g></g>
+<g class="a k167"><g class="c0"><text x="40" y="126" textLength="200">snap := store.Snapsh</text></g></g>
+<g class="a k168"><g class="c0"><text x="40" y="126" textLength="220">snap := store.Snapshot</text></g></g>
+<g class="a k169"><g class="c0"><text x="40" y="126" textLength="240">snap := store.Snapshot()</text></g></g>
+<g class="a k170"><g class="c2"><text x="70" y="192" textLength="100">LIVE STORE</text><text x="470" y="192" textLength="80">SNAPSHOT</text><text x="470" y="302" textLength="130">captured view</text></g><g class="c3"><text x="470" y="236" textLength="50">draft</text></g><path class="c6" d="M471 266h18v18h-18zM491 266h18v18h-18zM511 266h18v18h-18z"/><g class="c4"><text x="40" y="368" textLength="160">snap.Get("mode")</text><text x="220" y="368" textLength="20">=&gt;</text><text x="260" y="368" textLength="130">"draft", true</text></g></g>
+<g class="a k171"><g class="c5"><text x="70" y="236" textLength="50">draft</text></g><path class="c8" d="M71 266h58v18h-58z"/><g class="c2"><text x="70" y="302" textLength="230">writes since capture: 1</text></g><g class="c0"><text x="40" y="346" textLength="390">store.Set(ctx, "mode", []byte("draft"))</text></g></g>
+<g class="a k172"><g class="c5"><text x="70" y="236" textLength="60">review</text></g><path class="c8" d="M71 266h118v18h-118z"/><g class="c2"><text x="70" y="302" textLength="230">writes since capture: 2</text></g><g class="c0"><text x="40" y="346" textLength="400">store.Set(ctx, "mode", []byte("review"))</text></g></g>
+<g class="a k173"><g class="c5"><text x="70" y="236" textLength="50">ready</text></g><path class="c8" d="M71 266h178v18h-178z"/><g class="c2"><text x="70" y="302" textLength="230">writes since capture: 3</text></g><g class="c0"><text x="40" y="346" textLength="390">store.Set(ctx, "mode", []byte("ready"))</text></g></g>
+<g class="a k174"><g class="c5"><text x="70" y="236" textLength="40">live</text></g><path class="c8" d="M71 266h238v18h-238z"/><g class="c2"><text x="70" y="302" textLength="230">writes since capture: 4</text></g><g class="c0"><text x="40" y="346" textLength="380">store.Set(ctx, "mode", []byte("live"))</text></g></g>
+<g class="a k175"><g class="c2"><text x="40" y="412" textLength="590">Later writes change the store. The snapshot keeps its view.</text></g></g>
+<g class="a k176"><rect x="108" y="96" width="584" height="163" rx="12" fill="#0d1117"/><svg x="120" y="108" width="560" height="139" viewBox="0 0 890 220"><g>
+	<g>
+		<path style="fill:#FFFFFF;" d="M285.256,171.548h-32.549V32.083h32.549V171.548z"/>
+		<path style="fill:#FFFFFF;" d="M448.767,101.768c0,5.998-0.623,11.759-1.868,17.277c-1.243,5.521-3.031,10.706-5.361,15.554
+			c-2.33,4.851-5.202,9.35-8.617,13.497c-3.415,4.149-7.291,7.818-11.63,11.008l35.324,38.575h-26.614
+			c-3.83,0-7.309-0.463-10.436-1.388c-3.127-0.926-5.903-2.793-8.329-5.6l-17.327-19.431c-2.808,0.574-5.664,1.02-8.568,1.34
+			c-2.906,0.318-5.887,0.479-8.951,0.479c-10.851,0-20.742-1.819-29.676-5.456c-8.938-3.638-16.579-8.664-22.929-15.077
+			c-6.351-6.413-11.266-13.959-14.743-22.638c-3.479-8.677-5.218-18.058-5.218-28.141s1.739-19.463,5.218-28.142
+			c3.477-8.678,8.392-16.208,14.743-22.59c6.349-6.381,13.991-11.391,22.929-15.028c8.934-3.638,18.825-5.457,29.676-5.457
+			s20.726,1.835,29.631,5.504c8.902,3.671,16.513,8.696,22.831,15.077c6.318,6.382,11.217,13.912,14.696,22.59
+			C447.027,82.401,448.767,91.75,448.767,101.768z M415.644,101.768c0-6.892-0.895-13.098-2.68-18.618
+			c-1.788-5.519-4.356-10.194-7.708-14.023c-3.35-3.829-7.452-6.764-12.301-8.806c-4.85-2.042-10.371-3.064-16.562-3.064
+			c-6.255,0-11.822,1.022-16.705,3.064c-4.883,2.043-8.998,4.977-12.35,8.806c-3.35,3.828-5.921,8.504-7.706,14.023
+			c-1.788,5.521-2.68,11.726-2.68,18.618c0,6.956,0.893,13.195,2.68,18.713c1.786,5.521,4.356,10.194,7.706,14.023
+			c3.352,3.829,7.467,6.749,12.35,8.759c4.883,2.01,10.449,3.016,16.705,3.016c6.191,0,11.712-1.005,16.562-3.016
+			c4.85-2.01,8.951-4.929,12.301-8.759c3.352-3.828,5.921-8.502,7.708-14.023C414.749,114.963,415.644,108.724,415.644,101.768z"/>
+		<path style="fill:#FFFFFF;" d="M622.997,171.548h-32.549v-58.964h-56.674v58.964h-32.549V32.083h32.549v58.294h56.674V32.083h32.549V171.548
+			z"/>
+		<path style="fill:#FFFFFF;" d="M680.053,45.101c0,2.361-0.479,4.58-1.436,6.652c-0.957,2.075-2.266,3.894-3.925,5.456
+			c-1.66,1.565-3.591,2.809-5.792,3.733c-2.202,0.926-4.547,1.388-7.036,1.388c-2.427,0-4.691-0.462-6.798-1.388
+			c-2.106-0.924-3.973-2.168-5.601-3.733c-1.627-1.562-2.904-3.381-3.829-5.456c-0.926-2.072-1.388-4.291-1.388-6.652
+			c0-2.425,0.462-4.691,1.388-6.796c0.924-2.106,2.202-3.956,3.829-5.552c1.628-1.595,3.495-2.84,5.601-3.733
+			c2.107-0.893,4.371-1.34,6.798-1.34c2.488,0,4.834,0.447,7.036,1.34c2.202,0.894,4.132,2.139,5.792,3.733
+			c1.658,1.595,2.967,3.445,3.925,5.552C679.574,40.411,680.053,42.677,680.053,45.101z M676.606,72.286v99.262h-29.677V72.286
+			H676.606z"/>
+		<path style="fill:#FFFFFF;" d="M755.489,171.548h-26.997l-38.484-99.262h24.699c2.107,0,3.878,0.494,5.314,1.483
+			c1.436,0.991,2.408,2.219,2.919,3.685l13.786,44.511c1.085,3.637,2.121,7.179,3.112,10.625c0.989,3.445,1.834,6.892,2.536,10.337
+			c0.702-3.445,1.563-6.892,2.585-10.337c1.02-3.446,2.106-6.988,3.254-10.625l14.36-44.511c0.51-1.466,1.467-2.695,2.872-3.685
+			c1.403-0.989,3.063-1.483,4.978-1.483h23.55L755.489,171.548z"/>
+		<path style="fill:#FFFFFF;" d="M845.096,70.754c6.573,0,12.588,1.022,18.045,3.063c5.458,2.044,10.148,5.011,14.073,8.902
+			c3.925,3.893,6.989,8.663,9.19,14.31c2.202,5.648,3.303,12.045,3.303,19.192c0,2.235-0.096,4.053-0.288,5.456
+			c-0.191,1.405-0.542,2.522-1.052,3.351c-0.512,0.83-1.197,1.405-2.059,1.723c-0.861,0.32-1.963,0.479-3.303,0.479h-57.248
+			c0.957,8.297,3.477,14.31,7.562,18.044c4.084,3.733,9.349,5.6,15.796,5.6c3.446,0,6.414-0.414,8.904-1.244
+			c2.488-0.829,4.706-1.755,6.653-2.776c1.946-1.02,3.734-1.946,5.362-2.776c1.627-0.829,3.333-1.245,5.121-1.245
+			c2.361,0,4.149,0.862,5.362,2.585l8.616,10.625c-3.063,3.51-6.366,6.365-9.908,8.567c-3.543,2.201-7.181,3.925-10.914,5.169
+			s-7.467,2.105-11.2,2.584c-3.734,0.479-7.292,0.718-10.674,0.718c-6.957,0-13.484-1.134-19.578-3.398
+			c-6.095-2.264-11.425-5.631-15.987-10.099c-4.564-4.466-8.17-10.018-10.817-16.656c-2.65-6.636-3.974-14.358-3.974-23.164
+			c0-6.636,1.133-12.922,3.399-18.857c2.264-5.936,5.519-11.135,9.765-15.603c4.244-4.465,9.381-8.008,15.413-10.625
+			C830.688,72.063,837.5,70.754,845.096,70.754z M845.669,91.239c-5.681,0-10.115,1.612-13.307,4.833
+			c-3.191,3.223-5.298,7.866-6.318,13.928h37.049c0-2.36-0.304-4.657-0.909-6.892c-0.608-2.234-1.597-4.227-2.968-5.983
+			c-1.373-1.755-3.176-3.174-5.409-4.26C851.572,91.781,848.861,91.239,845.669,91.239z"/>
+	</g>
+	<g>
+		<g>
+			<path style="fill:#BA0202;" d="M41.914,93.96l19.781,34.215l12.354,21.426c13.036,17.6,31.282,31.101,52.458,38.223h1L146.061,220
+				l33.118-19.126l-24.831-43.062c-2.945-5.107-8.39-8.254-14.283-8.254H74.087l-32.16-55.627
+				C41.923,93.941,41.918,93.951,41.914,93.96L41.914,93.96z"/>
+			<g style="opacity:0.25;">
+				<path style="fill:#352300;" d="M77.933,149.863l-0.161-0.278h-5.569l-0.038,0.043c13.036,17.6,31.282,31.101,52.458,38.223l2.883-0.026
+					C106.331,180.702,90.968,167.462,77.933,149.863z"/>
+			</g>
+			<path style="fill:#FF120B;" d="M74.049,149.601l-12.354-21.426L41.914,93.96c-6.696,14.075-10.445,29.824-10.445,46.451
+				c0,4.479,0.274,8.893,0.803,13.229l15.001,25.947c2.948,5.098,8.388,8.238,14.274,8.238h64.961
+				C105.331,180.702,87.084,167.201,74.049,149.601z"/>
+			<g style="opacity:0.45;">
+				<path style="fill:#352300;" d="M32.95,142.718c0-16.583,3.731-32.294,10.394-46.341l-1.986-3.435
+					c-6.696,14.075-10.445,29.824-10.445,46.45c0,4.394,0.264,8.98,0.773,13.237l1.274,2.203
+					C32.431,150.495,32.95,147.196,32.95,142.718z"/>
+			</g>
+			<path style="fill:#FF6F0D;" d="M22.158,51.65L10.58,71.677l-8.071,13.96c-2.955,5.111-2.955,11.413,0,16.524l29.762,51.479
+				c-0.528-4.336-0.803-8.75-0.803-13.229c0-16.626,3.749-32.376,10.445-46.451l-0.02-0.035l6.796-11.755l1.621-2.804l23.654-40.914
+				c0,0,0,0,0,0C55.195,38.45,37.542,43.234,22.158,51.65z"/>
+			<g style="opacity:0.25;">
+				<path style="fill:#352300;" d="M75.306,36.195c-18.766-0.002-36.415,4.781-51.797,13.193l-1.859,3.215
+					c15.381-8.414,31.834-11.186,50.599-11.186c0.002,0,0.698-1.146,0.7-1.146L75.306,36.195
+					C75.306,36.195,75.306,36.195,75.306,36.195z"/>
+			</g>
+			<path style="fill:#FF970D;" d="M138.495,38.213C126.382,21.166,109.791,7.737,90.035,0H61.53c-5.886,0-11.326,3.14-14.274,8.238
+				L22.158,51.65c15.381-8.414,33.029-13.198,51.794-13.198c0.004,0,0.008,0,0.012,0l0.108-0.186h0l0.015-0.026h0l0.015-0.026
+				H138.495z"/>
+			<g style="opacity:0.2;">
+				<path style="fill:#352300;" d="M91.684,0h-4.231c19.756,7.737,36.347,21.166,48.46,38.213h0.034h4.197
+					C128.031,21.166,111.44,7.737,91.684,0z"/>
+			</g>
+			<path style="fill:#FFB60B;" d="M160.354,111.781l-5.073,9.186h43.938l10.065-17.409l0.792-1.37c2.955-5.111,2.955-11.413,0-16.524
+				l-25.161-43.522l-19.6-33.903C162.367,3.14,156.927,0,151.041,0H94.364h-4.329c19.756,7.737,36.347,21.166,48.46,38.213h0.034
+				l32.178,55.659l-0.53,0.917l-2.054,3.553L160.354,111.781z"/>
+		</g>
+		<path style="fill:#FF120B;" d="M91.853,108.352c-0.24,0.355-0.473,0.714-0.702,1.077c-0.595,1.103-0.933,2.365-0.933,3.707
+			c0,3.87,2.812,7.083,6.506,7.715c-0.066,0.038-0.13,0.072-0.196,0.108l24.931-0.065l-14.736-25.629
+			C100.721,98.299,95.6,102.823,91.853,108.352z"/>
+		<path style="fill:none;" d="M137.409,93.241c-0.305-0.153-0.631-0.261-0.977-0.326C136.759,93.019,137.085,93.128,137.409,93.241z"/>
+		<path style="fill:#FFF343;" d="M137.543,93.288c-0.045-0.016-0.09-0.032-0.134-0.047c0.051,0.026,0.103,0.051,0.153,0.079L137.543,93.288z"
+			/>
+		<g style="opacity:0.4;">
+			<path style="fill:#352300;" d="M139.583,93.288c-0.045-0.016-0.09-0.032-0.134-0.047c0.051,0.026,0.103,0.051,0.153,0.079L139.583,93.288z"
+				/>
+			<g>
+				<path style="fill:#352300;" d="M91.303,108.352c-0.24,0.355-0.473,0.714-0.702,1.077c-0.595,1.103-0.879,2.367-0.933,3.707
+					c-0.183,4.553,3.786,7.493,7.667,7.822c-0.066,0.038-5.578-1.985-5.558-6.601c0.006-1.341,0.439-3.039,1.033-4.142
+					c0.229-0.363,0.462-0.723,0.702-1.077c3.329-4.912,9.415-8.529,14.568-11.514l-1.548-2.749
+					C100.528,97.908,95.05,102.823,91.303,108.352z"/>
+			</g>
+		</g>
+		<path style="fill:#FF6F0D;" d="M123.623,69.35c-1.221-2.1-3.472-3.39-5.903-3.384L93.821,66.03c-2.431,0.006-4.675,1.308-5.885,3.414
+			L76.043,90.142c-1.21,2.106-1.203,4.697,0.018,6.798l0.001-0.001l12.001,20.643c1.221,2.101,3.472,3.391,5.903,3.384l3.367-0.009
+			c0,0-0.407-0.065-0.61-0.106c-3.694-0.633-6.506-3.845-6.506-7.715c0-1.341,0.338-2.603,0.933-3.707
+			c0.229-0.363,0.462-0.723,0.702-1.077c3.747-5.529,8.867-10.053,14.871-13.086c5.328-2.691,11.351-4.208,17.73-4.208
+			c4.177,0,8.201,0.652,11.977,1.857c0.346,0.065,0.672,0.173,0.977,0.326c0.045,0.016,0.09,0.031,0.134,0.047L123.623,69.35z"/>
+	</g>
+</g>
+</svg><g class="c3"><text x="360" y="324" textLength="70">IQ Hive</text></g><g class="c2"><text x="350" y="368" textLength="100">iqhive.com</text></g></g>
+</g>
+</svg>

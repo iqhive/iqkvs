@@ -1,1 +1,34 @@
+# Direct dependencies permitted in this module.
+#
+# One module path per line. Comments and blank lines are ignored.
+#
+# This module is the one place in the repository where a program may depend on
+# something a caller would depend on rather than on something a gate needs. It
+# exists because README.md sends a reader to a file and the tools that check a
+# README expect that file to be here: readmecheck's own documentation names
+# examples/quickstart/main.go and examples/logging/main.go, and tagcheck expects
+# to tag the module. A block in a README that resolves to
+# a file nobody compiles is how that README came to publish a package this
+# repository has never had.
+# README hero rendering and terminal playback.
+github.com/iqhive/banner
 github.com/iqhive/iqkvs
+github.com/iqhive/iqkvs/middleware/breaker
+github.com/iqhive/iqkvs/middleware/retry
+github.com/iqhive/iqkvs/middleware/slog
+github.com/iqhive/iqkvs/middleware/validate
+
+# The logger the README's second block is about. It is here rather than behind
+# an adapter of this repository's own because it has one: Logger.SlogHandler
+# returns a log/slog handler that writes through it, so the adapter README.md
+# sent a reader to find was never needed and never existed.
+github.com/iqhive/iqlog
+
+# examples/bigtable-admin: the Bigtable driver it opens once it has
+# provisioned a table, the client library whose admin API provisions it and
+# whose bttest it runs against by default, and the client's options and
+# transport, which connect the two to the in-memory server.
+github.com/iqhive/iqkvs/driver/bigtable
+cloud.google.com/go/bigtable
+google.golang.org/api
+google.golang.org/grpc

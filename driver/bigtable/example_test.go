@@ -22,6 +22,9 @@ import (
 // because this is code a reader is invited to copy.
 // TestTheExampleImportsNothingACallerCannotImport holds it to that, and
 // TestTheExampleShowsWhatASecureConfigurationNeeds holds it to the item.
+//
+// It is not run, because running it needs a Bigtable instance and the
+// credentials to reach it. examples/bigtable-admin provisions a table.
 func Example() {
 	ctx := context.Background()
 
