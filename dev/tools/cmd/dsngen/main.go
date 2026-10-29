@@ -134,6 +134,13 @@ func expand(targets []string) ([]string, error) {
 					return fs.SkipDir
 				}
 			}
+			// A directory whose name begins with a dot is not this
+			// repository's, which is the go command's rule for "./...":
+			// a tool's checkout of another revision under .cache/checkouts
+			// is another tree, generated and checked by its own run.
+			if path != root && strings.HasPrefix(d.Name(), ".") {
+				return fs.SkipDir
+			}
 			add(filepath.Clean(path))
 			return nil
 		})
@@ -286,7 +293,7 @@ func parseSpec(directive, typeName, pkgName, dir string, st *ast.StructType, fse
 		out:      "zz_dsn.go",
 		docFile:  "doc.go",
 	}
-	for _, part := range strings.Fields(directive) {
+	for part := range strings.FieldsSeq(directive) {
 		key, value, ok := strings.Cut(part, "=")
 		if !ok {
 			return nil, fmt.Errorf("directive option %q is not key=value", part)
@@ -545,7 +552,7 @@ func (s *spec) rewriteDoc(path string) ([]byte, bool, error) {
 	var b strings.Builder
 	b.WriteString(text[:afterBegin])
 	b.WriteString("\n//\n")
-	for _, line := range strings.Split(s.grammarText(), "\n") {
+	for line := range strings.SplitSeq(s.grammarText(), "\n") {
 		if line == "" {
 			b.WriteString("//\n")
 			continue
@@ -686,9 +693,10 @@ func (%s *%s) ApplyDSN(u dsn.URL) error {
 		case "scheme":
 			fmt.Fprintf(b, "\t%s.%s = u.Scheme\n\n", recv, f.field)
 		case "host":
-			if f.goType == "[]string" {
+			switch f.goType {
+			case "[]string":
 				fmt.Fprintf(b, "\tif len(u.Hosts) > 0 {\n\t\t%s.%s = u.Hosts\n\t}\n\n", recv, f.field)
-			} else {
+			default:
 				fmt.Fprintf(b, "\tif len(u.Hosts) > 0 {\n\t\t%s.%s = u.Hosts[0]\n\t}\n\n", recv, f.field)
 			}
 		case "user":
@@ -696,9 +704,10 @@ func (%s *%s) ApplyDSN(u dsn.URL) error {
 		case "password":
 			fmt.Fprintf(b, "\tif u.Password != \"\" {\n\t\t%s.%s = u.Password\n\t}\n\n", recv, f.field)
 		case "path":
-			if f.goType == "[]string" {
+			switch f.goType {
+			case "[]string":
 				fmt.Fprintf(b, "\tif segments := u.PathSegments(); len(segments) > 0 {\n\t\t%s.%s = segments\n\t}\n\n", recv, f.field)
-			} else {
+			default:
 				fmt.Fprintf(b, "\tif u.Path != \"\" {\n\t\t%s.%s = u.Path\n\t}\n\n", recv, f.field)
 			}
 		default:

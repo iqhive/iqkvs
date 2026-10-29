@@ -479,11 +479,6 @@ func matrixFooter(columns []column) string {
 	return b.String()
 }
 
-// openBigtable opens driver/bigtable against bttest, the in-memory server the
-// client's own emulator is built from, started here and stopped by the
-// returned close. The driver opens what exists and creates nothing, so the
-// table and its one family are created first, the way an operator would with
-// a separate administration client.
 func openBigtable() (iqkvs.Store, func() error, error) {
 	const project, instance, table = "matrix", "matrix", "matrix"
 	srv, err := bttest.NewServer("localhost:0")

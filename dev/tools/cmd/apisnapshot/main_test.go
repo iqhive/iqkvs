@@ -3,8 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"reflect"
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -23,12 +22,7 @@ func snapshotOf(t *testing.T, src string) []string {
 }
 
 func contains(lines []string, substr string) bool {
-	for _, line := range lines {
-		if strings.Contains(line, substr) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(lines, func(l string) bool { return strings.Contains(l, substr) })
 }
 
 func TestUnexportedDeclarationsAreExcluded(t *testing.T) {
@@ -83,7 +77,7 @@ type Counter interface{ Increment(key string, delta int64, ttl int) (int64, erro
 
 type Counter interface{ Increment(key string, delta int64) (int64, error) }
 `)
-	if reflect.DeepEqual(before, after) {
+	if slices.Equal(before, after) {
 		t.Fatal("removing an interface method parameter produced an identical snapshot")
 	}
 }
@@ -91,7 +85,7 @@ type Counter interface{ Increment(key string, delta int64) (int64, error) }
 func TestFieldTypeChangesAreVisible(t *testing.T) {
 	before := snapshotOf(t, "package p\n\ntype Options struct{ Limit int }\n")
 	after := snapshotOf(t, "package p\n\ntype Options struct{ Limit int64 }\n")
-	if reflect.DeepEqual(before, after) {
+	if slices.Equal(before, after) {
 		t.Fatal("changing a field's type produced an identical snapshot")
 	}
 }
@@ -101,7 +95,7 @@ func TestDocumentationChangesAreInvisible(t *testing.T) {
 	// the gate noisy enough to be ignored.
 	before := snapshotOf(t, "package p\n\n// Old words.\nfunc F(a int) {}\n")
 	after := snapshotOf(t, "package p\n\n// Completely different words, at length.\nfunc F(a int) {}\n")
-	if !reflect.DeepEqual(before, after) {
+	if !slices.Equal(before, after) {
 		t.Errorf("a comment change altered the snapshot:\n%v\nversus\n%v", before, after)
 	}
 }
@@ -120,7 +114,7 @@ type B struct{}
 type A struct{}
 const X = 1
 `)
-	if !sort.StringsAreSorted(got) {
+	if !slices.IsSorted(got) {
 		t.Errorf("the snapshot is not sorted: %v", got)
 	}
 	for i := 1; i < len(got); i++ {
@@ -147,7 +141,7 @@ type Wrapper struct{ Reader }
 func TestAliasesAreDistinguishedFromDefinedTypes(t *testing.T) {
 	defined := snapshotOf(t, "package p\n\ntype Pair[T any] struct{ A, B T }\ntype Bytes Pair[[]byte]\n")
 	alias := snapshotOf(t, "package p\n\ntype Pair[T any] struct{ A, B T }\ntype Bytes = Pair[[]byte]\n")
-	if reflect.DeepEqual(defined, alias) {
+	if slices.Equal(defined, alias) {
 		t.Fatal("turning a defined type into an alias produced an identical snapshot")
 	}
 	if !contains(alias, "type Bytes = Pair[[]byte]") {
