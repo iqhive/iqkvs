@@ -157,6 +157,10 @@ Embedded and remote adapters are separate modules. Describe each backend by its 
 
 Compare client implementations under equivalent semantics. Compare-and-swap and watch strategies must account for the server capabilities they require, transaction isolation and event loss.
 
+## 35 etcd
+
+Publish revision, compaction, transaction and lease semantics. Compare lease allocation and bounded multi-key read strategies without weakening expiry guarantees.
+
 ## Conformance criteria
 
 These criteria define questions to investigate. An implementation choice must
@@ -213,9 +217,11 @@ list records neither a winner nor the completion of an experiment.
 The library targets 64-bit platforms. Big-endian builds must preserve stored
 image portability. Any reference-machine result must state its measurement conditions and limitations.
 
-## 35 etcd
+## Hash-port requirements
 
-Publish revision, compaction, transaction and lease semantics. Compare lease allocation and bounded multi-key read strategies without weakening expiry guarantees.
+An iqhash candidate must retain its upstream revision, licence and verification
+vectors. Results for iqhash and XXH3 must have distinct candidate identities;
+timings for different functions or source ports must not be combined.
 
 ## 36 Documentation and command interfaces
 

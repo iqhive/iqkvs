@@ -418,7 +418,7 @@ func performance(root, tag string, released commitSource) string {
 	return sb.String()
 }
 
-// waivers renders the benchmark contract's overhead waivers: the register says which
+// waivers renders section 39's overhead waivers: the register says which
 // cells each waiver is about and what was investigated, and the artefact says
 // what those cells cost.
 //

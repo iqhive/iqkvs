@@ -317,7 +317,7 @@ func TestTheWaiverSectionReadsItsFiguresOutOfTheArtefact(t *testing.T) {
 		}
 	}
 
-	// A cell nobody waived is the thing the benchmark contract forbids, and the notes say
+	// A cell nobody waived is the thing section 39 forbids, and the notes say
 	// so rather than omitting it.
 	write(t, filepath.Join(root, "dev/release/waivers.json"), `{"schema":1,"waivers":[{
 		"id":"w","title":"t","record":"the licence choice","investigation":"dev/experiments/example/RESULT.md","reason":"r","issue":"",

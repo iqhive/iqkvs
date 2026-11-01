@@ -1,3 +1,14 @@
+// Command apireview generates the packet an external API review reads:
+// dev/review/api-packet.md.
+//
+// the API contract asks for an external review of the API before v1, and a reviewer
+// who did not write it should not have to assemble what to review. The packet
+// lists every exported identifier of every released package, grouped by
+// package, each with the first sentence of its documentation: types with their
+// exported fields, interface methods and methods, then functions, constants
+// and variables. It is followed by the questions this repository wants a
+// reviewer to answer, which are written by hand in dev/review/questions.md.
+//
 // The listing is of the default build, linux/amd64 with no tags, which is the
 // build a consumer gets. A released package is one in a module the
 // compatibility manifest lists, or in the root module, outside any internal

@@ -50,7 +50,7 @@ func covering(id, driver string) Waiver {
 	}
 }
 
-// A driver beyond the target that nobody has waived is the thing the benchmark contract
+// A driver beyond the target that nobody has waived is the thing section 39
 // forbids, and the check has to fail rather than report it.
 func TestACellBeyondTheTargetWithNoWaiverIsRefused(t *testing.T) {
 	root := t.TempDir()
@@ -151,7 +151,7 @@ func TestAMultiKeyGroupIsReportedAndNotDemanded(t *testing.T) {
 	}
 }
 
-// the benchmark contract asks for an investigation and a tracking issue as well as the
+// Section 39 asks for an investigation and a tracking issue as well as the
 // waiver, and the tracking issue is the clause a release is held to.
 func TestOverheadBudgetAppliesToSingleKeyReads(t *testing.T) {
 	root := t.TempDir()

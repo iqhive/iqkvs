@@ -43,7 +43,7 @@ func TestARegisterThatDescribesTheRunPasses(t *testing.T) {
 	}
 }
 
-// A driver beyond the target that no waiver admits is what the benchmark contract
+// A driver beyond the target that no waiver admits is what section 39
 // forbids, and a check that only reported it would leave the release publishing
 // it in silence.
 func TestAnUnwaivedOverrunFailsTheCheck(t *testing.T) {
@@ -57,7 +57,7 @@ func TestAnUnwaivedOverrunFailsTheCheck(t *testing.T) {
 	}
 }
 
-// the benchmark contract lists a waiver in the release notes with a tracking issue, and
+// Section 39 lists a waiver in the release notes with a tracking issue, and
 // the release is where that clause is enforced rather than the working tree.
 func TestTheTrackingIssueIsRequiredAtReleaseTime(t *testing.T) {
 	root := tree(t, "d", "d")

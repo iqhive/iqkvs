@@ -1,0 +1,105 @@
+site_name: iqkvs
+site_description: Capability-aware key-value storage for Go. Fast by measurement.
+repo_url: https://github.com/iqhive/iqkvs
+edit_uri: edit/main/docs/
+copyright: Copyright 2026 IQ Hive Ltd. Licensed under Apache-2.0.
+
+docs_dir: docs
+strict: true
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+    - content.action.edit
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle: { icon: material/brightness-7, name: Switch to dark mode }
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle: { icon: material/brightness-4, name: Switch to light mode }
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - tables
+  - toc: { permalink: true }
+  - pymdownx.details
+  - pymdownx.superfences
+
+nav:
+  - Home: index.md
+  - Getting started: getting-started.md
+  - Concepts:
+      - Architecture: architecture.md
+      - Semantics contract: semantics.md
+      - Choosing an engine: choosing-an-engine.md
+      - Reads and ownership: ownership.md
+      - Codecs and typed values: codecs.md
+  - Benchmarks:
+      - Overview: benchmarks/index.md
+      - Coverage: benchmarks/coverage.md
+  - Connection strings: connection-strings.md
+  - The standard bundle: bundle.md
+  - The operator tool: iqkvsctl.md
+  - Guarantees: guarantees.md
+  - Capability matrix: capabilities.md
+  - Warm restart with images: images.md
+  - Emulation: emulate.md
+  - Testing: testing.md
+  - Performance tuning: tuning.md
+  - Fuzzing and reliability: reliability.md
+  - Security and data handling: security.md
+  - Upgrades and deprecation: versioning.md
+  - Migrating:
+      - Overview: migration/index.md
+      - The incumbent: migration/incumbent.md
+      - The quirk register: migration/quirks.md
+      - go-cache: migration/go-cache.md
+      - ristretto: migration/ristretto.md
+      - otter: migration/otter.md
+      - gocache: migration/gocache.md
+      - gokv: migration/gokv.md
+      - Direct clients: migration/direct-clients.md
+      - sync.Map: migration/sync-map.md
+  - Observability: observability.md
+  - Middleware:
+      - Overview: middleware/index.md
+      - Breaking the circuit: middleware/breaker.md
+      - Failing over: middleware/failover.md
+      - Loading: middleware/loader.md
+      - Mirroring: middleware/mirror.md
+      - OpenTelemetry: middleware/otel.md
+      - Prometheus: middleware/prometheus.md
+      - Retrying: middleware/retry.md
+      - Sharding: middleware/sharded.md
+      - Structured logs: middleware/slog.md
+      - Tiered caching: middleware/tiered.md
+  - Writing a driver: writing-a-driver.md
+  - Drivers:
+      - Overview: drivers/index.md
+      - Redis, on rueidis: drivers/redis.md
+      - Redis, on go-redis: drivers/goredis.md
+      - memcached: drivers/memcached.md
+      - etcd: drivers/etcd.md
+      - file: drivers/file.md
+      - bbolt: drivers/bbolt.md
+      - Pebble: drivers/pebble.md
+      - Bigtable: drivers/bigtable.md
+      - NATS JetStream KV: drivers/nats.md
+      - DynamoDB: drivers/dynamodb.md
+      - Consul: drivers/consul.md
+      - Firestore: drivers/firestore.md
+      - SQLite: drivers/sqlite.md
+      - PostgreSQL: drivers/postgres.md
+      - MySQL and MariaDB: drivers/mysql.md
+      - null: drivers/null.md
+  - Questions: faq.md
+  - Project:
+      - Acceptance criteria: acceptance.md
+      - Success metrics: success-metrics.md
+      - Design: design.md

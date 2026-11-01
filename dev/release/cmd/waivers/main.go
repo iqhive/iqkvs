@@ -1,7 +1,7 @@
 // Command waivers holds the overhead waiver register and the release's own
 // benchmark artefact to each other.
 //
-// the benchmark contract lets a driver past the section 3 overhead budget only through
+// Section 39 lets a driver past the section 3 overhead budget only through
 // an investigation and a waiver in the release notes with a tracking issue. Two
 // decisions wrote one as owed, pointed their readers at the release
 // notes, and the release notes had nothing in them; a reader checking the

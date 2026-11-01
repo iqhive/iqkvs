@@ -1,7 +1,7 @@
 // Package waiver holds the register of overhead waivers and the reading of an
 // artefact that decides whether each one is still about something.
 //
-// the benchmark contract admits a driver beyond the section 3 overhead budget only
+// Section 39 admits a driver beyond the section 3 overhead budget only
 // through an investigation and a waiver in the release notes with a tracking
 // issue. Two decisions wrote such a waiver as owed and pointed their
 // readers at release notes that had nothing in them, which is the failure this
@@ -38,7 +38,7 @@ type Register struct {
 }
 
 // Waiver is one admission that a named set of cells is beyond the budget, with
-// everything the benchmark contract asks to accompany it.
+// everything section 39 asks to accompany it.
 type Waiver struct {
 	// ID names the waiver in a message about it.
 	ID string `json:"id"`
@@ -51,7 +51,7 @@ type Waiver struct {
 	// Reason is what the investigation concluded, in words and without figures,
 	// because the figures belong to the artefact.
 	Reason string `json:"reason"`
-	// Issue is the tracking issue the benchmark contract requires. It is empty while none
+	// Issue is the tracking issue section 39 requires. It is empty while none
 	// has been filed, which is a fact the release states rather than hides.
 	Issue string `json:"issue"`
 	// Cells selects the cells this waiver is about. A cell matches when it
@@ -295,10 +295,10 @@ func Compare(reg Register, overruns []Overrun) Coverage {
 // Problems lists everything wrong with a register read against an artefact, in
 // a stable order. An empty result is the register describing the run.
 //
-// requireIssue adds the benchmark contract's last clause. It is off by default because a
+// requireIssue adds section 39's last clause. It is off by default because a
 // tree whose waivers are correct and whose issues are not yet filed is a tree
 // that may be worked in, and on at release time because a waiver with no
-// tracking issue is not the thing the benchmark contract permits.
+// tracking issue is not the thing section 39 permits.
 func Problems(reg Register, cov Coverage, requireIssue bool) []string {
 	var problems []string
 	for _, o := range cov.Uncovered {
