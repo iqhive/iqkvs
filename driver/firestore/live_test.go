@@ -84,6 +84,13 @@ func liveTest(t *testing.T) *live {
 	return liveTarget
 }
 
+// liveRunNeeds is the time a live run is given before it writes anything. A
+// whole run against production has taken about a quarter of an hour, and go
+// test's default timeout is ten minutes; when the timeout fires the testing
+// package panics and exits without running a single cleanup, which would
+// leave the run's collection in the database. So a run whose binary has less
+// than this left fails before its first write, and the command in
+// docs/drivers/firestore.md passes -timeout 120m.
 const liveRunNeeds = 60 * time.Minute
 
 // liveTimeRemaining refuses a live run that may not finish before go test's

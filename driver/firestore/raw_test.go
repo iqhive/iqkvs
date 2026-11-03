@@ -575,7 +575,9 @@ func TestRawUnderAPrefix(t *testing.T) {
 	if fmt.Sprint(keys) != "[user:42]" {
 		t.Errorf("a prefixed raw scan saw %d keys", len(keys))
 	}
-
+	// A prefix that begins with "__" makes every key ending in "__" the
+	// reserved form __x__, so the wrapper refuses keys the bare store
+	// accepts; docs/drivers/firestore.md says so.
 	if err := s.Set(ctx, "x__", []byte("v")); err != nil {
 		t.Fatalf("the bare raw store refused a key ending in __: %v", err)
 	}
