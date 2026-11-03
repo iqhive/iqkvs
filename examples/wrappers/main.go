@@ -1,6 +1,12 @@
 // Command wrappers builds a store out of a stack of them and shows what each
 // one changed about the descriptor.
 //
+// The order is the one docs/middleware/index.md argues for, read outside in:
+// validate refuses a bad request before anything else sees it, retry sits above
+// breaker so a retry is refused once the breaker is open rather than counting
+// against it, and breaker sits closest to the backend so what it counts is the
+// backend's own failures.
+//
 // It runs against a memory engine, so it needs nothing started.
 package main
 
