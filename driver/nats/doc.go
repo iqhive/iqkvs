@@ -7,6 +7,10 @@
 // security on and verified, a bound on dialling, a stated requirement and a
 // bounded enumeration.
 //
+// It is held to the driver report of the design, docs/writing-a-driver.md in
+// this repository, by the report in driverreport_test.go, which runs against a
+// server started in the test process.
+//
 // # The model
 //
 // A key is a subject token and its value is the last message on the subject.

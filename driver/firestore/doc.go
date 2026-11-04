@@ -6,6 +6,10 @@
 //		OpenTimeout: 5 * time.Second,
 //	})
 //
+// The definition of done it is held to is the driver report of the design,
+// docs/writing-a-driver.md in this repository; the section of that name below
+// says where each item is met.
+//
 // # The model
 //
 // A key is a document. Its ID is "k" followed by the key's encoding, sorted

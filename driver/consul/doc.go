@@ -3,6 +3,11 @@
 //
 //	store, err := consul.Open(ctx, consul.Config{Address: "127.0.0.1:8500", Prefix: "app/cache", Consistent: true})
 //
+// It is held to the driver report of the design, docs/writing-a-driver.md in
+// this repository. Its conformance suite runs under IQKVS_IT against the
+// hashicorp/consul image the integration stack pins; what runs in every build
+// is the configuration, the connection string and the key rules.
+//
 // # The model
 //
 // A key is a path under the store's prefix. Its version is its modify index,

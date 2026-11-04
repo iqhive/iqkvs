@@ -11,6 +11,9 @@
 //		Project: "my-project", Instance: "my-instance", Table: "sessions",
 //	})
 //
+// The definition of done it is held to is the driver report of the design,
+// docs/writing-a-driver.md in this repository.
+//
 // # The model
 //
 // A key is a row key. Set replaces every cell of the value column with one

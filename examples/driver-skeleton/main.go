@@ -1,4 +1,9 @@
 // Command driver-skeleton opens the skeleton driver and uses it.
+//
+// A program needs to know two things about a driver, its constructor and the
+// portable interface, and that is all this does. The driver itself, and the
+// tests that hold it to the conformance suite and the driver report, are in
+// ./skeleton; docs/writing-a-driver.md is the guide that goes with them.
 package main
 
 import (

@@ -3,6 +3,12 @@
 //
 //	store, err := dynamodb.Open(ctx, dynamodb.Config{Table: "sessions", AWS: &awsConfig, ConsistentRead: true})
 //
+// It is held to the driver report of the design, docs/writing-a-driver.md in
+// this repository. Its conformance suite runs under IQKVS_IT against the
+// pinned amazon/dynamodb-local image; what runs in every build is the
+// configuration, the connection string, the descriptor and the request
+// builders.
+//
 // # The model
 //
 // A table whose key is one string partition key, pk. Every item this driver
