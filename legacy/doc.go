@@ -24,6 +24,15 @@
 //
 // # What this package preserves and what it does not
 //
+// The adapter preserves the incumbent's observable behaviour rather than
+// correcting it, because a silent behaviour change during a migration is the
+// worst possible time for one. Every preserved behaviour carries a
+// "// Compat:" marker naming the register row that documents it, and the
+// register at docs/migration/quirks.md names, for each one, the incumbent file
+// and line it was read from, the test that would fail if the marker's code
+// were removed, and the anchor in the migration guide that explains what to do
+// about it.
+//
 // Some of the incumbent's behaviour is not preserved, and each of those is a
 // register row too, with the reason and, where one exists, the option that
 // restores it. The largest is the miss: the incumbent has three miss

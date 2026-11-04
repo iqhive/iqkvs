@@ -11,6 +11,10 @@ import (
 	"github.com/iqhive/iqkvs/memory"
 )
 
+// One test per row of docs/migration/quirks.md. Each names the row it holds,
+// and the register names the test, so a marker removed from the source and a
+// row removed from the register are both failures.
+
 // TestQ01ThreeMissRepresentations is register row Q-01.
 func TestQ01ThreeMissRepresentations(t *testing.T) {
 	t.Run("TheDefaultIsAnError", func(t *testing.T) {

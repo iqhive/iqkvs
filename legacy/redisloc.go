@@ -106,6 +106,16 @@ func redactedMark(secret string) string {
 //     slash, at index zero, is not a password separator.
 //  3. If what is left contains no ":", ":6379" is appended.
 //
+// The incumbent removed the prefix last, and that order is a defect this does
+// not reproduce (Q-13 in docs/migration/quirks.md). On "tls://host", with no
+// password, the incumbent's last "/" was the second slash of the prefix, so it
+// took "host" as the password and dialled "tls:/" without TLS; and on
+// "tls://host/pw" the colon of "tls:" satisfied step 3, so it dialled "host"
+// with no port. Here a location that begins with "tls://" always has UseTLS
+// set, and what follows the prefix is read exactly as a location without one
+// would be. Every location the incumbent read as a host, a port and the
+// transport security its scheme asked for gives the incumbent's values.
+//
 // A location whose host comes out empty, such as "" or ":6379", returns the
 // zero RedisLocation and [ErrNoHost] rather than an address to dial (Q-24).
 // Every other input returns a nil error.
@@ -121,6 +131,8 @@ func ParseRedisLocation(s string) (RedisLocation, error) {
 		location = location[:i]
 	}
 
+	// Compat: Q-14 docs/migration/incumbent.md#a-location-with-no-colon-gets-6379
+	// -- storage_redis.go:34 appends the port when what is left has no colon.
 	if !strings.Contains(location, ":") {
 		location += ":" + DefaultRedisPort
 	}

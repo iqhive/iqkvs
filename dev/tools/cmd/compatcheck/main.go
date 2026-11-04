@@ -38,6 +38,8 @@ const (
 )
 
 var (
+	// markerRe matches `// Compat: Q-04 docs/migration/incumbent.md#anchor`,
+	// with anything after it as prose.
 	markerRe = regexp.MustCompile(`//\s*Compat:\s*(Q-[0-9]+)\s+(\S+\.md)#(\S+)`)
 	// headingRe matches a Markdown ATX heading.
 	headingRe = regexp.MustCompile(`^#{1,6}\s+(.*?)\s*$`)
@@ -97,7 +99,8 @@ func main() {
 	for _, m := range markers {
 		doc := filepath.Join(abs, sourceDir, m.doc)
 		if !fileExists(doc) {
-
+			// A marker in legacy/ links a path relative to the repository
+			// root, which is how it reads to a person: docs/migration/...
 			doc = filepath.Join(abs, m.doc)
 		}
 		set, ok := anchors[doc]

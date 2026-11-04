@@ -36,6 +36,12 @@ type pendingSave struct {
 // site holding a [GenericKVStore] keeps compiling while what is underneath is
 // a store from this repository.
 //
+// It is the one-line half of the migration: the line that constructs the
+// incumbent store changes, and nothing else at that call site does, until the
+// call site itself is rewritten against [iqkvs.Store]. What it cannot make
+// identical is listed in docs/migration/quirks.md, and the one worth reading
+// before the first call is the miss: see [WithMissError].
+//
 // A nil store is not a failure here. The incumbent's constructors logged and
 // returned nil, so its callers routinely held a nil store, and every incumbent
 // method answered that by testing Ready and refusing rather than panicking.
@@ -77,7 +83,8 @@ func (a *Adapter) ctx() context.Context { return context.Background() }
 // reports ready.
 func (a *Adapter) Ready() bool {
 	if a == nil || a.store == nil {
-
+		// Compat: Q-21 docs/migration/incumbent.md#a-nil-store-is-not-ready
+		// -- every incumbent Ready tested its receiver for nil first.
 		return false
 	}
 	p, ok := a.features.Pinger()
@@ -116,7 +123,8 @@ func (a *Adapter) StorageLoad(key string) ([]byte, error) {
 		return nil, err
 	}
 	if !found {
-
+		// Compat: Q-01 docs/migration/incumbent.md#three-miss-representations
+		// -- KVSMemory and KVSBigTable returned a 404; KVSRedis returned (nil, nil).
 		return nil, a.cfg.miss()
 	}
 	return value, nil
@@ -138,7 +146,8 @@ func (a *Adapter) StorageSave(key string, value []byte) error {
 		a.mu.Unlock()
 		return nil
 	}
-
+	// Compat: Q-16 docs/migration/incumbent.md#memory-values-aliased-the-callers-slice
+	// -- the incumbent kept the caller's slice; every store here copies it.
 	return a.store.Set(a.ctx(), key, value)
 }
 
@@ -190,6 +199,8 @@ func (a *Adapter) StorageExpire(key string, seconds int) error {
 
 	ttl := time.Duration(seconds) * time.Second
 
+	// Compat: Q-03 docs/migration/incumbent.md#save-and-expire-were-two-calls
+	// -- with WithAtomicExpire the deferred save and this expiry become one SetTTL.
 	if p := a.takePending(key); p != nil {
 		if w, ok := a.features.TTLWriter(); ok {
 			return w.SetTTL(a.ctx(), key, p.value, ttl)
@@ -208,7 +219,8 @@ func (a *Adapter) StorageExpire(key string, seconds int) error {
 			return err
 		}
 		if !found {
-
+			// Compat: Q-02 docs/migration/incumbent.md#expire-on-an-absent-key
+			// -- KVSMemory returned a 404 and KVSRedis returned nil.
 			return a.cfg.miss()
 		}
 		return nil
@@ -223,7 +235,8 @@ func (a *Adapter) StorageExpire(key string, seconds int) error {
 		return err
 	}
 	if !found {
-
+		// Compat: Q-02 docs/migration/incumbent.md#expire-on-an-absent-key
+		// -- the same answer by the other route, for a store with no Toucher.
 		return a.cfg.miss()
 	}
 	return w.SetTTL(a.ctx(), key, value, ttl)
@@ -236,10 +249,14 @@ func (a *Adapter) expireNonPositive(key string) error {
 		return err
 	}
 	if a.cfg.redisMiss {
-
+		// Compat: Q-17 docs/migration/incumbent.md#a-non-positive-expiry
+		// -- EXPIRE with zero or a negative number of seconds deletes the key.
 		return a.store.Delete(a.ctx(), key)
 	}
 
+	// Compat: Q-17 docs/migration/incumbent.md#a-non-positive-expiry
+	// -- go-cache stored a non-positive duration as no expiry at all, so the
+	// key became permanent; nothing was deleted and nothing failed.
 	if p, ok := a.features.Persister(); ok {
 		found, err := p.Persist(a.ctx(), key)
 		if err != nil {
@@ -268,7 +285,9 @@ func (a *Adapter) StorageExists(key string) (bool, error) {
 	if err := a.FlushPendingSave(); err != nil {
 		return false, err
 	}
-
+	// Compat: Q-06 docs/migration/incumbent.md#redis-exists-discarded-its-error
+	// -- KVSRedis fetched the whole value with GET and replaced every error
+	// that was not redis.ErrNil with the string "Database query execution 1".
 	if e, ok := a.features.Exister(); ok {
 		return e.Exists(a.ctx(), key)
 	}
@@ -318,10 +337,13 @@ func (a *Adapter) StoragePrefixScan(keyprefix string) ([]string, error) {
 		// a key space that happens to be exactly that size.
 		o.Limit = a.cfg.scanLimit + 1
 	default:
-
+		// Compat: Q-04 docs/migration/incumbent.md#prefix-scan-was-unbounded
+		// -- WithScanLimit(0) restores the incumbent's unbounded materialisation.
 		o.Unbounded = true
 	}
 
+	// Compat: Q-05 docs/migration/incumbent.md#an-empty-scan-returns-nil
+	// -- KVSMemory and KVSRedis returned a nil slice, so this one starts nil.
 	var keys []string
 	for k, err := range sc.Keys(a.ctx(), o) {
 		if err != nil {
@@ -355,7 +377,9 @@ func (a *Adapter) increment(key string, delta int64) (int, error) {
 	if !ok {
 		return 0, fmt.Errorf("iqkvs/legacy: StorageIncr: %w", iqkvs.ErrUnsupported)
 	}
-
+	// Compat: Q-08 docs/migration/incumbent.md#a-value-and-a-counter-share-a-representation
+	// -- the incumbent's own test increments a value saved as the text "12345"
+	// to 12346, which holds only where a counter is decimal text.
 	native := a.cfg.nativeCounters && a.desc.CounterEncoding == iqkvs.CounterEncodingNative
 	if a.desc.CounterEncoding != iqkvs.DecimalASCII && !native {
 		return 0, fmt.Errorf(
@@ -366,7 +390,8 @@ func (a *Adapter) increment(key string, delta int64) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-
+	// Compat: Q-09 docs/migration/incumbent.md#counters-narrow-to-int
+	// -- the incumbent returned int and truncated silently where int is 32 bits.
 	if n > math.MaxInt || n < math.MinInt {
 		return 0, fmt.Errorf("iqkvs/legacy: counter does not fit in an int: %w", iqkvs.ErrOverflow)
 	}
