@@ -61,8 +61,8 @@ is the real one.
 
 ## The six that are not code
 
-`ROADMAP.md` names six acceptance criteria that cannot be satisfied by writing
-code in this repository. Each has an artefact that stands in for it, and the
+Six acceptance criteria cannot be satisfied by writing code in this
+repository. Each has an artefact that stands in for it, and the
 stand-in is named here so that the gap is a thing with a shape rather than an
 omission.
 

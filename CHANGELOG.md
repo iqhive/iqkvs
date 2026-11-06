@@ -6,6 +6,290 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each
 module in this repository is versioned and tagged independently; entries name
 the module when the change is not in the root.
 
+## [Unreleased]
+
+### Changed
+
+- `hash.IQHash` is now a port of `github.com/iqhive/iqhash` v1.0.2 (commit `5ccb2796`,
+  Apache-2.0), and its digests changed. The port in 0.9.1 said it was of v1.0.0 and was of
+  a pre-release commit, `04c3a78`, which computes a different function; v1.0.0, v1.0.1 and
+  v1.0.2 compute the same one. The port is pinned to v1.0.2's own vectors, its
+  verification digest and its reference implementation. No stored data is
+  affected: `hash/maphash` is the default hasher, a memory image holds keys and values and
+  no digest, nothing in the repository persists a digest, and `internal/hash` is internal,
+  so no consumer of the module could build an `IQHash`. Benchmark results for the two ports are unavailable.
+- (dev) `iqkvs-bench run` with a CPU allocation declared in
+  `IQKVS_JOB_CPUS` is admitted, and its record
+  marked contended, by whether those processors have the ones it uses free of other work,
+  read from their own lines of `/proc/stat` with the runner's own time taken off. The rule
+  counted the processors free in the runner's own set against work anywhere on the host,
+  so a run of 16 in a job of 24 waited for the whole host to have no more than eight
+  processors' worth of other work, and work starting anywhere during a run marked it
+  contended. The record names the job (`runs[].load.before.job`, `.after.job` and
+  `.during.job`: the processors, the job's token from `IQKVS_JOB_ID`, and the work on
+  them) and keeps the machine-wide figures as context. A run is admitted beside other
+  work on as many of the job's processors as it leaves spare, but its record is marked
+  contended when other work on them over the run came to more than half a processor,
+  wherever on them it ran: the job is both threads of whole cores, so work on the
+  processors a run leaves spare runs on the second thread of a core the run uses.
+  Outside such a job the rule and the record are as they were.
+- (dev) `tagcheck`, which the release workflow runs on every tag, holds a tag
+  to its own major and minor version: it must be newer than its module's
+  newest tag on that line, so a patch to an older line, cut from a
+  `release/vX.Y` branch, is accepted once a later line is tagged, and a tag
+  that starts a line must be newer than the first release of every line the
+  module already has. It refused any tag not newer than the module's newest,
+  whatever its line.
+- `driver/postgres`: Touch, Persist, GetAndTouch, Replace, the
+  compare-and-swaps and CompareAndDelete fetch the row their locking CTE
+  holds by its ctid, a TID scan, rather than walk the key's index a second
+  time. Judging such a write after its row lock, which closed the lapse and
+  deadline windows, costs it in kind a lock step and a second fetch of the
+  row that it did not have as one plain UPDATE: the CTE finds the key in its
+  index and locks the row, and the UPDATE or DELETE then fetches that
+  version again.
+
+- The code follows the maintainer's house rules for Go, as far as a library
+  can. No `else` remains, and no `init` function: the benchmark suites register
+  when first asked for, from one function that lists them in the order the init
+  functions ran. Errors are matched with `errors.As` rather than the generic
+  `errors.AsType`, and the linter's `errorsastype` analyzer, which asks for the
+  opposite, is off. No channel has a buffer above one except `WatchChan`'s, which
+  is the caller's to size: the semaphores in the etcd driver, the SQLite driver,
+  `emulate`, the memory engines' managed writer and the loader are a mutex and a
+  count, each package keeping its own copy, and the tests and test helpers that
+  collected results or events in buffered channels collect them in slices and
+  queues under a mutex. Every package has a file named after it: `store.go`
+  became `iqkvs.go` at the root and the package's own name in each driver, in
+  `memory`, `memory/generic` and `internal/sqlkv`; where a package's `doc.go`
+  is read by no tool it now carries the package's name, while the drivers'
+  `doc.go`, which `drivercheck` and `dsngen` read, stays; and
+  `internal/driverutil` has a `driverutil.go` holding its package comment.
+  The bigtable-admin example exits through `os.Exit` rather than `log.Fatal`.
+  Two exceptions stand by the maintainer's decision, and the code names them:
+  `WatchChan`'s buffer, and the marker the etcd, Firestore and SQL drivers put in
+  a transaction's context to refuse a nested transaction, which no other means
+  can see. One cost is visible in the escape gate: `errors.As` takes its target
+  as `any`, so the target escapes, once on the memory engines' error path.
+
+### Fixed
+
+- `driver/sqlite`: one store holds a database file, as the package
+  documented and v0.9.1 did not do. Open takes an exclusive lock on
+  `<path>-iqkvs.lck` before its first connection and releases it after its
+  last; a second Open of the file, in the same process or another, waits
+  `Config.LockTimeout` and is refused with `ErrConflict`, having opened
+  nothing. The lock is the operating system's, flock(2) or a Windows share
+  mode, so a process that dies leaves none behind; where the system has
+  neither (wasm, plan9, illumos, Solaris, AIX) a file database is refused
+  with `ErrUnsupported`.
+- `driver/sqlite`: `Config.Memory` and the `sqlite+memory` scheme open an
+  in-memory database private to the store; v0.9.1 refused them.
+- `driver/postgres`, `driver/mysql`: `Clear` and `DeletePrefix` are
+  published `EmulatedWeak`, which they are at READ COMMITTED (PostgreSQL's
+  default, and MySQL's through Open), with a note saying what they still
+  promise: indivisible against readers, but a writer's earlier insert into
+  the range can survive the delete while its later update does not. They
+  were published `Native`.
+- `driver/mysql`: a write that waits for another transaction's row lock
+  judges whether the key is live, and stamps its deadline, when it reaches
+  the locked row (`SYSDATE(6)`), not at the statement's start, so a key that
+  lapses while the write waits is no longer rewritten or extended as if
+  live. The windows that remain, a MySQL batch's deadlines computed before
+  its row locks and, on both networked engines, a deadline computed with an
+  INSERT's values, are named in the descriptors' `deadline window:` and
+  `insert deadline window:` notes, the last for a write that waits on
+  another transaction's insert of the key, or on its delete of the key's
+  row, and the first for one that waits on a holder of an existing row.
+- `driver/postgres`: a write over an existing key that waits for another
+  transaction's row lock judges whether the key is live, and counts its
+  deadline, after the wait, by `clock_timestamp()`, so a key that lapses
+  while Touch, Persist, GetAndTouch, Replace, Create, a compare-and-swap,
+  CompareAndDelete, Increment or Swap waits is no longer rewritten or
+  extended as if live, Set no longer keeps the life of a row that lapsed
+  meanwhile, and a deadline set on an existing row is no longer early by
+  the wait. The plain UPDATEs and DELETE lock the row first in a
+  `MATERIALIZED` CTE, and an upsert's conflict arm reads the clock once for
+  all its assignments; a read still judges at the statement's start. The
+  descriptor's `lapse window:` and `deadline window:` notes are withdrawn,
+  and only the `insert deadline window:` note remains.
+- `driver/postgres`: `SetMany` and `AtomicSetMany` through `Open`, which run
+  as one pgx batch in one implicit transaction, report a failure as
+  ambiguous when the server ended the session, a FATAL such as a backend
+  terminated while the batch's commit waited, as they do a cut connection:
+  the server can end a session after the commit is durable. They reported
+  it as definite. Only an ERROR, which rolls the batch back, is definite.
+- `driver/mysql`: a store that probes the server sizes its prepared hot set
+  at Open to the server's room for prepared statements, shared among its
+  connections, as the SQL driver design says, so that the store with every connection
+  open fits what the server had free when it opened. The room is read, not
+  reserved: stores that open before the ones already open have prepared
+  what they will, replicas started together among them, each see the same
+  room and together can exceed `max_prepared_stmt_count`, and the server
+  then refuses a preparation (1461), which fails that call with
+  `ErrCapacity`, definitely.
+- The shared SQL suite's item 25 writes each of MySQL's SetMany row buckets
+  as a batch of its own before it measures what a store with an uncut
+  prepared hot set keeps, so it measures the whole set: a SetMany of exactly
+  one bucket's rows is one autocommit statement, which prepares that bucket
+  and keeps it. It wrote one batch of 255 keys, which runs inside a
+  transaction and prepared none of them, and so could not fail a sizing
+  that stopped counting SetMany's statements. The sizing is unchanged.
+- The integration stack's MariaDB 11.8 and 12 servers run with
+  `performance_schema` on, as MySQL's do by default, so that item 25 counts
+  what a store keeps prepared there and runs in CI rather than skipping. It
+  is sized down to what item 25 reads, its threads, its statement classes and
+  its prepared statements, which keeps it to about a seventh of the memory it
+  takes at its defaults, and sqlci's socket server, which counts no prepared
+  statements, runs with it off.
+- `driver/sqlite`, `driver/postgres`, `driver/mysql`: a scan page holds at
+  most `Config.ScanPageBytes` of values, or one row whose value is larger, as
+  the configuration documented and v0.9.1 did not do: the setting was
+  validated and never applied, so a walk with values buffered a page of
+  `ScanPage` rows whatever their size, up to 256 values of the 32 MiB limit
+  on SQLite's defaults. A row that would take a page past the bound is read
+  on the next, and a page after one cut short asks for no more rows than it
+  held.
+- `driver/mysql`: a store that probes the server, as Open does by default,
+  enforces and publishes the smaller of `Config.MaxValueBytes` and the
+  server's `max_allowed_packet`, as the configuration documented and v0.9.1
+  did not do. A store configured past the packet sent a larger value, which
+  the server refused after the statement was sent, so that the write was
+  reported ambiguous although nothing was applied; it is now refused with
+  `ErrValueTooLarge` before anything is sent.
+- `driver/redis`, `driver/goredis`, `driver/memcached`, `driver/nats`,
+  `driver/consul`, `driver/dynamodb`: a TLS handshake the server refuses
+  with an alert, over the protocol version, the cipher suites, a certificate
+  or a name, is reported with a retry class of never rather than backoff, as
+  the transport-security row of `kvtest.FaultShapes` requires. The same
+  configuration is refused the same way however long a caller waits, so a
+  caller that followed `IsRetryable`, as `middleware/retry` does, retried it
+  for ever. The kind stays unavailable, a write that may have been applied
+  stays ambiguous and unsafe, and a connection reset or lost during a
+  handshake keeps backoff. An alert after a handshake that succeeded, such as
+  the bad record MAC a record damaged in transit produces, is classified the
+  same way, though a fresh connection would succeed: crypto/tls's error does
+  not say which phase it came from. The fix is in the classifier these drivers
+  share.
+  The gRPC drivers, whose client libraries report a refused handshake as a
+  status or a deadline, are unchanged; the SQL drivers' entry follows.
+- `driver/postgres`, `driver/mysql`: a TLS handshake the server refuses on a
+  connection the pool dials after Open, with an alert or with a record that is
+  not TLS, is reported as `ErrInvalidArgument`, kind invalid, with a retry
+  class of never, as Open reports a refused handshake and the pool a
+  connection below the TLS floor Open reached. It was reported as an
+  unavailable server with a backoff retry, which the same configuration meets
+  the same way however long a caller waits. A write that may have been
+  applied stays ambiguous and unsafe: an alert can arrive after a statement
+  was sent.
+- `driver/mysql`: Set, SetTTL, SetMany and Increment judge whether the row
+  they meet has lapsed once, in the first assignment of their upsert, which
+  keeps the judgement in the session variable `@iqkvs_lapsed` for the
+  assignments after it. Each assignment read `SYSDATE(6)` for itself, so a
+  row whose deadline passed between two of them kept its life and started its
+  versions again at 1, which issued again the version token the row issued
+  when it was created, and a CompareAndSwap holding that token succeeded
+  against a value it never read; Increment also restarted the counter at the
+  delta under the old life.
+- `driver/redis`, `driver/goredis`: a write whose connection failed in the
+  dial, a TLS handshake the server refused among such failures, is reported
+  as never sent when the store built its own client: not ambiguous, and with
+  the retry class its failure licenses, which for a refused handshake is
+  never. Both drivers took a failure for the dial's only when the network
+  error named the dial, which a handshake's alert does not, and reported such
+  a write as possibly applied. A store over a client the caller lent dials
+  with the caller's function, and a write there whose handshake was refused
+  is still reported as possibly applied.
+- `driver/postgres`, `driver/mysql`: a transaction is linearized at its
+  flush, as the SQL driver design says: every write the flush applies judges whether its
+  key is live, and counts its deadline, at the one instant the flush holds
+  the transaction's reads to, read once every key it writes is locked. Each
+  write read the clock for itself, later, so in a transaction that committed
+  a key it read live, whose deadline fell during the flush, could be made
+  persistent by its rewrite under PreserveTTL, or given a fresh life by a
+  plain Set. MySQL's flush now also locks the keys a transaction writes
+  without reading them, a statement each, and reads the server's clock,
+  before it writes.
+- `driver/postgres`, `driver/mysql`: the descriptors' `insert deadline
+  window:` note also names a write that waits on another transaction's
+  delete of the key's row, which commits and leaves the write inserting the
+  key with a deadline computed before the wait, as one that waits on
+  another transaction's insert does. The descriptors, the statements' notes
+  and `driver/postgres`'s mapping said a lock wait never made a deadline
+  early. Item 22 of the shared SQL suite holds both engines to the note
+  with a holder that deletes the row and commits.
+- `driver/mysql`, `driver/postgres`: a connection the pool dials after Open at
+  a TLS floor, to a server that no longer offers TLS, is refused as the SQL driver design
+  refuses a connection below the floor: `ErrInvalidArgument`, kind invalid,
+  with a retry class of never, and with text that names the floor and says
+  the server offers no TLS. It was reported as an unavailable server with a
+  backoff retry, which the same configuration meets the same way however long
+  a caller waits. It is never ambiguous: go-sql-driver refuses such a server
+  while it reads its greeting, and pgx before it sends its startup message. A
+  borrowed go-sql-driver or pgx pool whose caller set TLS without a fallback
+  is refused the same way.
+- `driver/mysql`: Expiration judges a key live and reports the now its
+  remaining time is counted from by one reading of the server's clock, taken
+  in a derived table of one row. It read `SYSDATE(6)` in its condition and
+  again in its select list, so a key whose deadline passed between the two
+  was reported scheduled with no time remaining, or less than none, which a
+  hit never is. PostgreSQL's Expiration reads `statement_timestamp()`, which
+  holds still through a statement.
+- (dev) `iqkvs-bench`'s load record counts the time a virtual machine's processors ran
+  once. The kernel puts it in the user and nice columns of `/proc/stat` and repeats it in
+  guest and guest_nice, and the record added all four, so on a host that runs virtual
+  machines, as the shared development hosts do, the busy time of the machine and of a
+  allocated CPU set's processors, the total each is a share of, and the other work taken
+  from them were all overstated.
+- (dev) `integration-sql` runs backend families separately and serializes test
+  packages. PostgreSQL subjects run in separate binaries to release their
+  heaps between invocations.
+
+- (dev) The integration stack disables MySQL binary logging because the
+  isolated tests do not use replication logs.
+
+- (dev) `actionscheck` refuses a workflow job that starts a container without naming it
+  `$STACK` after the run and job, stopping it by that name in an `if: always()` step,
+  and running `reclaim-runner.sh`, which the setup-go action runs. A container a job
+  leaves on a self-hosted runner holds the runner's ports and disk until it is removed.
+- (dev) The big-endian job stops its emulated test container when it ends, however it
+  ends. It ran `docker run --rm` with no name and no teardown step, so a cancelled or
+  timed-out job killed the docker client and left the container running its tests on
+  the runner. The container is now named and labelled `org.iqhive.iqkvs.job` after the
+  run and job, an `always()` step removes it, and the job runs `reclaim-runner.sh`,
+  which now also removes a container so labelled that an earlier job left behind.
+- (dev) A job on a self-hosted Linux runner first removes the container stacks that a
+  job whose runner died left there, and frees disk when the runner is short of it.
+  The setup-go action's `reclaim-runner.sh`
+  removes every `iqkvs-<run id>-<attempt>-<job>` compose project but the running job's,
+  since each runner runs one job at a time against a docker daemon of its own. Below
+  20 GiB free it then removes docker's dangling images, build cache and unused anonymous
+  volumes, the Go build cache, the Go module cache and last every unused image, stopping
+  as soon as there is enough.
+
+## [0.9.2] - 2026-11-06
+### Added
+
+- The application endpoint, with its examples and module declarations.
+
+### Changed
+
+- `hash.IQHash` now ports `github.com/iqhive/iqhash` v1.0.2 (commit `5ccb2796`,
+  Apache-2.0), and its digests changed. The port shipped in 0.9.1 said it was of
+  v1.0.0 and was of a pre-release commit, `04c3a78`, which computes a different
+  function; v1.0.0, v1.0.1 and v1.0.2 compute the same one. No stored data is
+  affected: `hash/maphash` is the default hasher and nothing here persists a
+  digest.
+
+### Security
+
+- `driver/firestore`, `driver/bigtable`, `driver/etcd`, `drivers/standard`,
+  `cmd/iqkvsctl` and `examples` require `golang.org/x/net` v0.60.0, with the
+  `golang.org/x` modules it needs. This fixes GO-2026-6603, GO-2026-6610,
+  GO-2026-6611, GO-2026-6612 and GO-2026-6617, which govulncheck found reachable
+  in each module. The v0.8.0 tags carry v0.38.0 and the release gate refused
+  them for it; v0.8.2 carried the v0.59.0 update.
+
 ## [0.9.1] - 2026-10-25
 
 - (dev) Everything `make` runs, and every fuzz campaign and smoke run, keeps to

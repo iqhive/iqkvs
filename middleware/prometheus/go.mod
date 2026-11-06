@@ -7,7 +7,7 @@ go 1.27.0
 // after the required dependency versions are available, and verify the
 // consumer graph without workspace replacements before tagging.
 require (
-	github.com/iqhive/iqkvs v0.0.0
+	github.com/iqhive/iqkvs v0.9.2
 	github.com/prometheus/client_golang v1.24.1
 )
 
@@ -21,5 +21,3 @@ require (
 	golang.org/x/sys v0.47.0 // indirect
 	google.golang.org/protobuf v1.36.11 // indirect
 )
-
-replace github.com/iqhive/iqkvs v0.0.0 => ../..

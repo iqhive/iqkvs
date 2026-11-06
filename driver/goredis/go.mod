@@ -8,7 +8,7 @@ require (
 	// The workspace supplies local modules during development. Publish only
 	// after the required dependency versions are available, and verify the
 	// consumer graph without workspace replacements before tagging.
-	github.com/iqhive/iqkvs v0.0.0
+	github.com/iqhive/iqkvs v0.9.2
 	github.com/redis/go-redis/v9 v9.22.0
 )
 
@@ -18,5 +18,3 @@ require (
 	go.uber.org/atomic v1.11.0 // indirect
 	golang.org/x/sys v0.44.0 // indirect
 )
-
-replace github.com/iqhive/iqkvs v0.0.0 => ../..

@@ -11,7 +11,7 @@ go 1.27.0
 // reviewed against the golden statements and the bump checklist in doc.go
 // before this line moves.
 require (
-	github.com/iqhive/iqkvs v0.0.0
+	github.com/iqhive/iqkvs v0.9.2
 	github.com/ncruces/go-sqlite3 v0.35.6
 )
 
@@ -20,5 +20,3 @@ require (
 	github.com/ncruces/julianday v1.0.0 // indirect
 	golang.org/x/sys v0.48.0 // indirect
 )
-
-replace github.com/iqhive/iqkvs v0.0.0 => ../..

@@ -7,7 +7,7 @@ go 1.27.0
 // after the required dependency versions are available, and verify the
 // consumer graph without workspace replacements before tagging.
 require (
-	github.com/iqhive/iqkvs v0.0.0
+	github.com/iqhive/iqkvs v0.9.2
 	github.com/iqhive/iqkvs/driver/etcd v0.0.0
 	// Reached only by this module's own tests, which decide which of the two Redis
 	// drivers answers redis:// by requiring the refusal when the other is registered
@@ -41,8 +41,6 @@ require (
 	google.golang.org/grpc v1.83.2 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )
-
-replace github.com/iqhive/iqkvs v0.0.0 => ../..
 
 replace github.com/iqhive/iqkvs/driver/etcd v0.0.0 => ../../driver/etcd
 

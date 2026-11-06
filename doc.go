@@ -7,9 +7,9 @@
 //
 // # Status
 //
-// Pre-v1. The API is frozen only after the bake-offs described in
-// the design notes, and every default is provisional until its criterion
-// benchmark has run and its decision is merged.
+// Pre-v1. The API is frozen only after the bake-offs, and every default is
+// provisional until its criterion benchmark has run and its decision
+// record is merged.
 //
 // # The portable contract
 //

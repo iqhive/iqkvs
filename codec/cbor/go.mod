@@ -8,9 +8,7 @@ require (
 	// The workspace supplies local modules during development. Publish only
 	// after the required dependency versions are available, and verify the
 	// consumer graph without workspace replacements before tagging.
-	github.com/iqhive/iqkvs v0.0.0
+	github.com/iqhive/iqkvs v0.9.2
 )
 
 require github.com/x448/float16 v0.8.4 // indirect
-
-replace github.com/iqhive/iqkvs v0.0.0 => ../..

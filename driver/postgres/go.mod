@@ -7,7 +7,7 @@ go 1.27.0
 // after the required dependency versions are available, and verify the
 // consumer graph without workspace replacements before tagging.
 require (
-	github.com/iqhive/iqkvs v0.0.0
+	github.com/iqhive/iqkvs v0.9.2
 	github.com/jackc/pgx/v5 v5.11.0
 	github.com/lib/pq v1.12.3
 )
@@ -19,5 +19,3 @@ require (
 	golang.org/x/sync v0.23.0 // indirect
 	golang.org/x/text v0.42.0 // indirect
 )
-
-replace github.com/iqhive/iqkvs v0.0.0 => ../..

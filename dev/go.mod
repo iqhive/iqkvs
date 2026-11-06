@@ -2,7 +2,7 @@ module github.com/iqhive/iqkvs/dev
 
 go 1.27.0
 
-require github.com/iqhive/iqkvs v0.0.0
+require github.com/iqhive/iqkvs v0.9.2
 
 require (
 	cloud.google.com/go/bigtable v1.57.0

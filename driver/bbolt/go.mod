@@ -7,10 +7,8 @@ go 1.27.0
 // after the required dependency versions are available, and verify the
 // consumer graph without workspace replacements before tagging.
 require (
-	github.com/iqhive/iqkvs v0.0.0
+	github.com/iqhive/iqkvs v0.9.2
 	go.etcd.io/bbolt v1.5.0
 )
 
 require golang.org/x/sys v0.45.0 // indirect
-
-replace github.com/iqhive/iqkvs v0.0.0 => ../..

@@ -62,5 +62,3 @@ replace (
 	github.com/iqhive/iqkvs/middleware/slog v0.0.0 => ./middleware/slog
 	github.com/iqhive/iqkvs/middleware/validate v0.0.0 => ./middleware/validate
 )
-
-replace github.com/iqhive/iqkvs v0.0.0 => ./

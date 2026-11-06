@@ -43,6 +43,8 @@ Explicit non-goals:
   the envelope version and the key identifier, not the key a value is stored
   under, so anybody who can write to the backend can move, swap or replay
   sealed values between keys and they still open.
+  [docs/security.md](docs/security.md#what-it-explicitly-does-not-protect) says
+  what an application can do about it.
 
 ## Supply chain
 

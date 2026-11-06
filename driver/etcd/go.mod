@@ -7,7 +7,7 @@ require (
 	// The workspace supplies local modules during development. Publish only
 	// after the required dependency versions are available, and verify the
 	// consumer graph without workspace replacements before tagging.
-	github.com/iqhive/iqkvs v0.0.0
+	github.com/iqhive/iqkvs v0.9.2
 	go.etcd.io/etcd/api/v3 v3.6.14
 	go.etcd.io/etcd/client/v3 v3.6.14
 	go.etcd.io/etcd/server/v3 v3.6.14
@@ -73,5 +73,3 @@ require (
 	sigs.k8s.io/json v0.0.0-20211020170558-c049b76a60c6 // indirect
 	sigs.k8s.io/yaml v1.4.0 // indirect
 )
-
-replace github.com/iqhive/iqkvs v0.0.0 => ../..
