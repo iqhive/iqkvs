@@ -27,7 +27,7 @@ provisional.
 | Race | **not measurable here** | Run `go test -race ./...` in each module. Assess the target from completed race runs and their recorded source revisions. |
 | Presentation | **checks provided; benchmark evidence unavailable** | The linter, [API review packet](https://github.com/iqhive/iqkvs/blob/main/dev/review/api-packet.md) and `readmecheck` provide documentation and example checks. `benchtables` publishes pending placeholders until retained benchmark inputs are configured. A generated region alone is not evidence of a measurement. |
 | Adoption evidence | **not met** | the trial record names no application and no external driver author; both are prepared and wait on a person |
-| Release discipline | **required; not demonstrated** | Benchmark, security and compatibility gates and their completed results are required before a release can be verified. |
+| Release discipline | **configured; not demonstrated** | `.github/workflows/release.yml` defines benchmark, security and compatibility gates. A workflow definition does not establish that a release passed them; retain the run results and their source revisions. |
 
 ## Benchmark evidence
 
