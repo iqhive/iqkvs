@@ -1,17 +1,9 @@
 # Success metrics
 
-Section 3 of the design is thirteen rows a v1.0 has to meet. This page
-answers each one as **met**, **not met** or **not measurable here**, with the
-evidence, so that the distance to v1.0 is a list rather than an impression.
-
-"Not measurable here" is not a polite "not met". It means the row asks for a
-figure from a machine or a service this repository does not have: a reference
-machine whose results may gate a decision, a public repository, a hosted
-runner's history, or a person. Every figure section 3 states is a `[target]`
-until a release produces the `[measured]` artefact, and this page quotes no
-measured performance figure: the generated tables it links to carry their
-machine and their date on their own face, and the one machine they come from is
-provisional.
+This page tracks v1.0 acceptance obligations and their validation.
+A quantitative target needs a measurement with its source revision,
+workload, machine and result records. A configured check alone does
+not establish that a target has been met.
 
 | Row | Answer | Evidence |
 |---|---|---|
