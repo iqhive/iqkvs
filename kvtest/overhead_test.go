@@ -226,16 +226,23 @@ func TestPreparingAVersionIsNotAStaleBenchmark(t *testing.T) {
 // would be newer than v1.10.0 and the rows of a later release would pass as the
 // newest measurement.
 func TestTheNewestCampaignIsTheHighestVersionRatherThanTheLastName(t *testing.T) {
-	root := overheadTree(t)
-	campaign(t, root, "v1.9.0")
-	campaign(t, root, "v1.10.0")
-
-	newest, err := newestCampaign(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if newest != "v1.10.0" {
-		t.Errorf("the newest campaign is %q", newest)
+	for _, pair := range []struct{ older, newer string }{
+		{"v1.9.0", "v1.10.0"},
+		{"v9.1.0", "v10.1.0"},
+		{"v1.2.9", "v1.2.10"},
+	} {
+		t.Run(pair.newer, func(t *testing.T) {
+			root := overheadTree(t)
+			campaign(t, root, pair.older)
+			campaign(t, root, pair.newer)
+			newest, err := newestCampaign(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if newest != pair.newer {
+				t.Errorf("the newest campaign is %q, want %q", newest, pair.newer)
+			}
+		})
 	}
 }
 

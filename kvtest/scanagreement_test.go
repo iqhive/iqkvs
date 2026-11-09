@@ -174,7 +174,7 @@ func TestTheDescriptorCaseIsNotAHelper(t *testing.T) {
 	delete(d.Support, iqkvs.CapOrderedScan)
 	d.Ordering = iqkvs.Unordered
 
-	rec := &helperCounter{checkRecorder: checkRecorder{TB: t}}
+	rec := &helperCounter{TB: t}
 	(&suite{}).checkDescriptor(rec, misdescribed{Model: m, desc: d})
 	if len(rec.failures) < 2 {
 		t.Fatalf("the Descriptor case found %q in a store with no driver name and an order in its scan descriptor only", rec.failures)
