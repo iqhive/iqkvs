@@ -40,5 +40,3 @@ also runs against the backend stack. Keep the source revision, toolchain,
 integration settings and raw profile with each result. No percentage is
 claimed until that measurement is available.
 
-## What this page is not
-

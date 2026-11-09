@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,6 +9,58 @@ import (
 
 	"github.com/iqhive/iqkvs/dev/tools/markers"
 )
+
+func TestConfiguredEvidenceErrorsAreNotMissingMeasurements(t *testing.T) {
+	for _, kind := range []string{kindPivot, kindOverhead, kindOverheadHistory} {
+		for _, failure := range []string{"missing", "malformed", "directory", "invalid-root"} {
+			t.Run(kind+"/"+failure, func(t *testing.T) {
+				t.Chdir(t.TempDir())
+				results := filepath.Join("runs", "v0.1.0", "local")
+				if err := os.MkdirAll(results, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				path := filepath.Join(results, "summary.json")
+				switch failure {
+				case "malformed":
+					if err := os.WriteFile(path, []byte("{invalid"), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				case "directory":
+					if err := os.Mkdir(path, 0o755); err != nil {
+						t.Fatal(err)
+					}
+				case "invalid-root":
+					if err := os.Remove(results); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(results, []byte("not a results directory"), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := os.MkdirAll(tablesDir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				spec, err := json.Marshal(map[string]string{"kind": kind, "results": results})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(tablesDir, "test.evidence.json"), spec, 0o644); err != nil {
+					t.Fatal(err)
+				}
+				body, err := renderResults(markers.Region{Suite: "test", Cell: "evidence"})
+				if failure == "missing" {
+					if err != nil || !strings.Contains(body, "Performance figures require") {
+						t.Fatalf("missing measurements: body=%q, err=%v", body, err)
+					}
+					return
+				}
+				if err == nil || body != "" {
+					t.Fatalf("invalid evidence must stop publication: body=%q, err=%v", body, err)
+				}
+			})
+		}
+	}
+}
 
 func TestUnconfiguredResultsDoNotReadAnUnrelatedSummary(t *testing.T) {
 	dir := t.TempDir()

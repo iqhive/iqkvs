@@ -137,6 +137,9 @@ func renderOverhead(spec overheadSpec) (string, error) {
 	}
 	sum, err := loadSummary(spec.Results)
 	if err != nil {
+		if !os.IsNotExist(err) {
+			return "", err
+		}
 		return pending(fmt.Sprintf(
 			"No benchmark artifact exists at %s, so there is nothing to render.", spec.Results)), nil
 	}
@@ -215,6 +218,9 @@ func renderOverheadHistory(spec overheadSpec) (string, error) {
 	for _, release := range releases {
 		dir := filepath.Join(release, machine)
 		sum, lerr := loadSummary(dir)
+		if lerr != nil && !os.IsNotExist(lerr) {
+			return "", lerr
+		}
 		fmt.Fprintf(&b, "| `%s` |", filepath.Base(release))
 		for _, row := range spec.Rows {
 			if lerr != nil {

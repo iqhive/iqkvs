@@ -50,10 +50,12 @@ func TestASnapshotIsReadBackAsItWasWritten(t *testing.T) {
 
 // Standalone snapshots exercise serialization without claiming a backend capture.
 func snapshotForTest(key string) snapshot {
-	return snapshot{Schema: snapshotSchema, Key: key, Heading: key,
+	return snapshot{
+		Schema: snapshotSchema, Key: key, Heading: key,
 		Image:      "example.test/backend@sha256:" + strings.Repeat("0", 64),
 		CapturedAt: "2000-01-01T00:00:00Z", SourceCommit: strings.Repeat("a", 40),
-		Descriptor: descriptorDoc{Driver: "example", Probed: true, Capabilities: map[string]string{"exists": "native"}}}
+		Descriptor: descriptorDoc{Driver: "example", Probed: true, Capabilities: map[string]string{"exists": "native"}},
+	}
 }
 
 // descriptorChanges lists what differs between a committed description and a

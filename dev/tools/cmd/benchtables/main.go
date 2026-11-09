@@ -193,6 +193,9 @@ func renderResults(r markers.Region) (string, error) {
 
 	f, err := os.Open(filepath.Join(spec.Results, "summary.json"))
 	if err != nil {
+		if !os.IsNotExist(err) {
+			return "", err
+		}
 		return pending(fmt.Sprintf(
 			"No benchmark artifact exists at %s, so there is nothing to render for suite %q, cell %q.",
 			spec.Results, r.Suite, r.Cell)), nil
