@@ -1,25 +1,12 @@
 // Package observebench holds the cells of B-OB-01.
 //
-// criterion 21 is where instrumentation attaches. Candidate (a) is a
-// wrapper in front of the store, which is what this library ships; candidate
-// (b) is a hook interface inside the drivers with a no-op default. The
-// design's selection criterion is the memory engine's get path with a
-// nil hook, a no-op hook and a no-op wrapper, and it says that if the hook
-// costs more than half a nanosecond or any allocation, drivers ship without
-// hooks.
+// Criterion 21 asks what instrumentation adds to a read. The driver hook and
+// wrapper run over the same map-backed store in dev/apilab. This keeps the
+// comparison independent of driver selection and avoids adding an unmeasured
+// hook to the public memory.Config.
 //
-// # The stand-in, stated in advance
-//
-// The criterion names the memory engine's get path and these cells do not run
-// it. Candidate (b) exists in the design, in the instrumentation attachment's candidate list
-// and in no Go file, so the arm has to be written before it can be measured,
-// and a hook field on memory.Config would ship candidate (b) before the
-// measurement had decided whether it should. The arms are therefore prototypes
-// in dev/apilab over the same plain map behind a mutex every other prototype
-// there uses, which is what makes a difference between two arms a difference
-// between the two attachments.
-//
-// The prototype isolates attachment costs. Inlining and escape decisions can differ in the production engine.
+// Inlining and escape decisions can differ in the production memory engine.
+// These cells isolate attachment costs for the prototype only.
 //
 // # Two families, and what each is expected to settle
 //

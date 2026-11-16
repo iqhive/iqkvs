@@ -11,7 +11,7 @@ go 1.27.0
 // reviewed against the golden statements and the bump checklist in doc.go
 // before this line moves.
 require (
-	github.com/iqhive/iqkvs v0.9.2
+	github.com/iqhive/iqkvs v0.9.3-dev.1
 	github.com/ncruces/go-sqlite3 v0.35.6
 )
 

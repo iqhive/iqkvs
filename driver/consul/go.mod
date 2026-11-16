@@ -8,7 +8,7 @@ go 1.27.0
 // consumer graph without workspace replacements before tagging.
 require (
 	github.com/hashicorp/consul/api v1.34.4
-	github.com/iqhive/iqkvs v0.9.2
+	github.com/iqhive/iqkvs v0.9.3-dev.1
 )
 
 require (

@@ -6,4 +6,4 @@ go 1.27.0
 // The workspace supplies local modules during development. Publish only
 // after the required dependency versions are available, and verify the
 // consumer graph without workspace replacements before tagging.
-require github.com/iqhive/iqkvs v0.9.2
+require github.com/iqhive/iqkvs v0.9.3-dev.1

@@ -204,7 +204,6 @@ func TestARunInAJobIsJudgedOnItsOwnProcessors(t *testing.T) {
 	})
 
 	t.Run("the other work a shared host leaves on a job's processors", func(t *testing.T) {
-
 		l := newHost().sample(j, 24, append(slices.Clone(elsewhere), cpus(57, 59)...), nil)
 		if !near(l.Job.Other, 3) {
 			t.Errorf("the job's processors had %.2f processors of other work, want 3", l.Job.Other)

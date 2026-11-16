@@ -391,8 +391,7 @@ func roundStripes(stripes int) int {
 // standard library's constructor returns an interface whose Write escapes and
 // a baseline that allocated once per operation would be measuring the
 // allocation. The quality that matters here is only that it spreads a key set
-// over the stripes; the library's own hashing is criterion 3 and has a
-// suite of its own.
+// over the stripes; B-MEM-01 (criterion 3) compares hash functions used by the store.
 func competitorHash(key string) uint64 {
 	const (
 		offset64 = 14695981039346656037

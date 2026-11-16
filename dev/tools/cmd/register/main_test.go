@@ -70,6 +70,12 @@ func TestLoadMissingDirectoryIsNotAnError(t *testing.T) {
 	}
 }
 
+func TestEmptySummaryExplainsMissingRecords(t *testing.T) {
+	if !strings.Contains(string(render(nil)), "There are no experiment records") {
+		t.Fatal("empty summary must explain that no experiment records are available")
+	}
+}
+
 func TestRenderListsRejectionsToo(t *testing.T) {
 	out := string(render([]entry{
 		{dir: "a", Title: "Adopted thing", Status: "adopted", DP: "criterion 7"},

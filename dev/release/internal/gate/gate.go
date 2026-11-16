@@ -98,8 +98,8 @@ func (e Environment) Measured() string {
 // this rule prevents callers from disagreeing about later-major prereleases.
 func PreV1(tag string) bool {
 	version := tag
-	if i := strings.LastIndex(tag, "/"); i >= 0 {
-		version = tag[i+1:]
+	if _, after, ok := strings.CutLast(tag, "/"); ok {
+		version = after
 	}
 	return strings.HasPrefix(version, "v0.") || strings.Contains(version, "-")
 }

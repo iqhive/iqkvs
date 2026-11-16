@@ -70,9 +70,13 @@ func releaseBlockers(root, version string) []string {
 	for _, r := range gate.Refusals(root, version, releasedCommit(root), gate.PreV1(version)) {
 		out = append(out, "the benchmark gate refuses this release: "+r)
 	}
-	if reg, err := waiver.Read(root); err == nil {
+	if reg, err := waiver.ReadAt(root, "HEAD"); err != nil {
+		out = append(out, "the waiver register: "+err.Error())
+	} else {
 		overruns, oerr := waiver.Overruns(root, version)
-		if oerr == nil {
+		if oerr != nil && len(reg.Waivers) > 0 {
+			out = append(out, "the waiver register has no readable overhead evidence: "+oerr.Error())
+		} else if oerr == nil {
 			for _, p := range waiver.Problems(reg, waiver.Compare(reg, overruns), true) {
 				out = append(out, "the waiver register: "+p)
 			}

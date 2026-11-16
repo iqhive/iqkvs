@@ -69,12 +69,21 @@ func run(out, problems io.Writer, root, version string, check, requireIssue bool
 		version = v
 	}
 
-	reg, err := waiver.Read(root)
+	var reg waiver.Register
+	var err error
+	if requireIssue {
+		reg, err = waiver.ReadAt(root, "HEAD")
+	} else {
+		reg, err = waiver.Read(root)
+	}
 	if err != nil {
 		return err
 	}
 	overruns, err := waiver.Overruns(root, version)
 	if err != nil {
+		if !os.IsNotExist(err) || (check && len(reg.Waivers) > 0) {
+			return fmt.Errorf("reading overhead evidence: %w", err)
+		}
 		// A tree with no artefact for this version is a tree where benchgate
 		// has already refused the release, and this check has nothing to read
 		// rather than something to complain about.

@@ -3,7 +3,7 @@ module iqkvs-consumer-legacycallsite
 go 1.27.0
 
 require (
-	github.com/iqhive/iqkvs v0.9.2
+	github.com/iqhive/iqkvs v0.9.3-dev.1
 	github.com/iqhive/iqkvs/legacy v0.0.0
 )
 

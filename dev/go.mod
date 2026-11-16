@@ -2,8 +2,10 @@ module github.com/iqhive/iqkvs/dev
 
 go 1.27.0
 
-require github.com/iqhive/iqkvs v0.9.2
-
+// Keep the workspace on the same gRPC release as the published modules.
+// Minimal version selection includes every workspace member, so a newer
+// development-only requirement would change the transport used in tests.
+// Review the API and gRPC pins together when updating the client modules.
 require (
 	cloud.google.com/go/bigtable v1.57.0
 	cloud.google.com/go/firestore v1.26.0
@@ -18,31 +20,33 @@ require (
 	github.com/cockroachdb/pebble/v2 v2.1.7
 	github.com/coocood/freecache v1.2.7
 	github.com/hashicorp/consul/api v1.34.4
-	github.com/iqhive/iqkvs/codec/msgpack v0.0.0
-	github.com/iqhive/iqkvs/codec/proto v0.0.0
-	github.com/iqhive/iqkvs/driver/bbolt v0.0.0
-	github.com/iqhive/iqkvs/driver/bigtable v0.0.0
-	github.com/iqhive/iqkvs/driver/consul v0.0.0
-	github.com/iqhive/iqkvs/driver/dynamodb v0.0.0
-	github.com/iqhive/iqkvs/driver/firestore v0.0.0
-	github.com/iqhive/iqkvs/driver/goredis v0.0.0
-	github.com/iqhive/iqkvs/driver/memcached v0.0.0
-	github.com/iqhive/iqkvs/driver/nats v0.0.0
-	github.com/iqhive/iqkvs/driver/pebble v0.0.0
-	github.com/iqhive/iqkvs/driver/redis v0.0.0
-	github.com/iqhive/iqkvs/driver/sqlite v0.0.0
-	github.com/iqhive/iqkvs/legacy v0.0.0
-	github.com/iqhive/iqkvs/middleware/breaker v0.0.0
-	github.com/iqhive/iqkvs/middleware/failover v0.0.0
-	github.com/iqhive/iqkvs/middleware/loader v0.0.0
-	github.com/iqhive/iqkvs/middleware/mirror v0.0.0
-	github.com/iqhive/iqkvs/middleware/otel v0.0.0
-	github.com/iqhive/iqkvs/middleware/prometheus v0.0.0
-	github.com/iqhive/iqkvs/middleware/retry v0.0.0
-	github.com/iqhive/iqkvs/middleware/sharded v0.0.0
-	github.com/iqhive/iqkvs/middleware/slog v0.0.0
-	github.com/iqhive/iqkvs/middleware/tiered v0.0.0
-	github.com/iqhive/iqkvs/middleware/validate v0.0.0
+	github.com/iqhive/iqkvs v0.9.3-dev.1
+	github.com/iqhive/iqkvs/codec/msgpack v0.9.3-dev.1
+	github.com/iqhive/iqkvs/codec/proto v0.9.3-dev.1
+	github.com/iqhive/iqkvs/driver/bbolt v0.9.3-dev.1
+	github.com/iqhive/iqkvs/driver/bigtable v0.9.3-dev.1
+	github.com/iqhive/iqkvs/driver/consul v0.9.3-dev.1
+	github.com/iqhive/iqkvs/driver/dynamodb v0.9.3-dev.1
+	github.com/iqhive/iqkvs/driver/etcd v0.9.3-dev.1
+	github.com/iqhive/iqkvs/driver/firestore v0.9.3-dev.1
+	github.com/iqhive/iqkvs/driver/goredis v0.9.3-dev.1
+	github.com/iqhive/iqkvs/driver/memcached v0.9.3-dev.1
+	github.com/iqhive/iqkvs/driver/nats v0.9.3-dev.1
+	github.com/iqhive/iqkvs/driver/pebble v0.9.3-dev.1
+	github.com/iqhive/iqkvs/driver/redis v0.9.3-dev.1
+	github.com/iqhive/iqkvs/driver/sqlite v0.9.3-dev.1
+	github.com/iqhive/iqkvs/legacy v0.9.3-dev.1
+	github.com/iqhive/iqkvs/middleware/breaker v0.9.3-dev.1
+	github.com/iqhive/iqkvs/middleware/failover v0.9.3-dev.1
+	github.com/iqhive/iqkvs/middleware/loader v0.9.3-dev.1
+	github.com/iqhive/iqkvs/middleware/mirror v0.9.3-dev.1
+	github.com/iqhive/iqkvs/middleware/otel v0.9.3-dev.1
+	github.com/iqhive/iqkvs/middleware/prometheus v0.9.3-dev.1
+	github.com/iqhive/iqkvs/middleware/retry v0.9.3-dev.1
+	github.com/iqhive/iqkvs/middleware/sharded v0.9.3-dev.1
+	github.com/iqhive/iqkvs/middleware/slog v0.9.3-dev.1
+	github.com/iqhive/iqkvs/middleware/tiered v0.9.3-dev.1
+	github.com/iqhive/iqkvs/middleware/validate v0.9.3-dev.1
 	github.com/jellydator/ttlcache/v3 v3.4.1
 	github.com/maypok86/otter/v2 v2.3.0
 	github.com/nats-io/nats-server/v2 v2.15.0
@@ -53,9 +57,14 @@ require (
 	github.com/redis/rueidis v1.0.77
 	github.com/vmihailenco/msgpack/v5 v5.4.1
 	go.etcd.io/bbolt v1.5.0
+	go.etcd.io/etcd/client/v3 v3.6.14
+	go.etcd.io/etcd/server/v3 v3.6.14
 	go.opentelemetry.io/otel/metric v1.46.0
 	go.opentelemetry.io/otel/trace v1.46.0
+	go.uber.org/zap v1.28.0
 	golang.org/x/exp v0.0.0-20260218203240-3dfff04db8fa
+	google.golang.org/api v0.298.0
+	google.golang.org/grpc v1.83.2
 	google.golang.org/protobuf v1.36.12
 )
 
@@ -83,6 +92,7 @@ require (
 	github.com/aws/smithy-go v1.28.2 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
+	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/cncf/xds/go v0.0.0-20260202195803-dba9d589def2 // indirect
 	github.com/cockroachdb/crlib v0.0.0-20241112164430-1264a2edc35b // indirect
 	github.com/cockroachdb/errors v1.11.3 // indirect
@@ -105,6 +115,7 @@ require (
 	github.com/gogo/protobuf v1.3.2 // indirect
 	github.com/golang-jwt/jwt/v5 v5.3.1 // indirect
 	github.com/golang/protobuf v1.5.4 // indirect
+	github.com/golang/snappy v1.0.0 // indirect
 	github.com/google/btree v1.1.3 // indirect
 	github.com/google/go-cmp v0.7.0 // indirect
 	github.com/google/go-tpm v0.9.8 // indirect
@@ -151,9 +162,11 @@ require (
 	github.com/soheilhy/cmux v0.1.5 // indirect
 	github.com/spf13/pflag v1.0.10 // indirect
 	github.com/spiffe/go-spiffe/v2 v2.8.1 // indirect
+	github.com/stretchr/testify v1.12.1 // indirect
 	github.com/tmc/grpc-websocket-proxy v0.0.0-20220101234140-673ab2c3ae75 // indirect
 	github.com/vmihailenco/tagparser/v2 v2.0.0 // indirect
 	github.com/xiang90/probing v0.0.0-20221125231312-a49e3df8f510 // indirect
+	github.com/yuin/gopher-lua v1.1.1 // indirect
 	go.etcd.io/etcd/api/v3 v3.6.14 // indirect
 	go.etcd.io/etcd/client/pkg/v3 v3.6.14 // indirect
 	go.etcd.io/etcd/pkg/v3 v3.6.14 // indirect
@@ -168,12 +181,15 @@ require (
 	go.opentelemetry.io/otel/sdk v1.46.0 // indirect
 	go.opentelemetry.io/otel/sdk/metric v1.46.0 // indirect
 	go.opentelemetry.io/proto/otlp v1.11.0 // indirect
+	go.uber.org/atomic v1.11.0 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
 	go.yaml.in/yaml/v2 v2.4.4 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/crypto v0.57.0 // indirect
 	golang.org/x/net v0.60.0 // indirect
 	golang.org/x/oauth2 v0.37.0 // indirect
+	golang.org/x/sync v0.23.0 // indirect
+	golang.org/x/sys v0.48.0 // indirect
 	golang.org/x/text v0.42.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
 	golang.org/x/tools v0.50.0 // indirect
@@ -184,29 +200,6 @@ require (
 	rsc.io/binaryregexp v0.2.0 // indirect
 	sigs.k8s.io/json v0.0.0-20211020170558-c049b76a60c6 // indirect
 	sigs.k8s.io/yaml v1.6.0 // indirect
-)
-
-require (
-	github.com/cespare/xxhash/v2 v2.3.0 // indirect
-	github.com/golang/snappy v1.0.0 // indirect
-	github.com/iqhive/iqkvs/driver/etcd v0.0.0
-	github.com/stretchr/testify v1.12.1 // indirect
-	github.com/yuin/gopher-lua v1.1.1 // indirect
-	go.etcd.io/etcd/client/v3 v3.6.14
-	go.etcd.io/etcd/server/v3 v3.6.14
-	go.uber.org/atomic v1.11.0 // indirect
-	go.uber.org/zap v1.28.0
-	golang.org/x/sync v0.23.0 // indirect
-	golang.org/x/sys v0.48.0 // indirect
-)
-
-// Keep the workspace on the same gRPC release as the published modules.
-// Minimal version selection includes every workspace member, so a newer
-// development-only requirement would change the transport used in tests.
-// Review the API and gRPC pins together when updating the client modules.
-require (
-	google.golang.org/api v0.298.0
-	google.golang.org/grpc v1.83.2
 )
 
 // The development module is never tagged and never published, so the rule that

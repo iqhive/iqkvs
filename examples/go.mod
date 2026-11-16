@@ -9,12 +9,12 @@ go 1.27.0
 require (
 	cloud.google.com/go/bigtable v1.57.0
 	github.com/iqhive/banner v1.0.4
-	github.com/iqhive/iqkvs v0.9.2
-	github.com/iqhive/iqkvs/driver/bigtable v0.0.0
-	github.com/iqhive/iqkvs/middleware/breaker v0.0.0
-	github.com/iqhive/iqkvs/middleware/retry v0.0.0
-	github.com/iqhive/iqkvs/middleware/slog v0.0.0
-	github.com/iqhive/iqkvs/middleware/validate v0.0.0
+	github.com/iqhive/iqkvs v0.9.3-dev.1
+	github.com/iqhive/iqkvs/driver/bigtable v0.9.3-dev.1
+	github.com/iqhive/iqkvs/middleware/breaker v0.9.3-dev.1
+	github.com/iqhive/iqkvs/middleware/retry v0.9.3-dev.1
+	github.com/iqhive/iqkvs/middleware/slog v0.9.3-dev.1
+	github.com/iqhive/iqkvs/middleware/validate v0.9.3-dev.1
 	github.com/iqhive/iqlog v1.0.26
 	google.golang.org/api v0.287.1
 	google.golang.org/grpc v1.83.2
@@ -70,13 +70,3 @@ require (
 	google.golang.org/protobuf v1.36.11 // indirect
 	rsc.io/binaryregexp v0.2.0 // indirect
 )
-
-replace github.com/iqhive/iqkvs/driver/bigtable v0.0.0 => ../driver/bigtable
-
-replace github.com/iqhive/iqkvs/middleware/breaker v0.0.0 => ../middleware/breaker
-
-replace github.com/iqhive/iqkvs/middleware/retry v0.0.0 => ../middleware/retry
-
-replace github.com/iqhive/iqkvs/middleware/slog v0.0.0 => ../middleware/slog
-
-replace github.com/iqhive/iqkvs/middleware/validate v0.0.0 => ../middleware/validate

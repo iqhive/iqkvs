@@ -77,8 +77,8 @@ func TestTheMeasuredRawClientsAreNotExcluded(t *testing.T) {
 func TestTheDocumentPutsAMeasuredClientUnderAMeasuredHeading(t *testing.T) {
 	doc := string(render(readShippedLock(t)))
 	const (
-		measuredElsewhere = "## Measured by a driver suite"
-		notMeasured       = "## Named by the design and not measured"
+		measuredElsewhere = "## Driver benchmark inputs"
+		notMeasured       = "## Libraries without a comparison suite"
 	)
 	start := strings.Index(doc, measuredElsewhere)
 	end := strings.Index(doc, notMeasured)

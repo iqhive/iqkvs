@@ -8,7 +8,7 @@ go 1.27.0
 // consumer graph without workspace replacements before tagging.
 require (
 	github.com/cockroachdb/pebble/v2 v2.1.7
-	github.com/iqhive/iqkvs v0.9.2
+	github.com/iqhive/iqkvs v0.9.3-dev.1
 )
 
 require (

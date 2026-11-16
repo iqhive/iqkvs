@@ -5,6 +5,8 @@ that remain specific to a backend. Keep requirements separate from observations:
 a proposed guarantee needs an implementation and evidence before it can be
 reported as supported.
 
+The criteria below identify implementation questions. The [v1 acceptance criteria](acceptance.md) track release evidence separately.
+
 ## Principles
 
 1. State portable contracts explicitly.

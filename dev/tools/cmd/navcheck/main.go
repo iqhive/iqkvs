@@ -1,16 +1,8 @@
 // Command navcheck holds the documentation site's navigation to the files
 // under docs/, in both directions.
 //
-// mkdocs fails on neither. A page that is in no navigation entry is built and
-// published and reachable only by its URL, which is how a page comes to be
-// written, forgotten and left to go stale; mkdocs reports it at INFO, which
-// --strict does not turn into a failure. A navigation entry naming a file that
-// does not exist is caught by --strict, but only once the file has already
-// been deleted, and the message does not say which section lost a page.
-//
-// So this reads mkdocs.yml's nav and the tree under docs/, and fails on either
-// direction. A file that is deliberately not navigable is listed with the
-// reason, and both of those tables are empty today.
+// A page omitted from navigation can still build successfully in strict mode.
+// Checking both directions catches that orphan as well as a link to a deleted page.
 //
 // It reads the YAML by hand rather than through a parser, because the
 // development module would otherwise take a YAML dependency for one file whose
@@ -40,16 +32,8 @@ var notNavigated = map[string]string{}
 // rather than by the navigation, with the reason.
 var notNavigatedDirs = map[string]string{}
 
-// topics is the API contract's documentation list, by name, with the page that
-// answers each one.
-//
-// The design names twenty-five topics in a paragraph. Counting the pages
-// that say they are not written yet counts the pages somebody already thought
-// of, and fifteen of these had no navigation entry at all, so they never
-// appeared as a stub and no check could see them missing. This table is the
-// list, and the check below is that every page on it is in the navigation.
-//
-// A topic answered by several pages names the one a reader starts at.
+// A topic can span several pages. Listing its entry point separately catches
+// a missing topic even if someone removes both the page and its navigation link.
 var topics = map[string]string{
 	"getting started":                                 "getting-started.md",
 	"architecture":                                    "architecture.md",
@@ -127,7 +111,7 @@ func main() {
 	for _, topic := range names {
 		if !navigated[topics[topic]] {
 			problems = append(problems, fmt.Sprintf(
-				"section 36 asks for %q, which this check expects at docs/%s, and the navigation does not have it",
+				"the navigation is missing the entry for %q at docs/%s",
 				topic, topics[topic]))
 		}
 	}
@@ -148,7 +132,7 @@ func main() {
 			exempt++
 		}
 	}
-	fmt.Printf("navcheck: %d page(s) in the navigation, %d of section 36's topics answered, %d page(s) deliberately outside it\n",
+	fmt.Printf("navcheck: %d page(s) in the navigation, %d required topics linked, %d page(s) deliberately outside it\n",
 		len(navigated), len(topics), exempt)
 }
 

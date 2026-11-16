@@ -2,5 +2,5 @@ filippo.io/edwards25519 v1.2.0 h1:crnVqOiS4jqYleHd9vaKZ+HKtHfllngJIiOpNpoJsjo=
 filippo.io/edwards25519 v1.2.0/go.mod h1:xzAOLCNug/yB62zG1bQ8uziwrIqIuxhctzJT18Q77mc=
 github.com/go-sql-driver/mysql v1.10.1 h1:arlSnNLq6a5yxGxV7qg9lF4j0C+KwD6NbQyKr9QL6ME=
 github.com/go-sql-driver/mysql v1.10.1/go.mod h1:M+cqaI7+xxXGG9swrdeUIoPG3Y3KCkF0pZej+SK+nWk=
-github.com/iqhive/iqkvs v0.9.2 h1:3OLFUV3Q6rPgGUQNkFCQ2lf2HuGNuQBHlMmzq78prsQ=
-github.com/iqhive/iqkvs v0.9.2/go.mod h1:4RGGwG+O+z5Me4pvNESt/lyACAVbZnd/ApbCZkrD6Mk=
+github.com/iqhive/iqkvs v0.9.3-dev.1 h1:yo+rAjdYQ6krw8dKCsdguhX/d8lTWPa0vOpfROZ14PM=
+github.com/iqhive/iqkvs v0.9.3-dev.1/go.mod h1:4RGGwG+O+z5Me4pvNESt/lyACAVbZnd/ApbCZkrD6Mk=

@@ -309,7 +309,6 @@ func TestEveryServiceIsReachable(t *testing.T) {
 
 	for _, svc := range Services() {
 		if svc == Bigtable {
-
 			continue
 		}
 		if svc.Placement() == PlacementNone {

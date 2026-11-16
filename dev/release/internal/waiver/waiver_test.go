@@ -3,6 +3,7 @@ package waiver
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -202,6 +203,72 @@ func TestTheCommittedRegisterParsesAndNamesItsInvestigations(t *testing.T) {
 		}
 		if strings.ContainsAny(w.Reason, "0123456789") {
 			t.Errorf("the waiver %q writes a figure into its reason; the figures come out of the artefact", w.ID)
+		}
+	}
+}
+
+func TestReadAtUsesOnlyReleasedInvestigations(t *testing.T) {
+	root := t.TempDir()
+	runGit := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	runGit("init", "-q")
+	runGit("config", "user.name", "Test")
+	runGit("config", "user.email", "test@example.invalid")
+	reg := register(covering("w", "d"))
+	body, err := json.Marshal(reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string][]byte{registerPath: body, reg.Waivers[0].Investigation: []byte("Investigation for this revision.")} {
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runGit("add", registerPath)
+	runGit("commit", "-qm", "Register only")
+	if _, err := ReadAt(root, "HEAD"); err == nil {
+		t.Fatal("an untracked investigation authorized a release waiver")
+	}
+	runGit("add", reg.Waivers[0].Investigation)
+	runGit("commit", "-qm", "Include the investigation")
+	if _, err := ReadAt(root, "HEAD"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadAt(root, "HEAD^"); err == nil {
+		t.Fatal("a later investigation was attributed to an earlier release")
+	}
+}
+
+func TestReadRefusesMissingOrEmptyInvestigation(t *testing.T) {
+	root := t.TempDir()
+	p := filepath.Join(root, registerPath)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	w := covering("w", "d")
+	for _, path := range []string{"missing.md", "../outside.md", "empty.md"} {
+		w.Investigation = path
+		body, err := json.Marshal(register(w))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, body, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, "empty.md"), []byte(" \n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Read(root); err == nil {
+			t.Errorf("accepted %q", path)
 		}
 	}
 }

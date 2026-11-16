@@ -39,26 +39,72 @@ use (
 	./middleware/validate
 )
 
-// A module of this repository that another module of this repository requires
-// is replaced here, at the version it requires.
-//
-// The `use` list above is not enough for that case and the go tool says so: a
-// module in the workspace overrides its own version, but a requirement on it
-// from another workspace member is still resolved through the module graph,
-// and these versions are not published yet. Without this, building
-// cmd/iqkvsctl fails with "unknown revision drivers/standard/v0.0.0", which is
-// a true statement about an unpublished module and says nothing about the code.
-//
-// Each line goes when the version it names is tagged.
-replace (
-	github.com/iqhive/iqkvs/driver/bigtable v0.0.0 => ./driver/bigtable
-	github.com/iqhive/iqkvs/driver/etcd v0.0.0 => ./driver/etcd
-	github.com/iqhive/iqkvs/driver/goredis v0.0.0 => ./driver/goredis
-	github.com/iqhive/iqkvs/driver/memcached v0.0.0 => ./driver/memcached
-	github.com/iqhive/iqkvs/driver/redis v0.0.0 => ./driver/redis
-	github.com/iqhive/iqkvs/drivers/standard v0.0.0 => ./drivers/standard
-	github.com/iqhive/iqkvs/middleware/breaker v0.0.0 => ./middleware/breaker
-	github.com/iqhive/iqkvs/middleware/retry v0.0.0 => ./middleware/retry
-	github.com/iqhive/iqkvs/middleware/slog v0.0.0 => ./middleware/slog
-	github.com/iqhive/iqkvs/middleware/validate v0.0.0 => ./middleware/validate
-)
+replace github.com/iqhive/iqkvs v0.9.3-dev.1 => .
+
+replace github.com/iqhive/iqkvs/cmd/iqkvsctl v0.9.3-dev.1 => ./cmd/iqkvsctl
+
+replace github.com/iqhive/iqkvs/codec/aead v0.9.3-dev.1 => ./codec/aead
+
+replace github.com/iqhive/iqkvs/codec/cbor v0.9.3-dev.1 => ./codec/cbor
+
+replace github.com/iqhive/iqkvs/codec/compress v0.9.3-dev.1 => ./codec/compress
+
+replace github.com/iqhive/iqkvs/codec/msgpack v0.9.3-dev.1 => ./codec/msgpack
+
+replace github.com/iqhive/iqkvs/codec/proto v0.9.3-dev.1 => ./codec/proto
+
+replace github.com/iqhive/iqkvs/driver/bbolt v0.9.3-dev.1 => ./driver/bbolt
+
+replace github.com/iqhive/iqkvs/driver/bigtable v0.9.3-dev.1 => ./driver/bigtable
+
+replace github.com/iqhive/iqkvs/driver/consul v0.9.3-dev.1 => ./driver/consul
+
+replace github.com/iqhive/iqkvs/driver/dynamodb v0.9.3-dev.1 => ./driver/dynamodb
+
+replace github.com/iqhive/iqkvs/driver/etcd v0.9.3-dev.1 => ./driver/etcd
+
+replace github.com/iqhive/iqkvs/driver/firestore v0.9.3-dev.1 => ./driver/firestore
+
+replace github.com/iqhive/iqkvs/driver/goredis v0.9.3-dev.1 => ./driver/goredis
+
+replace github.com/iqhive/iqkvs/driver/memcached v0.9.3-dev.1 => ./driver/memcached
+
+replace github.com/iqhive/iqkvs/driver/mysql v0.9.3-dev.1 => ./driver/mysql
+
+replace github.com/iqhive/iqkvs/driver/nats v0.9.3-dev.1 => ./driver/nats
+
+replace github.com/iqhive/iqkvs/driver/pebble v0.9.3-dev.1 => ./driver/pebble
+
+replace github.com/iqhive/iqkvs/driver/postgres v0.9.3-dev.1 => ./driver/postgres
+
+replace github.com/iqhive/iqkvs/driver/redis v0.9.3-dev.1 => ./driver/redis
+
+replace github.com/iqhive/iqkvs/driver/sqlite v0.9.3-dev.1 => ./driver/sqlite
+
+replace github.com/iqhive/iqkvs/drivers/standard v0.9.3-dev.1 => ./drivers/standard
+
+replace github.com/iqhive/iqkvs/examples v0.9.3-dev.1 => ./examples
+
+replace github.com/iqhive/iqkvs/legacy v0.9.3-dev.1 => ./legacy
+
+replace github.com/iqhive/iqkvs/middleware/breaker v0.9.3-dev.1 => ./middleware/breaker
+
+replace github.com/iqhive/iqkvs/middleware/failover v0.9.3-dev.1 => ./middleware/failover
+
+replace github.com/iqhive/iqkvs/middleware/loader v0.9.3-dev.1 => ./middleware/loader
+
+replace github.com/iqhive/iqkvs/middleware/mirror v0.9.3-dev.1 => ./middleware/mirror
+
+replace github.com/iqhive/iqkvs/middleware/otel v0.9.3-dev.1 => ./middleware/otel
+
+replace github.com/iqhive/iqkvs/middleware/prometheus v0.9.3-dev.1 => ./middleware/prometheus
+
+replace github.com/iqhive/iqkvs/middleware/retry v0.9.3-dev.1 => ./middleware/retry
+
+replace github.com/iqhive/iqkvs/middleware/sharded v0.9.3-dev.1 => ./middleware/sharded
+
+replace github.com/iqhive/iqkvs/middleware/slog v0.9.3-dev.1 => ./middleware/slog
+
+replace github.com/iqhive/iqkvs/middleware/tiered v0.9.3-dev.1 => ./middleware/tiered
+
+replace github.com/iqhive/iqkvs/middleware/validate v0.9.3-dev.1 => ./middleware/validate

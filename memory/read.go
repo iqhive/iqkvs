@@ -505,7 +505,6 @@ func (s *store) refuseScan(o iqkvs.ScanOptions) error {
 		return s.err(iqkvs.OpScan, iqkvs.KindUnsupported, iqkvs.ErrUnsupported)
 	}
 	if (o.Start != "" || o.End != "") && !orderedScan(s.cfg, traits) {
-
 		return s.err(iqkvs.OpScan, iqkvs.KindUnsupported, iqkvs.ErrUnsupported)
 	}
 	if o.Cursor != "" {

@@ -89,7 +89,7 @@ func assemble(root, tag string, released commitSource) string {
 	b.WriteString(section("Changes", changelogSection(root, tag)))
 	b.WriteString(section("Incompatible API changes", apiChanges(root)))
 	b.WriteString(section("Performance", performance(root, tag, released)))
-	b.WriteString(section("Overhead waivers", waivers(root, tag)))
+	b.WriteString(section("Overhead waivers", waivers(root, tag, released.sha)))
 	b.WriteString(section("How this tag was made", process(root, tag, released)))
 	b.WriteString(section("Reliability", reliability(root)))
 	b.WriteString(section("Compatibility", compatibility(root)))
@@ -426,13 +426,16 @@ func performance(root, tag string, released commitSource) string {
 // command exists. A waiver is the one paragraph of a release note whose numbers
 // a reader is most likely to act on, and a waiver quoting a run that has since
 // been replaced is a number that outlives its measurement.
-func waivers(root, tag string) string {
-	reg, err := waiver.Read(root)
-	if err != nil || len(reg.Waivers) == 0 {
-		return ""
+func waivers(root, tag, revision string) string {
+	reg, err := waiver.ReadAt(root, revision)
+	if err != nil {
+		return "Waiver evidence is unavailable for this revision."
 	}
 	overruns, err := waiver.Overruns(root, tag)
 	if err != nil {
+		return ""
+	}
+	if len(reg.Waivers) == 0 && len(overruns) == 0 {
 		return ""
 	}
 	cov := waiver.Compare(reg, overruns)
@@ -471,7 +474,7 @@ func waivers(root, tag string) string {
 	// a section that left it out read as a release with none: the release suite
 	// measures the memory engines, and both waivers are about drivers.
 	if len(unmeasured) > 0 {
-		sb.WriteString("\nThese are in force, and this release's artefact did not measure the cells they\n" +
+		sb.WriteString("\nThese exceptions are unverified because this release's artefact did not measure the cells they\n" +
 			"are about, so no figure is quoted for them here:\n\n")
 		for _, w := range unmeasured {
 			issue := "none has been filed"

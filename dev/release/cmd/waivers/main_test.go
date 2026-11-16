@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -22,12 +23,14 @@ func tree(t *testing.T, waiverCells, cellDriver string) string {
 	t.Helper()
 	root := t.TempDir()
 	write(t, filepath.Join(root, "compatibility.json"), `{"root":"v0.3.0"}`)
+	write(t, filepath.Join(root, "dev/experiments/example/RESULT.md"), "Compared the native and adapter write paths.")
 	write(t, filepath.Join(root, "dev/release/waivers.json"), `{"schema":1,"waivers":[{
 		"id":"w","title":"t","record":"the licence choice","investigation":"dev/experiments/example/RESULT.md","reason":"r","issue":"",
 		"cells":[{"benchmark":"B","params":{"driver":"`+waiverCells+`"}}]}]}`)
 	write(t, filepath.Join(root, "dev/bench/results/v0.3.0/refbox-amd64/summary.json"), `{"cells":[
 		{"id":"x","benchmark":"B","params":{"driver":"`+cellDriver+`","op":"hit","keys":"1","val":"64"},
 		 "metrics":{"over_allocs_op":4,"budget_allocs_op":3}}]}`)
+	commitWaiverInputs(t, root)
 	return root
 }
 
@@ -82,6 +85,7 @@ func TestNoArtefactIsNotAFailure(t *testing.T) {
 	root := t.TempDir()
 	write(t, filepath.Join(root, "compatibility.json"), `{"root":"v9.9.9"}`)
 	write(t, filepath.Join(root, "dev/release/waivers.json"), `{"schema":1,"waivers":[]}`)
+	commitWaiverInputs(t, root)
 	var out, problems strings.Builder
 	if err := run(&out, &problems, root, "", true, true); err != nil {
 		t.Fatalf("%v", err)
@@ -103,5 +107,14 @@ func TestTheVersionComesFromTheManifest(t *testing.T) {
 	write(t, filepath.Join(root, "compatibility.json"), `{}`)
 	if _, err := manifestRoot(root); err == nil {
 		t.Error("a manifest naming no root version has no artefact to read")
+	}
+}
+
+func commitWaiverInputs(t *testing.T, root string) {
+	t.Helper()
+	for _, args := range [][]string{{"init", "-q"}, {"add", "dev"}, {"-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "Record waiver evidence"}} {
+		if out, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
 	}
 }

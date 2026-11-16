@@ -1,25 +1,13 @@
-// Package waiver holds the register of overhead waivers and the reading of an
-// artefact that decides whether each one is still about something.
-//
-// Section 39 admits a driver beyond the section 3 overhead budget only
-// through an investigation and a waiver in the release notes with a tracking
-// issue. Two decisions wrote such a waiver as owed and pointed their
-// readers at release notes that had nothing in them, which is the failure this
-// package exists to make impossible: the register carries the reason, the
-// record, the investigation and the issue, and the figures come out of the
-// artefact the release publishes rather than out of anybody's memory of it.
-//
-// The figures are never written down here. A waiver whose number is typed is a
-// number that goes on being published after the run it came from is replaced,
-// and this repository has already published one sentence of that kind. What is
-// written down is which cells a waiver is about; what those cells cost is read.
+// Package waiver matches driver overhead exceptions to investigations and measured cells.
 package waiver
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -110,15 +98,65 @@ func (o Overrun) Cell() string {
 	return strings.Join(parts, "/")
 }
 
-// Read reads the register.
+const registerPath = "dev/release/waivers.json"
+
+// Read validates a working copy, including each investigation it cites.
 func Read(root string) (Register, error) {
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return Register{}, err
+	}
+	defer dir.Close()
+	return readRegister(dir.ReadFile)
+}
+
+// ReadAt uses the release tree so an untracked register or investigation cannot
+// authorize an exception.
+func ReadAt(root, revision string) (Register, error) {
+	if revision == "" {
+		revision = "HEAD"
+	}
+	commit, err := exec.Command("git", "-C", root, "rev-parse", "--verify", "--end-of-options", revision+"^{commit}").Output()
+	if err != nil {
+		return Register{}, fmt.Errorf("resolve waiver revision %q: %w", revision, err)
+	}
+	return readRegister(func(path string) ([]byte, error) {
+		entry, err := exec.Command("git", "-C", root, "--literal-pathspecs", "ls-tree", "-z", strings.TrimSpace(string(commit)), "--", path).Output()
+		if err != nil {
+			return nil, fmt.Errorf("inspect release tree: %w", err)
+		}
+		header, _, _ := bytes.Cut(entry, []byte{'\t'})
+		fields := bytes.Fields(header)
+		if len(fields) != 3 || string(fields[1]) != "blob" || (string(fields[0]) != "100644" && string(fields[0]) != "100755") {
+			return nil, fmt.Errorf("%s is not a regular file in the release tree", path)
+		}
+		return exec.Command("git", "-C", root, "cat-file", "blob", string(fields[2])).Output()
+	})
+}
+
+func readRegister(readFile func(string) ([]byte, error)) (Register, error) {
 	var reg Register
-	b, err := os.ReadFile(filepath.Join(root, "dev", "release", "waivers.json"))
+	b, err := readFile(registerPath)
 	if err != nil {
 		return reg, err
 	}
 	if err := json.Unmarshal(b, &reg); err != nil {
-		return reg, fmt.Errorf("reading dev/release/waivers.json: %w", err)
+		return reg, fmt.Errorf("reading %s: %w", registerPath, err)
+	}
+	if reg.Schema != 1 || reg.Waivers == nil {
+		return reg, fmt.Errorf("%s requires schema 1 and a waivers array", registerPath)
+	}
+	for _, w := range reg.Waivers {
+		if !filepath.IsLocal(w.Investigation) || filepath.ToSlash(filepath.Clean(w.Investigation)) != w.Investigation {
+			return reg, fmt.Errorf("waiver %q requires a repository-relative investigation path", w.ID)
+		}
+		body, err := readFile(w.Investigation)
+		if err != nil {
+			return reg, fmt.Errorf("waiver %q investigation: %w", w.ID, err)
+		}
+		if len(bytes.TrimSpace(body)) == 0 {
+			return reg, fmt.Errorf("waiver %q has an empty investigation", w.ID)
+		}
 	}
 	return reg, nil
 }
@@ -197,8 +235,11 @@ func (o Overrun) sortKey() string {
 
 func machineOverruns(dir, machine string) ([]Overrun, error) {
 	b, err := os.ReadFile(filepath.Join(dir, "summary.json"))
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
 	if err != nil {
-		return nil, nil // a directory with no summary is not a machine's results
+		return nil, err
 	}
 	var sum struct {
 		Cells []cell `json:"cells"`

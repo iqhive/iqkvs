@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -296,6 +297,7 @@ func TestPerformanceNamesTheRevisionsOfAMixedDirectory(t *testing.T) {
 // appears anywhere in the program.
 func TestTheWaiverSectionReadsItsFiguresOutOfTheArtefact(t *testing.T) {
 	root := t.TempDir()
+	write(t, filepath.Join(root, "dev/experiments/example/RESULT.md"), "Compared the native and adapter write paths.")
 	write(t, filepath.Join(root, "dev/release/waivers.json"), `{"schema":1,"waivers":[{
 		"id":"w","title":"a driver on a write","record":"the licence choice",
 		"investigation":"dev/experiments/example/RESULT.md","reason":"because the record says so","issue":"",
@@ -304,7 +306,8 @@ func TestTheWaiverSectionReadsItsFiguresOutOfTheArtefact(t *testing.T) {
 		{"id":"x","benchmark":"B","params":{"driver":"d","topology":"t","op":"write","keys":"1","val":"64"},
 		 "metrics":{"over_allocs_op":7,"budget_allocs_op":4}}]}`)
 
-	got := waivers(root, "v0.3.0")
+	commitWaiverInputs(t, root)
+	got := waivers(root, "v0.3.0", "HEAD")
 	for _, want := range []string{
 		"a driver on a write",
 		"because the record says so",
@@ -322,18 +325,21 @@ func TestTheWaiverSectionReadsItsFiguresOutOfTheArtefact(t *testing.T) {
 	write(t, filepath.Join(root, "dev/release/waivers.json"), `{"schema":1,"waivers":[{
 		"id":"w","title":"t","record":"the licence choice","investigation":"dev/experiments/example/RESULT.md","reason":"r","issue":"",
 		"cells":[{"benchmark":"B","params":{"driver":"somebody-else"}}]}]}`)
-	got = waivers(root, "v0.3.0")
+	commitWaiverInputs(t, root)
+	got = waivers(root, "v0.3.0", "HEAD")
 	if !strings.Contains(got, "waived by nobody") {
 		t.Errorf("an unwaived overrun has to be printed:\n%s", got)
 	}
 
-	// A waiver whose cells the artefact did not measure is still in force, and
+	// A waiver whose cells the artefact did not measure is unverified, and
 	// a section without it reads as a release with no waivers at all.
 	write(t, filepath.Join(root, "dev/release/waivers.json"), `{"schema":1,"waivers":[{
 		"id":"w","title":"a driver this run did not measure","record":"the core interface scope","investigation":"dev/experiments/other/RESULT.md",
 		"reason":"r","issue":"https://example.invalid/issues/7",
 		"cells":[{"benchmark":"Unmeasured","params":{"driver":"d"}}]}]}`)
-	got = waivers(root, "v0.3.0")
+	write(t, filepath.Join(root, "dev/experiments/other/RESULT.md"), "Investigated the other driver separately.")
+	commitWaiverInputs(t, root)
+	got = waivers(root, "v0.3.0", "HEAD")
 	for _, want := range []string{
 		"did not measure the cells they\nare about",
 		"a driver this run did not measure, investigated in the core interface scope: dev/experiments/other/RESULT.md. Tracking issue: https://example.invalid/issues/7.",
@@ -477,5 +483,14 @@ func TestThisTreesNotesFit(t *testing.T) {
 	}
 	if err := fits(notes); err != nil {
 		t.Error(err)
+	}
+}
+
+func commitWaiverInputs(t *testing.T, root string) {
+	t.Helper()
+	for _, args := range [][]string{{"init", "-q"}, {"add", "dev"}, {"-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "Record waiver evidence"}} {
+		if out, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
 	}
 }

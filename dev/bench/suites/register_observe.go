@@ -4,22 +4,11 @@ import (
 	"github.com/iqhive/iqkvs/dev/bench/harness"
 )
 
-// This file registers B-OB-01, the measurement criterion 21 is decided
-// from: what attaching instrumentation costs, for the three attachments the
-// design's criterion names.
-//
-// # The stand-in, stated here as well as in the cells
-//
-// The criterion names the memory engine's get path and these cells do not run
-// it. Candidate (b) of the instrumentation attachment — a hook interface inside the drivers — exists
-// in the design, in that record's candidate list and in no Go file, so
-// the arm has to be written before it can be measured. Writing it as a field on
-// memory.Config would ship the candidate before the measurement had decided
-// whether it should, and writing it behind a build tag would make it a second
-// run, which dev/bench/harness/remote.go forbids as a rule rather than as a
-// preference. So the arms are prototypes in dev/apilab over the same internals
-// every other prototype there uses.
-//
+// B-OB-01 compares a direct read, a driver hook and a wrapper (criterion 21).
+// All three use the same map-backed prototype in dev/apilab so differences
+// between their storage engines cannot dominate the comparison. Adding a hook
+// to memory.Config would change the production API before its cost is known.
+// The suite therefore reports prototype costs separately from production reads.
 //
 // # What the criterion is computed from
 //
