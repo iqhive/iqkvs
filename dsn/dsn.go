@@ -477,7 +477,7 @@ func Parse(raw string) (URL, error) {
 			iqkvs.ErrInvalidArgument, refused, refused)
 	}
 
-	u, err := url.Parse(raw)
+	u, err := parseEndpointURL(raw)
 	if err != nil {
 		return URL{}, fmt.Errorf("%w: cannot parse %q", iqkvs.ErrInvalidArgument, refused)
 	}
@@ -508,6 +508,43 @@ func Parse(raw string) (URL, error) {
 	// path. Both are kept as given.
 	out.Query = newParams(out.Scheme, u.Query())
 	return out, nil
+}
+
+// A DSN authority may contain several endpoints, while net/url validates one
+// host and port at a time. Commas outside the host list belong to the caller.
+func parseEndpointURL(raw string) (*url.URL, error) {
+	scheme, rest, found := strings.Cut(raw, "://")
+	if !found || !strings.Contains(rest, ",") {
+		return url.Parse(raw)
+	}
+	end := strings.IndexAny(rest, "/?#")
+	if end < 0 {
+		end = len(rest)
+	}
+	authority := rest[:end]
+	hosts := authority
+	userinfo := ""
+	if user, endpoints, ok := strings.CutLast(authority, "@"); ok {
+		userinfo, hosts = user+"@", endpoints
+	}
+	first, remaining, multiple := strings.Cut(hosts, ",")
+	if !multiple {
+		return url.Parse(raw)
+	}
+	u, err := url.Parse(scheme + "://" + userinfo + first + rest[end:])
+	if err != nil {
+		return nil, err
+	}
+	decoded := []string{u.Host}
+	for endpoint := range strings.SplitSeq(remaining, ",") {
+		part, err := url.Parse("//" + endpoint)
+		if err != nil {
+			return nil, err
+		}
+		decoded = append(decoded, part.Host)
+	}
+	u.Host = strings.Join(decoded, ",")
+	return u, nil
 }
 
 // Redact removes the credential from a connection string.

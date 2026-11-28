@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -536,5 +537,43 @@ func TestALoneUserinfoIsRedacted(t *testing.T) {
 	}
 	if _, err := dsn.Parse("://" + token + "@host"); err != nil && strings.Contains(err.Error(), token) {
 		t.Errorf("a parse error carries the %d-byte token, in a message of %d bytes that is not printed here", len(token), len(err.Error()))
+	}
+}
+
+func TestParseEndpointList(t *testing.T) {
+	tests := []struct {
+		name  string
+		raw   string
+		hosts []string
+	}{
+		{"bracketed IPv6", "etcd://[::1]:2379,[::2]:2380/app", []string{"[::1]:2379", "[::2]:2380"}},
+		{"mixed endpoints", "etcd://u:secret@localhost:2379,[::1]:2379/app?key=a,b", []string{"localhost:2379", "[::1]:2379"}},
+		{"escaped zone", "etcd://[fe80::1%25eth0]:2379,other:2379/app", []string{"[fe80::1%eth0]:2379", "other:2379"}},
+		{"comma in credentials", "etcd://one,two:secret@localhost:2379/app", []string{"localhost:2379"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			u, err := dsn.Parse(tt.raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(u.Hosts, tt.hosts) || u.Path != "/app" {
+				t.Fatalf("hosts %q, path %q", u.Hosts, u.Path)
+			}
+			if strings.Contains(tt.raw, "secret") && (u.Password != "secret" || strings.Contains(u.String(), "secret")) {
+				t.Fatal("credential parsing or redaction failed")
+			}
+			if strings.Contains(tt.raw, "?") {
+				if value, ok := u.Query.String("key"); !ok || value != "a,b" {
+					t.Fatal("lost query parameter")
+				}
+			}
+		})
+	}
+	for _, raw := range []string{"etcd://u:secret@one:bad,two:2379/app", "etcd://u:secret@one:2379,two:bad/app", "etcd://u:secret@[::1],[:broken/app"} {
+		_, err := dsn.Parse(raw)
+		if err == nil || strings.Contains(err.Error(), "secret") {
+			t.Fatal("malformed endpoint list must return a redacted error")
+		}
 	}
 }
