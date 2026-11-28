@@ -47,12 +47,10 @@ type snapshot struct {
 	Key string `json:"key"`
 	// Heading is what the matrix calls the column.
 	Heading string `json:"heading"`
-	// ConformanceCriteria names the column of the design's the conformance criteria that this
-	// one is the driver for, which is what the comparison in matrix_test.go
-	// lines the two tables up by.
+	// The matrix compares drivers by their conformance column, even when the
+	// display heading differs between the two tables.
 	ConformanceCriteria string `json:"notes_b"`
-	// NoTarget is why the column has no the conformance criteria column to be compared
-	// with, for a driver the notes was not written for.
+	// NoTarget explains why a driver has no corresponding comparison column.
 	NoTarget string `json:"no_target,omitempty"`
 	// Service is the integration stack's service this was captured against and
 	// Image is the digest that stack pins for it, which together are the
