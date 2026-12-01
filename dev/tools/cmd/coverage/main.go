@@ -151,7 +151,15 @@ type backend struct {
 // for a variable that is empty, so they are not among these.
 const faultTests = "the memcached driver module's own tests through a toxiproxy fault injector"
 
-// Each backend needs its own endpoint when IQKVS_IT is set.
+// backends are every address make coverage-integration exports, as make
+// integration does, and what each is for. The first six are the drivers
+// group's note's, in the order it names them. With IQKVS_IT set, the driver
+// module tests that read IQKVS_REDIS_SERVERS, IQKVS_MEMCACHED_ADDR or
+// IQKVS_ETCD_ENDPOINTS fail when it is empty, which fails the run, and every
+// other driver module test described here skips, or leaves out a subtest,
+// when its address is empty. make coverage-integration defaults every one of
+// the variables, and an operator with no backend for one exports it empty, as
+// for make integration.
 //
 // What each is for is said of the driver modules' own tests. The dev module's
 // tests that reach the stack through dev/integration, among them a
@@ -912,7 +920,7 @@ func output(dir, name string, args ...string) (string, error) {
 
 // notMeasured is the region before the first run has written any data, so
 // that the tool can be committed before the commit it measures exists.
-const notMeasured = "Not measured yet: `go run ./dev/tools/cmd/coverage --run` writes the data this section is rendered from.\n"
+const notMeasured = "Not measured yet: `make coverage` writes the data this section is rendered from.\n"
 
 // renderData draws the generated region from the data file at path, and
 // returns the groups it drew, or says there is no data.
@@ -947,7 +955,7 @@ func sameFloors(measured []GroupResult) error {
 		}
 	}
 	if len(stale) > 0 {
-		return fmt.Errorf("%s was measured against other floors (%s); measure again with go run ./dev/tools/cmd/coverage --run and the required backend addresses",
+		return fmt.Errorf("%s was measured against other floors (%s); measure again with make coverage or make coverage-integration",
 			dataPath, strings.Join(stale, ", "))
 	}
 	return nil

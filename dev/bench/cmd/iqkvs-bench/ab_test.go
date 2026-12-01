@@ -561,6 +561,52 @@ func TestTheReportNeverRendersAFormattingError(t *testing.T) {
 	}
 }
 
+// TestTheLocalRunnerAndTheWorkflowAskForTheSameBase is why the local target
+// exists at all.
+//
+// It exists because a CI job with nothing local to run it rots, and a local
+// target that compares against a different commit than the job does is not
+// something that runs the job. The workflow used the tip of the base branch at
+// the event and the target used the merge base, which agree only on a branch
+// whose base has not moved since it forked, so on every other branch the local
+// run answered a different question and nobody would have noticed.
+func TestTheLocalRunnerAndTheWorkflowAskForTheSameBase(t *testing.T) {
+	root, err := repoRoot()
+	if err != nil {
+		t.Skipf("not a git working tree, and this reads one: %v", err)
+	}
+	makefile, err := os.ReadFile(filepath.Join(root, "Makefile"))
+	if err != nil {
+		t.Fatalf("reading the Makefile, which is what runs this locally: %v", err)
+	}
+	workflow, err := os.ReadFile(filepath.Join(root, ".github", "workflows", "bench-pr.yml"))
+	if err != nil {
+		t.Fatalf("reading the workflow, which is what runs this on a pull request: %v", err)
+	}
+	for _, c := range []struct {
+		where string
+		body  string
+		want  string
+	}{
+		{"the Makefile", string(makefile), `git merge-base "origin/$(DEFAULT_BRANCH)" HEAD`},
+		{"the workflow", string(workflow), `git merge-base "origin/$BASE_BRANCH" HEAD`},
+	} {
+		if !strings.Contains(c.body, c.want) {
+			t.Errorf("%s does not take the base as %s, so the two compare against different commits", c.where, c.want)
+		}
+	}
+	// The tip of the base branch is still read, and only after the merge base
+	// could not be had. Ahead of it, it would be the disagreement again.
+	mergeBase := strings.Index(string(workflow), `base="$(git merge-base`)
+	fallback := strings.Index(string(workflow), `base="$BASE_SHA"`)
+	switch {
+	case mergeBase < 0 || fallback < 0:
+		t.Fatal("the workflow no longer has both a merge base and a fallback, so which commit it compares against cannot be checked here")
+	case fallback < mergeBase:
+		t.Error("the workflow takes the tip of the base branch before the merge base, which is the commit the local target does not use")
+	}
+}
+
 // TestTheRoundsAlternate is the interleaving, which is the whole method.
 //
 // What it holds is the property the method rests on: over an even number of

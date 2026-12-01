@@ -1,0 +1,27 @@
+name: Driver request
+description: Request or offer a driver for a backend.
+labels: ["kind/driver"]
+body:
+  - type: input
+    id: backend
+    attributes:
+      label: Backend
+      placeholder: FoundationDB 7.3
+    validations: { required: true }
+  - type: textarea
+    id: mapping
+    attributes:
+      label: Capability mapping
+      description: Which portable operations map natively, which are unsupported, and which would be emulated (and how).
+    validations: { required: true }
+  - type: checkboxes
+    id: acceptance
+    attributes:
+      label: Acceptance requirements (the driver report)
+      description: A driver is accepted only when all of these are committed to.
+      options:
+        - label: A named maintainer
+        - label: A conformance mapping document
+        - label: A reproducible integration environment (container or emulator)
+        - label: A security-update plan
+        - label: Complete capability documentation

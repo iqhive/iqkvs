@@ -1,0 +1,53 @@
+name: lincheck-campaign
+
+# The linearizability matrix at its campaign sizes, under the race detector,
+# for longer than make verify can spend on it. Each pass is a new seed at a
+# different GOMAXPROCS and key concentration; the tally of every cell is kept
+# as an artifact, so a run that finished few searches cannot pass for one that
+# found nothing.
+#
+# It has no schedule of its own. The campaigns workflow dispatches it weekly
+# when main has moved since its last green run, and it runs by hand whenever
+# somebody wants more of it, such as before a release.
+
+on:
+  workflow_dispatch:
+    inputs:
+      duration:
+        description: How long the campaign runs, as a Go duration
+        required: false
+        default: "2h"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lincheck-campaign
+  cancel-in-progress: false
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  campaign:
+    name: linearizability campaign
+    runs-on: ${{ fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: "1.27"
+
+      - name: Run the campaign
+        # A round of the matrix is longer than one run, so each run begins
+        # where its run number puts it rather than at the first subject again.
+        run: make lincheck-campaign DURATION=${{ inputs.duration || '2h' }} REPORT=lincheck-campaign.md START=${{ github.run_number }}
+
+      - name: Keep the tally
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lincheck-campaign
+          path: lincheck-campaign.md
+          if-no-files-found: ignore

@@ -14,9 +14,9 @@ not establish that a target has been met.
 | Balanced at 10:1 | **checks provided; performance not measured** | `TestAllocationsPerBalancedWrite` and `TestAllocationsPerBalancedRead` in `memory/alloc_test.go` check allocation contracts. They do not establish comparative performance at this workload ratio. |
 | Remote adapter overhead | **not measurable here** | equivalent raw-client and adapter runs, their source identities and their retained results are required to assess the overhead budget. |
 | Conformance | **checks provided** | `kvtest.Conformance` and the integration stack provide executable checks. Retain completed results with their source revision and backend configuration before claiming that every driver passed. |
-| Fuzzing | **not met** | Record campaigns with `bash dev/fuzz/campaign.sh`, including source revisions, run outputs and regression evidence for closed findings, before assessing cumulative hours or crasher dispositions. |
-| Coverage | **not measured** | Run `go run ./dev/tools/cmd/coverage --run` with the integration endpoints configured to measure the configured groups against their backends and retain the source revision and raw profile with the [coverage page](benchmarks/coverage.md). |
-| Race | **not measurable here** | Run `go test -race ./...` in each module. Assess the target from completed race runs and their recorded source revisions. |
+| Fuzzing | **not met** | Record campaigns with `make fuzz-campaign`, including source revisions, run outputs and regression evidence for closed findings, before assessing cumulative hours or crasher dispositions. |
+| Coverage | **not measured** | Run `make coverage-integration` to measure the configured groups against their backends and retain the source revision and raw profile with the [coverage page](benchmarks/coverage.md). |
+| Race | **not measurable here** | Race checks are configured by `make verify` and `race-long.yml`. Assess the target from completed race runs and their recorded source revisions. |
 | Presentation | **checks provided; benchmark evidence unavailable** | The linter, [API review packet](https://github.com/iqhive/iqkvs/blob/main/dev/review/api-packet.md) and `readmecheck` provide documentation and example checks. `benchtables` publishes pending placeholders until retained benchmark inputs are configured. A generated region alone is not evidence of a measurement. |
 | Adoption evidence | **not met** | the trial record names no application and no external driver author; both are prepared and wait on a person |
 | Release discipline | **configured; not demonstrated** | `.github/workflows/release.yml` defines benchmark, security and compatibility gates. A workflow definition does not establish that a release passed them; retain the run results and their source revisions. |
@@ -35,7 +35,7 @@ evidence must fail generation rather than produce a successful placeholder.
 
 ## Coverage
 
-`go run ./dev/tools/cmd/coverage --run` measures unit-test coverage; `go run ./dev/tools/cmd/coverage --run` with the integration endpoints configured
+`make coverage` measures unit-test coverage; `make coverage-integration`
 also runs against the backend stack. Keep the source revision, toolchain,
 integration settings and raw profile with each result. No percentage is
 claimed until that measurement is available.

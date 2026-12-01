@@ -20,8 +20,9 @@ import (
 // campaign's ceiling without making it a suite nobody runs. Every cell of it
 // needs a memcached: the comparison is a client against a client and neither
 // arm has anything to talk to on a machine with no container. The cells skip
-// when the stack is not meant to be up and in short mode so local smoke tests can run offline.
-// A campaign with the stack up runs the suite by name:
+// when the stack is not meant to be up and under a short run, which is how the
+// bench smoke of `make verify` compiles and passes them with nothing running,
+// and a campaign with the stack up runs the suite by name:
 //
 //	iqkvs-bench run -suite memcached -out <directory>
 //

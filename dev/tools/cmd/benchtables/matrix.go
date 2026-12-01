@@ -55,7 +55,7 @@ type matrixSpec struct {
 // Source is the whole of section 4's difficulty. A store this repository can
 // build here is opened when the table is generated, so its column is as fresh
 // as the code; a store that needs a server is read from a committed snapshot,
-// because `go run ./dev/tools/cmd/benchtables --check` runs with nothing started. The two are told
+// because `make generate-check` runs with nothing started. The two are told
 // apart in the spec, in the render and in the footer, because a reader who
 // cannot tell them apart is being invited to trust a captured answer as though
 // it had just been taken.
@@ -465,8 +465,8 @@ func matrixFooter(columns []column) string {
 			b.WriteString("which section 4 has a probe fill in at `Open`, and a store opened without one\n")
 			b.WriteString("reports them as unknown. Each of these columns is therefore a descriptor\n")
 			b.WriteString("captured against the pinned integration stack and committed. Refreshing one means\n")
-			b.WriteString("starting `dev/integration/compose.yml`, exporting the backend addresses from the\n")
-			b.WriteString("compose file, and running `go run ./dev/tools/cmd/benchtables --capture`:\n\n")
+			b.WriteString("starting `dev/integration/compose.yml`, exporting the addresses `make integration`\n")
+			b.WriteString("sets, and running `go run ./dev/tools/cmd/benchtables --capture`:\n\n")
 			b.WriteString("| Column | Captured | Backend |\n|---|---|---|\n")
 		}
 		fmt.Fprintf(&b, "| %s | %s | `%s` |\n", c.Heading, c.Snap.CapturedAt, c.Snap.Image)

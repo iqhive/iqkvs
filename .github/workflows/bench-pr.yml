@@ -1,0 +1,140 @@
+name: bench-pr
+
+on:
+  pull_request:
+    paths:
+      - "**/*.go"
+      - "dev/bench/**"
+      - ".github/workflows/bench-pr.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A pull request pushed again supersedes the comparison of its previous head,
+# which would otherwise run to the end and then be overwritten in the comment.
+concurrency:
+  group: bench-pr-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  ab:
+    name: interleaved A/B against the base
+    # Not for a pull request from a fork, whose code would run on a
+    # self-hosted runner; see the ci workflow's header.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: "1.27"
+
+      # Relative timings on a CI runner are diagnostic: scheduling noise
+      # requires retained calibration evidence before a timing threshold can
+      # be a blocking gate. Keep allocation gates separate from noisy elapsed
+      # times, and check program identity before interpreting a comparison.
+      #
+      # Run it locally with `make bench-ab`, which runs this same command
+      # against the same base, by the same expression. A CI job with no local
+      # runner rots unseen, and a local runner that answers a different
+      # question is no runner at all.
+      #
+      # The base is the merge base of the base branch and HEAD rather than the
+      # tip of the base branch, because that is the commit this change was
+      # written against and it is the one expression that is right in both
+      # places. The checkout of a pull request is the merge of the branch into
+      # the base branch's tip, so here the merge base of the two is the pull
+      # request's own base commit, which is what the event records in
+      # base.sha; on a developer's machine HEAD is the branch itself and the
+      # merge base is where the branch left. The tip of the base branch would
+      # be right here and wrong there, and a branch whose base moved after it
+      # forked would then be measured locally against work it does not contain.
+      - name: Sentinel suite, old against new, interleaved
+        id: ab
+        env:
+          # Through the environment rather than into the script, because a
+          # workflow expression expanded inside a shell command is a shell
+          # command somebody else wrote part of.
+          #
+          # The base branch of the pull request, and the repository's default
+          # branch for a manual run, which has no pull request to have a base.
+          BASE_BRANCH: ${{ github.event.pull_request.base.ref || github.event.repository.default_branch }}
+          # Only as the fallback below. It is the same commit as the merge base
+          # whenever both are available, and it is here so that a checkout
+          # whose remote branches did not arrive still has a base to compare
+          # against rather than failing a job that never blocks anybody.
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          base="$(git merge-base "origin/$BASE_BRANCH" HEAD 2>/dev/null || true)"
+          if [ -z "$base" ]; then
+            base="$BASE_SHA"
+          fi
+          if [ -z "$base" ]; then
+            echo "no base to compare against: origin/$BASE_BRANCH has no merge base with HEAD and the event recorded none" >&2
+            exit 1
+          fi
+          go run ./dev/bench/cmd/iqkvs-bench ab -base "$base" -out benchstat.md
+
+      # The report reaches this job's own summary whatever happened and whoever
+      # opened the pull request, because the summary needs no token and no
+      # permission. It is what a manual run
+      # gets, since it has no comment to be posted to; a pull request from a
+      # fork does not run this job at all, and a maintainer who has read one
+      # runs this workflow by hand on a branch holding it. Written
+      # whether or not the step above succeeded, because the report is written
+      # either way and the author of a pull request that produced no figures is
+      # the one who most needs to read why.
+      - name: The comparison in this job's summary
+        if: ${{ !cancelled() && hashFiles('benchstat.md') != '' }}
+        run: cat benchstat.md >> "$GITHUB_STEP_SUMMARY"
+
+      # On a pull request from a fork the token is read-only, so posting a
+      # comment fails with 403 and this job, which is designed never to block
+      # anybody, would go red on every external contribution. It is not fixed
+      # by giving the fork a writable token: the design says
+      # untrusted pull request code never runs on a privileged runner, and
+      # pull_request_target is what would grant one. So the fork's report stays
+      # in the job summary and in the log above, which anybody who can see the
+      # pull request can read, and a maintainer who wants it as a comment can
+      # say so on the pull request themselves.
+      #
+      # The comment is updated rather than appended, or a branch pushed ten
+      # times would carry ten reports and a reader would have to work out which
+      # one is current. The report begins with an HTML comment that nothing
+      # renders, and this is what finds the one this job left last time.
+      - name: Find the comment this job left last time
+        id: posted
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && hashFiles('benchstat.md') != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          # One id per page that holds a match, so at most one in practice, and
+          # the first of them whatever happens. The pipeline is split so that
+          # head closing the pipe early cannot fail the step under pipefail.
+          found="$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" --paginate \
+            --jq 'map(select(.body | startswith("<!-- iqkvs-bench:ab -->"))) | .[0].id // empty')"
+          echo "id=$(printf '%s\n' "$found" | head -n 1)" >> "$GITHUB_OUTPUT"
+
+      # An empty comment-id is what this action takes as "there is none yet",
+      # and it then creates one against issue-number instead.
+      - name: Comment the comparison
+        if: ${{ !cancelled() && steps.posted.outcome == 'success' }}
+        uses: peter-evans/create-or-update-comment@e8674b075228eee787fea43ef493e45ece1004c9 # v5.0.0
+        with:
+          issue-number: ${{ github.event.pull_request.number }}
+          comment-id: ${{ steps.posted.outputs.id }}
+          body-path: benchstat.md
+          edit-mode: replace

@@ -60,7 +60,9 @@ func main() {
 	b.WriteString("# point is that it is visible in review rather than discovered downstream.\n")
 	b.WriteString("# Documentation is excluded on purpose: a comment change is not an API change.\n")
 	b.WriteString("#\n")
-	fmt.Fprintf(&b, "# Regenerate with: go run ./dev/tools/cmd/apisnapshot --update --pkg %s --out %s\n", pkgDir, out)
+	// Every snapshot file is one invocation with its own flags, so the line
+	// names the target that runs all of them rather than one of the commands.
+	b.WriteString("# Regenerate with: make api-update\n")
 	for _, d := range decls {
 		b.WriteString(d)
 		b.WriteString("\n")

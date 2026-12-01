@@ -24,7 +24,7 @@ var sink int
 // scaleKeys shrinks a cell's keyspace when the run is a smoke test.
 //
 // Populating a hundred thousand keys before every cell dominates a short run,
-// so use a smaller keyspace in short mode. A
+// and `make verify` runs every cell once only to prove they still work. A
 // measurement run does not pass -short and gets the full keyspace.
 //
 // It divides rather than caps. The ratio cells now sweep two key counts, and a

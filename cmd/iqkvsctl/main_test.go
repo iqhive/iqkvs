@@ -20,7 +20,7 @@ const (
 )
 
 // memoryDSN is a store that needs nothing started, which is what lets every
-// verb be exercised by the CLI tests.
+// verb be exercised inside make verify.
 const memoryDSN = "memory://readmostly?entries=64"
 
 // invoke runs the tool with its output captured, which is what makes the

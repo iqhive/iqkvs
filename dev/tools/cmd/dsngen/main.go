@@ -87,7 +87,7 @@ func main() {
 		for _, p := range drifted {
 			fmt.Fprintf(os.Stderr, "  %s\n", p)
 		}
-		fmt.Fprintln(os.Stderr, "run: go run ./dev/tools/cmd/dsngen")
+		fmt.Fprintln(os.Stderr, "run: make generate")
 		os.Exit(1)
 	}
 	if !*check && generated > 0 {

@@ -23,7 +23,9 @@ import (
 // TestDriverReport runs the fifteen-item report over this driver against the
 // Firestore emulator, and skips without it.
 //
-// Without an emulator, leave the report untouched.
+// The report it writes is the evidence of that run, committed with the
+// checkpoint: make verify has no emulator, so this test skips there and the
+// file stays as the integration run left it.
 func TestDriverReport(t *testing.T) {
 	emulator(t)
 	clock := kvtest.NewClock()

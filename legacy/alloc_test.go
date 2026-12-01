@@ -45,7 +45,7 @@ const (
 func TestAllocationsPerLoadAndSave(t *testing.T) {
 	if raceDetector {
 		t.Skip("under the race detector an operation is charged the detector's own bookkeeping; " +
-			"go test runs this in a plain build")
+			"make gates runs this in a plain build")
 	}
 
 	g := legacy.Adapt(memory.NewBalanced(memory.Config{}))
@@ -77,7 +77,7 @@ func TestAllocationsPerLoadAndSave(t *testing.T) {
 func TestAllocationsOnAMiss(t *testing.T) {
 	if raceDetector {
 		t.Skip("under the race detector an operation is charged the detector's own bookkeeping; " +
-			"go test runs this in a plain build")
+			"make gates runs this in a plain build")
 	}
 
 	// With the Redis semantics a miss is (nil, nil) and costs nothing at all,

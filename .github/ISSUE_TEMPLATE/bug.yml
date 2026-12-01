@@ -1,0 +1,40 @@
+name: Bug report
+description: Something behaves differently from the documented contract.
+labels: ["kind/bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you expected from the documented contract, and what happened instead.
+    validations: { required: true }
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction
+      description: The smallest program that shows it. A Go test is ideal.
+      render: go
+    validations: { required: true }
+  - type: input
+    id: module
+    attributes:
+      label: Module and version
+      placeholder: github.com/iqhive/iqkvs v0.1.0, driver/redis v0.1.0
+    validations: { required: true }
+  - type: input
+    id: env
+    attributes:
+      label: Go version, OS and architecture
+      placeholder: go1.27.0 linux/amd64
+    validations: { required: true }
+  - type: input
+    id: backend
+    attributes:
+      label: Backend and version
+      placeholder: valkey 8.1, memcached 1.6.38, or "memory engine ReadMostly"
+  - type: textarea
+    id: race
+    attributes:
+      label: Race detector output
+      description: For anything concurrency-related, please include `go test -race` output.
+      render: text

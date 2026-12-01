@@ -2,13 +2,41 @@
 
 Container-backed tests for the drivers. They are opt-in: without `IQKVS_IT=1`
 every test in this directory and in `driver/...` that needs a backend skips
-itself, so local unit tests can run without containers.
+itself, so `make verify` never depends on a container being up.
 
 ```
 docker compose -f dev/integration/compose.yml up --wait
-IQKVS_IT=1 go test -count=1 ./dev/integration/...
+IQKVS_IT=1 make integration
 docker compose -f dev/integration/compose.yml down -v
 ```
+
+## In CI
+
+The `integration` workflow runs `make integration` against this stack on every
+push to main that changes code, on a pull request labelled `integration` or
+`ci:full`, by hand, and in the release workflow at the commit it publishes; the
+`integration-sql` workflow runs the SQL suites as described under the SQL
+servers below. Both run on the organisation's self-hosted runners, which keep
+their docker daemon from one job to the next, so each job starts its stacks
+under a compose project of its own run and job,
+`iqkvs-<run id>-<attempt>-<job>` (and `-sqlci` for the TLS and socket servers),
+and takes them down with their volumes whatever happened, unless the runner
+itself dies. Each runner is a virtual machine with a daemon of its own and runs
+one job at a time, so the fixed host ports below meet only the job that started
+them, and a stack a dead runner left behind is removed by the next job there:
+the setup-go action's `reclaim-runner.sh` removes every `iqkvs-<run id>-…`
+project that is not the running job's, and frees disk when the runner is short
+of it. A pull request
+from a fork runs neither workflow; a maintainer who has read the change runs it
+by hand on a branch holding it.
+
+That command runs the work. It did not always: the target guaranteed `IQKVS_IT`
+and nothing else, so the same two lines against the same stack gave the etcd
+conformance run a failure for want of an endpoint, skipped every Redis table
+that needs a cluster or a server refusing `CONFIG`, skipped the memcached
+placement comparison, and exited zero. The addresses are now the makefile's,
+for the reason the block there gives, and `make integration` prints the ones it
+is using before it starts.
 
 ## Addresses
 
@@ -24,7 +52,8 @@ docker compose -f dev/integration/compose.yml down -v
 | `IQKVS_ETCD_CLUSTER` | the members of the three-member cluster | etcdc1-3 |
 | `IQKVS_IT_TOXIPROXY_ADDR`, `IQKVS_IT_TOXIPROXY_PROXY_ADDR`, `IQKVS_IT_TOXIPROXY_PROXY_LISTEN`, `IQKVS_IT_MEMCACHED_UPSTREAM` | the fault injector and what it sits in front of | toxiproxy |
 
-Set the address variables for the deployment under test. A backend they do not
+Every one of them is `?=` in the makefile, so an operator pointing a run at a
+deployment of their own exports it and is left alone. A backend they do not
 have they export empty, and the suites that need it skip while the rest of the
 table runs; the exception is `IQKVS_REDIS_SERVERS`, `IQKVS_MEMCACHED_ADDR` and
 `IQKVS_ETCD_ENDPOINTS`, which the drivers treat as required and fail on, because
@@ -39,7 +68,7 @@ default: `IQKVS_REDIS_REAL_EXPIRIES`, `IQKVS_MEMCACHED_REAL_EXPIRIES` and
 The Firestore driver has a run against a real database as well as the emulator
 one, because some of what it depends on only production shows (the
 compatibility notes item 12). It is off unless all three of its
-variables are set, it is not part of the emulator tests, and nothing in the
+variables are set, it is not part of `make integration`, and nothing in the
 code names a project or a database:
 
 | Variable | What it names |
@@ -75,7 +104,7 @@ the round trip to the database's region.
 
 **Images are pinned by digest.** A tag is a mutable pointer; a conformance
 result against "whatever the tag meant that day" is not reproducible. Refresh
-the digests with `go run ./dev/tools/cmd/imagepin dev/integration/compose.yml`, which resolves each tag and rewrites
+the digests with `make integration-pin`, which resolves each tag and rewrites
 the file, so the change is visible in a diff.
 
 **Every test namespaces itself.** Tests use `kvtest.UniquePrefix(t)` and clean

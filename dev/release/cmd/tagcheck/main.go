@@ -124,7 +124,9 @@ func check(root, tag string) error {
 // that module requires is the one the manifest releases, which is what makes
 // the set a set.
 //
-// This check compares versions only when a manifest is present.
+// A tree with no manifest at all is left alone here, because compat --check is
+// what refuses that and it runs inside make verify, which the release gate runs
+// before this.
 func checkManifest(root, dir, tag string) error {
 	b, err := os.ReadFile(filepath.Join(root, "compatibility.json"))
 	if err != nil {

@@ -22,8 +22,20 @@ updates.
 
 ## Building and testing
 
-With the Go version in `.go-version`, run `go vet ./...` and `go test ./...` from each module you change. Run `go test -race ./...` for changes to concurrent code.
-For generated files, change the input or generator and run the corresponding tool.
+You need Go 1.26 or later, GNU make 3.82 or later and bash. `make test` runs
+every module's tests. `make verify` runs everything a commit is held to:
+formatting, vet, lint, the repository's own rules, the race tests under every
+build tag, the allocation and layout gates, the generated files and the
+documentation checks. It takes a while and uses up to 16 processors; set
+`IQKVS_MAXPROCS` to another number, or to 0 for no limit. Generated files are never edited by hand: change the generator or its input
+and run `make generate`.
+
+A pull request from a fork runs lint, the race tests, the gates, the
+documentation checks, the cross-builds, a short fuzz run and govulncheck on
+GitHub-hosted runners, once a maintainer has approved the run. The suites
+against real backends, the Windows tests, coverage and the benchmarks run on
+the project's own runners, which never run code from a fork, so a maintainer
+runs those on a branch of this repository after reading your change.
 
 ## Reporting bugs and requesting features
 

@@ -56,7 +56,8 @@ func main() {
 
 	// the conformance criteria names this flag as what generates the matrix, so it exists
 	// and does only that. The ordinary run generates it too, along with
-	// everything else.
+	// everything else, which is what `make generate` and `make generate-check`
+	// call and is why the flag is a convenience rather than a second path.
 	renderer := render
 	if matrixOnly {
 		renderer = renderMatrixOnly

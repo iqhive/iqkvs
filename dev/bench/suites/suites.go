@@ -166,7 +166,7 @@ type Suite struct {
 	// suite's: those two etcd suites choose between the stack's deployments by
 	// a second variable of their own module, so an operator who exported the
 	// first without the second would have them measure a single pinned server
-	// under a manifest naming the cluster. Supply both addresses.
+	// under a manifest naming the cluster. `make integration` exports both, and
 	// TestTheEtcdSuitesDeclareTheDeploymentTheirCellsDial holds the driver's
 	// chooser to preferring the cluster, so the documented route is covered and
 	// a hand-made environment is not. Closing that would mean a run reading

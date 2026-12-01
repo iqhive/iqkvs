@@ -16,5 +16,7 @@
 // package that would otherwise fail on a 32-bit build without importing the
 // root. The go command builds no package whose dependency failed, so a 32-bit
 // build of any of them reports this error and not the overflows behind it.
-// Cross-compile with GOARCH=386 to check that this diagnostic identifies the unsupported platform.
+// The cross-build workflow's make cross-check builds every released module for
+// 32-bit platforms and fails if the build stops failing, or fails with any
+// error of this repository's other than this one.
 package wordsize

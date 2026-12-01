@@ -18,7 +18,7 @@ On the host, with Docker, and with the GitHub CLI logged in as someone who
 administers the repository:
 
 ```sh
-go run ./dev/bench/cmd/iqkvs-bench env -name "$machine" -role "$role" -out "dev/bench/machines/$machine.json"   # once, committed
+make machine-profile NAME=<machine> ROLE="<what it is for>"   # once, committed
 docker build -t iqkvs-runner dev/runner
 dev/runner/supervise.sh <machine>
 ```

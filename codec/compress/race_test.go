@@ -10,5 +10,5 @@ package compress_test
 // and under the detector a pool drops a quarter of what it is given on
 // purpose, so a pooled buffer comes back fresh and the count is the
 // detector's rather than the chain's. Those tests skip here and say so, and
-// `go test` runs them in a plain build where the count means what it says.
+// `make gates` runs them in a plain build where the count means what it says.
 const compressRaceDetector = true

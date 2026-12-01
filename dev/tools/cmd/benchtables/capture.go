@@ -273,7 +273,7 @@ func capture(only []string) error {
 
 // addresses reads the backend's address out of the environment.
 //
-// The variables identify the services in the compose file, so
+// The variables are the ones `make integration` sets from the compose file, so
 // a capture is run the way every other check against the stack is run, and a
 // person who has started the stack has already set them. A missing one ends
 // the capture rather than defaulting to a guess, because a capture that dialled
@@ -282,7 +282,7 @@ func addresses(d remoteDriver) ([]string, error) {
 	raw := strings.TrimSpace(os.Getenv(d.AddressFrom))
 	if raw == "" {
 		return nil, fmt.Errorf(
-			"%s is not set, and a capture of %s needs the address of a running backend; start dev/integration/compose.yml and export the corresponding backend address",
+			"%s is not set, and a capture of %s needs the address of a running backend; start dev/integration/compose.yml and export the addresses 'make integration' sets",
 			d.AddressFrom, d.Key)
 	}
 

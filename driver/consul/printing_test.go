@@ -109,7 +109,7 @@ func TestTheRenderingSaysWhatTheConfigurationIs(t *testing.T) {
 // the pooled connection write with nothing ordering those writes before the
 // walk. A program that logs the client with %s does the same.
 //
-// Run this test with `go test -race` to detect overlapping access.
+// What fails this test is the race detector, which make verify runs it under.
 func TestTheEscapeHatchPrintsWithoutRacingItsConnections(t *testing.T) {
 	for _, tc := range []struct {
 		name            string

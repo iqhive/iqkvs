@@ -206,7 +206,7 @@ func TestLZ4FromEmptyPoolsIsHeldToTheBound(t *testing.T) {
 // for a pair of buffers each time.
 func TestAllocationOfAFailedLZ4ReadIsNothingItKeeps(t *testing.T) {
 	if compressRaceDetector {
-		t.Skip("the race detector's sync.Pool drops a quarter of what it is given, so a pooled buffer is counted as allocated; go test runs this in the plain build")
+		t.Skip("the race detector's sync.Pool drops a quarter of what it is given, so a pooled buffer is counted as allocated; make gates runs this in the plain build")
 	}
 	lz, err := compress.LZ4()
 	if err != nil {

@@ -1,0 +1,474 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+      - "*/v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag to release
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  gate:
+    name: release gates
+    runs-on: ${{ fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      # A run started by hand releases the tag it names, so every job checks
+      # that tag out rather than the branch the run was started from, which is
+      # what GITHUB_SHA and the default checkout name. RELEASE_COMMIT is the
+      # commit checked out, and is the one every step below releases.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
+      # Release verification shares the multi-module build workload with CI.
+      # Leave disk space for its toolchains, caches and build outputs.
+      - name: Free disk space
+        if: runner.environment == 'github-hosted'
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: "1.27"
+
+      - id: tag
+        run: |
+          tag="${{ inputs.tag }}"
+          [ -n "$tag" ] || tag="${GITHUB_REF#refs/tags/}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "RELEASE_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          echo "releasing $tag at $(git rev-parse HEAD)"
+
+      # Nothing about a release is discretionary. Each of these refuses a
+      # release that the project's own rules say may not happen.
+      - name: The tag is valid for this module
+        run: go run ./dev/release/cmd/tagcheck -tag "${{ steps.tag.outputs.tag }}"
+
+      # Short mode bounds stress-test work on constrained release runners.
+      # Keep an extended timeout for the instrumented verification workload.
+      - name: The repository's own checks pass at this commit
+        run: make verify TESTFLAGS="-shuffle=on -count=1 -short -timeout=30m"
+
+      # Benchmark gates require results attributable to the tagged source.
+      # Results can be committed after measurement, so check the default branch
+      # for available artifacts and let the gate verify their source identity.
+      # Keep this step inline so it need not find a helper in an older tag.
+      - name: This release's benchmark results, from the default branch
+        run: |
+          tag="${{ steps.tag.outputs.tag }}"
+          branch="${{ github.event.repository.default_branch }}"
+          dir="dev/bench/results/${tag##*/}"
+          # Directory presence alone does not establish which source commit
+          # was measured. Prefer the default branch's available results, then
+          # let the benchmark gate verify their source identity.
+          git fetch --no-tags --quiet origin "$branch"
+          if git cat-file -e "FETCH_HEAD:$dir" 2>/dev/null; then
+            rm -rf "$dir"
+            git restore --source=FETCH_HEAD --worktree -- "$dir"
+            echo "brought $dir in from $branch at $(git rev-parse --short FETCH_HEAD)"
+          elif [ -d "$dir" ]; then
+            echo "$dir is in the tagged tree and not on $branch"
+          else
+            echo "$dir is on neither the tag nor $branch; the gate says what that means"
+            exit 0
+          fi
+          # Nested tags use their full names when locating results. Reuse a
+          # version's artifact directory without altering its recorded source
+          # identity; the release gate still checks the requested commit.
+          if [ "$tag" != "${tag##*/}" ] && [ ! -e "dev/bench/results/$tag" ]; then
+            mkdir -p "$(dirname "dev/bench/results/$tag")"
+            cp -r "$dir" "dev/bench/results/$tag"
+            echo "placed $dir at dev/bench/results/$tag for this module's tag"
+          fi
+
+      # Section 36's gates include fuzzing, and a release candidate may not
+      # have an open crasher. The ledger counts every crasher a run finds as
+      # open until a person records it as dealt with, which is when its corpus
+      # entry and regression test are meant to be committed.
+      - name: No crasher found by fuzzing is still open
+        run: |
+          open=$(jq -r '.crashers_open' dev/fuzz/ledger.json)
+          echo "dev/fuzz/ledger.json: $(jq -r '.cpu_hours_total' dev/fuzz/ledger.json) CPU-hours, $open crasher(s) open"
+          test "$open" = 0
+
+      # Keep the provisional-machine decision in gate.PreV1 rather than
+      # duplicating version parsing in workflow expressions. Benchgate tests
+      # check this command against release-note policy, including nested tags
+      # and prerelease versions.
+      - name: A benchmark run exists for this release
+        run: |
+          go run ./dev/release/cmd/benchgate \
+            -tag "${{ steps.tag.outputs.tag }}" \
+            -commit "$RELEASE_COMMIT" \
+            -provisional-before-v1
+
+      # Section 39 admits a driver beyond the section 3 overhead budget
+      # through an investigation and a waiver in the release notes with a
+      # tracking issue. This holds the register to the artefact being published
+      # in both directions, and here, unlike in make verify, it also requires
+      # the tracking issue: the release notes are the document that clause is
+      # about, and this is the last moment before they are published.
+      - name: Every overhead waiver is about this artifact, with its tracking issue
+        run: go run ./dev/release/cmd/waivers --check --require-issue
+
+      - name: The compatibility manifest is current
+        run: go run ./dev/release/cmd/compat --check
+
+      # A current manifest does not prove that consumers can build the named
+      # versions. Check each module outside the workspace so local replacement
+      # modules cannot hide an incorrect root requirement.
+      - name: Every module builds outside the workspace at the root version it names
+        run: go run ./dev/release/cmd/lockstep
+
+      # Each released module on its own terms rather than the workspace's.
+      # Inside the workspace the scan sees the highest version of every
+      # dependency across all the modules, so a module carrying a vulnerable
+      # requirement is hidden by any sibling that requires a newer one, and the
+      # release publishes the vulnerable one. make vulncheck scans a copy of
+      # each module with the workspace off.
+      - name: No dependency of a released module has a known vulnerability
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.8.0
+          command -v govulncheck >/dev/null || { echo "govulncheck did not install"; exit 1; }
+          make vulncheck
+
+  # Section 36's integration gate: every driver against the backends pinned in
+  # the compose file, at this commit. The integration workflow runs the same
+  # thing on pushes to main that change code; a release does not rely on the last of those
+  # having been green at the commit it publishes.
+  full-ci:
+    name: the full CI set at the root tag
+    # A release of the root (a tag v<semver>, not <module>/v<semver>) runs
+    # ci.yml's full Linux set at the tag: the previous Go and coverage beside
+    # the rest, which every push to main runs as well. A release cut at a
+    # commit a push to main or a manual run has already covered (green or
+    # still running) is not run again; this is the backstop for a tag at a
+    # commit that never was main's head, or whose run was cancelled. The
+    # campaigns workflow counts this run too. It is dispatched, not called,
+    # so that it keeps ci.yml's history and its own concurrency group, and
+    # once per release: a tag pushed and then dispatched by hand releases
+    # twice, and the second finds the first. The run it dispatches includes
+    # the Windows legs; the macOS legs run only by hand (ci.yml's hosted_os).
+    needs: gate
+    if: startsWith(needs.gate.outputs.tag, 'v')
+    runs-on: ${{ fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    # A few API calls; no checkout, no toolchain.
+    timeout-minutes: 5
+    permissions:
+      # To read ci.yml's runs and to dispatch it.
+      actions: write
+      contents: read
+    steps:
+      - name: Dispatch ci.yml at the tag unless a full run is already there
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.gate.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha=$(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha)
+          runs="repos/$GH_REPO/actions/workflows/ci.yml/runs?head_sha=$sha&per_page=20"
+          found=$(gh api "$runs" --jq '[.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch") | select(.status != "completed" or .conclusion == "success")] | length')
+          if [ "$found" != 0 ]; then
+            echo "a full CI run at $sha is already running or green; not dispatching another"
+          else
+            gh workflow run ci.yml --ref "$TAG"
+            echo "dispatched ci.yml's full set at $TAG ($sha)"
+          fi
+
+  integration:
+    name: release gate, drivers against real backends
+    runs-on: ${{ fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    timeout-minutes: 90
+    # A compose project of this run and job alone, taken down with its volumes
+    # whatever happened, as in the integration workflow.
+    env:
+      STACK: iqkvs-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
+      # Leave room for the container stack and module test binaries beside
+      # the runner image's toolchains.
+      - name: Free disk space
+        if: runner.environment == 'github-hosted'
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: "1.27"
+
+      - name: Start the backends
+        run: docker compose -p "$STACK" -f dev/integration/compose.yml up --wait --quiet-pull
+
+      - name: Run the integration tests
+        env:
+          IQKVS_IT: "1"
+          # The SQL engines run in integration-sql, under the compose profile
+          # sql, which this stack is started without; exported empty, their
+          # suites skip here as the makefile documents, and their servers are
+          # not dialled.
+          IQKVS_POSTGRES15_ADDR: ""
+          IQKVS_POSTGRES18_ADDR: ""
+          IQKVS_POSTGRES_PGBOUNCER_ADDR: ""
+          IQKVS_MYSQL_ADDR: ""
+          IQKVS_MYSQL9_ADDR: ""
+          IQKVS_MARIADB_ADDR: ""
+          IQKVS_MARIADB12_ADDR: ""
+        run: make integration
+
+      - name: Backend logs
+        if: failure()
+        run: docker compose -p "$STACK" -f dev/integration/compose.yml logs --no-color --tail 200
+
+      - name: Stop the backends
+        if: always()
+        run: docker compose -p "$STACK" -f dev/integration/compose.yml down -v --remove-orphans
+
+  publish:
+    name: publish
+    needs: [gate, integration]
+    runs-on: ${{ fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
+      # The selected tag supplies its setup action. Reclaim disk space here
+      # as well so publishing does not depend on cleanup in a tagged action.
+      - name: Free disk space
+        if: runner.environment == 'github-hosted'
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: "1.27"
+
+      - name: The commit being released
+        run: echo "RELEASE_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      # The same copy the gate makes, so that the notes and the benchmark
+      # tarball describe the results the gate accepted.
+      - name: This release's benchmark results, from the default branch
+        run: |
+          tag="${{ needs.gate.outputs.tag }}"
+          branch="${{ github.event.repository.default_branch }}"
+          dir="dev/bench/results/${tag##*/}"
+          # Directory presence alone does not establish which source commit
+          # was measured. Prefer the default branch's available results, then
+          # let the benchmark gate verify their source identity.
+          git fetch --no-tags --quiet origin "$branch"
+          if git cat-file -e "FETCH_HEAD:$dir" 2>/dev/null; then
+            rm -rf "$dir"
+            git restore --source=FETCH_HEAD --worktree -- "$dir"
+            echo "brought $dir in from $branch at $(git rev-parse --short FETCH_HEAD)"
+          elif [ -d "$dir" ]; then
+            echo "$dir is in the tagged tree and not on $branch"
+          else
+            echo "$dir is on neither the tag nor $branch"
+            exit 0
+          fi
+          # Nested tags use their full names when locating results. Reuse a
+          # version's artifact directory without altering its recorded source
+          # identity; the release gate still checks the requested commit.
+          if [ "$tag" != "${tag##*/}" ] && [ ! -e "dev/bench/results/$tag" ]; then
+            mkdir -p "$(dirname "dev/bench/results/$tag")"
+            cp -r "$dir" "dev/bench/results/$tag"
+            echo "placed $dir at dev/bench/results/$tag for this module's tag"
+          fi
+
+      # While the repository is private, a nested module's requirement on the
+      # root resolves only with a credential, and the bill of materials and the
+      # vulnerability report below resolve it with the workspace off, as a
+      # consumer would. The job's own token reads this repository and nothing
+      # else. It is written to a global configuration file of this job's own,
+      # in the runner's temporary directory, which is removed with the job: the
+      # account's own ~/.gitconfig outlives the job on a self-hosted runner,
+      # and would keep the token there. Once the repository is public the
+      # rewrite is unused, and this step goes with the GOPRIVATE line in the
+      # setup-go action.
+      - name: Module access to this repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cfg="$RUNNER_TEMP/gitconfig"
+          git config --file "$cfg" url."https://x-access-token:${GH_TOKEN}@github.com/iqhive/iqkvs".insteadOf "https://github.com/iqhive/iqkvs"
+          echo "GIT_CONFIG_GLOBAL=$cfg" >> "$GITHUB_ENV"
+
+      # The commit is passed rather than inferred, so that what the notes say
+      # the figures were measured against is the commit this workflow is
+      # publishing and not whatever the checkout left at HEAD.
+      - name: Assemble the release notes
+        run: |
+          go run ./dev/release/cmd/notes \
+            -tag "${{ needs.gate.outputs.tag }}" \
+            -commit "$RELEASE_COMMIT" > notes.md
+
+      # Generate a bill of materials for the released module with the
+      # workspace disabled. Workspace resolution can otherwise include sibling
+      # modules and dependencies that a consumer of this module does not use.
+      #
+      # Nested module requirements may name versions published after their
+      # source commit, so populate the needed checksums in this job's checkout
+      # before running tools in read-only module mode.
+      - name: Software bill of materials for this module
+        run: |
+          tag="${{ needs.gate.outputs.tag }}"
+          dir="${tag%/v*}"
+          case "$tag" in v*) dir=".";; esac
+          name=$(echo "${dir#./}" | tr '/' '-')
+          if [ "$name" = "." ]; then name=root; fi
+          mkdir -p sbom
+          # Read-only analysis needs checksums for every required local module,
+          # including siblings of a nested module. Name those module versions
+          # explicitly when downloading so their checksum entries are available
+          # to the bill-of-materials and vulnerability tools.
+          if [ "$dir" != "." ]; then
+            (
+              cd "$dir"
+              GOWORK=off go mod download
+              ours=$(GOWORK=off go mod edit -json | jq -r '.Require[]? | select(.Path | startswith("github.com/iqhive/iqkvs")) | .Path + "@" + .Version')
+              if [ -n "$ours" ]; then
+                # shellcheck disable=SC2086 # one module@version per word
+                GOWORK=off go mod download $ours
+              fi
+            )
+          fi
+          go install github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.12.0
+          (cd "$dir" && GOWORK=off cyclonedx-gomod mod -json -licenses) > "sbom/${name}.cdx.json"
+          echo "RELEASE_DIR=$dir" >> "$GITHUB_ENV"
+          echo "RELEASE_NAME=$name" >> "$GITHUB_ENV"
+          echo "RELEASE_VERSION=${tag##*/}" >> "$GITHUB_ENV"
+
+      # The rest of what section 36 says a release carries: the module's
+      # source as released, the security scan the gate ran, and the raw
+      # benchmark artefact the notes quote. The scan is of this module on its
+      # own terms, like the bill of materials, and is written as JSON so that
+      # a tool can read what a person reading the notes is told. A nested
+      # module's source carries the repository's LICENSE and NOTICE, which
+      # live at the root and which the licence requires a copy to carry.
+      - name: Source, security and benchmark artefacts
+        run: |
+          mkdir -p dist
+          git archive --format=tar.gz --prefix="${RELEASE_NAME}-${RELEASE_VERSION}/" \
+            -o "dist/${RELEASE_NAME}-${RELEASE_VERSION}.src.tar.gz" "${{ needs.gate.outputs.tag }}" -- "$RELEASE_DIR" LICENSE NOTICE
+          go install golang.org/x/vuln/cmd/govulncheck@v1.8.0
+          (cd "$RELEASE_DIR" && GOWORK=off govulncheck -format json ./...) > "dist/${RELEASE_NAME}-${RELEASE_VERSION}.govulncheck.json"
+          if [ -d "dev/bench/results/${RELEASE_VERSION}" ]; then
+            tar -czf "dist/bench-${RELEASE_VERSION}.tar.gz" -C dev/bench/results "${RELEASE_VERSION}"
+          else
+            echo "dev/bench/results/${RELEASE_VERSION} does not exist; the notes say what the benchmark gate made of that"
+          fi
+
+      # Keyless signing: a build-provenance attestation for every file the
+      # release carries, signed with this workflow's identity through
+      # Sigstore. The bundle is attached to the release as well as kept in
+      # GitHub's attestation store, because a verifier who has only the
+      # release's files should not need the store to check them.
+      - name: Attest the release's files
+        id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            sbom/*.cdx.json
+            dist/*
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ needs.gate.outputs.tag }}"
+          cp "${{ steps.attest.outputs.bundle-path }}" "dist/${RELEASE_NAME}-${RELEASE_VERSION}.sigstore.json"
+          args=(--title "$tag" --notes-file notes.md)
+          # Nested module tags need the same pre-v1 classification as root tags.
+          # Match the final /v component so a driver tag cannot bypass the
+          # prerelease rule.
+          case "$tag" in *-*|v0.*|*/v0.*) args+=(--prerelease);; esac
+          gh release create "$tag" "${args[@]}" sbom/*.cdx.json dist/*
+
+  # Section 36's last check: the module proxy serves the version, the checksum
+  # database agrees with it, and pkg.go.dev has it. None of the three can see a
+  # private repository, so the job waits for the repository to be public
+  # rather than failing every release until then.
+  proxy:
+    name: the proxy, the checksum database and pkg.go.dev have it
+    needs: [gate, publish]
+    if: github.event.repository.visibility == 'public'
+    runs-on: ${{ fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Free disk space
+        if: runner.environment == 'github-hosted'
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: "1.27"
+
+      # GOPRIVATE is emptied as well. The setup-go action sets it to
+      # github.com/iqhive/* while the repository is private, and Go fetches a
+      # module GOPRIVATE matches straight from its repository, skipping both
+      # the proxy and the checksum database, so with it set this step would
+      # pass without asking either of them anything.
+      - name: Resolve through proxy.golang.org and sum.golang.org
+        env:
+          GOPROXY: https://proxy.golang.org
+          GOSUMDB: sum.golang.org
+          GOPRIVATE: ""
+          GONOPROXY: ""
+          GONOSUMDB: ""
+          GOFLAGS: ""
+          GOWORK: "off"
+        run: |
+          tag="${{ needs.gate.outputs.tag }}"
+          mod="github.com/iqhive/iqkvs"
+          case "$tag" in v*) ;; *) mod="$mod/${tag%/v*}";; esac
+          ver="${tag##*/}"
+          echo "MODULE=$mod" >> "$GITHUB_ENV"
+          echo "VERSION=$ver" >> "$GITHUB_ENV"
+          scratch=$(mktemp -d) && cd "$scratch" && go mod init example.invalid/proxycheck
+          for i in $(seq 1 20); do
+            if go mod download -json "$mod@$ver"; then exit 0; fi
+            echo "not served yet (attempt $i); waiting"
+            sleep 30
+          done
+          exit 1
+
+      - name: pkg.go.dev has the version
+        run: |
+          curl -fsS -o /dev/null "https://proxy.golang.org/${MODULE}/@v/${VERSION}.info"
+          for i in $(seq 1 30); do
+            if curl -fsS -o /dev/null "https://pkg.go.dev/${MODULE}@${VERSION}"; then exit 0; fi
+            echo "not on pkg.go.dev yet (attempt $i); waiting"
+            sleep 60
+          done
+          exit 1

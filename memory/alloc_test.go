@@ -15,7 +15,7 @@ import (
 // no copy and makes none.
 func TestAllocationsPerBalancedWrite(t *testing.T) {
 	if raceDetector {
-		t.Skip("the race detector's sync.Pool drops a quarter of what it is given, so a pooled write allocates under it by design; go test runs this in the plain build")
+		t.Skip("the race detector's sync.Pool drops a quarter of what it is given, so a pooled write allocates under it by design; make gates runs this in the plain build")
 	}
 	s := memory.NewBalanced(memory.Config{})
 	t.Cleanup(func() { _ = s.Close() })

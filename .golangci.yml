@@ -1,0 +1,196 @@
+version: "2"
+
+run:
+  timeout: 10m
+  tests: true
+
+formatters:
+  enable:
+    - gofumpt
+    - gci
+  settings:
+    gci:
+      sections:
+        - standard
+        - default
+        - prefix(github.com/iqhive/iqkvs)
+    gofumpt:
+      extra:
+        group-params: true
+
+linters:
+  default: none
+  enable:
+    - bodyclose
+    - copyloopvar
+    - depguard
+    - errorlint
+    - exhaustive
+    - forbidigo
+    - gocritic
+    - gochecknoglobals
+    - gochecknoinits
+    - godot
+    - gosec
+    - govet
+    - intrange
+    - misspell
+    - modernize
+    - nolintlint
+    - noctx
+    - perfsprint
+    - prealloc
+    - revive
+    - sloglint
+    - staticcheck
+    - unparam
+    - unused
+    - usetesting
+
+  settings:
+    depguard:
+      rules:
+        # criterion 1: `unsafe` is confined to internal/unsafeutil. dev/tools/cmd/unsafecheck
+        # is the authoritative check (it also sees build-tagged files); this rule
+        # catches the common case early and in the editor.
+        unsafe-confinement:
+          list-mode: lax
+          files:
+            - "!**/internal/unsafeutil/**"
+            - "!$test"
+          deny:
+            - pkg: unsafe
+              desc: "criterion 1: import unsafe only in internal/unsafeutil (or in _test.go files)"
+        # Principle 4: the root module has no third-party dependencies. x/sys is
+        # permitted only in build-tagged files that have a pure-Go fallback, and
+        # never in the root module.
+        root-purity:
+          list-mode: lax
+          files:
+            - "!**/dev/**"
+            - "!**/driver/**"
+            - "!**/middleware/**"
+            - "!**/codec/msgpack/**"
+            - "!**/codec/proto/**"
+            - "!**/codec/cbor/**"
+            - "!**/codec/compress/**"
+            - "!**/codec/aead/**"
+            - "!**/legacy/**"
+            - "!**/examples/**"
+            - "!**/cmd/**"
+          deny:
+            - pkg: golang.org/x/sys
+              desc: "the root module has zero third-party dependencies (principle 4)"
+            - pkg: golang.org/x/exp
+              desc: "the root module has zero third-party dependencies (principle 4)"
+
+    exhaustive:
+      default-signifies-exhaustive: true
+
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: '^fmt\.Print.*$'
+          msg: "the library prints nothing; principle 6 forbids mandatory output"
+        - pattern: '^log\.(Print|Fatal|Panic).*$'
+          msg: "use the caller-supplied *slog.Logger; the library never logs by default"
+        - pattern: '^os\.Getenv$'
+          msg: "constructors never read environment variables (principle 6 / section 2)"
+
+    govet:
+      enable-all: true
+      disable:
+        # Advisory only: struct layout is pinned by explicit layout tests, and
+        # betteralign runs separately.
+        - fieldalignment
+        # `if err := f(); err != nil` is the ordinary way to write Go, and this
+        # analyzer flags it in every function that already has an `err`. The
+        # renames it forces (serr, werr, gerr) make the code harder to read
+        # than the shadowing it prevents, and the genuine bug it targets,
+        # assigning to an outer err by accident, is caught by the compiler's
+        # unused-variable rule in the cases that matter here.
+        - shadow
+
+    godot:
+      scope: declarations
+
+    modernize:
+      disable:
+        # The house rules for Go prefer errors.As(err, &target) to the generic
+        # errors.AsType, and this analyzer asks for the opposite.
+        - errorsastype
+
+    gosec:
+      excludes:
+        # G404: benchmarks and fuzz harnesses use math/rand/v2 deliberately.
+        - G404
+
+    revive:
+      rules:
+        - name: exported
+          arguments:
+            - checkPrivateReceivers
+            - disableStutteringCheck
+        - name: package-comments
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: error-return
+        - name: error-strings
+        - name: error-naming
+        - name: indent-error-flow
+        - name: var-naming
+        - name: receiver-naming
+        - name: unexported-return
+        - name: time-naming
+        - name: errorf
+
+    sloglint:
+      no-mixed-args: true
+      kv-only: false
+      attr-only: false
+      static-msg: false
+      no-raw-keys: false
+      key-naming-case: snake
+
+  exclusions:
+    generated: lax
+    rules:
+      # Generated DSN plumbing is owned by dev/tools/cmd/dsngen.
+      - path: 'zz_.*\.go'
+        linters: [ revive, godot, gocritic, unparam, gochecknoglobals ]
+      # Tests may print, use globals for tables, and skip doc comments.
+      - path: '_test\.go'
+        linters: [ forbidigo, gochecknoglobals, godot, revive, unparam, gosec, noctx ]
+      # Examples exist to be read; they print by design.
+      - path: 'examples/'
+        linters: [ forbidigo, gochecknoglobals ]
+      # The dev module is tooling, not library code.
+      - path: 'dev/'
+        linters: [ forbidigo, gochecknoglobals, gochecknoinits, godot, revive, gosec, noctx, unparam ]
+      # The operator CLI is a program: it prints, and it has flags.
+      - path: 'cmd/'
+        linters: [ forbidigo, gochecknoglobals ]
+      # G304 warns that a path came from a variable. Every path in a file-backed
+      # store comes from a variable: it is the key's digest joined to the
+      # directory the caller named. The check that matters here is that the
+      # directory is the store's own and the name is a digest, which the driver
+      # makes and its tests assert, and neither is something this linter can
+      # see. Nothing else in gosec is relaxed for this package.
+      - path: 'driver/file/'
+        text: 'G304'
+        linters: [ gosec ]
+      # The one named exception to section 2's rule that a constructor reads
+      # no environment variable (the Firestore driver, decision 10): its
+      # Open reads FIRESTORE_EMULATOR_HOST only to refuse when it is set and
+      # Config.Emulator is empty, and never configures anything from it. The
+      # read is confined to this one file, and nothing else is relaxed.
+      - path: 'driver/firestore/emulatorvar\.go'
+        text: 'os\.Getenv'
+        linters: [ forbidigo ]
+      # The same warning on the memory engines' LoadImageFile, whose whole job
+      # is to read the file its caller names. The path is the caller's argument
+      # and is never joined to anything; the file is opened read-only and
+      # mapped read-only.
+      - path: 'memory/imagefile_(mmap|heap)\.go'
+        text: 'G304'
+        linters: [ gosec ]

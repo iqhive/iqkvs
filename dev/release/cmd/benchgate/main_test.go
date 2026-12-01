@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/iqhive/iqkvs/dev/release/internal/gate"
 )
 
 // The refusal is read by whoever has just been stopped from cutting a release,
@@ -110,6 +112,141 @@ func TestAllowProvisionalOptsInByHand(t *testing.T) {
 			case c.refused && (code != 1 || !strings.Contains(errs.String(), "-allow-provisional is not permitted")):
 				t.Errorf("%s on a machine with provisional=%v, with -allow-provisional alone, exited %d, want 1 "+
 					"and the refusal of the flag itself:\n%s", c.tag, provisional, code, errs.String())
+			}
+		}
+	}
+}
+
+// Whether a tag may quote a provisional machine is decided once, by
+// gate.PreV1, and the release workflow must not decide it a second time.
+//
+// It did: the benchmark step computed -allow-provisional from the tag in a
+// workflow expression, which treated a v0 tag, its pre-releases included, as
+// before v1 and a pre-release of v1 or later as not, while the release notes
+// and tagcheck call gate.PreV1, which treats both as before v1. A v1.0.0-rc.1
+// with complete results from the provisional machine would have been refused
+// by the workflow and described by its notes as a release the gate had
+// nothing to refuse.
+//
+// What the workflow makes of a tag is what the step and its job make of it,
+// not only what the command prints, so this reads both. The step may have no
+// key but name and run, and its run block may be this one command and
+// nothing else, with no shell operator such as || and no expression anywhere
+// in the step but the tag; the job the step is in may have no if: and no
+// continue-on-error:. An if: can skip the step or the job,
+// continue-on-error: lets a failure through, and a second command or an
+// operator can change what the step exits with, and the notes would know
+// nothing of any of them. The command may be given -tag, -commit,
+// -provisional-before-v1 and -allow-provisional and no other flag: this test
+// supplies -root itself, so a root the step chose would never be tried. Then
+// this gives the command its arguments for each tag below, over an artefact
+// from the provisional machine and over one from a machine whose results may
+// be quoted, each measured at the commit the step passes and at another, and
+// requires the verdict the notes would report. The artefact from the machine
+// whose results may be quoted is what catches a workflow that opts in for
+// every tag: -allow-provisional refuses outright any tag gate.PreV1 does not
+// accept, such as v1.0.0, whatever machine its results came from. The
+// artefacts measured at another commit, which the notes refuse, catch a step
+// that no longer passes the released commit.
+func TestTheWorkflowLeavesTheProvisionalRuleToTheGate(t *testing.T) {
+	workflow, err := os.ReadFile(filepath.Join(repoRoot(t), ".github", "workflows", "release.yml"))
+	if err != nil {
+		t.Fatalf("reading the release workflow: %v", err)
+	}
+	steps, err := benchgateSteps(string(workflow))
+	if err != nil {
+		t.Fatalf("reading the release workflow: %v", err)
+	}
+	if len(steps) == 0 {
+		t.Fatal("the release workflow no longer runs dev/release/cmd/benchgate")
+	}
+
+	const tagExpr, commitVar, commit = "${{ steps.tag.outputs.tag }}", "$RELEASE_COMMIT", "0123456789abcdef"
+	const otherCommit = "fedcba9876543210"
+	for _, step := range steps {
+		for _, k := range step.keys {
+			if k != "name" && k != "run" {
+				t.Fatalf("the step at line %d of the release workflow, which runs benchgate, has the key %s:. "+
+					"The workflow's verdict on a tag is this step's, and a key such as if: or continue-on-error: "+
+					"gives it one the command did not reach, so the step may have a name and a run block and "+
+					"nothing else", step.line, k)
+			}
+		}
+		for _, k := range step.jobKeys {
+			if k == "if" || k == "continue-on-error" {
+				t.Fatalf("the job that holds the step at line %d of the release workflow, which runs benchgate, "+
+					"has the key %s:, which lets the workflow reach a verdict on a tag that the command did not",
+					step.line, k)
+			}
+		}
+		for _, e := range expressions(step.text) {
+			if e != tagExpr {
+				t.Fatalf("the workflow computes %s in the step that runs benchgate, which this test cannot "+
+					"evaluate and which is where a second copy of the provisional rule lived; pass "+
+					"-provisional-before-v1 and let gate.PreV1 decide:\n%s", e, step.text)
+			}
+		}
+		if len(step.run) != 1 {
+			t.Fatalf("the run block of the step at line %d of the release workflow holds %d commands, and it may "+
+				"hold benchgate alone, because anything else in it can change what the step exits with:\n%s",
+				step.line, len(step.run), strings.Join(step.run, "\n"))
+		}
+		rest, ok := strings.CutPrefix(step.run[0], benchgateCommand)
+		if !ok {
+			t.Fatalf("the run block of the step at line %d of the release workflow does not begin with %s:\n%s",
+				step.line, benchgateCommand, step.run[0])
+		}
+		rest = strings.ReplaceAll(strings.ReplaceAll(rest, tagExpr, "TAG"), commitVar, commit)
+		words, werr := shellWords(rest)
+		if werr != nil {
+			t.Fatalf("%v:\n%s", werr, step.run[0])
+		}
+		for _, w := range words {
+			name, isFlag := strings.CutPrefix(w, "-")
+			if !isFlag {
+				continue
+			}
+			name, _, _ = strings.Cut(strings.TrimPrefix(name, "-"), "=")
+			if !workflowFlags[name] {
+				t.Fatalf("the step at line %d passes benchgate %s, which this test supplies itself or does not "+
+					"model; the step may pass -tag, -commit, -provisional-before-v1 and -allow-provisional:\n%s",
+					step.line, w, step.run[0])
+			}
+		}
+
+		for _, tag := range []string{
+			"v0.3.0", "driver/redis/v0.3.0", "v1.0.0-rc.1", "driver/redis/v1.0.0-rc.2",
+			"v1.0.0-beta.1", "v2.1.0-rc.1", "v1.0.0", "driver/redis/v1.2.3", "v2.1.0",
+		} {
+			for _, c := range []struct {
+				provisional bool
+				measured    string
+			}{
+				{true, commit},
+				{false, commit},
+				// Measured at another commit, which the notes refuse, so a
+				// step that stops passing the released commit is caught.
+				{true, otherCommit},
+				{false, otherCommit},
+			} {
+				provisional := c.provisional
+				root := t.TempDir()
+				artefact(t, root, tag, c.measured, provisional)
+
+				args := make([]string, 0, len(words)+2)
+				for _, w := range words {
+					args = append(args, strings.ReplaceAll(w, "TAG", tag))
+				}
+				args = append(args, "-root", root)
+
+				var out, errs strings.Builder
+				workflowPasses := run(args, &out, &errs) == 0
+				notesPass := len(gate.Refusals(root, tag, commit, gate.PreV1(tag))) == 0
+				if workflowPasses != notesPass {
+					t.Errorf("for %s measured at %s on a machine with provisional=%v, the workflow's benchmark gate "+
+						"passes=%v and the release notes report passes=%v; the workflow runs benchgate %s\n%s",
+						tag, c.measured, provisional, workflowPasses, notesPass, strings.Join(args, " "), errs.String())
+				}
 			}
 		}
 	}

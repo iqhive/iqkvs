@@ -30,7 +30,7 @@ runs on a public repository; until then it is skipped.
 | Security-Policy | Private reporting, ninety-day coordinated disclosure. | `SECURITY.md` |
 | Signed-Releases | The release workflow is configured to attest its files through Sigstore and attach `*.sigstore.json` bundles. Verify those artifacts for each release before treating the signing criterion as met. | `.github/workflows/release.yml`, "Attest the release's files" |
 | Token-Permissions | Read-only by default; write granted per job. The one `actions: write` is the campaigns workflow's, which dispatches the long runs, checks nothing out and runs on its schedule or by hand. | every workflow; `actionscheck` refuses a write default |
-| Vulnerabilities | govulncheck per module, on every change to a module's requirements and weekly, and on each released module with the workspace off before a release. | `.github/workflows/security.yml`, `govulncheck ./...` |
+| Vulnerabilities | govulncheck per module, on every change to a module's requirements and weekly, and on each released module with the workspace off before a release. | `.github/workflows/security.yml`, `make vulncheck` |
 | Webhooks | Not visible from the repository. Scorecard checks that each webhook has a secret, which only an administrator can see or set. | — |
 
 ## Blocked until the repository is public

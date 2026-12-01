@@ -7,7 +7,7 @@
 //
 // Subdirectories:
 //
-//	tools/       repository checkers and generators
+//	tools/       repository checkers and generators invoked by `make verify`
 //	bench/       the benchmark harness, suites, competitors and results
 //	apilab/      side-by-side prototypes for the API criteria
 //	experiments/ retired alternatives with their measured results

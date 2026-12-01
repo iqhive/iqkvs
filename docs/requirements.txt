@@ -27,7 +27,7 @@
 # The three direct pins were wrong before this file was generated, which is why
 # it is generated rather than typed: mkdocs-material was pinned at 9.6.24, a
 # version PyPI does not have, so the job failed at the install step before it
-# reached mkdocs and `mkdocs build --strict` never noticed because it builds with
+# reached mkdocs and `make site-check` never noticed because it builds with
 # whatever is installed locally.
 
 babel==2.18.0 \

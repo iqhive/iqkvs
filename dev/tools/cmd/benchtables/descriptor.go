@@ -18,7 +18,7 @@ import (
 // A snapshot is here because of what section 4 makes of a remote driver's
 // descriptor: several of its fields are answers the server gave, so the only
 // way to have them is to have asked a server. The generated tables are checked
-// by `go run ./dev/tools/cmd/benchtables --check`, which runs with nothing started, so a matrix that
+// by `make generate-check`, which runs with nothing started, so a matrix that
 // opened a store at render time would either render nothing or render the
 // answers of whatever happened to be listening. What is committed here instead
 // is the answer a named backend gave on a named day, and the cost of that is

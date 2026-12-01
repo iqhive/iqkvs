@@ -1,0 +1,246 @@
+name: fuzz-campaign
+
+# An hour of fuzzing divided between the targets in dev/fuzz/targets.txt, with
+# the container stack up for the differential arms.
+#
+# The campaigns dispatcher avoids repeating scheduled work on unchanged
+# source. Manual runs can request additional time for selected targets,
+# including the uninterrupted duration required for a release candidate.
+# Keep the minutes input connected to the plan so a requested per-target
+# budget cannot be silently ignored.
+
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: >-
+          Minutes per target: every target the targets regexp selects fuzzes
+          this long, one after another. Empty gives each selected target its
+          share of one hour, as dev/fuzz/targets.txt divides the hour.
+        required: false
+        default: ""
+      targets:
+        description: >-
+          Regexp selecting targets by name, as dev/fuzz/campaign.sh takes it.
+          Empty selects every target in dev/fuzz/targets.txt.
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz-campaign
+  cancel-in-progress: false
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  campaign:
+    name: fuzzing campaign
+    runs-on: ${{ fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    # Reserve time for stack startup and builds as well as fuzzing. Reject
+    # plans that cannot fit within the configured job timeout.
+    timeout-minutes: ${{ inputs.minutes != '' && 360 || 150 }}
+    permissions:
+      contents: read
+      issues: write
+    # A compose project of this run and job alone, taken down with its volumes
+    # whatever happened: the self-hosted runner's docker daemon outlives the
+    # job.
+    env:
+      STACK: iqkvs-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Before the toolchain and the stack, so that a run asked for more than
+      # the job can hold, or for targets that do not exist, costs a minute
+      # rather than six hours. A target fuzzes for its minutes after its test
+      # binary is built, which is allowed a minute of its own, and the job's
+      # six hours also hold the toolchain, the corpus cache and the stack, so
+      # the plan is held to five of them.
+      - name: Plan the campaign
+        env:
+          MINUTES: ${{ inputs.minutes }}
+          TARGETS: ${{ inputs.targets }}
+        run: |
+          set -euo pipefail
+          names=$(awk '!/^[[:space:]]*(#|$)/ { print $2 }' dev/fuzz/targets.txt)
+          # grep -c exits 1 when it counts none, and 2, printing nothing, on a
+          # regexp it cannot read.
+          if ! selected=$(printf '%s\n' "$names" | grep -Ec -- "${TARGETS:-.}") && [ "$selected" != 0 ]; then
+            echo "::error::the targets regexp \"$TARGETS\" is not one grep -E can read"
+            exit 1
+          fi
+          if [ "$selected" -eq 0 ]; then
+            echo "::error::the targets regexp \"$TARGETS\" selects none of the targets in dev/fuzz/targets.txt"
+            exit 1
+          fi
+          if [ -z "$MINUTES" ]; then
+            echo "$selected targets, each fuzzing for its share of one hour as dev/fuzz/targets.txt divides it"
+            exit 0
+          fi
+          if ! [[ "$MINUTES" =~ ^[0-9]+$ ]] || [ "$((10#$MINUTES))" -lt 1 ]; then
+            echo "::error::minutes is \"$MINUTES\"; want a whole number of minutes per target, or nothing for the weekly hour"
+            exit 1
+          fi
+          planned=$(( selected * (10#$MINUTES + 1) ))
+          if [ "$planned" -gt 300 ]; then
+            echo "::error::$selected targets at $((10#$MINUTES)) minutes each, and a minute each to build, is $planned minutes, and the job holds 300; select fewer targets with the targets input or give each fewer minutes"
+            exit 1
+          fi
+          echo "$selected targets at $((10#$MINUTES)) minutes each"
+
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: "1.27"
+
+      # The corpus is the campaign's memory. Without it every run starts from
+      # the seeds and re-explores what the last one already covered.
+      - name: Restore the fuzz corpus
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/go-build/fuzz
+          key: fuzz-corpus-${{ github.run_id }}
+          restore-keys: fuzz-corpus-
+
+      # Differential targets need the pinned backend stack to exercise the
+      # same server configuration used by integration. Start it in this
+      # workflow so manual and scheduled dispatches have the same prerequisites.
+      - name: Start the pinned backends
+        run: |
+          docker compose -p "$STACK" -f dev/integration/compose.yml up --wait \
+            redis7 redis8 valkey8 valkey9 redisacl memcached memcached2 \
+            etcd36 etcd37 toxiproxy
+
+      # The runner cannot retain repository changes. Upload campaign records
+      # so a maintainer can review and import them with fuzzledger -from
+      # before artifacts expire.
+      - name: Run the campaign
+        id: campaign
+        env:
+          FUZZ_SAVE: ${{ runner.temp }}/fuzz-campaign-results
+          FUZZ_WORKER_OUTPUT: ${{ runner.temp }}/fuzz-worker-output
+          FUZZ_MACHINE: ${{ runner.environment }} ${{ runner.name }} ${{ runner.os }} ${{ runner.arch }}
+          FUZZ_NOTE: fuzz-campaign workflow run ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          IQKVS_IT: "1"
+          IQKVS_REDIS_SERVERS: redis7=127.0.0.1:16379,redis8=127.0.0.1:16380,valkey8=127.0.0.1:16381,valkey9=127.0.0.1:16382
+          IQKVS_REDIS_ACL_ADDR: 127.0.0.1:16383
+          IQKVS_MEMCACHED_ADDR: 127.0.0.1:21211
+          IQKVS_MEMCACHED_ADDR_SECOND: 127.0.0.1:21212
+          IQKVS_ETCD_ENDPOINTS: 127.0.0.1:22379
+          IQKVS_ETCD_ENDPOINTS_ALT: 127.0.0.1:22380
+          MINUTES: ${{ inputs.minutes }}
+          TARGETS: ${{ inputs.targets }}
+        # Match fuzz worker concurrency to the processors charged by the
+        # ledger so elapsed time cannot overstate processor time.
+        run: |
+          FUZZ_WORKERS="$(nproc)"
+          export FUZZ_WORKERS
+          if [ -n "$MINUTES" ]; then
+            bash dev/fuzz/campaign.sh -each "$MINUTES" "$TARGETS"
+          else
+            bash dev/fuzz/campaign.sh 1 "$TARGETS"
+          fi
+
+      - name: Stop the pinned backends
+        if: always()
+        run: docker compose -p "$STACK" -f dev/integration/compose.yml down -v --remove-orphans
+
+      # The saved run: the runner's results file, one line a target, and
+      # run.json, what fuzzledger needs beside it to record the run as this
+      # runner would have, which is the date, the machine, the revision, the
+      # Go version, the note and the wall clock. A campaign that failed is
+      # uploaded too, because a run that wrote a crasher is always recorded.
+      # To record it, from the repository's root, before the artifact expires:
+      #
+      #   gh run download <run-id> -R iqhive/iqkvs -n fuzz-campaign-results -D /tmp/fuzz-campaign-<run-id>
+      #   go run ./dev/fuzz/cmd/fuzzledger -from /tmp/fuzz-campaign-<run-id>
+      #
+      # and commit dev/fuzz/ledger.json. The step after this prints the two
+      # commands with this run's id in the run's summary.
+      - name: Upload the saved run for the ledger
+        if: always() && steps.campaign.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-campaign-results
+          path: ${{ runner.temp }}/fuzz-campaign-results/
+          # A campaign that passed has saved its run, and one that did not is
+          # a defect in the runner; one that failed may have failed before it
+          # saved anything.
+          if-no-files-found: ${{ steps.campaign.outcome == 'success' && 'error' || 'warn' }}
+
+      - name: Say how to record the saved run
+        if: always() && steps.campaign.outcome != 'skipped'
+        env:
+          SAVED: ${{ runner.temp }}/fuzz-campaign-results
+          RUN_ID: ${{ github.run_id }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ -f "$SAVED/run.json" ]; then
+            {
+              echo "### Recording this campaign in dev/fuzz/ledger.json"
+              echo
+              echo "The runner cannot commit, so its hours reach the ledger only when this run's"
+              echo "fuzz-campaign-results artifact is recorded. From the repository's root:"
+              echo
+              echo '```'
+              echo "gh run download $RUN_ID -R $REPO -n fuzz-campaign-results -D /tmp/fuzz-campaign-$RUN_ID"
+              echo "go run ./dev/fuzz/cmd/fuzzledger -from /tmp/fuzz-campaign-$RUN_ID"
+              echo '```'
+              echo
+              echo "then commit dev/fuzz/ledger.json."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "The campaign saved no run, so there is nothing to record in the ledger." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload crashers
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-crashers
+          path: "**/testdata/fuzz/**"
+          if-no-files-found: ignore
+
+      # What the fuzz workers wrote to their standard error, which Go's
+      # fuzzing coordinator throws away: a worker that dies of a panic in a
+      # goroutine, a fatal error or a race report leaves its last words here
+      # and nowhere else, and the coordinator says only that the process
+      # terminated unexpectedly. dev/fuzz/lib.sh keeps only what is not empty
+      # and prints it in the log as well.
+      - name: Upload what the fuzz workers said
+        if: always() && steps.campaign.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-worker-output
+          path: ${{ runner.temp }}/fuzz-worker-output/
+          if-no-files-found: ignore
+
+      # Every crasher becomes a permanent named regression test, so it needs an
+      # issue to track that work, not just an artifact that expires.
+      - name: File an issue for a new crasher
+        if: failure()
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const title = `fuzz-crash: campaign run ${context.runId}`;
+            const existing = await github.rest.search.issuesAndPullRequests({
+              q: `repo:${context.repo.owner}/${context.repo.repo} is:issue is:open label:fuzz-crash in:title "${context.runId}"`,
+            });
+            if (existing.data.total_count > 0) return;
+            await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title,
+              labels: ['fuzz-crash'],
+              body: [
+                `The fuzzing campaign failed:${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+                '',
+                'Download the crashers artifact, minimise the input, commit it to the',
+                'target\'s corpus, and add a named regression test. A crasher is not',
+                'closed by a fix alone: the corpus entry and the test are what stop it',
+                'coming back.',
+              ].join('\n'),
+            });

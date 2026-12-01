@@ -1,0 +1,72 @@
+name: fuzz-smoke
+
+# A fuzz target, its seed corpus and what it compiles are Go, the corpus files
+# and the modules' requirements, so a pull request that changes none of them
+# has nothing here to smoke.
+
+on:
+  pull_request:
+    paths:
+      - "**/*.go"
+      - "**/testdata/fuzz/**"
+      - "**/go.mod"
+      - "**/go.sum"
+      - "go.work"
+      - "dev/fuzz/**"
+      - "Makefile"
+      - ".github/workflows/fuzz-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz-smoke-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  smoke:
+    name: seed corpora and short runs
+    # A pull request from a fork runs this on a GitHub-hosted runner once the
+    # repository is public, and never on a self-hosted one; see the ci
+    # workflow's header.
+    if: >
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository ||
+      github.event.repository.visibility == 'public'
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: "1.27"
+
+      # The point on a pull request is to catch a target that no longer builds
+      # or that fails on its own committed corpus, not to find new defects.
+      - name: Short run of every fuzz target
+        env:
+          FUZZ_WORKER_OUTPUT: ${{ runner.temp }}/fuzz-worker-output
+        run: make fuzz-smoke
+
+      - name: Upload any crasher
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-crashers
+          path: "**/testdata/fuzz/**"
+          if-no-files-found: ignore
+
+      # What the fuzz workers wrote to their standard error, which Go's
+      # fuzzing coordinator throws away; a worker that died leaves its last
+      # words here and in the log, and nowhere else.
+      - name: Upload what the fuzz workers said
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-worker-output
+          path: ${{ runner.temp }}/fuzz-worker-output/
+          if-no-files-found: ignore

@@ -1,0 +1,97 @@
+name: Set up Go
+description: Installs Go and, unless cache is "false", restores the module and build caches for one module.
+
+inputs:
+  go-version:
+    description: Go version to install (for example 1.27).
+    required: false
+    default: "1.27.0"
+  module:
+    description: Module directory whose caches are keyed, relative to the repository root.
+    required: false
+    default: "."
+  cache:
+    description: Restore and save the module and build caches on a GitHub-hosted runner; "false" for a job no other job's build cache helps. A self-hosted runner never restores or saves them, since its caches are its own.
+    required: false
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    # A cancelled job can leave containers holding fixed ports and disk.
+    # Reclaim abandoned stacks before setup needs space for the toolchain.
+    - name: Reclaim what earlier jobs left on this runner
+      if: runner.os == 'Linux' && runner.environment != 'github-hosted'
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/reclaim-runner.sh"
+
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version: ${{ inputs.go-version }}
+        cache: false
+
+    # On a self-hosted runner the paths below are the caches of the account
+    # the runner runs as, kept from one job to the next: a restore would
+    # extract a hosted runner's archive over them, and a save would archive
+    # them whole with a zstd that takes every processor it sees. So only a
+    # hosted runner restores and saves them. The benchmark runner (dev/runner)
+    # is a fresh container for every job, so it would gain nothing from them
+    # either.
+    #
+    # Include the job in cache keys to avoid a small build fixing the cache
+    # contents for unrelated, larger workloads. Use shared restore prefixes
+    # as a fallback when a job has no cache of its own.
+    # Large caches and the hosted image's preinstalled toolchains compete for
+    # disk space. Free unused toolchains before restoring caches so the runner
+    # has room for extraction, builds, and its own logs.
+    - name: Free disk space
+      if: inputs.cache == 'true' && runner.os == 'Linux' && runner.environment == 'github-hosted'
+      shell: bash
+      run: |
+        df -h /
+        sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+        df -h /
+
+    - name: Restore module and build caches
+      if: inputs.cache == 'true' && runner.environment == 'github-hosted'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cache/go-build
+          ~/go/pkg/mod
+        key: go-${{ runner.os }}-${{ runner.arch }}-${{ inputs.go-version }}-${{ inputs.module }}-${{ github.job }}-${{ hashFiles('**/go.sum', '**/go.mod') }}
+        restore-keys: |
+          go-${{ runner.os }}-${{ runner.arch }}-${{ inputs.go-version }}-${{ inputs.module }}-${{ github.job }}-
+          go-${{ runner.os }}-${{ runner.arch }}-${{ inputs.go-version }}-${{ inputs.module }}-
+          go-${{ runner.os }}-${{ runner.arch }}-${{ inputs.go-version }}-
+
+    # Race-instrumented binaries can consume substantial memory. Bound
+    # parallelism by available memory as well as processor count, leaving
+    # room for the runner and backend services. Workflows that invoke go test
+    # directly pass RACEP as -p; the Makefile reads it from the environment.
+    # Git Bash supplies nproc and /proc/meminfo on the Windows jobs.
+    - name: Size parallelism to this runner's memory
+      if: (runner.os == 'Linux' || runner.os == 'Windows') && runner.environment != 'github-hosted'
+      shell: bash
+      run: |
+        procs=$(nproc)
+        gib=$(awk '/^MemTotal:/ { print int($2 / 1048576) }' /proc/meminfo)
+        p=$(( gib / 3 ))
+        [ "$p" -ge 1 ] || p=1
+        [ "$p" -le "$procs" ] || p=$procs
+        echo "$RUNNER_NAME: $procs processors, $gib GiB; RACEP=$p"
+        echo "RACEP=$p" >> "$GITHUB_ENV"
+
+    # GOPRIVATE is here only while the repository is private: the module proxy
+    # and the checksum database cannot see a private module, so a nested
+    # module that requires the root by version has to fetch it from this
+    # repository directly, with a credential. Remove that line when the
+    # repository is public; from then on the
+    # proxy serves the root and the checksum database vouches for it, as it
+    # does for any consumer. The GOFLAGS line has nothing to do with
+    # visibility, and stays.
+    - name: Configure module access
+      shell: bash
+      run: |
+        echo "GOPRIVATE=github.com/iqhive/*" >> "$GITHUB_ENV"
+        echo "GOFLAGS=-buildvcs=false" >> "$GITHUB_ENV"

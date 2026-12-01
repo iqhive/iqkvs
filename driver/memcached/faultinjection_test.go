@@ -36,7 +36,12 @@ import (
 // list of port pairs rather than as variables, so there is no name of its own to
 // borrow for them.
 //
-// Set all four addresses to exercise wire faults through a running proxy.
+// What sets all four is the integration target of the repository's own
+// makefile, and until a reader looked, nothing did. The names appeared in no
+// makefile, no compose file and no script, so these two cases skipped
+// themselves on every run of `make integration` while the run reported success.
+// A reader setting them by hand is what showed that they work, and the makefile
+// is what stops them going quiet again.
 //
 // The pair of listener addresses is a pair because they are not the same
 // number. A proxy is created with the address it listens on inside its

@@ -7,5 +7,5 @@ package loader_test
 // The figure this package publishes is what a read costs when the value is
 // there, and under the detector the allocations charged to an operation include
 // the detector's own bookkeeping. That test skips here and says so, and
-// go test runs it in a plain build.
+// make gates runs it in a plain build.
 const raceDetector = true

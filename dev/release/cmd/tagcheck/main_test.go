@@ -301,7 +301,9 @@ func TestThePlanTellsAnOrderingFromARepair(t *testing.T) {
 	}
 }
 
-// A tag must exist locally before the plan pushes it.
+// The plan prints, for each tag, the command that makes it and the command
+// that pushes it, in that order, and then the dispatch of the release that
+// follows the push, so that a person cutting a release has no step to remember.
 func TestThePlanMakesEachTagBeforePushingIt(t *testing.T) {
 	dir := repo(t, "v0.10.0")
 	if err := os.WriteFile(filepath.Join(dir, "compatibility.json"), []byte(`{
@@ -316,9 +318,9 @@ func TestThePlanMakesEachTagBeforePushingIt(t *testing.T) {
 	for _, tag := range []string{"v0.10.0", "driver/redis/v0.10.0"} {
 		made := strings.Index(report, "git tag "+tag+"\n")
 		pushed := strings.Index(report, "git push origin "+tag+"\n")
-
-		if made < 0 || pushed <= made {
-			t.Errorf("the plan does not make and push %s in that order:\n%s", tag, report)
+		dispatched := strings.Index(report, "gh workflow run release.yml --ref main -f tag="+tag+"\n")
+		if made < 0 || pushed <= made || dispatched <= pushed {
+			t.Errorf("the plan does not make, push and dispatch %s in that order:\n%s", tag, report)
 		}
 	}
 }

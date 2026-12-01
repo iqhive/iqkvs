@@ -39,7 +39,7 @@ func registerBigtable() {
 		// Out of the default campaign. The driver is Tier 2, whose
 		// benchmark the driver report owes once rather than on every release, and
 		// no decision's criterion is computed from these cells; the
-		// run that publishes them is 'go run ./dev/bench/cmd/iqkvs-bench run -suite bigtable -out "$out"'.
+		// run that publishes them is 'make bench-suite SUITE=bigtable'.
 		OnDemand: true,
 	})
 }

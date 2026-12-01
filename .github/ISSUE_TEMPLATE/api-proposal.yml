@@ -1,0 +1,34 @@
+name: API proposal
+description: Propose a change to the public API of any module.
+labels: ["kind/api"]
+body:
+  - type: textarea
+    id: motivation
+    attributes:
+      label: Motivation
+      description: The workload or correctness problem that the current API cannot express.
+    validations: { required: true }
+  - type: textarea
+    id: api
+    attributes:
+      label: Proposed API
+      render: go
+    validations: { required: true }
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Every shape you considered. Nothing is dropped by taste; alternatives are benchmarked and reviewed.
+    validations: { required: true }
+  - type: textarea
+    id: cost
+    attributes:
+      label: Cost
+      description: Allocations through an interface value, effect on the mandatory interface, effect on wrappers and drivers, binary size.
+  - type: checkboxes
+    id: gates
+    attributes:
+      label: Gates
+      options:
+        - label: This can be zero-allocation through an interface value, or the cost is stated above
+        - label: It does not add a method to the mandatory Store interface, or it explains why it must

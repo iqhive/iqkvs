@@ -459,7 +459,8 @@ func TestAModuleTagReadsItsVersionsEntry(t *testing.T) {
 
 // TestThisTreesNotesFit assembles the notes for the newest version
 // CHANGELOG.md records, from this tree, and holds them to the limit, so that a
-// changelog or a results directory that makes them too long fails the test before publication.
+// changelog or a results directory that makes them too long fails make verify
+// rather than the release workflow after the tag is pushed.
 func TestThisTreesNotesFit(t *testing.T) {
 	root := filepath.Join("..", "..", "..", "..")
 	b, err := os.ReadFile(filepath.Join(root, "CHANGELOG.md"))

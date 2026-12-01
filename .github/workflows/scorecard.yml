@@ -1,0 +1,52 @@
+name: scorecard
+
+# OpenSSF Scorecard, in a workflow of its own because publishing results
+# requires one: no top-level env or defaults, nothing but the approved actions
+# in the job, and no write permission anywhere except the job's id-token.
+# Scorecard can only score a public repository, so until this one is public
+# the job is skipped, and dev/release/scorecard-checklist.md records each
+# check by hand with the file that satisfies it.
+#
+# It is the one job that stays on a GitHub-hosted runner whatever starts it:
+# Scorecard's API refuses results published from any other runner. While the
+# repository is private it is skipped and starts nothing, and once it is
+# public a hosted Linux minute is not billed.
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "41 4 * * 1"
+  branch_protection_rule:
+  workflow_dispatch:
+
+permissions: read-all
+
+jobs:
+  analysis:
+    name: OpenSSF Scorecard
+    if: github.event.repository.visibility == 'public'
+    runs-on: ubuntu-latest
+    permissions:
+      security-events: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
+        with:
+          results_file: results.sarif
+          results_format: sarif
+          publish_results: true
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scorecard
+          path: results.sarif
+          retention-days: 30
+
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: results.sarif

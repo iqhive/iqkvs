@@ -82,7 +82,7 @@ func stack(path string) (map[string]backend, error) {
 			service, version = strings.TrimSuffix(trimmed, ":"), ""
 		case strings.HasPrefix(trimmed, "#"):
 			// The tag the digest was resolved from is the comment above the
-			// image, which is the convention 'go run ./dev/tools/cmd/imagepin dev/integration/compose.yml' relies on
+			// image, which is the convention 'make integration-pin' relies on
 			// to refresh a pin at all.
 			version = strings.TrimSpace(strings.TrimPrefix(trimmed, "#"))
 		case strings.HasPrefix(trimmed, imageMarker) && service != "":

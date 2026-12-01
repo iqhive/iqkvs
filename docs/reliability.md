@@ -28,8 +28,8 @@ code proves nothing, so the other arm is always derived from something else.
 Running them:
 
 ```
-bash dev/fuzz/smoke.sh 20s                 # exercise each configured target briefly
-bash dev/fuzz/campaign.sh 2      # a real campaign, recorded in dev/fuzz/ledger.json
+make fuzz-smoke                 # every target briefly, on every pull request that changes code
+make fuzz-campaign HOURS=2      # a real campaign, recorded in dev/fuzz/ledger.json
 ```
 
 The smoke run exists to catch a target that no longer builds or that fails on
@@ -83,17 +83,17 @@ See [testing against a store](testing.md) for how to use it in your own tests.
 
 ## The race detector and the build tag matrix
 
-Run `go test -race -shuffle=on ./...` in each module and repeat for its supported build tags. The
+Everything runs under `-race`, and under every build tag, on every change. The
 tags matter because the unsafe and safe builds are two different
 implementations of the same package, and a test that only ran under one of them
 would be testing half the library.
 
-Shuffling helps expose a test that depends on the order of the tests
-before it.
+`-shuffle=on` is always set, so a test that depends on the order of the tests
+before it fails here rather than mysteriously in six months.
 
 ## Integration
 
-The integration tests run the drivers against real backends in containers, pinned
+`make integration` runs the drivers against real backends in containers, pinned
 by image digest, with a unique randomised namespace per run and cleanup
 afterwards. It never runs against a shared deployment: a test that writes to
 somebody else's instance is a test that breaks their work, and section 30

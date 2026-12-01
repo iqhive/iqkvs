@@ -20,7 +20,7 @@ import (
 	"github.com/iqhive/iqkvs/namespace"
 )
 
-// addrVar names the configured Consul agent.
+// addrVar names the agent make integration exports from the compose file.
 const addrVar = "IQKVS_CONSUL_ADDR"
 
 var prefixes atomic.Int64

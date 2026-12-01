@@ -5,8 +5,12 @@
 #     dev/tools/cpucap/cpucap.sh <command> [args...]
 #     dev/tools/cpucap/cpucap.sh --pid <pid>
 #
-# Limit the worker and its children on shared machines so one test run leaves
-# resources available to other processes.
+# The machines this repository is built and measured on are shared, and a Go
+# test binary, a compiler or a fuzz worker takes every processor it can see: a
+# race pass of eight binaries at once on a sixty-four processor machine took
+# all of it and stalled everything else there. The Makefile confines itself
+# with --pid when it starts, so that everything make runs shares the cap, and
+# the fuzz scripts confine their own shell the same way.
 #
 # A CPU quota would be the better tool, since it caps the time used and lets
 # the scheduler spread it over every processor, but setting one needs a cgroup

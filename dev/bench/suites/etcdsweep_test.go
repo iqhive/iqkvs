@@ -228,7 +228,7 @@ const (
 // refusal in the middle of a campaign. The second is that the cells prefer that
 // deployment: the driver's own chooser reads its cluster variable before it
 // reads either single-server one, which is what makes the cluster the
-// deployment a run with `integration tests`'s environment measures. A driver
+// deployment a run with `make integration`'s environment measures. A driver
 // that reordered them would leave these registrations declaring servers its
 // cells no longer reach, and this is the file that would say so.
 func TestTheEtcdSuitesDeclareTheDeploymentTheirCellsDial(t *testing.T) {

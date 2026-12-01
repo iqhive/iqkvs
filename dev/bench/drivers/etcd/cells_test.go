@@ -18,7 +18,9 @@ import (
 // reasons the cells that cannot run say why.
 //
 // Every cell here needs a cluster. They skip when the integration stack is not
-// meant to be up, and under -short to allow an offline smoke run.
+// meant to be up, so that an ordinary verify with no container running passes,
+// and they skip under -short, which is what the bench smoke of `make verify`
+// runs them with.
 
 // benchDriver is the driver name a row carries.
 //
@@ -156,7 +158,8 @@ func benchFixture(arms *armCache, addrs []string) harness.RemoteFixture {
 //
 // The skip is here rather than in each cell, so that a cell cannot reach a
 // backend without passing through it. Three conditions skip and they are three
-// different things. Short runs skip remote measurements. A cell
+// different things. A short run is the bench smoke of `make verify`, which
+// compiles every benchmark in the tree and runs each for ten iterations. A cell
 // of several goroutines has its preparation repeated by the iteration ramp and
 // cannot populate this backend inside the guard that gives, which is this
 // checkpoint's own finding rather than a property of the machine. And the stack

@@ -4,7 +4,7 @@
 # point is that it is visible in review rather than discovered downstream.
 # Documentation is excluded on purpose: a comment change is not an API change.
 #
-# Regenerate with: go run ./dev/tools/cmd/apisnapshot --update --pkg ./codec --out dev/gates/api-codec.txt
+# Regenerate with: make api-update
 const MaxDecodedSize = 1 << 30
 const MaxPooledBuffer = 1 << 20
 func BinaryInt64() (iqkvs.Codec[int64])

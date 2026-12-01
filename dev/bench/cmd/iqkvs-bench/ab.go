@@ -1607,7 +1607,7 @@ func abWhatItDecides(b *strings.Builder, r ab) {
 //     is.
 //
 // The second of those is not the common case, and the rendered section says so
-// rather than implying the comfortable one. A plain build can check the
+// rather than implying the comfortable one. What `make gates` runs is the
 // allocation, inlining, bounds-check and layout tests of each module: they hold
 // the library's designated zero-allocation paths to zero and they run no
 // benchmark cell at all. So for this suite, and for every other suite this
@@ -1631,8 +1631,8 @@ func abCountedSection(b *strings.Builder, r ab, c comparison) {
 		fmt.Fprintf(b, "| `%s` | %s | %s | %s | %s |\n", f.ID, countedMetrics[f.Unit], trim(f.Base), trim(f.Now), f.ChangeText())
 	}
 	b.WriteString("\nThis is a change in what the code does and not in what the machine did, and\n")
-	b.WriteString("nothing blocks on it. A plain build can run the\n")
-	b.WriteString("allocation, inlining, bounds-check and layout tests of\n")
+	b.WriteString("nothing blocks on it. What `make gates` runs, which is what the `ci` workflow's\n")
+	b.WriteString("gate job runs, is the allocation, inlining, bounds-check and layout tests of\n")
 	b.WriteString("each module, together with the escape-analysis and exported-API checks. Those\n")
 	b.WriteString("hold the library's designated zero-allocation paths to zero. They run no\n")
 	b.WriteString("benchmark cell, so no cell in the table above is among them, and this report is\n")

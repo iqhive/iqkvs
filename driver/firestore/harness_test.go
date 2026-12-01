@@ -24,7 +24,8 @@ import (
 	"github.com/iqhive/iqkvs/driver/firestore"
 )
 
-// addrVar names the Firestore emulator's host:port, supplied by the test environment from the compose file's published port.
+// addrVar names the Firestore emulator's host:port, which make integration
+// exports from the compose file's published port.
 const addrVar = "IQKVS_FIRESTORE_ADDR"
 
 // project is this test process's own project on the emulator, and every

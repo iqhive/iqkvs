@@ -1,0 +1,174 @@
+name: bench-release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version the results belong to, for example v0.2.0
+        required: true
+      machine:
+        description: Machine name, which must match a profile in dev/bench/machines and a label of the self-hosted runner on that machine
+        required: true
+        default: refbox-amd64
+      allow_provisional:
+        description: Record results from a machine marked provisional
+        required: false
+        default: "false"
+
+permissions:
+  contents: read
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  # Decided on one of the ordinary CI runners, before anything waits for the
+  # machine: a name with no profile, or a provisional machine without the
+  # opt-in, is refused here in seconds. Were it decided on the machine itself, a name that no
+  # runner carries as a label would leave the measuring job queued for a
+  # runner that does not exist until GitHub gave up on it a day later.
+  admit:
+    name: the machine may be quoted
+    runs-on: ${{ fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Confirm the machine has a profile and may be quoted
+        env:
+          MACHINE: ${{ inputs.machine }}
+          ALLOW_PROVISIONAL: ${{ inputs.allow_provisional }}
+        run: |
+          case "$MACHINE" in
+            '' | *[!A-Za-z0-9._-]*) echo "\"$MACHINE\" is not a machine name"; exit 1 ;;
+          esac
+          profile="dev/bench/machines/$MACHINE.json"
+          test -f "$profile" || { echo "no profile for $MACHINE"; exit 1; }
+          provisional=$(grep -o '"provisional": *true' "$profile" || true)
+          if [ -n "$provisional" ] && [ "$ALLOW_PROVISIONAL" != "true" ]; then
+            echo "$profile is marked provisional."
+            echo "Its results may not freeze a default or support a public claim."
+            echo "Re-dispatch with allow_provisional=true to record them anyway."
+            exit 1
+          fi
+
+  measure:
+    name: authoritative run on ${{ inputs.machine }}
+    needs: admit
+    # Only the machine that was named. Its self-hosted runner carries the
+    # machine's own name as a label beside self-hosted, linux and x64, so this
+    # job waits for that runner and no other. A machine with no runner leaves
+    # the job queued until GitHub stops waiting for one.
+    runs-on: [self-hosted, "${{ inputs.machine }}"]
+    timeout-minutes: 720
+    # Two runs on one machine at once would each measure the other.
+    concurrency:
+      group: bench-release-${{ inputs.machine }}
+      cancel-in-progress: false
+    env:
+      # The owner of refbox-amd64 allows benchmarks on it whenever its
+      # one-minute load average is under this. On a runner that may use 36
+      # processors or more the suite leaves this many of them to the other
+      # work; on one that may use 17 to 35 it takes 16 and leaves fewer. A
+      # whole number, because the wait below compares the load average's whole
+      # part with it.
+      LOAD_LIMIT: 20
+      # The longest the job waits for the machine, in minutes, across the wait
+      # for the load average and the runner's own gate together.
+      WAIT_MINUTES: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: "1.27"
+          # The runner's caches are its account's own; see the composite.
+          cache: "false"
+
+      # Built before the wait rather than by go run after it, so that the
+      # compiler's own work is over before the load is judged, and outside
+      # the tree, so that the run does not record the tree as dirty. It is
+      # built with GOMAXPROCS and go build's -p at four, because nothing has
+      # yet asked whether the machine has more to spare.
+      - name: Build the runner
+        env:
+          GOMAXPROCS: "4"
+        run: go build -p 4 -o "$RUNNER_TEMP/iqkvs-bench" ./dev/bench/cmd/iqkvs-bench
+
+      - name: Choose how many processors the suite runs on
+        id: procs
+        run: |
+          cpus=$(nproc)
+          quota=""
+          if [ -r /sys/fs/cgroup/cpu.max ]; then
+            read -r max period < /sys/fs/cgroup/cpu.max
+            if [ "$max" != "max" ]; then quota=$(( max / period )); fi
+          fi
+          if [ -n "$quota" ]; then
+            procs=$quota
+            if [ "$procs" -gt "$cpus" ]; then procs=$cpus; fi
+            if [ "$procs" -lt 16 ]; then
+              echo "::error::this runner's CPU quota is $quota processors, and the suite takes at least 16; start it with RUNNER_CPUS of 16 or more"
+              exit 1
+            fi
+            echo "the suite runs on $procs processors, this runner's CPU quota, of the $cpus it may be scheduled on"
+          else
+            if [ "$cpus" -le 16 ]; then
+              echo "::error::this runner may use $cpus processors, and the suite takes at least 16, which would leave none to other work; start the runner with every processor the machine gives it, not from a shell a processor cap has pinned"
+              exit 1
+            fi
+            procs=$(( cpus - LOAD_LIMIT ))
+            if [ "$procs" -lt 16 ]; then procs=16; fi
+            echo "the suite runs on $procs of the $cpus processors this runner may use"
+          fi
+          echo "procs=$procs" >> "$GITHUB_OUTPUT"
+
+      # The owner's rule, read as the owner states it: the kernel's one-minute
+      # load average, once a minute, until it is under the limit. The shell
+      # compares the whole part, which for a whole-number limit is the same
+      # test, and a reading it cannot parse fails the step.
+      - name: Wait until the machine's load is under the limit
+        id: load
+        # Five minutes more than WAIT_MINUTES.
+        timeout-minutes: 125
+        run: |
+          waited=0
+          while :; do
+            load=$(cut -d ' ' -f 1 /proc/loadavg)
+            whole=${load%%.*}
+            case "$whole" in
+              '' | *[!0-9]*)
+                echo "::error::/proc/loadavg begins \"$load\", which is not a load average"
+                exit 1
+                ;;
+            esac
+            if [ "$whole" -lt "$LOAD_LIMIT" ]; then
+              echo "one-minute load average $load, under $LOAD_LIMIT, after $waited minute(s)"
+              break
+            fi
+            if [ "$waited" -ge "$WAIT_MINUTES" ]; then
+              echo "::error::the one-minute load average was $load, and has not been under $LOAD_LIMIT at any check in $WAIT_MINUTES minutes"
+              exit 1
+            fi
+            echo "one-minute load average $load, not under $LOAD_LIMIT; checking again in a minute"
+            sleep 60
+            waited=$((waited + 1))
+          done
+          echo "waited=$waited" >> "$GITHUB_OUTPUT"
+
+      - name: Run the release suite
+        env:
+          MACHINE: ${{ inputs.machine }}
+          VERSION: ${{ inputs.version }}
+          PROCS: ${{ steps.procs.outputs.procs }}
+          WAITED: ${{ steps.load.outputs.waited }}
+        run: |
+          "$RUNNER_TEMP/iqkvs-bench" run \
+            -suite release \
+            -machine "$MACHINE" \
+            -procs "$PROCS" \
+            -wait "$(( WAIT_MINUTES - WAITED ))m" \
+            -out "dev/bench/results/$VERSION/$MACHINE"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bench-${{ inputs.version }}-${{ inputs.machine }}
+          path: dev/bench/results/${{ inputs.version }}/${{ inputs.machine }}

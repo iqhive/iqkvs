@@ -4,7 +4,7 @@
 # point is that it is visible in review rather than discovered downstream.
 # Documentation is excluded on purpose: a comment change is not an API change.
 #
-# Regenerate with: go run ./dev/tools/cmd/apisnapshot --update --pkg . --out dev/gates/api.txt
+# Regenerate with: make api-update
 const ApproximateExpiration
 const AtomicityUnknown Atomicity
 const Bytewise

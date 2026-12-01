@@ -701,7 +701,7 @@ func settledWith(t *testing.T, what string, done <-chan error, ok func(error) bo
 // The shared registry lives as long as the test binary and refuses a scheme it
 // already holds, so a test that registered a fixed name panicked the second
 // time it ran, which is every run after the first under go test -count=2 and
-// under go test -count=3. Each run takes the base name with the first
+// under make race-long's -count=3. Each run takes the base name with the first
 // number after it that is still free.
 func register(t *testing.T, base string, open dsn.Opener) string {
 	t.Helper()

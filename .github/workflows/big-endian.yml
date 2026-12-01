@@ -1,0 +1,102 @@
+name: big-endian
+
+# Emulated tests check packed layouts, image formats and counter
+# encodings against a different byte order. Emulation adds overhead,
+# so focus automatic runs on the directories that need it:
+#
+#   - on a push to main or a pull request that changes those directories;
+#   - on a root release tag, v*, which a module's tag such as driver/redis/v*
+#     does not match, and which no path filter applies to;
+#   - weekly, from the campaigns workflow, when main has moved since this
+#     workflow's last green run there, which catches a change outside the
+#     directories below that reaches them anyway;
+#   - and by hand.
+#
+# linux/s390x is also built, without its tests, by make cross-check in the
+# cross-build workflow on every change to code.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths:
+      - "memory/**"
+      - "internal/**"
+      - "codec/**"
+      - "driver/file/**"
+      - ".github/workflows/big-endian.yml"
+  pull_request:
+    paths:
+      - "memory/**"
+      - "internal/**"
+      - "codec/**"
+      - "driver/file/**"
+      - ".github/workflows/big-endian.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A pull request pushed again supersedes its previous run; a run on main is
+# left to finish, since the campaigns workflow reads its outcome.
+concurrency:
+  group: big-endian-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  big-endian:
+    name: big-endian layouts, images and encodings
+    # Not for a pull request from a fork; see the ci workflow's header.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    # Emulation can lengthen individual test binaries beyond native-run
+    # limits. Bound both each binary and the overall job explicitly.
+    timeout-minutes: 150
+    # The test container's name, this run's and job's alone, so that the last
+    # step can remove it and the next job's reclaim can find it if this job
+    # never got that far.
+    env:
+      STACK: iqkvs-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # This job does not use the setup-go action, which runs the same script
+      # first in every other job on a self-hosted runner.
+      - name: Reclaim what earlier jobs left on this runner
+        if: runner.os == 'Linux' && runner.environment != 'github-hosted'
+        run: bash .github/actions/setup-go/reclaim-runner.sh
+      # The emulator is registered with the kernel's binfmt_misc, which is
+      # the machine's, not the job's: registering it from here would change
+      # what every later job on a self-hosted runner can execute, so on one
+      # it has to be there already (qemu-user-binfmt, or tonistiigi/binfmt
+      # run once by whoever administers the runner). A hosted runner is
+      # thrown away after the job, so there the action registers it.
+      - name: An s390x emulator is registered
+        if: runner.environment != 'github-hosted'
+        run: |
+          if [ ! -e /proc/sys/fs/binfmt_misc/qemu-s390x ]; then
+            echo "::error::$RUNNER_NAME has no s390x emulator registered with binfmt_misc. Its administrator has to register one (for example: apt install qemu-user-binfmt); this job does not change the runner."
+            exit 1
+          fi
+          cat /proc/sys/fs/binfmt_misc/qemu-s390x
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        if: runner.environment == 'github-hosted'
+        with:
+          platforms: s390x
+      # As the runner's own user, with the Go caches in the container's
+      # temporary directory: a file a test left in the checkout as root would
+      # outlive the job on a self-hosted runner, and the next checkout could
+      # not remove it.
+      - name: Test packed layouts under s390x
+        shell: bash
+        run: |
+          docker run --rm --name "$STACK" --label "org.iqhive.iqkvs.job=$STACK" \
+            --platform linux/s390x --user "$(id -u):$(id -g)" \
+            -v "$PWD":/src -w /src -e GOFLAGS=-buildvcs=false -e GOTOOLCHAIN=local \
+            -e HOME=/tmp -e GOPATH=/tmp/go -e GOCACHE=/tmp/go-build \
+            golang:1.27 go test -short -timeout 120m ./...
+      # --rm removes the container when docker run returns, but a cancelled or
+      # timed-out job kills the docker client, and the container it started
+      # goes on running tests on the runner's daemon.
+      - name: Stop the test container
+        if: always()
+        run: docker rm -f "$STACK" >/dev/null 2>&1 || true

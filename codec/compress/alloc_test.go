@@ -19,7 +19,7 @@ import (
 // counting allocations rather than by reading a benchmark.
 func TestAllocationOfAChainedEncodingIntoACallerBufferIsNone(t *testing.T) {
 	if compressRaceDetector {
-		t.Skip("the race detector's sync.Pool drops a quarter of what it is given, so a pooled buffer is counted as allocated; go test runs this in the plain build")
+		t.Skip("the race detector's sync.Pool drops a quarter of what it is given, so a pooled buffer is counted as allocated; make gates runs this in the plain build")
 	}
 	transform, err := compress.Snappy()
 	if err != nil {
@@ -54,7 +54,7 @@ func TestAllocationOfAChainedEncodingIntoACallerBufferIsNone(t *testing.T) {
 // caller decoding in a loop pays for the value they asked for and nothing else.
 func TestAllocationOfAChainedDecodingIsOnlyTheValue(t *testing.T) {
 	if compressRaceDetector {
-		t.Skip("the race detector's sync.Pool drops a quarter of what it is given, so a pooled buffer is counted as allocated; go test runs this in the plain build")
+		t.Skip("the race detector's sync.Pool drops a quarter of what it is given, so a pooled buffer is counted as allocated; make gates runs this in the plain build")
 	}
 	transform, err := compress.Snappy()
 	if err != nil {

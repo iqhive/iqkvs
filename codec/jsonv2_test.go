@@ -230,7 +230,7 @@ func TestAllocationOfAJSONv2EncodingDoesNotGrowWithTheValue(t *testing.T) {
 
 	if codecRaceDetector {
 		t.Skip("under the race detector the bytes charged to an operation are the detector's bookkeeping " +
-			"as much as the program's; go test runs this in a plain build")
+			"as much as the program's; make gates runs this in a plain build")
 	}
 
 	// The encoder's buffer is pooled, and a pool is emptied by the collector,

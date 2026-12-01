@@ -445,13 +445,14 @@ func (v *takesBytes) UnmarshalMsgpack(b []byte) error {
 // that should have been the record's last is not there when it gets to it.
 // GOMAXPROCS is one so that the pool hands the same decoder back, which is
 // what makes a leak show as a thousand honest decodes costing more after the
-// failure than before it. Run allocation tests in a plain build: the race detector's sync.Pool drops a
+// failure than before it. It is named for make gates, which runs the
+// allocation tests in the plain build: the race detector's sync.Pool drops a
 // quarter of what it is given, so there the leaked decoder is lost within a
 // few decodes and the test would pass with the defect back.
 func TestAllocationAfterAFailedDecodeIsWhatItWasBefore(t *testing.T) {
 	if msgpackRaceDetector {
 		t.Skip("the race detector's sync.Pool drops a quarter of what it is given, so a decoder left in the pool " +
-			"does not stay there to be measured; go test runs this in the plain build")
+			"does not stay there to be measured; make gates runs this in the plain build")
 	}
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
 

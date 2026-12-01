@@ -42,7 +42,9 @@ import (
 	"strings"
 )
 
-// Keep the build-only targets in one place so callers use the same platform list.
+// platforms is the build-only matrix. The cross-build workflow runs this tool
+// through make cross-check, as a contributor does, so the list lives here and
+// the two cannot drift apart.
 //
 // linux/amd64 is absent because every other check already builds it.
 //

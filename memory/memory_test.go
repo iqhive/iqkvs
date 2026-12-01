@@ -1509,7 +1509,8 @@ func TestABoundedStoreKeepsItsBoundAcrossEveryWholeStoreOperation(t *testing.T) 
 	// takes every shard's lock in turn while more than twenty writers want the
 	// same locks, and with two processors under the race detector the default
 	// engine's arm alone took thirteen minutes at two hundred clears a round.
-	// Short mode uses a tenth of the clears to bound the run time.
+	// The hosted CI legs run in short mode, which makes a tenth of the clears;
+	// make verify makes all of them, on the machine each commit is made on.
 	clears := 200
 	if testing.Short() {
 		clears = 20

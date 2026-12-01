@@ -30,7 +30,7 @@ type forwarding struct{ iqkvs.Store }
 func TestAllocationOnAFreshHitIsNone(t *testing.T) {
 	if raceDetector {
 		t.Skip("under the race detector an operation is charged the detector's own bookkeeping; " +
-			"go test runs this in a plain build")
+			"make gates runs this in a plain build")
 	}
 
 	ctx := t.Context()
@@ -60,7 +60,7 @@ func TestAllocationOnAFreshHitIsNone(t *testing.T) {
 func TestAllocationWithANegativeCacheIsStillNone(t *testing.T) {
 	if raceDetector {
 		t.Skip("under the race detector an operation is charged the detector's own bookkeeping; " +
-			"go test runs this in a plain build")
+			"make gates runs this in a plain build")
 	}
 
 	ctx := t.Context()

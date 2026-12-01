@@ -209,7 +209,7 @@ const composeStack = "../../dev/integration/compose.yml"
 // order and without repeats.
 //
 // A service pins a digest and names the tag it resolved from in the comment
-// above it, which is what `go run ./dev/tools/cmd/imagepin dev/integration/compose.yml` writes, so the tag is where
+// above it, which is what `make integration-pin` writes, so the tag is where
 // the version is readable. A stack that grew a second node of a version already
 // there reports that version once.
 func etcdMinorsPinnedBy(stack string) []string {

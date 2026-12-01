@@ -352,7 +352,7 @@ accepts.
   and Keys; DeletePrefix; GetMany, SetMany and DeleteMany; Len, Bytes and Clear. SQLite runs
   in process with no cgo; PostgreSQL's `Open` runs on pgx v5's pool and `New` borrows a
   `*sql.DB`; MySQL and MariaDB run on go-sql-driver. Each passes `kvtest.Conformance` at its
-  default configuration: SQLite in the in-process tests; PostgreSQL 15 and 18 (directly and through
+  default configuration: SQLite in `make verify`; PostgreSQL 15 and 18 (directly and through
   PgBouncer), MySQL 8.4 and 9, and MariaDB 11.8 and 12 under `IQKVS_IT` with the compose
   profile `sql`, which the `integration-sql` workflow runs.
 - The SQL drivers also offer View, LenPrefix, Swap, GetAndTouch, CompareAndSwapValue,
@@ -585,6 +585,26 @@ accepts.
   to its error kind.
 - `kvtest.ErrUndecided`: `CheckLinearizable` wraps it when it could not decide a history
   within its search budget. It is no verdict; `dev/lincheck` decides such a history.
+- `iqkvs-bench ab`, which runs one suite at a base commit and at the working
+  tree with the rounds interleaved, and writes the report the `bench-pr`
+  workflow posts on a pull request. The base is materialised with `git archive`
+  so that nothing a worktree or a checkout would write is written, each side is
+  built against its own workspace, and the order of the two swaps between
+  rounds so that a machine drifting over the life of the job drifts through
+  both. It reports relative timings without a gating verdict. What the report says first is whether the two sides compiled
+  the same program at all: the suite the job runs imports nothing from this
+  repository, so on most pull requests they did, and a table of percentages
+  over two identical programs is this runner's own spread rather than a verdict
+  on the change. Which of the two a run was is established from what each side
+  actually compiled and not assumed from the suite's name: the source files of
+  the closure, and the module and workspace files that decide how those sources
+  are compiled, because a godebug directive or a changed language version
+  alters the compiled program without altering a line of Go. The report says
+  where that claim stops as well as what it covers, so that the next reader
+  does not have to find its edge by driving it. `make bench-ab` runs the same
+  comparison locally, against the same base commit and by the same expression,
+  because a CI job with nothing local to run it rots and a local runner that
+  compares against a different commit is not one.
 
 ### Changed
 
@@ -936,6 +956,9 @@ accepts.
   it; the adapter itself was not at fault. `TestFuzzLegacyAdapterClosesEveryStore` fails if
   goroutines are left behind, and the inputs the 2026-09-30 campaign saved for it and for
   `FuzzEnvelope` are in the seed corpus.
+- A 32-bit build fails with `undefined: iqkvs_requires_a_64_bit_platform` instead of
+  constant-overflow errors, and `make cross-check` holds every released module's linux/386
+  and linux/arm build to that. the design and 14 now agree with the Go version policy.
 - `kvtest.FaultConfig.AmbiguousWriteRate` reaches every write rather than only `Set`,
   `SetTTL` and `Delete`, so it can produce an ambiguous increment, the error and retry model's own example
   of a write that must never be retried. The result is zeroed when the ambiguity is
@@ -1496,6 +1519,11 @@ Changes to the repository's own development and CI tooling between 0.3.0 and
   passes it for every tag (see Fixed); `-allow-provisional` is refused for any other tag
   and no longer passed. With neither flag, `benchgate` refuses a provisional machine.
 
+- (dev) `iqkvs-bench run -procs <n>` raises the processors a suite is given above the
+  default of 16, up to the machine's, and `-wait <duration>` waits for them to be free; a
+  raised run is not comparable with one at 16, and cells that set `GOMAXPROCS` themselves
+  keep their own count under it. `make published-check` builds every module
+  with the workspace off, reporting one that requires an unpublished tag as pending.
 
 ### Changed
 
@@ -1512,6 +1540,22 @@ Changes to the repository's own development and CI tooling between 0.3.0 and
   the Consul API and the DynamoDB SDK), which stay at the versions
   `dev/bench/competitors.lock` measured. `go.work` asks for Go 1.26.7, the oldest toolchain
   those dependencies build with; every released module still declares Go 1.26.
+- (dev) Before the first release `dev/gates/apidiff.txt` names no release commit, and
+  the release notes say the release is the first; the line moves to v0.9.1's commit once
+  that is tagged. `make consumer-check` loops over the modules under `dev/consumer/`;
+  the memory-only consumer still asserts a two-line module graph.
+  `docs/requirements.txt` carries the whole resolved dependency set with hashes for
+  `--require-hashes`, and no longer pins `mkdocs-material` at a version PyPI does not
+  have. `go.work` carries versioned `replace` lines, and `lockstep` supplies every
+  module by path, so a module requiring an unpublished sibling resolves and tidies.
+- (dev) CI's coverage job runs `make coverage-integration` against the container stack
+  only on a push to main, a manual run or a pull request labelled `integration`; any other
+  pull request runs `make coverage` without the stack. The job prints each backend's log
+  when it fails, and `docs/benchmarks/coverage.md` says which target its measurements come
+  from. The fuzz runners' results lines gain a seventh field, the processors each worker
+  was given, and `fuzzledger` refuses a line with any other number of fields, the
+  six-field lines the runners wrote before included. `FUZZ_WORKERS` is now the processors
+  a target may share among its workers.
 - (dev) The bench-release workflow runs only on the self-hosted runner labelled with the
   dispatched machine's name, after a hosted job refuses a machine with no profile, or a
   provisional one dispatched without `allow_provisional`. It waits for the one-minute load
@@ -1520,7 +1564,12 @@ Changes to the repository's own development and CI tooling between 0.3.0 and
   96 processors); refuses a runner that sees 16 or fewer; and skips the hosted build and
   module caches. `refbox-amd64` stays provisional, and the workflow has not been dispatched
   yet.
-
+- (dev) The Makefile refuses GNU make older than 3.82: Make 3.81, which Xcode ships, ignores
+  `.SHELLFLAGS`, so a failing module inside a loop did not fail the target. The macOS CI
+  legs install Homebrew's make and may turn red for failures hidden until now. The hosted
+  race, pointer-checked and `GOAMD64=v3` legs run in short mode; `make verify` still runs
+  every test at full size, and its race pass's `-p` never exceeds the processors make may
+  use.
 
 ### Fixed
 
@@ -1553,6 +1602,9 @@ Changes to the repository's own development and CI tooling between 0.3.0 and
 - (dev) `driver/etcd`'s connection-loss watch test chooses the member it stops and the one it
   resumes through by role, not by start order; a cluster whose leader started last left the
   watcher with no member to resume through.
+- (dev) `make test-race`, `make coverage` and `make coverage-integration` run every module,
+  and test-race every tag set, before failing, and end with one list of every package that
+  failed, so one CI run shows every failure.
 - (dev) The in-process tests of the Redis decision suites no longer hold a cell to a limit
   declared for the pinned campaign server, which failed the coverage job on a busy runner,
   and a cell that fails under them prints what it said.
@@ -1579,11 +1631,23 @@ Changes to the repository's own development and CI tooling between 0.3.0 and
   worker that dies of a panic in a goroutine leaves its trace. The crasher the hosted nightly
   wrote for `FuzzMemcachedDSN` (issue #3) is a false positive: the check compares
   renderings rather than searching them.
+- (dev) The codecs' allocation tests measure bytes allocated per call at two value sizes
+  rather than counting allocations, which cannot tell an encoder that marshals into a
+  fresh slice and copies, and `make gates` decides them outside the race detector; the
+  cross-build gate reads its modules from `compatibility.json`; and `readmecheck` no
+  longer matches a snippet region's name as a substring.
 - (dev) The fault-injection row for a request that never left the client no longer grades
   whichever error the machine's timing produced, nor does a retried arrangement leave its
   own toxic on the proxy; seven test tables no longer switch off the
   descriptor-consistency check; and the release notes no longer print a benchmark
   directory's several-revisions marker as though it were a commit.
+- (dev) Coverage runs give each test binary 45 minutes rather than go test's ten, and a
+  failed run's error lists its panics, build failures and failed tests. With `IQKVS_IT`
+  set, the tool reads all fourteen addresses `make coverage-integration` exports and names
+  an empty one with the tests that did not run rather than counting them as run; an empty
+  `IQKVS_REDIS_SERVERS`, `IQKVS_MEMCACHED_ADDR` or `IQKVS_ETCD_ENDPOINTS` fails the run.
+  `dev/integration`'s makefile test counts an address as reaching the coverage run only
+  when the go command follows its export on the same shell line.
 - (dev) The fuzz runners use the fuzzing cache `go test -fuzz` uses (the old layout's
   directories are not removed) and name every package by import path, so the ledger no
   longer counts the two Redis drivers' same-named targets as one.
@@ -1606,7 +1670,11 @@ Changes to the repository's own development and CI tooling between 0.3.0 and
   returned a value nobody wrote by that count, not as a run that checked nothing.
 - (dev) `docsbuild` removes its scratch package on every failure path, and exits non-zero
   when it cannot.
-
+- (dev) `iqkvs-bench`'s load gate counts processors as `/proc/stat` sums them, and it
+  builds and tests on Windows; the bench-release load wait works under GNU awk 5.3; the
+  Makefile lists modules without GNU find's `-printf`, and stops if the list is empty,
+  which on macOS it had been, so those legs tested nothing; and the security workflow and
+  CodeQL scan the `dev/consumer` fixtures with the workspace off.
 - (dev) `iqkvs-bench` counts a skipped cell whose name other cells' names extend, and
   `SHA256SUMS` names files with forward slashes on every platform. `tagcheck` decodes
   `go mod edit -json` rather than searching it.

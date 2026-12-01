@@ -76,7 +76,8 @@ import (
 // truth once it has read a million times, which is the band that separates a
 // store counting the wrong thing from an estimate that is an estimate, and
 // holds an exact store to the truth exactly. The soak belongs to
-// dev/bench/cmd/iqkvs-soak; until a statistics workload
+// dev/bench/cmd/iqkvs-soak, which is the tool the Makefile's soak target
+// runs and which registers no workload yet; until a statistics workload
 // exists there and has run, the accuracy half of the criterion is not
 // measured anywhere and this suite ranks the modes on their cost alone.
 //

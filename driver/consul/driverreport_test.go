@@ -16,7 +16,9 @@ import (
 // TestDriverReport runs the fifteen-item report over this driver against the
 // Consul agent dev/integration/compose.yml pins, and skips without it.
 //
-// Without a backend, leave the report untouched.
+// The report it writes is the evidence of that run, committed with the
+// checkpoint: make verify has no container, so this test skips there and the
+// file stays as the integration run left it.
 func TestDriverReport(t *testing.T) {
 	addr := agent(t)
 	report := kvtest.DriverReport(t, kvtest.Subject{

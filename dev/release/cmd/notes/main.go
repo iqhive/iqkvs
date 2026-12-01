@@ -759,22 +759,25 @@ func workflowSteps(root, tag string) []workflowStep {
 		{"the tag validation", tagValidationStep(tag, man, published, known)},
 		{
 			"the repository's own checks",
-			"run the checks at the tagged revision; the tree contains no record of their outcome",
+			"the workflow runs `make verify` at the commit being tagged, and nothing in this tree records a run of it, " +
+				"so a tag made by hand carries the word of whoever made it",
 		},
 		{"the compatibility manifest", manifestStep(tag, man)},
 		{"the fuzzing gate", fuzzStep(root)},
 		{
 			"the integration run",
-			"integration results require a run against the configured backends; nothing in this tree records a run of it",
+			"the workflow runs `make integration` against the backends pinned in the compose file, at the commit " +
+				"being tagged; nothing in this tree records a run of it",
 		},
 		{
 			"the vulnerability scan per module",
-			"look for a vulnerability scan of each released module at the tagged revision",
+			"the workflow runs `make vulncheck`, which scans each released module with the workspace switched off; " +
+				"nothing in this tree records a run of it either",
 		},
 		{"the bill of materials", billOfMaterialsStep(tag, man)},
 		{
 			"the signed provenance",
-			"verify each release artifact's digest and " +
+			"the workflow is configured to attach Sigstore bundles; verify each release artifact's digest and " +
 				"workflow identity from its bundle before treating its provenance as established",
 		},
 	}

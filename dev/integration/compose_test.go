@@ -17,7 +17,9 @@ type published struct {
 
 // The three places the same port numbers are written: the switch in this
 // package, the compose file that actually publishes them, and the table in the
-// README that an operator reads. This file reconciles the three.
+// README that an operator reads. This file reconciles the three. The fourth is
+// the makefile, which is what puts an address in front of a driver suite, and
+// makefile_test.go reconciles that one against the switch here.
 //
 // The switch stays hand-written for the reason its own comment gives, that a
 // parser would make this package agree with a mistake in the file. Reading the

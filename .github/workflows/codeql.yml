@@ -1,0 +1,80 @@
+name: codeql
+
+# Code scanning needs Advanced Security, which is unavailable on this private
+# repository, so the job runs when the repository is public or the feature is
+# enabled, and is complete rather than a placeholder so that it works the day
+# either happens. Until then every run of it is skipped, which bills nothing.
+# Keep code scanning separate from vulnerability-database scans because
+# code changes and dependency advisories require different triggers.
+# Share the CI path filter for code changes.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "**"
+      - "!*.md"
+      - "!docs/**"
+      - "!mkdocs.yml"
+      - "!.github/ISSUE_TEMPLATE/**"
+      - "!.github/PULL_REQUEST_TEMPLATE.md"
+      - "SECURITY.md"
+      - "docs/drivers/**"
+      - "docs/middleware/**"
+  pull_request:
+    paths:
+      - "**"
+      - "!*.md"
+      - "!docs/**"
+      - "!mkdocs.yml"
+      - "!.github/ISSUE_TEMPLATE/**"
+      - "!.github/PULL_REQUEST_TEMPLATE.md"
+      - "SECURITY.md"
+      - "docs/drivers/**"
+      - "docs/middleware/**"
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  codeql:
+    name: CodeQL
+    # Never for a pull request from a fork, whose code would run on a
+    # self-hosted runner; see the ci workflow's header.
+    if: >
+      (github.event.repository.visibility == 'public' || vars.GHAS_ENABLED == 'true') &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ${{ fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: "1.27"
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: go
+          build-mode: manual
+      # Every module of the workspace, so that the database holds every
+      # package a release publishes and not only the root's.
+      # The consumer fixtures are outside the workspace, as in the security
+      # workflow's scan.
+      - name: Build every module
+        run: |
+          find . -name go.mod -not -path './.git/*' -printf '%h\n' | sort | while read -r dir; do
+            case "$dir" in ./dev/consumer/*) gowork=off ;; *) gowork= ;; esac
+            (cd "$dir" && GOWORK=$gowork go build ./...)
+          done
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: "/language:go"

@@ -1,0 +1,18 @@
+# Ownership. The first match wins.
+
+*                       @iqhive/core
+
+/iqkvs.go               @iqhive/core
+/memory/                @iqhive/core
+/internal/              @iqhive/core
+/kvtest/                @iqhive/core
+
+/driver/                @iqhive/drivers
+/drivers/               @iqhive/drivers
+/codec/                 @iqhive/drivers
+/middleware/            @iqhive/drivers
+/legacy/                @iqhive/drivers
+
+/dev/                   @iqhive/tooling
+/docs/                  @iqhive/docs
+/.github/               @iqhive/tooling

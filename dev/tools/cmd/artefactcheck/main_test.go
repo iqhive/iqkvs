@@ -80,7 +80,10 @@ func TestAShortFileIsNotAWindowsExecutable(t *testing.T) {
 	}
 }
 
-// Checking the tracked tree during package tests catches a binary accidentally staged beside its source.
+// TestNoBinaryIsTrackedInThisRepository is the gate itself, run where a
+// developer meets it first. make verify runs the command over the whole tree;
+// this runs the same walk during `go test ./...` so that a binary added beside
+// the code is reported by the test run that the code change is checked with.
 func TestNoBinaryIsTrackedInThisRepository(t *testing.T) {
 	root := repoRoot(t)
 	tracked, err := trackedFiles(root)

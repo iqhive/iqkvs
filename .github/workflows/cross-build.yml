@@ -1,0 +1,92 @@
+name: cross-build
+
+# The platforms beyond the ones the ci matrix tests on, and the 32-bit ones,
+# where every released module must fail to build with the refusal that says the
+# library is 64-bit only rather than with the constant overflows
+# behind it. The big-endian tests under emulation are the big-endian
+# workflow's, which runs when the code they guard changes, weekly and on a
+# release rather than on every push. The path filter is the ci workflow's,
+# which says why it reads as it does: prose alone builds nothing.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "**"
+      - "!*.md"
+      - "!docs/**"
+      - "!mkdocs.yml"
+      - "!.github/ISSUE_TEMPLATE/**"
+      - "!.github/PULL_REQUEST_TEMPLATE.md"
+      - "SECURITY.md"
+      - "docs/drivers/**"
+      - "docs/middleware/**"
+  pull_request:
+    paths:
+      - "**"
+      - "!*.md"
+      - "!docs/**"
+      - "!mkdocs.yml"
+      - "!.github/ISSUE_TEMPLATE/**"
+      - "!.github/PULL_REQUEST_TEMPLATE.md"
+      - "SECURITY.md"
+      - "docs/drivers/**"
+      - "docs/middleware/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cross-build-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  platforms:
+    name: build-only platforms
+    # A pull request from a fork runs this on a GitHub-hosted runner once the
+    # repository is public, and never on a self-hosted one; see the ci
+    # workflow's header.
+    if: >
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository ||
+      github.event.repository.visibility == 'public'
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Native build caches offer little reuse across target platforms and
+      # compete with cross-build outputs for disk space. Disable cache restore
+      # for this job and fetch the module inputs it needs.
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: "1.27"
+          cache: "false"
+      # Keep the platform list, modules and exemptions in the local tool so
+      # contributors and CI exercise the same cross-build policy. One job can
+      # share setup across the target platforms.
+      - name: Build every module for every platform
+        run: make cross-check
+
+  microarchitecture:
+    name: GOAMD64=v3
+    # On the full set, as the ci workflow's previous Go and coverage are: a
+    # push to main, a manual run, or a pull request labelled ci:full (and not
+    # from a fork).
+    if: >
+      github.event_name != 'pull_request' ||
+      (contains(github.event.pull_request.labels.*.name, 'ci:full') &&
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ${{ fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: "1.27"
+      # Allow an explicit extended timeout for stress tests in this build
+      # configuration; see the CI race legs for the resource rationale.
+      - run: GOAMD64=v3 go test -short -timeout 30m ./...

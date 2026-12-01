@@ -1,0 +1,104 @@
+name: campaigns
+
+# Dispatch campaigns when main has changed since their last green run.
+# A shared schedule avoids repeating the full campaign matrix on
+# unchanged source.
+#
+# Dispatched rather than called, so that each keeps a history of its own under
+# its own name, which is where section 3's three consecutive green race runs
+# are read from, and so that each runs by hand exactly as it runs from here. A
+# campaign whose last run failed runs again the next week, at the same commit
+# if main has not moved: a failure is as often the runner's as the code's, and
+# a finding that is the code's changes main when it is fixed. A campaign still
+# running from an earlier dispatch is left to finish.
+#
+# Run this by hand with force to dispatch every campaign whatever its history,
+# which is what a release candidate asks for; each campaign can also be run on
+# its own. The security and Scorecard workflows keep weekly schedules of their
+# own, because the vulnerability database and the Scorecard's checks move
+# when main does not.
+
+on:
+  schedule:
+    - cron: "0 2 * * 6"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Dispatch every campaign, even one whose last green run is at main's head
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: campaigns
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    name: dispatch the campaigns main has moved past
+    runs-on: ${{ fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    # A few API calls; no checkout, no toolchain.
+    timeout-minutes: 5
+    permissions:
+      # To read each campaign's runs and to dispatch it.
+      actions: write
+      # To read main's head.
+      contents: read
+    steps:
+      - name: Dispatch each campaign whose last green run is behind main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FORCE: ${{ inputs.force }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          head=$(gh api "repos/$GH_REPO/commits/main" --jq .sha)
+          echo "main is at $head"
+          {
+            echo "main is at \`$head\`."
+            echo
+            echo "| Campaign | Last green run on main | Dispatched |"
+            echo "|---|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          status=0
+          for workflow in race-long.yml lincheck-campaign.yml fuzz-campaign.yml soak.yml big-endian.yml ci.yml; do
+            # A pull request from a fork's own main is on a branch called main
+            # too, so pull request runs are left out of both answers.
+            runs="repos/$GH_REPO/actions/workflows/$workflow/runs?branch=main&per_page=20"
+            ours='[.workflow_runs[] | select(.event != "pull_request")][0]'
+            # ci.yml runs its full Linux set on every push to main that
+            # changes code, and on a manual run, so either counts for it, on
+            # any ref at main's head commit: the release workflow dispatches
+            # it at the root tag, and a release cut at main's head has already
+            # tested what this would. This is the backstop for a head whose
+            # push run was cancelled or skipped (a change to prose alone
+            # starts no run). The run it dispatches includes the Windows
+            # legs; the macOS legs run only by hand (ci.yml's hosted_os).
+            if [ "$workflow" = ci.yml ]; then
+              runs="repos/$GH_REPO/actions/workflows/$workflow/runs?head_sha=$head&per_page=20"
+            fi
+            if ! latest=$(gh api "$runs" --jq "$ours.status // \"none\"") ||
+               ! green=$(gh api "$runs&status=success" --jq "$ours.head_sha // \"none\""); then
+              echo "$workflow: its runs could not be read"
+              echo "| $workflow | unknown | **its runs could not be read** |" >> "$GITHUB_STEP_SUMMARY"
+              status=1
+              continue
+            fi
+            if [ "$latest" != none ] && [ "$latest" != completed ]; then
+              decision="no: a run is $latest"
+            elif [ "$FORCE" != true ] && [ "$green" = "$head" ]; then
+              decision="no: nothing new since"
+            elif gh workflow run "$workflow" --ref main; then
+              decision="yes"
+            else
+              decision="**failed to dispatch**"
+              status=1
+            fi
+            echo "$workflow: last green at $green; dispatched: $decision"
+            echo "| $workflow | \`${green:0:12}\` | $decision |" >> "$GITHUB_STEP_SUMMARY"
+          done
+          exit $status

@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -809,6 +810,46 @@ func TestAnEmptyAddressOutsideTheSixIsNamedWithTheTestsThatReadIt(t *testing.T) 
 		}
 		if note, said := gs[2].Note, "; "+tc.name+" was empty, so "+tc.said+" did not run"; !strings.HasSuffix(note, said) {
 			t.Errorf("with %s empty the drivers note is %q, want it to end %q", tc.name, note, said)
+		}
+	}
+}
+
+// The tool reads every address make coverage-integration exports, so an
+// address added to the makefile's shared list and not here is a failure
+// rather than tests that skipped without the page saying so.
+// dev/integration's makefile test requires the list to export every address
+// the makefile defaults, and holds the backends' defaults to the ports the
+// stack publishes.
+func TestTheToolReadsEveryAddressTheStackRunExports(t *testing.T) {
+	content, err := os.ReadFile("../../../../Makefile")
+	if err != nil {
+		t.Fatalf("reading the makefile: %v", err)
+	}
+	var shared string
+	for line := range strings.SplitSeq(strings.ReplaceAll(string(content), "\\\n", " "), "\n") {
+		if rest, ok := strings.CutPrefix(line, "it_exports ="); ok {
+			shared = rest
+		}
+	}
+	exported := map[string]bool{}
+	for _, m := range regexp.MustCompile(`export ([A-Z0-9_]+)=`).FindAllStringSubmatch(shared, -1) {
+		exported[m[1]] = true
+	}
+	if len(exported) == 0 {
+		t.Fatal("the makefile's it_exports list exports nothing, so this comparison would pass on nothing")
+	}
+	read := map[string]bool{}
+	for _, b := range backends {
+		read[b.Var] = true
+	}
+	for name := range exported {
+		if !read[name] {
+			t.Errorf("make coverage-integration exports %s and the tool does not read it, so an empty %s is not named", name, name)
+		}
+	}
+	for name := range read {
+		if !exported[name] {
+			t.Errorf("the tool reads %s and make coverage-integration does not export it", name)
 		}
 	}
 }

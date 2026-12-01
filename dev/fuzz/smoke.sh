@@ -86,7 +86,7 @@ trap 'rm -f "$results" "$targets" "$errors"' EXIT
 # same pull request failed. A package whose tests did not compile was skipped
 # the same way, which is the one failure this run exists to catch.
 #
-# Find modules with sed rather than find's
+# The modules are found as the Makefile finds them, with sed rather than find's
 # -printf, which is GNU's alone: under the BSD find on macOS the list came out
 # empty and this reported no targets.
 echo "==> finding the fuzz targets"

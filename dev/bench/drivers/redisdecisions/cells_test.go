@@ -72,7 +72,9 @@ const (
 // missing. So what a run owes about the measurements it did not take is carried
 // by the cells that did run, in what they log.
 //
-// Three conditions skip and they are not the same condition. Short runs skip remote measurements; the stack not
+// Three conditions skip and they are not the same condition. A short run is the
+// bench smoke of `make verify`, which compiles every benchmark in the tree and
+// runs each for a handful of iterations with nothing started; the stack not
 // being meant to be up is the ordinary state of a machine with no container;
 // and an address that is not this machine's is refused rather than skipped by
 // the integration package, because pointing a suite that removes keys at

@@ -1,5 +1,5 @@
 // Command hero supplies iqkvs scenes to the shared github.com/iqhive/banner CLI.
-// Run go run ./examples/hero or go run ./examples/hero -svg docs/hero.svg from the repository root. The 25-second loop
+// Run make hero or make hero-svg from the repository root. The 25-second loop
 // keeps the original scenes with longer reading holds and staged supporting points.
 // See README.md in this directory for layout, timing and shared-package development.
 package main

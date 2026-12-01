@@ -8,5 +8,5 @@ package failover_test
 // that succeeds first time costs, and under the detector the bytes and the
 // counters charged to an operation include the detector's own bookkeeping, so
 // the figure would be its rather than this wrapper's. That test skips here and
-// says so, and go test runs it in a plain build.
+// says so, and make gates runs it in a plain build.
 const raceDetector = true

@@ -1,0 +1,185 @@
+name: integration-sql
+
+# The SQL drivers against real servers: PostgreSQL 15 and 18,
+# PgBouncer, MySQL 8.4 and 9, and MariaDB 11.8 and 12, from the compose file's
+# sql profile, plus the servers the transport and socket tests want, which
+# dev/integration/sqlci creates with a throwaway CA. Keep SQL servers
+# in their own workflow so the general integration stack can omit
+# the sql profile without omitting SQL coverage altogether.
+#
+# It runs only when the SQL code, the shared conformance suite, the integration
+# stack or this file changes, and by hand: nine servers are not worth starting
+# for a change that cannot reach them. It runs on the self-hosted runners the
+# ci workflow's header describes, and never for a pull request from a fork; a
+# maintainer who has read such a change runs this by hand on a branch holding
+# it. Both stacks get compose projects of this run and job alone and are taken
+# down with their volumes whatever happened, because the runner's docker
+# daemon outlives the job.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "internal/sqlkv/**"
+      - "driver/sqlite/**"
+      - "driver/postgres/**"
+      - "driver/mysql/**"
+      - "kvtest/**"
+      - "dev/integration/**"
+      - ".github/workflows/integration-sql.yml"
+  pull_request:
+    paths:
+      - "internal/sqlkv/**"
+      - "driver/sqlite/**"
+      - "driver/postgres/**"
+      - "driver/mysql/**"
+      - "kvtest/**"
+      - "dev/integration/**"
+      - ".github/workflows/integration-sql.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A pull request pushed again supersedes its previous run, and so does a push
+# to main.
+concurrency:
+  group: integration-sql-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  sql:
+    name: SQL drivers against real servers
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    timeout-minutes: 90
+    env:
+      STACK: iqkvs-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # As in the integration workflow: the image's unused toolchains, so the
+      # servers' images and a race-built test binary per module fit. The free
+      # space is printed before and after.
+      - name: Free disk space
+        if: runner.environment == 'github-hosted'
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: "1.27"
+
+      # The addresses are the makefile's defaults for the sql profile; the
+      # makefile_test reconciles those with the compose file, so they are
+      # taken from there rather than written a second time here.
+      - name: Name the servers
+        run: |
+          make -s --no-print-directory --eval 'sqlenv: ; @$(it_exports) env' sqlenv |
+            grep -E '^IQKVS_(POSTGRES|MYSQL|MARIADB)[A-Z0-9_]*_ADDR=' >> "$GITHUB_ENV"
+
+      # Start one backend family at a time and serialize test packages to
+      # bound concurrent server and race-instrumented test memory. Split
+      # PostgreSQL subjects across binaries so their heaps are released
+      # between invocations. RACEP bounds each binary's processor count.
+      - name: Start the PostgreSQL servers
+        run: |
+          docker compose -p "$STACK" -f dev/integration/compose.yml --profile sql up --wait --quiet-pull \
+            postgres15 postgres18 pgbouncer
+          COMPOSE_PROJECT_NAME="$STACK-sqlci" dev/integration/sqlci/up.sh "$RUNNER_TEMP/sqlci" pgtlsca pgtlsself >> "$GITHUB_ENV"
+
+      - name: Run the core, SQLite and PostgreSQL suites
+        env:
+          IQKVS_IT: "1"
+        run: |
+          env | grep -E '^IQKVS_' | sort
+          if [ -n "${RACEP:-}" ]; then export GOMAXPROCS="$RACEP"; fi
+          failed=0
+          go test -race -p 1 -count=1 -timeout 30m ./internal/sqlkv/... || failed=1
+          echo "== driver/sqlite"
+          ( cd driver/sqlite && go test -race -p 1 -count=1 -timeout 30m ./... ) || failed=1
+          # driver/postgres in four binaries, which between them run every
+          # test once: the PgBouncer subject's Open executor, the rest of
+          # that test, lib/pq's, and everything else.
+          pg() {
+            echo "== driver/postgres $*"
+            ( cd driver/postgres && go test -race -p 1 -count=1 -timeout 30m "$@" ) || failed=1
+          }
+          bouncer='^TestBehindPgBouncerInTransactionMode$'
+          pg -run "$bouncer/^Open\$" .
+          pg -run "$bouncer" -skip "$bouncer/^Open\$" .
+          pg -run '^TestNewOverLibPQ$' .
+          pg -skip "$bouncer|^TestNewOverLibPQ\$" ./...
+          exit $failed
+
+      - name: Stop the PostgreSQL servers
+        if: ${{ !cancelled() }}
+        run: |
+          IQKVS_SQLCI_DIR="$RUNNER_TEMP/sqlci" docker compose -p "$STACK-sqlci" -f dev/integration/sqlci/compose.yml rm -sfv pgtlsca pgtlsself
+          docker compose -p "$STACK" -f dev/integration/compose.yml --profile sql rm -sfv pgbouncer postgres15 postgres18
+
+      # The MySQL servers and the MariaDB servers in turn, each run with the
+      # other's variables unset so that its subjects skip. No test needs a
+      # server of each: the TLS tests want mysql84, mysqltlsca and mysqlnotls,
+      # and the socket test's two halves skip apart.
+      - name: Start the MySQL servers
+        if: ${{ !cancelled() }}
+        run: |
+          docker compose -p "$STACK" -f dev/integration/compose.yml --profile sql up --wait --quiet-pull \
+            mysql84 mysql9
+          COMPOSE_PROJECT_NAME="$STACK-sqlci" dev/integration/sqlci/up.sh "$RUNNER_TEMP/sqlci" mysqltlsca mysqlnotls >> "$GITHUB_ENV"
+
+      - name: Run the MySQL suites against MySQL
+        id: mysql
+        if: ${{ !cancelled() }}
+        env:
+          IQKVS_IT: "1"
+        working-directory: driver/mysql
+        run: |
+          if [ -n "${RACEP:-}" ]; then export GOMAXPROCS="$RACEP"; fi
+          unset IQKVS_MARIADB_ADDR IQKVS_MARIADB12_ADDR IQKVS_MARIADB_SOCKET
+          go test -race -p 1 -count=1 -timeout 30m ./...
+
+      - name: Stop the MySQL servers
+        if: ${{ !cancelled() }}
+        run: |
+          if [ "${{ steps.mysql.outcome }}" = failure ]; then
+            docker compose -p "$STACK" -f dev/integration/compose.yml --profile sql logs --no-color --tail 200 mysql84 mysql9
+            IQKVS_SQLCI_DIR="$RUNNER_TEMP/sqlci" docker compose -p "$STACK-sqlci" -f dev/integration/sqlci/compose.yml logs --no-color --tail 200 mysqltlsca mysqlnotls
+          fi
+          IQKVS_SQLCI_DIR="$RUNNER_TEMP/sqlci" docker compose -p "$STACK-sqlci" -f dev/integration/sqlci/compose.yml rm -sfv mysqltlsca mysqlnotls
+          docker compose -p "$STACK" -f dev/integration/compose.yml --profile sql rm -sfv mysql84 mysql9
+
+      - name: Start the MariaDB servers
+        if: ${{ !cancelled() }}
+        run: |
+          docker compose -p "$STACK" -f dev/integration/compose.yml --profile sql up --wait --quiet-pull \
+            mariadb118 mariadb12
+          COMPOSE_PROJECT_NAME="$STACK-sqlci" dev/integration/sqlci/up.sh "$RUNNER_TEMP/sqlci" mariadbsock >> "$GITHUB_ENV"
+
+      - name: Run the MySQL suites against MariaDB
+        if: ${{ !cancelled() }}
+        env:
+          IQKVS_IT: "1"
+        working-directory: driver/mysql
+        run: |
+          if [ -n "${RACEP:-}" ]; then export GOMAXPROCS="$RACEP"; fi
+          unset IQKVS_MYSQL_ADDR IQKVS_MYSQL9_ADDR IQKVS_MYSQL_TLS_CA_ADDR IQKVS_MYSQL_NOTLS_ADDR IQKVS_MYSQL_SOCKET
+          go test -race -p 1 -count=1 -timeout 30m ./...
+
+      - name: Server logs
+        if: failure()
+        run: |
+          docker compose -p "$STACK" -f dev/integration/compose.yml --profile sql logs --no-color --tail 200
+          IQKVS_SQLCI_DIR="$RUNNER_TEMP/sqlci" docker compose -p "$STACK-sqlci" -f dev/integration/sqlci/compose.yml logs --no-color --tail 200
+
+      - name: Stop the servers
+        if: always()
+        run: |
+          IQKVS_SQLCI_DIR="$RUNNER_TEMP/sqlci" docker compose -p "$STACK-sqlci" -f dev/integration/sqlci/compose.yml down -v --remove-orphans || true
+          docker compose -p "$STACK" -f dev/integration/compose.yml --profile sql down -v --remove-orphans

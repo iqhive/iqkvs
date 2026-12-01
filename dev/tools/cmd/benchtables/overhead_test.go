@@ -113,7 +113,7 @@ func TestARowTakesOnlyItsOwnDriversCells(t *testing.T) {
 
 // TestTheCommittedOverheadTablesRenderFromTheArtifact runs the whole path the
 // check runs, so that a spec naming a cell the campaign did not run is a
-// failure here rather than a surprise in `go run ./dev/tools/cmd/benchtables --check`.
+// failure here rather than a surprise in `make generate-check`.
 func TestTheCommittedOverheadTablesRenderFromTheArtifact(t *testing.T) {
 	t.Chdir(repoRoot)
 	for _, name := range []string{"drivers.read", "drivers.write", "drivers.batch", "drivers.history"} {

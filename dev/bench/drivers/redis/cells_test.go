@@ -27,7 +27,9 @@ import (
 // concluded that this machine cannot gate on a difference between runs.
 //
 // Every cell here needs a Redis. They skip when the integration stack is not
-// meant to be up, and under -short to allow an offline smoke run.
+// meant to be up, so that an ordinary verify with no container running passes,
+// and they skip under -short, which is what the bench smoke of `make verify`
+// runs them with.
 
 // benchDriver is the stem of the driver name a row carries, with the client
 // library appended.
@@ -207,7 +209,8 @@ func (s serverSet) seeds() []string {
 //
 // The skip is here rather than in each cell, so that a cell cannot reach a
 // backend without passing through it. Two conditions skip and they are not the
-// same condition: short runs skip remote measurements, and a
+// same condition: a short run is the bench smoke of `make verify`, which
+// compiles every benchmark in the tree and runs each for ten iterations, and a
 // stack that is not meant to be up is the ordinary case on a machine with no
 // container, which the integration package's own skip makes.
 //

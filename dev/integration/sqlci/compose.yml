@@ -6,7 +6,7 @@
 # person starts with nothing prepared. Start them with up.sh, never directly.
 #
 # Each extends a service of ../compose.yml, so the image digests stay in the one
-# file `go run ./dev/tools/cmd/imagepin dev/integration/compose.yml` refreshes, and resets that service's profile and
+# file `make integration-pin` refreshes, and resets that service's profile and
 # ports. IQKVS_SQLCI_DIR is the directory up.sh prepared.
 
 name: iqkvs-integration-sqlci

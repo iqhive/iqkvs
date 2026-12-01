@@ -1,0 +1,54 @@
+name: soak
+
+# Each soak workload for two hours, judged on its invariants and on heap,
+# resident memory, goroutines and descriptors staying flat. The record of each
+# run, samples included, is kept as an artifact; a record kept in the
+# repository is copied from one of these into dev/bench/results.
+#
+# It has no schedule of its own. The campaigns workflow dispatches it weekly
+# when main has moved since its last green run, and it runs by hand for the
+# extended soak a release candidate asks for.
+
+on:
+  workflow_dispatch:
+    inputs:
+      duration:
+        description: How long each workload runs, as a Go duration
+        required: false
+        default: "2h"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: soak
+  cancel-in-progress: false
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  soak:
+    name: soak (${{ matrix.workload }})
+    runs-on: ${{ fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        workload: [memory-ttl-churn, memory-watch-churn, file-churn]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: "1.27"
+
+      - name: Soak
+        run: make soak DURATION=${{ inputs.duration || '2h' }} WORKLOAD=${{ matrix.workload }} OUT=soak-${{ matrix.workload }}.json
+
+      - name: Keep the record
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: soak-${{ matrix.workload }}
+          path: soak-${{ matrix.workload }}.json
+          if-no-files-found: ignore

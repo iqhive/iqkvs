@@ -11,7 +11,7 @@ import (
 	"github.com/iqhive/iqkvs"
 )
 
-// The request builders can be tested without a server: every
+// The request builders are what `make verify` can hold without a server: every
 // placeholder an expression uses is declared, none that it does not use is,
 // and the conditions say what the operations need them to.
 

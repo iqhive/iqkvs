@@ -155,7 +155,7 @@ func TestAllocationOfAnEncodingDoesNotGrowWithTheValue(t *testing.T) {
 
 	if msgpackRaceDetector {
 		t.Skip("under the race detector the bytes charged to an operation are the detector's bookkeeping " +
-			"as much as the program's; go test runs this in a plain build")
+			"as much as the program's; make gates runs this in a plain build")
 	}
 
 	c := msgpack.Codec[record]()

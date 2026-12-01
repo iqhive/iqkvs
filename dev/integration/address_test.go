@@ -291,7 +291,11 @@ func TestRequireSkipsUnlessTheStackIsMeantToBeUp(t *testing.T) {
 // emulator no driver of this phase opens and the one-shot that has no listener
 // at all. With it down this skips, which is the property that lets verify run.
 //
-// An empty address allows a run to skip services absent from the selected compose profile.
+// A backend whose driver variable the run exports empty is skipped too: that
+// is how the makefile lets an operator with no server for a suite run the rest
+// of the table, and how the integration workflows leave out the SQL engines,
+// which only the compose profile sql starts and integration-sql runs. Dialling
+// them anyway failed every integration run from the SQL drivers' merge on.
 func TestEveryServiceIsReachable(t *testing.T) {
 	Require(t)
 

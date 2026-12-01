@@ -66,7 +66,7 @@ func TestSVGIsCurrent(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(committed, out.Bytes()) {
-		t.Fatal("docs/hero.svg is stale; run go run ./examples/hero -svg docs/hero.svg")
+		t.Fatal("docs/hero.svg is stale; run make hero-svg")
 	}
 }
 

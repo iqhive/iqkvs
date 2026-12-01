@@ -38,7 +38,7 @@ func (discarding) WithGroup(string) stdslog.Handler             { return discard
 func TestAllocationWithLoggingDisabledIsNone(t *testing.T) {
 	if raceDetector {
 		t.Skip("under the race detector an operation is charged the detector's own bookkeeping; " +
-			"go test runs this in a plain build")
+			"make gates runs this in a plain build")
 	}
 
 	ctx := t.Context()
@@ -86,7 +86,7 @@ func TestAllocationWithLoggingDisabledIsNone(t *testing.T) {
 func TestAllocationWithLoggingEnabledIsReported(t *testing.T) {
 	if raceDetector {
 		t.Skip("under the race detector an operation is charged the detector's own bookkeeping; " +
-			"go test runs this in a plain build")
+			"make gates runs this in a plain build")
 	}
 
 	ctx := t.Context()

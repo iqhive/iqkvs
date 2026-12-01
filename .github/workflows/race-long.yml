@@ -1,0 +1,53 @@
+name: race-long
+
+# Every module's tests, three times over, under the race detector, once per
+# tag set. Section 3 asks for no race finding on three consecutive long race
+# runs; this workflow's history is where that is read from. Verify's own race
+# stage runs each test once, which finds a race that happens every time and not
+# one that happens one run in three.
+#
+# It has no schedule of its own. The campaigns workflow dispatches it weekly
+# when main has moved since its last green run, so a week in which nothing
+# changed costs nothing here; run it by hand for the runs a release or the
+# criterion above needs, which is also how three consecutive green runs are had
+# at one commit.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One at a time: a second dispatch waits for the first rather than running the
+# same six hours beside it.
+concurrency:
+  group: race-long
+  cancel-in-progress: false
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  race:
+    name: race, three counts (${{ matrix.tags || 'no tags' }}, ${{ matrix.part }})
+    runs-on: ${{ fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    # A GitHub-hosted job is stopped at six hours whatever this says. The root
+    # module and the rest are separate jobs so that each has the six hours to
+    # itself: the root module holds the memory engines, whose stress tests run
+    # at full size here and are most of the run's work on a hosted runner.
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        tags: ["", iqkvs_safe, iqkvs_unsafe]
+        part: [root, nested]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: "1.27"
+
+      # Leave RACEP to the Makefile so package concurrency respects the
+      # runner's available processors.
+      - name: Every module under -race -count=3
+        run: make race-long TAGS=${{ matrix.tags }} PART=${{ matrix.part }}

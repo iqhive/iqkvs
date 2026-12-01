@@ -22,7 +22,7 @@ import (
 	"github.com/iqhive/iqkvs/namespace"
 )
 
-// addrVar names DynamoDB Local's host:port, supplied by the test environment
+// addrVar names DynamoDB Local's host:port, which make integration exports
 // from the compose file's published port.
 const addrVar = "IQKVS_DYNAMODB_ADDR"
 

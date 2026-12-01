@@ -1,0 +1,35 @@
+name: Performance regression
+description: A measured slowdown, new allocation or memory increase.
+labels: ["perf", "kind/bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This template requires measurements. A regression report without
+        `benchstat` output cannot be triaged, because runner noise is larger
+        than most real regressions.
+  - type: input
+    id: cell
+    attributes:
+      label: Benchmark cell
+      placeholder: BenchmarkRM/engine=rmb/ratio=100000:1/write=overwrite/keys=1e6/...
+    validations: { required: true }
+  - type: textarea
+    id: benchstat
+    attributes:
+      label: benchstat output
+      description: Interleaved A/B, `-count=10`, both sides built with the same toolchain.
+      render: text
+    validations: { required: true }
+  - type: input
+    id: machine
+    attributes:
+      label: Machine
+      description: Reference machine name, or the CPU, kernel, governor and whether it is virtualised.
+    validations: { required: true }
+  - type: input
+    id: versions
+    attributes:
+      label: Good and bad versions
+      placeholder: good v0.2.0, bad v0.3.0
+    validations: { required: true }

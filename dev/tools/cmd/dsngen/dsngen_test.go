@@ -36,7 +36,7 @@ func TestCheckReportsNoDriftWhenCommitted(t *testing.T) {
 	cmd := exec.Command("go", "run", "./tools/cmd/dsngen", "--check", fixture)
 	cmd.Dir = repoRoot(t)
 	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("the committed output is out of date; run go run ./dev/tools/cmd/dsngen\n%s", out)
+		t.Fatalf("the committed output is out of date; run make generate\n%s", out)
 	}
 }
 

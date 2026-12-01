@@ -13,7 +13,27 @@ import (
 	"github.com/iqhive/iqkvs/dev/release/internal/waiver"
 )
 
-// Print the root tag first because the nested modules require it.
+// plan prints the order this release's six tags are cut in and what each step
+// leaves the next one able to do.
+//
+// Nothing in this repository said what that order was. The rule that creates it
+// is this command's own: a module whose requirement on the root names a version
+// that was never tagged does not resolve for anybody, so every module tag is
+// refused until the root tag exists, and the six tags cannot be pushed
+// together. A person who did not know that would learn it from five refusals in
+// a row, or worse, would push the module tags first, watch them be refused, and
+// conclude the tree was broken.
+//
+// The other two things a release discovers by failing are printed with it. The
+// release workflow's benchmark gate and waiver check refuse a release for
+// reasons that have nothing to do with the tag's name, so the tag can exist
+// while no release is published. That is a state worth knowing about before
+// the push rather than after it.
+//
+// Each step prints the command that releases its tag as well as the ones that
+// make and push it. The release is a run of the workflow dispatched from main,
+// not the run a tag push starts, which is the tagged commit's own copy of the
+// workflow.
 func plan(root string) (string, error) {
 	man, err := manifest(root)
 	if err != nil {
@@ -37,7 +57,11 @@ func plan(root string) (string, error) {
 			fmt.Fprintf(&b, "  - %s\n", blocker)
 		}
 		b.WriteString("\n")
-		b.WriteString("Resolve the listed checks before publishing a release.")
+		b.WriteString(wrapped(
+			"The release workflow, dispatched from main for each tag once it is pushed, runs " +
+				"these same checks before it publishes anything. While any of them refuses, the " +
+				"tag stays in place and no release is published, and the release is then made by " +
+				"hand from the notes `go run ./dev/release/cmd/notes -tag <tag>` writes, which say so."))
 		b.WriteString("\n\n")
 	}
 
@@ -59,7 +83,31 @@ func plan(root string) (string, error) {
 		b.WriteString("\n")
 	}
 
-	b.WriteString("Publish the root tag before pushing module tags that require it.\n")
+	b.WriteString(wrapped(
+		"Pushing a tag also starts a run of the release workflow as the tagged commit has it, " +
+			"which is not the release: cancel it. GitHub starts none for a push of more than three " +
+			"tags at once, and a module's release needs the root tag rather than the root's " +
+			"release, so once the root tag is pushed on its own the module tags can go in one push " +
+			"and their releases can be dispatched together. The release process says why the " +
+			"release is dispatched from main."))
+	b.WriteString("\n\n")
+	b.WriteString(wrapped(fmt.Sprintf(
+		"After the first push and not before, `go run ./dev/release/cmd/tagcheck -tag <tag>` "+
+			"accepts each of the %s, because the root requirement every one of them carries "+
+			"then names a published tag. `make sbom` writes a bill for each of the %s once the "+
+			"root tag resolves off the module proxy, where today it writes the root module's "+
+			"alone and reports the rest as pending, which is what it does rather than write a "+
+			"document that is wrong about what a module contains.",
+		count(len(man.order), "module tag", "module tags"),
+		count(len(man.order)+1, "released module", "released modules"))))
+	b.WriteString("\n\n")
+	b.WriteString(wrapped(
+		"The notes each release carries are generated per tag, by " +
+			"`go run ./dev/release/cmd/notes -tag <tag> -commit <sha>`. They read the " +
+			"changelog's entry for this version, or its unreleased section while the " +
+			"changelog has not been rolled, so rolling it is not a step this order depends " +
+			"on and the notes are the same document either way."))
+	b.WriteString("\n")
 	return b.String(), nil
 }
 
@@ -129,11 +177,15 @@ func published(root, tag string) bool {
 	return strings.TrimSpace(string(out)) == tag
 }
 
-// Each lightweight tag must exist locally before its push.
+// stepCommands are the commands one step of the plan prints for the tag of the
+// module in dir at version: make the tag, push it, and dispatch its release
+// from main, in that order. The tag is lightweight, so it carries the module
+// and its version in its name alone.
 func stepCommands(tag string) []string {
 	return []string{
 		"git tag " + tag,
 		"git push origin " + tag,
+		"gh workflow run release.yml --ref main -f tag=" + tag,
 	}
 }
 

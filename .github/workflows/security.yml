@@ -1,0 +1,79 @@
+name: security
+
+# govulncheck over every module. What it reports moves when a module's
+# requirements move and when the vulnerability database does, and the second
+# happens whether or not main has, so this runs on a change to a go.mod or a
+# go.sum, weekly whatever happened, and by hand; the release workflow scans the
+# module it releases, at the commit it releases. A change to Go alone can make
+# a vulnerable function reachable that was not, and that is found by the next
+# weekly scan or the release, whichever is first, rather than on the push.
+#
+# The supply-chain rules for workflows are a step of the ci workflow's lint
+# job, and CodeQL is a workflow of its own, since it is about the code and so
+# runs on every change to it.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "**/go.mod"
+      - "**/go.sum"
+      - "go.work"
+      - "go.work.sum"
+      - ".github/workflows/security.yml"
+  pull_request:
+    paths:
+      - "**/go.mod"
+      - "**/go.sum"
+      - "go.work"
+      - "go.work.sum"
+      - ".github/workflows/security.yml"
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  vulncheck:
+    name: govulncheck (every module)
+    # A pull request from a fork runs this on a GitHub-hosted runner once the
+    # repository is public, and never on a self-hosted one; see the ci
+    # workflow's header.
+    if: >
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository ||
+      github.event.repository.visibility == 'public'
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: "1.27"
+      - name: Scan every module
+        shell: bash
+        run: |
+          set -eu
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          status=0
+          # Workspace and consumer scans answer different questions. Resolve the
+          # development graph through go.work, but scan consumer fixtures with
+          # the workspace disabled so their local root requirements can load.
+          while read -r dir; do
+            echo "==> $dir"
+            case "$dir" in ./dev/consumer/*) gowork=off ;; *) gowork= ;; esac
+            (cd "$dir" && GOWORK=$gowork govulncheck ./...) || status=1
+          done < <(find . -name go.mod -not -path './.git/*' -printf '%h\n' | sort)
+          # And this one scans each released module on its own terms, which is
+          # what a consumer of that module alone resolves. The run above cannot
+          # see a module whose vulnerable requirement a sibling's newer one is
+          # covering for.
+          command -v govulncheck >/dev/null || { echo "govulncheck did not install"; exit 1; }
+          make vulncheck || status=1
+          exit $status

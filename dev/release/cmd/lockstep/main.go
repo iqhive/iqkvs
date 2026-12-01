@@ -97,7 +97,7 @@ lockstep: the modules, the manifest and the root tag do not agree.
 Set every module's root requirement to the version being released and
 regenerate the manifest:
 
-    go mod edit -require=github.com/iqhive/iqkvs@vX.Y.Z  # in each module requiring the root
+    make bump-root VERSION=vX.Y.Z
     go run ./dev/release/cmd/compat
 `)
 		os.Exit(1)

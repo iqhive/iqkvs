@@ -1,0 +1,88 @@
+name: docs
+
+# Every generated file and every documentation check, on every change. A change
+# to Go can break the documentation as surely as a change to prose, since the
+# README's snippets are held to their source files, the documentation's Go
+# blocks are compiled against the API, and the tables and zz_dsn.go are
+# generated, so this workflow has no path filter. The ci workflow has one, and
+# skips changes that touch only prose. Keep these checks here so every
+# change is covered without duplicating them in the lint job. Share
+# checkout and setup with the site build.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  documentation:
+    name: generated files, documentation and the site
+    # A pull request from a fork runs this on a GitHub-hosted runner once the
+    # repository is public, and never on a self-hosted one; see the ci
+    # workflow's header.
+    if: >
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository ||
+      github.event.repository.visibility == 'public'
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: "1.27"
+
+      - name: Generated files are current
+        id: generated
+        run: make generate-check
+
+      # Regenerated only on a failure, so that the log shows the diff the
+      # author would have committed rather than only that there is one.
+      - name: What regenerating changes
+        if: failure() && steps.generated.outcome == 'failure'
+        shell: bash
+        run: |
+          make generate
+          git diff --stat
+          git diff
+          echo "Generated files are out of date. Run 'make generate' and commit the result."
+
+      - name: Every performance figure is labelled
+        run: make docs-check
+
+      - name: Documented code matches its source
+        run: make readme-check
+
+      - name: Examples name an API that exists
+        run: make docs-api-check
+
+      - name: Every Go block in the documentation compiles
+        run: make docs-build
+
+      - name: The navigation and the documentation tree agree
+        run: make nav-check
+
+      - name: The documentation site builds
+        shell: bash
+        run: |
+          if [ ! -f mkdocs.yml ]; then
+            echo "no documentation site yet"
+            exit 0
+          fi
+          # In a virtual environment of the job's own: the runner's Python is
+          # the system's, which refuses a pip install outside one (PEP 668),
+          # and a self-hosted runner keeps whatever a job installs.
+          python3 -m venv "$RUNNER_TEMP/mkdocs"
+          "$RUNNER_TEMP/mkdocs/bin/python" -m pip install --quiet --require-hashes -r docs/requirements.txt
+          "$RUNNER_TEMP/mkdocs/bin/mkdocs" build --strict

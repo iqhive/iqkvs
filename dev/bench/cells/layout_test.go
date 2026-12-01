@@ -3205,9 +3205,9 @@ func TestLayoutBatchLeavesWhatSingleWritesLeave(t *testing.T) {
 		// The detector keeps state of its own for every write it watches, so
 		// single writes leave several percent more live bytes than one batch
 		// under it: a copying engine failed the tolerance one run in three
-		// here, on the detector's bytes and not the store's. go test runs
+		// here, on the detector's bytes and not the store's. make gates runs
 		// this test in the plain build, where the comparison means something.
-		t.Skip("the race detector's own allocations are counted as the store's; go test runs this in the plain build")
+		t.Skip("the race detector's own allocations are counted as the store's; make gates runs this in the plain build")
 	}
 	const keys = 2048
 	set := harness.Params{Keys: keys, KeyLen: 16}.KeySet()

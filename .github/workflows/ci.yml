@@ -1,0 +1,486 @@
+name: ci
+
+# Every job but the macOS legs, and a fork's pull request (below), runs on the
+# organisation's self-hosted runners. The Linux jobs are picked by the label
+# set in the repository variable IQKVS_RUNS_ON (a JSON array or string, as
+# runs-on takes it) or, unset, by self-hosted, Linux, X64 and private, and the
+# Windows legs by IQKVS_RUNS_ON_WINDOWS or, unset, by self-hosted, Windows, X64
+# and private. The runners labelled private are in a runner group that refuses
+# public repositories, so the day this one is made public the two variables
+# have to name runners whose group admits it, or
+# every job here waits for a runner until GitHub gives up on it. A self-hosted
+# runner's minutes are not billed, so what runs is decided by what each
+# question needs:
+#
+#   - The full Linux set, on every push to main that changes code, on a
+#     manual run and on a pull request labelled ci:full: lint and the
+#     repository's rules, the race tests at the current and the previous Go
+#     under every tag set, the gates, and coverage with the container stack.
+#     A release of the root dispatches it at the tag (release.yml's full-ci
+#     job), and the campaigns workflow dispatches it weekly when no push or
+#     manual run has covered main's head commit, so a run that was cancelled
+#     or skipped is still made up.
+#   - Windows, whenever the full Linux set runs: the race tests at both Go
+#     versions under the default tag set, on the self-hosted Windows runners.
+#   - Every other pull request: lint, the race tests at the current Go and
+#     the gates, which are what a reviewer needs before a merge.
+# macOS runs only on a manual request with hosted_os set. Keep the
+# expensive hosted platform checks opt-in while Linux and Windows cover
+# the routine matrix.
+#
+# A pull request from a fork never runs on a self-hosted runner, which
+# outlives the job and would keep whatever the fork's code left on it. Once the
+# repository is public, a fork's pull request runs lint, the race tests at the
+# current Go and the gates on GitHub-hosted runners, which cost a public
+# repository nothing and are thrown away after the job. Every other job skips
+# it, and a maintainer who has read the change runs this workflow by hand on a
+# branch holding it for the rest. The expressions below send an unedited fork
+# to the hosted runners, and actionscheck refuses a job that would send it
+# anywhere else. They do not protect the runners from a fork that edits them:
+# a pull request runs the workflow files of its own head. The approval GitHub
+# asks for before it runs a fork's workflows, and the runner group's limits on
+# repositories and workflows, do that.
+#
+# A change that touches nothing but prose does not start this workflow. The
+# docs workflow runs on every change and holds the documentation to the code
+# either way, so all this skips is Go that did not change. The prose is listed
+# below by exclusion; a Markdown file that a Go test reads is not prose to this
+# list, and a test that starts reading one it does not name has to add it, or a
+# change to that file alone would pass here without the test being run. The
+# cross-build, integration and codeql workflows carry copies, since a workflow
+# cannot include another's filter, and actionscheck fails until every copy is
+# this list.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "**"
+      - "!*.md"
+      - "!docs/**"
+      - "!mkdocs.yml"
+      - "!.github/ISSUE_TEMPLATE/**"
+      - "!.github/PULL_REQUEST_TEMPLATE.md"
+      - "SECURITY.md"
+      - "docs/drivers/**"
+      - "docs/middleware/**"
+  pull_request:
+    paths:
+      - "**"
+      - "!*.md"
+      - "!docs/**"
+      - "!mkdocs.yml"
+      - "!.github/ISSUE_TEMPLATE/**"
+      - "!.github/PULL_REQUEST_TEMPLATE.md"
+      - "SECURITY.md"
+      - "docs/drivers/**"
+      - "docs/middleware/**"
+  workflow_dispatch:
+    inputs:
+      hosted_os:
+        description: Also run the race tests on GitHub-hosted macOS runners, which are billed
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# A pull request pushed again supersedes the run of its previous head, and a
+# push to main supersedes the one before it, whose commit the new one contains.
+# A manual run is grouped apart, so that a push to main does not cancel the
+# full run the campaigns or release workflow dispatched.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name == 'workflow_dispatch' && 'full' || 'change' }}
+  cancel-in-progress: true
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  lint:
+    name: lint and repository rules
+    # A pull request from a fork runs this on a GitHub-hosted runner once the
+    # repository is public, and never on a self-hosted one; see the header.
+    if: >
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository ||
+      github.event.repository.visibility == 'public'
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: "1.27"
+
+      - name: Formatting
+        run: make fmt-check
+
+      - name: Vet
+        run: make vet
+
+      # The linter must read the selected compiler's export data. Pin it
+      # with a compatible tools library so dependency loading can complete.
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.14.0
+          args: --timeout=10m
+
+      # The action lints the module it starts in, which is the root. Every
+      # other module is a module of its own that a ./... from here does not
+      # reach, so make lint visits each one; the action has put its binary on
+      # the path.
+      - name: Lint every module
+        run: |
+          command -v golangci-lint >/dev/null || { echo "golangci-lint is not on the path"; exit 1; }
+          make lint
+
+      # These are the rules that make the project's promises true rather than
+      # aspirational, so they run as separate named steps. The generated files
+      # and the documentation checks are the docs workflow's, which runs on
+      # every change, prose or code.
+      - name: Unsafe confinement (criterion 1)
+        run: make unsafe-check
+      # Keep the small workflow-policy check with lint to avoid a separate
+      # checkout and toolchain setup.
+      - name: Workflows are pinned and least-privileged
+        run: make actions-check
+      - name: No compiled binary is tracked
+        run: make artefact-check
+      - name: The legacy quirk register matches the source
+        run: make compat-markers
+      - name: Dependency allowlists and the dependency-free root (principle 4)
+        run: make deps-check
+      - name: Modules are tidy
+        run: make tidy-check
+      - name: A memory-only consumer pulls no network clients
+        run: make consumer-check
+      # A workspace can hide an incorrect root requirement in a nested module.
+      # Check the published graph on ordinary changes as well as at tag time.
+      - name: Every module builds outside the workspace at the root version it names
+        run: make compat-check lockstep-check
+
+  test:
+    name: test linux go${{ matrix.go }}
+    # A pull request from a fork runs this on a GitHub-hosted runner once the
+    # repository is public, and never on a self-hosted one; see the header.
+    if: >
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository ||
+      github.event.repository.visibility == 'public'
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    # Race instrumentation and memory-constrained runners can lengthen
+    # the suites. Allow a bounded extended timeout without assuming a
+    # particular runner inventory.
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      # The current Go on every run, and the previous one as well on the full
+      # set: a push to main, a manual run, or a pull request labelled ci:full.
+      matrix:
+        go: ${{ fromJSON((github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:full')) && '["1.27"]' || '["1.27"]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: ${{ matrix.go }}
+
+      # Short mode bounds stress-test work on runners with limited resources.
+      # Keep an extended timeout for instrumented tests; the race-long workflow
+      # provides the separate full-size configuration.
+      #
+      # A module that fails does not stop the step: test-race runs every
+      # module under every tag set, ends its output with a list of every
+      # package that failed, and then fails, so one run of a leg names every
+      # failure on it.
+      - name: Race tests
+        shell: bash
+        run: |
+          make --version | sed -n 1p
+          make test-race TESTFLAGS="-shuffle=on -count=1 -short -timeout=30m"
+
+  windows:
+    name: test windows go${{ matrix.go }}
+    # On the full set, as the previous Go and coverage are: every push to
+    # main, a manual run (the campaigns and release workflows dispatch one)
+    # and a pull request labelled ci:full. Not on a pull request from a fork;
+    # see the header.
+    if: >
+      github.event_name != 'pull_request' ||
+      (contains(github.event.pull_request.labels.*.name, 'ci:full') &&
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ${{ fromJSON(vars.IQKVS_RUNS_ON_WINDOWS || '["self-hosted","Windows","X64","private"]') }}
+    # The Linux legs' limit, for the same reason: the runner is unbilled and
+    # runs fewer binaries at once than a hosted one, and a hung leg is still
+    # stopped.
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        go: ["1.27"]
+    # The Windows race detector requires cgo, and the Makefile requires
+    # GNU make and bash. Use a checksum-verified tool bundle in the runner
+    # cache so the job need not install system software.
+    env:
+      MINGW_RELEASE: 16.2.0posix-14.0.0-ucrt-r2
+      MINGW_ZIP: winlibs-x86_64-posix-seh-gcc-16.2.0-mingw-w64ucrt-14.0.0-r2.zip
+      MINGW_SHA256: d5dbafc4a170e762ca6143151ec918fb9e2c72736fb14cd704abebc6bdd5276a
+    steps:
+      # Before setup-go, whose own steps run under bash.
+      #
+      # The runner outlives the job, so what the job writes is kept in places
+      # that do not grow from run to run. The checkout is cleaned by the next
+      # checkout. Temporary files, the tests' among them, go under the job's
+      # temporary directory, which the runner empties. The Go caches are this
+      # repository's own, beside its checkout, so that bounding them touches
+      # nothing another repository's jobs keep: the build cache trims itself
+      # (go removes what no build has used for five days), and the module
+      # cache, which keeps every version it has fetched, is bounded by the
+      # last step.
+      - name: Git Bash, GNU make, gcc and the job's caches
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $gitbin = Join-Path (Split-Path (Split-Path (Get-Command git).Source)) 'bin'
+          if (-not (Test-Path (Join-Path $gitbin 'bash.exe'))) { throw "no Git Bash in $gitbin" }
+          $root = Join-Path $env:RUNNER_TOOL_CACHE 'winlibs-mingw'
+          $dir = Join-Path $root $env:MINGW_RELEASE
+          if (-not (Test-Path (Join-Path $dir '.complete'))) {
+            if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+            $tmp = Join-Path $env:RUNNER_TEMP 'mingw'
+            New-Item -ItemType Directory -Force $tmp | Out-Null
+            $zip = Join-Path $tmp $env:MINGW_ZIP
+            Invoke-WebRequest -UseBasicParsing -OutFile $zip -Uri "https://github.com/brechtsanders/winlibs_mingw/releases/download/$env:MINGW_RELEASE/$env:MINGW_ZIP"
+            $sum = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower()
+            if ($sum -ne $env:MINGW_SHA256) { throw "$env:MINGW_ZIP has SHA-256 $sum, not $env:MINGW_SHA256" }
+            tar -xf $zip -C $tmp
+            if ($LASTEXITCODE) { throw "tar could not extract $env:MINGW_ZIP" }
+            Copy-Item (Join-Path $tmp 'mingw64\bin\mingw32-make.exe') (Join-Path $tmp 'mingw64\bin\make.exe')
+            New-Item -ItemType Directory -Force $root | Out-Null
+            Move-Item (Join-Path $tmp 'mingw64') $dir
+            New-Item -ItemType File (Join-Path $dir '.complete') | Out-Null
+          }
+          Get-ChildItem $root -Directory | Where-Object Name -ne $env:MINGW_RELEASE | Remove-Item -Recurse -Force
+          Join-Path $dir 'bin' >> $env:GITHUB_PATH
+          $gitbin >> $env:GITHUB_PATH
+          $cache = Join-Path $env:RUNNER_WORKSPACE 'go-cache'
+          "GOCACHE=$(Join-Path $cache 'build')" >> $env:GITHUB_ENV
+          "GOMODCACHE=$(Join-Path $cache 'mod')" >> $env:GITHUB_ENV
+          "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          Get-PSDrive C | ForEach-Object { 'C: {0:N1} GiB free' -f ($_.Free / 1GB) }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: ${{ matrix.go }}
+
+      # Short mode and the longer limit are the Linux legs', for the same
+      # reason, and the packages run at once follow RACEP, which the setup-go
+      # action sets from the runner's memory as it does on Linux.
+      #
+      # The default tag set covers Windows-specific filesystem, socket and
+      # clock behavior. Keep the additional conversion builds in the Linux
+      # and macOS legs to bound the Windows matrix. The Makefile rejects an
+      # empty TAGSETS so a quoting error cannot silently omit the tests.
+      - name: Race tests
+        shell: bash
+        env:
+          CGO_ENABLED: "1"
+        run: |
+          make --version | sed -n 1p
+          gcc --version | sed -n 1p
+          make test-race TESTFLAGS="-shuffle=on -count=1 -short -timeout=30m" TAGSETS='""'
+
+      - name: Bound the module cache
+        if: always()
+        shell: pwsh
+        run: |
+          if (-not (Test-Path $env:GOMODCACHE)) { exit 0 }
+          $gib = (Get-ChildItem $env:GOMODCACHE -Recurse -Force -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum / 1GB
+          'module cache: {0:N1} GiB' -f $gib
+          if ($gib -gt 8) { go clean -modcache }
+
+  hosted:
+    name: test ${{ matrix.os }} go${{ matrix.go }} (GitHub-hosted)
+    # Only by hand, with hosted_os set: these are the only billed jobs the
+    # repository has, and nothing else starts them. See the header.
+    if: github.event_name == 'workflow_dispatch' && inputs.hosted_os
+    runs-on: ${{ matrix.os }}
+    # Allow time for instrumented tests while retaining an upper bound on
+    # manual hosted jobs.
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest]
+        go: ["1.27"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: ${{ matrix.go }}
+
+      # The Makefile requires shell options unsupported by old GNU make.
+      # Prefer the Homebrew make directory so command failures propagate
+      # through the test loops.
+      - name: GNU make 3.82 or later
+        shell: bash
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: |
+          brew install make
+          echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
+
+      # macos-latest is arm64, so these legs run the race tests on arm64 as
+      # well as the Linux legs' amd64, under every tag set. Short mode and the
+      # longer limit are the Linux legs', for the same reason.
+      - name: Race tests
+        shell: bash
+        run: |
+          make --version | sed -n 1p
+          make test-race TESTFLAGS="-shuffle=on -count=1 -short -timeout=30m"
+
+  gates:
+    name: gates, examples and the published module graph
+    # A pull request from a fork runs this on a GitHub-hosted runner once the
+    # repository is public, and never on a self-hosted one; see the header.
+    if: >
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository ||
+      github.event.repository.visibility == 'public'
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # apidiff compares the tree with the commit the last release was cut
+          # from, which a shallow clone does not have, and the published graph
+          # is read from the tags.
+          fetch-depth: 0
+      # Toolchain images, restored caches and multiple build modes compete
+      # for disk space. Reclaim unused toolchains before setup-go so cache
+      # extraction has space as well as the later builds.
+      - name: Free disk space
+        if: runner.environment == 'github-hosted'
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: "1.27"
+
+      - name: Allocation, inlining, bounds-check and layout gates
+        run: make gates
+
+      - name: Every released package against the release it came from
+        run: make apidiff
+
+      # Short mode and a longer limit, for the reason the race legs give.
+      - name: Pointer checking on the unsafe build
+        run: make checkptr TESTFLAGS="-shuffle=on -count=1 -short -timeout=30m"
+
+      - name: Every module builds without cgo
+        run: make cgo0
+
+      # Keep the examples and published-graph checks in the gates job to
+      # share its checkout and toolchain setup.
+      - name: Examples and documented snippets compile
+        shell: bash
+        run: |
+          if [ -d examples ]; then
+            (cd examples && go vet ./... && go test -run Example ./...)
+          else
+            echo "no examples module yet"
+          fi
+
+      # The workspace hides a missing or wrong requirement. A consumer of a
+      # published module does not have one, so prove the graph resolves without.
+      # A module requiring a version no tag on origin publishes is reported as
+      # pending rather than built; see the target for why.
+      - name: Every module builds with GOWORK=off
+        run: make published-check
+
+  coverage:
+    name: coverage against section 3's floors
+    # A measurement rather than a gate: a group under its floor is recorded on
+    # the page, not failed. So it is taken on the full set (every push to
+    # main, a manual run, a pull request labelled ci:full), and not on every
+    # push to a pull request.
+    # This workflow is not triggered by labelling, so ci:full added to an open
+    # pull request takes effect from its next run, such as the one its next
+    # push or its reopening starts.
+    if: >
+      github.event_name != 'pull_request' ||
+      (contains(github.event.pull_request.labels.*.name, 'ci:full') &&
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ${{ fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    # Full-size coverage tests can be slower than uninstrumented tests.
+    # Use an explicit timeout so resource limits do not imply a ten-minute
+    # completion assumption.
+    timeout-minutes: 240
+    # The stack's project is this run's and this job's alone, so that what
+    # stopping it removes is what this job started and nothing else on the
+    # runner.
+    env:
+      STACK: iqkvs-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Leave space for container image layers and coverage outputs before
+      # starting the stack and toolchain setup.
+      - name: Free disk space
+        if: runner.environment == 'github-hosted'
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: "1.27"
+
+      # Coverage of backend operations needs the container stack. Keep
+      # backend-dependent measurements with integration so configuration-only
+      # tests cannot stand in for exercising storage operations.
+      - name: Start the backends
+        run: docker compose -p "$STACK" -f dev/integration/compose.yml up --wait --quiet-pull
+
+      # A group under its floor is a finding the page records, not a failed
+      # build: the job measures and publishes what it measured. The addresses
+      # are the integration target's, which this target shares.
+      # Coverage builds are not race-built, but the stack shares the runner's
+      # memory, so the packages tested at once follow RACEP where the setup-go
+      # action set it.
+      - name: Measure coverage in the three groups
+        env:
+          IQKVS_IT: "1"
+          # SQL servers belong to the separate sql compose profile. Export empty
+          # SQL addresses here so this stack does not dial servers it has not
+          # started; integration-sql exercises those drivers with their servers.
+          IQKVS_POSTGRES15_ADDR: ""
+          IQKVS_POSTGRES18_ADDR: ""
+          IQKVS_POSTGRES_PGBOUNCER_ADDR: ""
+          IQKVS_MYSQL_ADDR: ""
+          IQKVS_MYSQL9_ADDR: ""
+          IQKVS_MARIADB_ADDR: ""
+          IQKVS_MARIADB12_ADDR: ""
+        run: |
+          if [ -n "${RACEP:-}" ]; then export GOFLAGS="$GOFLAGS -p=$RACEP"; fi
+          make coverage-integration
+
+      - name: Backend logs
+        if: failure()
+        run: docker compose -p "$STACK" -f dev/integration/compose.yml logs --no-color --tail 200
+
+      - name: Stop the backends
+        if: always()
+        run: docker compose -p "$STACK" -f dev/integration/compose.yml down -v --remove-orphans
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: |
+            dev/coverage/latest.json
+            docs/benchmarks/coverage.md

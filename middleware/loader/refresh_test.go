@@ -160,7 +160,7 @@ func TestAnEarlyRefreshHappensBeforeTheValueIsStale(t *testing.T) {
 	// and the estimate starts at a millisecond and moves towards what the load
 	// actually costs, so at beta of a million that is about five in a thousand
 	// — which is what this test was, and which is a flake that arrives once
-	// every few hundred test runs and says "no load happened". At a
+	// every few hundred runs of make verify and says "no load happened". At a
 	// million million it is about five in a thousand million.
 	store := loader.Wrap(inner, g.load,
 		loader.WithFresh(10*time.Second),

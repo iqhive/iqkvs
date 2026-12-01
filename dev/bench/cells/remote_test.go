@@ -689,7 +689,7 @@ func TestTheStandInPreparationFitsTheSetupBudget(t *testing.T) {
 	// build. The package's rule for a wall-clock setup test is in
 	// race_test.go and four other tests here follow it; this one stops short
 	// of the budget rather than skipping whole, so the half that is not a
-	// timing still runs under instrumentation, and harness.Setup holds the
+	// timing still runs where make verify runs it, and harness.Setup holds the
 	// budget at run time either way.
 	if cellsRaceDetector || testing.CoverMode() != "" {
 		t.Logf("the slowest preparation took %v; the budget comparison is not asserted under the race detector or in a coverage build", worst)

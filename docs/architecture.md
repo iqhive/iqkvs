@@ -134,7 +134,11 @@ yours.
 
 Nothing above is a convention:
 
-- Run `go vet ./...` and `go test -race ./...` from the module being changed.
+- `make verify` runs formatting, vet, lint, the unsafe-confinement check, the
+  dependency allowlists, the tracked-binary check, the module tidy check, the
+  dependency-free-root consumer check, race tests under every build tag, the
+  allocation, inlining, layout and escape gates, the generator drift checks and
+  a benchmark smoke run.
 - `unsafe` appears in one package, `internal/unsafeutil`, and a checker fails
   the build anywhere else.
 - Every performance number in every Markdown file either sits in a

@@ -1,0 +1,22 @@
+name: Documentation
+description: Something is missing, wrong or misleading in the documentation.
+labels: ["kind/docs"]
+body:
+  - type: input
+    id: where
+    attributes:
+      label: Where
+      placeholder: docs/semantics.md, or the godoc of iqkvs.View
+    validations: { required: true }
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is wrong
+    validations: { required: true }
+  - type: checkboxes
+    id: kind
+    attributes:
+      label: Kind
+      options:
+        - label: An unlabelled performance number (these are a CI failure; please say where)
+        - label: A capability or semantic claim that does not match behaviour

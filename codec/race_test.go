@@ -11,5 +11,5 @@ package codec_test
 // of the detector's own bookkeeping per iteration, and an encoder that pools a
 // buffer internally does not get it back. The figure would be the detector's
 // rather than the encoder's, so that test skips here and says so, and
-// `go test` runs it in a plain build where the figure means what it says.
+// `make gates` runs it in a plain build where the figure means what it says.
 const codecRaceDetector = true

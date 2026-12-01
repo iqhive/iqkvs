@@ -14,7 +14,7 @@ import (
 
 // TestTheMatrixRendersFromWhatIsCommitted runs the whole path the check runs,
 // so that a snapshot somebody deleted or a spec naming a store nobody builds is
-// a failure here rather than a surprise in `go run ./dev/tools/cmd/benchtables --check`.
+// a failure here rather than a surprise in `make generate-check`.
 func TestTheMatrixRendersFromWhatIsCommitted(t *testing.T) {
 	t.Chdir(repoRoot)
 	out, err := renderMatrix()
@@ -147,7 +147,7 @@ func TestTheRedisAddressPicksTheNamedServer(t *testing.T) {
 // notice that a driver has changed what it says about itself since the day it
 // was captured. This opens each driver again, against the stack the snapshot
 // names, and compares the description with the one on disk. It skips without
-// that stack, so a run without those services skips this comparison and a run against
+// that stack, so a run of `make verify` decides nothing here and a run against
 // the containers decides all of it.
 //
 // The provenance is not compared: the date differs by construction on every

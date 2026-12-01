@@ -4,14 +4,14 @@
 # a benchmark or conformance result against "whatever redis:8.2 meant that day"
 # is not reproducible. Refresh them with:
 #
-#     go run ./dev/tools/cmd/imagepin dev/integration/compose.yml
+#     make integration-pin
 #
 # Start the stack and run the tests with:
 #
 #     docker compose -f dev/integration/compose.yml up --wait
-#     IQKVS_IT=1 go test -count=1 ./dev/integration/...
+#     IQKVS_IT=1 make integration
 #
-# The tests skip themselves unless IQKVS_IT is set, so an ordinary unit test run
+# The tests skip themselves unless IQKVS_IT is set, so an ordinary `make verify`
 # never depends on containers being up.
 
 name: iqkvs-integration

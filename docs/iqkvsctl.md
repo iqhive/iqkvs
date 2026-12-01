@@ -117,9 +117,9 @@ a wrapper around it.
 That the tool ships none is asserted by a test over its help output, so the
 question stays answered after the people who answered it have gone.
 
-## Measuring a deployment
+## `bench-smoke` is not `make bench-smoke`
 
-The `bench-smoke` verb does a few
+The `make` target runs Go benchmarks over every module. This verb does a few
 hundred round trips against the deployment in front of you and prints the time
 per pair, so that "is it slow" has a number beside it. It writes, so it is held
 to the same locality rule as `set` and `delete`, and it removes what it wrote.

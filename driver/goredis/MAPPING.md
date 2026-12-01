@@ -231,7 +231,7 @@ server alone, and the four points between them are the statements that only a
 pinned container reaches. Which statements those are is not something a
 percentage can say; a reader who needs that wants `go test -coverprofile`.
 
-Neither figure sets a pass threshold. Section 3 names
+Neither figure gates anything, here or in `make verify`. Section 3 names
 eighty per cent as a target for a driver rather than as a floor a build may fail
 on, and the machine these were measured on is a container on a shared host.
 

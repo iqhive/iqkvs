@@ -28,7 +28,8 @@ import (
 // integrationcluster_test.go under [etcdClusterVar].
 //
 // What each case here needs is in its own skip, and the skips are the contract
-// with whoever configures the run. Nothing talks to a container without [integrationEnabled]; the table
+// with whoever runs this file rather than anything a makefile happens to
+// export. Nothing talks to a container without [integrationEnabled]; the table
 // needs [etcdEndpointsVar] and fails rather than skips without it, because a
 // job that asked for the integration run and gave no address ran nothing while
 // reporting success; the second pinned version and the three-member service are

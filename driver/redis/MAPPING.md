@@ -672,7 +672,7 @@ which statements only a container reaches, because a percentage of statements
 names no statement; a reader who needs that wants `go test -coverprofile` and
 not this paragraph.
 
-Neither figure sets a pass threshold. Section 3 names
+Neither figure gates anything, here or in `make verify`. Section 3 names
 eighty per cent as a target for a driver rather than as a floor a build may fail
 on, the machine these were measured on is a container on a shared host, and a
 number a build refuses to go below is a number people write tests for rather

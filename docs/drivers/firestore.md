@@ -377,7 +377,7 @@ client library, `google.golang.org/api`, gRPC and protobuf.
 
 The emulator does not show everything a production database does, so the
 conformance suite can also run against a real one. The run is opt-in and never
-part of the offline tests or emulator suite: it needs all three variables
+part of `make verify` or `make integration`: it needs all three variables
 below, and asked for with either of the other two empty it fails rather than
 skips.
 
@@ -415,7 +415,8 @@ the exact `Len`.
 
 [`driver/firestore/MAPPING.md`](https://github.com/iqhive/iqkvs/blob/main/driver/firestore/MAPPING.md).
 Its conformance suite, its driver report and its mapping check run under
-`IQKVS_IT` against the Firestore emulator from the integration stack; a run without the emulator exercises the offline tests, among them a scripted gRPC
+`IQKVS_IT` against the Firestore emulator from the integration stack; `make
+verify` runs only the tests that need no backend, among them a scripted gRPC
 server that checks the requests the driver sends. Its raw-client-versus-adapter
 cells are defined in `dev/bench/drivers/firestore`. No completed benchmark
 run is retained, so these cells establish no measured overhead result.

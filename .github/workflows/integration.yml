@@ -1,0 +1,128 @@
+name: integration
+
+# Exercise drivers against the pinned compose backends when main or a
+# requested pull request changes, on manual requests, and at release
+# verification. Share the CI path filter to avoid backend work for
+# prose-only changes.
+#
+# It runs on the self-hosted runners the ci workflow's header describes, and
+# never for a pull request from a fork: a maintainer who has read the change
+# runs it by hand on a branch holding it. The stack gets a compose project of
+# its own run and job, and is taken down with its volumes whatever happened,
+# because the runner and Docker daemon may outlive a job. Fixed host
+# ports require an isolated runner with one active job per daemon.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "**"
+      - "!*.md"
+      - "!docs/**"
+      - "!mkdocs.yml"
+      - "!.github/ISSUE_TEMPLATE/**"
+      - "!.github/PULL_REQUEST_TEMPLATE.md"
+      - "SECURITY.md"
+      - "docs/drivers/**"
+      - "docs/middleware/**"
+  pull_request:
+    types: [labeled, synchronize, opened, reopened]
+    paths:
+      - "**"
+      - "!*.md"
+      - "!docs/**"
+      - "!mkdocs.yml"
+      - "!.github/ISSUE_TEMPLATE/**"
+      - "!.github/PULL_REQUEST_TEMPLATE.md"
+      - "SECURITY.md"
+      - "docs/drivers/**"
+      - "docs/middleware/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A pull request pushed again supersedes its previous run. Labelling starts a
+# run too, and one for a label that does not ask for the suites runs nothing,
+# so it gets a group of its own rather than cancelling one that does.
+concurrency:
+  group: integration-${{ (github.event.action == 'labeled' && github.event.label.name != 'integration' && github.event.label.name != 'ci:full' && github.run_id) || github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  drivers:
+    name: drivers against real backends
+    # Containers are slow and flaky compared with unit tests, so a pull request
+    # opts in with the integration label, or with ci:full, which asks for
+    # everything main runs, rather than taking a runner for them on every push.
+    if: >
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+       (contains(github.event.pull_request.labels.*.name, 'integration') ||
+        contains(github.event.pull_request.labels.*.name, 'ci:full')) &&
+       (github.event.action != 'labeled' ||
+        github.event.label.name == 'integration' ||
+        github.event.label.name == 'ci:full'))
+    runs-on: ${{ fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    timeout-minutes: 90
+    env:
+      STACK: iqkvs-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Container volumes, images and test binaries need disk space beside
+      # the runner's preinstalled toolchains. Reclaim unused toolchains before
+      # starting the stack; print free space to make capacity failures visible.
+      - name: Free disk space
+        if: runner.environment == 'github-hosted'
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: "1.27"
+
+      - name: Start the backends
+        run: docker compose -p "$STACK" -f dev/integration/compose.yml up --wait --quiet-pull
+
+      # The flag, and the SQL engines' variables empty. Every other backend
+      # address is defaulted by the integration target from the compose file's
+      # published ports, which is the one place
+      # that can do it: the driver suites read the variables straight from the
+      # environment and none of them may require dev/integration's resolver. A
+      # job that listed the addresses here would be a second copy of those
+      # numbers that nothing reconciles, and the copy that went stale would be
+      # this one, because a run against the wrong address skips rather than
+      # fails for most of the table.
+      - name: Run the integration tests
+        env:
+          IQKVS_IT: "1"
+          # The SQL engines run in integration-sql, under the compose profile
+          # sql, which this stack is started without; exported empty, their
+          # suites skip here as the makefile documents, and their servers are
+          # not dialled.
+          IQKVS_POSTGRES15_ADDR: ""
+          IQKVS_POSTGRES18_ADDR: ""
+          IQKVS_POSTGRES_PGBOUNCER_ADDR: ""
+          IQKVS_MYSQL_ADDR: ""
+          IQKVS_MYSQL9_ADDR: ""
+          IQKVS_MARIADB_ADDR: ""
+          IQKVS_MARIADB12_ADDR: ""
+        run: |
+          if [ -d driver ] || [ -d dev/integration/tests ]; then
+            make integration
+          else
+            echo "no drivers yet"
+          fi
+
+      - name: Backend logs
+        if: failure()
+        run: docker compose -p "$STACK" -f dev/integration/compose.yml logs --no-color --tail 200
+
+      - name: Stop the backends
+        if: always()
+        run: docker compose -p "$STACK" -f dev/integration/compose.yml down -v --remove-orphans

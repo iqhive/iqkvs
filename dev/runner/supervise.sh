@@ -48,7 +48,7 @@ esac
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 if [ ! -f "$root/dev/bench/machines/$machine.json" ]; then
-  echo "supervise: no profile dev/bench/machines/$machine.json; create the profile with iqkvs-bench env first" >&2
+  echo "supervise: no profile dev/bench/machines/$machine.json; make machine-profile NAME=$machine first" >&2
   exit 2
 fi
 

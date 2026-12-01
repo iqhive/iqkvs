@@ -43,7 +43,8 @@ func RegisteredCellCount() int { return len(registeredCells()) * 2 }
 
 // BenchmarkDynamoDBOverhead runs the raw-client-versus-adapter shape for this driver,
 // over the cells the suite registers and no others: the runner counts a
-// skipped cell as one it ran. Short runs use no backend, so they skip these cells.
+// skipped cell as one it ran. A short run is the bench smoke of make verify,
+// which starts no backend, so it builds nothing.
 func BenchmarkDynamoDBOverhead(b *testing.B) {
 	if testing.Short() {
 		b.Skip("a short run does not start a backend, and every cell here needs one")

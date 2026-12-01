@@ -122,7 +122,7 @@ func TestNextCarriesTheLifeForward(t *testing.T) {
 
 func TestAllocationFreeDecode(t *testing.T) {
 	if raceDetector {
-		t.Skip("under the race detector an operation is charged the detector's own bookkeeping; go test runs this in a plain build")
+		t.Skip("under the race detector an operation is charged the detector's own bookkeeping; make gates runs this in a plain build")
 	}
 	b := Encode(Record{Version: 1, Birth: 1, Value: []byte("value")})
 	if n := testing.AllocsPerRun(100, func() { _, _ = Decode(b) }); n != 0 {

@@ -35,7 +35,7 @@ type forwarding struct{ iqkvs.Store }
 func TestAllocationOnTheSuccessfulPathIsNone(t *testing.T) {
 	if raceDetector {
 		t.Skip("under the race detector an operation is charged the detector's own bookkeeping; " +
-			"go test runs this in a plain build")
+			"make gates runs this in a plain build")
 	}
 
 	ctx := context.Background()
