@@ -22,7 +22,7 @@ import (
 //
 //nolint:gochecknoglobals // built once from constants and never written; see above
 var (
-	encoding = must(cbor.CanonicalEncOptions().UserBufferEncMode())
+	encoding = must(encodingOptions().UserBufferEncMode())
 	decoding = must(cbor.DecOptions{
 		// A value out of a store was written by somebody else, so what the
 		// decoder refuses matters as much as what it accepts. Duplicate map
@@ -48,6 +48,19 @@ var (
 		MaxMapPairs:      maxElements,
 	}.DecMode())
 )
+
+// encodingOptions is the canonical form with a time written whole.
+//
+// The library's canonical options write a time as whole seconds, which dropped
+// the rest without an error. Of its other forms only RFC 3339 text holds every
+// nanosecond, and only in UTC are two times that are the same instant written
+// alike. Values stored before this hold whole seconds, and the decoder reads
+// both. The text is not tagged as a time, as the seconds were not.
+func encodingOptions() cbor.EncOptions {
+	o := cbor.CanonicalEncOptions()
+	o.Time = cbor.TimeRFC3339NanoUTC
+	return o
+}
 
 // maxNesting is the most levels of arrays, maps and tags, one inside another,
 // that the decoder reads and so that Encode writes.
@@ -75,10 +88,11 @@ func must[T any](v T, err error) T {
 // A value nested more than 32 levels deep is refused by Encode, as it would be
 // by Decode on every read, and so is one holding a map whose key type is an
 // interface with a key the decoder refuses: an array or a struct, or two keys
-// written alike.
+// written alike. A time whose year in UTC is outside 0 to 9999 is refused too,
+// unless it is held in an interface.
 func Codec[T any]() iqkvs.Codec[T] {
 	t := reflect.TypeFor[T]()
-	return codecOf[T]{shallow: shallow(t), concrete: concrete(t)}
+	return codecOf[T]{shallow: shallow(t), concrete: concrete(t), timed: timed(t)}
 }
 
 // codecOf encodes one value type as CBOR.
@@ -86,8 +100,9 @@ type codecOf[T any] struct {
 	// shallow is set when no value of T can nest past maxNesting, which
 	// spares Encode asking whether what it wrote is well formed, and
 	// concrete when no value of T can hold an interface, which spares it
-	// decoding what it wrote. The zero value does both.
-	shallow, concrete bool
+	// decoding what it wrote. The zero value does both. timed is set when a
+	// value of T can hold a time, which the decoder may not read back.
+	shallow, concrete, timed bool
 }
 
 // Encode appends the CBOR encoding of v to dst.
@@ -108,7 +123,9 @@ type codecOf[T any] struct {
 // not, an encoding longer than maxNesting bytes is walked as Decode walks one
 // before it decodes it, and one that walk refuses is refused here. So is one
 // longer than maxElements bytes, the least that could hold a collection larger
-// than the decoder reads, whatever T is.
+// than the decoder reads, whatever T is. And where T holds a time, what was
+// written is decoded if it may hold one the decoder does not read, which
+// [mayHoldUnreadableTime] says.
 func (c codecOf[T]) Encode(dst []byte, v T) ([]byte, error) {
 	buf := bytes.NewBuffer(dst)
 	if err := encoding.MarshalToBuffer(v, buf); err != nil {
@@ -120,7 +137,7 @@ func (c codecOf[T]) Encode(dst []byte, v T) ([]byte, error) {
 	n := len(out) - len(dst)
 	var err error
 	switch {
-	case !c.concrete:
+	case !c.concrete, c.timed && mayHoldUnreadableTime(out[len(dst):]):
 		_, err = decode[T](out[len(dst):])
 	case (!c.shallow && n > maxNesting) || n > maxElements:
 		err = decoding.Wellformed(out[len(dst):])

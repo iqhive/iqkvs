@@ -79,7 +79,7 @@ So this breaker counts by `ErrorKind`, and it decides rather than inherits:
 | `KindCorrupt` | no | A value that failed a check says nothing about whether the backend answers. |
 | `KindClosed` | no | A closed store is a program's own state. |
 
-Two refinements that are easy to get wrong, and both were:
+Three refinements that are easy to get wrong, and all of them were:
 
 - **An error carrying no classification is read through its sentinel.** Every
   argument this library refuses arrives as `ErrInvalidArgument` with no
@@ -94,6 +94,12 @@ Two refinements that are easy to get wrong, and both were:
   backend: a half-open probe that fails this way leaves the breaker half-open,
   and another call probes. A probe that succeeds closes the breaker whatever its
   context says, because the store underneath answered it.
+- **An error the caller's own function returned does not count.** `View` and
+  `Txn` hand a function to the store, and what that function returns is about
+  the caller's program. `View` shows its function a value, so the store answered
+  and the call counts for the backend. A `Txn` function's error counts as a
+  failure only where an operation inside the transaction had failed in a way
+  that counts, because the function is then most likely passing that on.
 
 Ambiguity changes none of it. A write that may have been applied and whose
 response never came back is evidence about the backend, and the kind the driver

@@ -446,14 +446,16 @@ func (s *Store) unsupported(op iqkvs.Operation) error {
 //
 // A partial failure is a *iqkvs.BatchError carrying the members that failed,
 // because the caller's next question is which part of the key space did not
-// answer, and a bare error cannot say.
+// answer, and a bare error cannot say. The failure it carries is an ambiguous
+// one where any member's was, so that the error is not read as one that may be
+// retried.
 func (s *Store) fanOut(call func(int) error) error {
 	var failed []int
 	var first error
 	for i := range s.members {
 		if err := call(i); err != nil {
 			failed = append(failed, i)
-			if first == nil {
+			if first == nil || (iqkvs.IsAmbiguous(err) && !iqkvs.IsAmbiguous(first)) {
 				first = err
 			}
 		}

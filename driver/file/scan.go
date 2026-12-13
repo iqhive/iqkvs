@@ -263,12 +263,55 @@ func (s *Store) deleteMatching(ctx context.Context, match func(record) bool) err
 		return failure
 	}
 
-	for _, key := range keys {
-		if err := s.Delete(ctx, key); err != nil {
+	errs := make([]error, len(keys))
+	removed := removals{}
+	for i, key := range keys {
+		ok, err := s.deleteWith(ctx, key, s.unlinkFile)
+		if err != nil {
+			errs[i] = err
+			break
+		}
+		if ok {
+			removed.add(s, key, i)
+		}
+	}
+	// A deletion that stopped part way still owes the keys it removed their
+	// flush, because what it has removed stays removed.
+	s.flushRemovals(iqkvs.OpDelete, removed, errs)
+	for _, err := range errs {
+		if err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// removals holds, for each directory a batch removed files from, the positions
+// of the keys it removed there, so that a directory is flushed once however many
+// of its keys went.
+type removals map[string][]int
+
+func (r removals) add(s *Store, key string, position int) {
+	_, dir := s.pathFor(key)
+	r[dir] = append(r[dir], position)
+}
+
+// flushRemovals makes a batch's removals durable. A directory that could not be
+// flushed fails every key removed from it, at the key's position.
+func (s *Store) flushRemovals(op iqkvs.Operation, removed removals, errs []error) {
+	if !s.cfg.syncing() {
+		return
+	}
+	for dir, positions := range removed {
+		err := s.flushDir(dir)
+		if err == nil {
+			continue
+		}
+		wrapped := unflushed(op, err)
+		for _, i := range positions {
+			errs[i] = wrapped
+		}
+	}
 }
 
 // Sweep removes the files of keys whose expiry has passed.
@@ -304,7 +347,10 @@ func (s *Store) Sweep(ctx context.Context) (int, error) {
 		// Only remove it if it is still expired: another goroutine may have
 		// rewritten the key since the walk saw it.
 		if err == nil && rec.expiresAt != 0 && s.now().Unix() >= rec.expiresAt {
-			if ok, err := s.removeFile(iqkvs.OpDelete, key); err == nil && ok {
+			//
+			// The removal is not flushed: a file a power cut brings back is
+			// still expired, so no read returns it and the next sweep takes it.
+			if ok, err := s.unlinkFile(iqkvs.OpDelete, key); err == nil && ok {
 				removed++
 			}
 		}
@@ -383,10 +429,10 @@ func (s *Store) readFileRaw(key string) (record, bool, error) {
 
 // Flush makes sure earlier writes have reached the declared durability.
 //
-// With Sync on, every write already fsynced before it returned, so this has
-// nothing left to do and says so by returning at once. With Sync off, it walks
-// the directories and flushes them, which is the most a store can do for
-// writes the operating system is still holding.
+// With Sync on, every write and deletion already fsynced before it returned, so
+// this has nothing left to do and says so by returning at once. With Sync off,
+// it walks the directories and flushes them, which is the most a store can do
+// for writes the operating system is still holding.
 func (s *Store) Flush(ctx context.Context) error {
 	if err := s.checkWrite(ctx, iqkvs.OpFlush); err != nil {
 		return err
@@ -412,7 +458,7 @@ func (s *Store) Flush(ctx context.Context) error {
 				dirs = append(dirs, filepath.Join(dir, e.Name()))
 			}
 		}
-		if err := syncDir(dir); err != nil {
+		if err := s.flushDir(dir); err != nil {
 			return driverutil.Wrap(iqkvs.OpFlush, driverName, err, driverutil.Classify(err, true, true))
 		}
 	}

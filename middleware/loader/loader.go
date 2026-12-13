@@ -152,6 +152,9 @@ type Store struct {
 
 	flights singleflight.Group[result]
 
+	// gates keeps a load from being kept over a write it overlapped.
+	gates *gates
+
 	// base is the context every load and every refresh descends from. It
 	// belongs to no caller and Close cancels it.
 	base context.Context //nolint:containedctx // deliberate: see the package documentation
@@ -203,6 +206,7 @@ func Wrap(inner iqkvs.Store, load Load, opts ...Option) *Store {
 	}
 	s.base, s.stop = context.WithCancel(context.Background())
 	s.refreshing = newSemaphore(o.Concurrency)
+	s.gates = newGates()
 	s.negatives = make(map[string]time.Time)
 	s.estimate = time.Millisecond
 	s.idle = sync.NewCond(&s.mu)
@@ -352,6 +356,7 @@ func (s *Store) get(ctx context.Context, key string) ([]byte, bool, error) {
 	if ctx == nil {
 		return nil, false, s.nilContext()
 	}
+	seen := s.gates.at(key).done.Load()
 	if s.negativeHit(key) {
 		return nil, false, nil
 	}
@@ -366,46 +371,59 @@ func (s *Store) get(ctx context.Context, key string) ([]byte, bool, error) {
 		}
 		return value, true, nil
 	}
-	return s.fill(ctx, key)
+	return s.fill(ctx, key, seen)
 }
 
 // fill loads a key, sharing one load among everybody who asks at once.
-func (s *Store) fill(ctx context.Context, key string) ([]byte, bool, error) {
+//
+// seen is as for [Store.loadAndKeep].
+func (s *Store) fill(ctx context.Context, key string, seen uint64) ([]byte, bool, error) {
 	r, _, err := s.flights.Do(ctx, key, s.flightContext, func(fctx context.Context) (result, error) {
-		return s.loadAndStore(fctx, key)
+		return s.loadAndKeep(fctx, key, seen, true)
 	})
-	if err != nil {
-		if s.opts.CacheFailures {
-			s.remember(key)
-		}
+	if err != nil || !r.found {
 		return nil, false, err
-	}
-	if !r.found {
-		s.remember(key)
-		return nil, false, nil
 	}
 	return r.value, true, nil
 }
 
-// loadAndStore calls the caller's function and writes what it returns.
-func (s *Store) loadAndStore(ctx context.Context, key string) (result, error) {
+// loadAndKeep calls the caller's function and keeps what it returns: the value
+// in the store, or the miss in the negative cache. missed says that the store
+// had no value, which a refresh says not: the value it is refreshing is still
+// there to be served, so finding nothing at the source is not remembered.
+//
+// Both are kept by the load and not by whoever waited for it, so that a waiter
+// whose own context ended does not have that remembered as the load failing.
+//
+// seen is the count of finished writes the read that missed took before it
+// asked the store. One that has finished since may have come after the store
+// said it had nothing, and before this load was registered to notice it, so the
+// store is asked again.
+func (s *Store) loadAndKeep(ctx context.Context, key string, seen uint64, missed bool) (result, error) {
+	g := s.gates.at(key)
+	l := g.beginLoad(key)
+	defer g.endLoad(key)
+	if missed && g.done.Load() != seen {
+		value, found, err := s.inner.Get(ctx, key)
+		if err != nil || found {
+			return result{value: value, found: found && err == nil}, err
+		}
+	}
+
 	start := s.clock.Now()
 	value, found, err := s.load(ctx, key)
 	s.observe(s.clock.Now().Sub(start))
-	if err != nil {
-		return result{}, err
-	}
-	if !found {
-		return result{}, nil
-	}
-
-	if err := s.store(ctx, key, value); err != nil {
-		// The value was loaded and could not be kept. The caller asked for the
-		// value rather than for it to be cached, so they get it, and the next
-		// reader loads it again.
+	switch {
+	case err == nil && found:
+		// A value that could not be stored is still returned. The caller asked
+		// for the value rather than for it to be cached, and the next reader
+		// loads it again.
+		g.keep(l, func() { _ = s.store(ctx, key, value) })
 		return result{value: value, found: true}, nil
+	case missed && (err == nil || s.opts.CacheFailures):
+		g.keep(l, func() { s.remember(key) })
 	}
-	return result{value: value, found: true}, nil
+	return result{}, err
 }
 
 // store writes a loaded value, with the expiry the windows imply.
@@ -519,7 +537,7 @@ func (s *Store) refresh(key string) {
 		// Through the flight group, so that a refresh and a caller's own load
 		// of the same key are one load rather than two.
 		_, _, _ = s.flights.Do(ctx, key, s.flightContext, func(fctx context.Context) (result, error) {
-			return s.loadAndStore(fctx, key)
+			return s.loadAndKeep(fctx, key, 0, false)
 		})
 	}()
 }
@@ -629,6 +647,50 @@ func (s *Store) forgetAll() {
 	s.mu.Lock()
 	clear(s.negatives)
 	s.mu.Unlock()
+}
+
+// beginWrite registers a write to key and forgets what this wrapper remembers
+// about it. It fails only where ctx ends while a load is keeping its result,
+// and then there is nothing to end; otherwise the caller calls
+// [Store.endWrite] once the write has finished.
+func (s *Store) beginWrite(ctx context.Context, key string) error {
+	if err := s.gates.write(ctx, key); err != nil {
+		return err
+	}
+	s.forget(key)
+	return nil
+}
+
+func (s *Store) endWrite(key string) { s.gates.at(key).endWrite(key) }
+
+// writeMany is beginWrite for several keys. The caller runs what it returns
+// once the write has finished.
+func (s *Store) writeMany(ctx context.Context, keys []string) (end func(), err error) {
+	begun := 0
+	end = func() {
+		for _, key := range keys[:begun] {
+			s.endWrite(key)
+		}
+	}
+	for _, key := range keys {
+		if err := s.beginWrite(ctx, key); err != nil {
+			end()
+			return nil, err
+		}
+		begun++
+	}
+	return end, nil
+}
+
+// writeAll is writeMany for an operation that changes keys this wrapper cannot
+// name.
+func (s *Store) writeAll(ctx context.Context) (end func(), err error) {
+	end, err = s.gates.writeAll(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s.forgetAll()
+	return end, nil
 }
 
 // nilContext refuses a read that may load, made with a nil context, as the

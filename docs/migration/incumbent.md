@@ -123,6 +123,12 @@ key, with a 500 reading `"Not implemented (Not practical with bigtable)"`
 `Adapt` follows the memory backend by default and the Redis backend under
 `WithRedisMissSemantics()`.
 
+`Import` over `KVSRedis`, or over a backend you did not name, cannot learn from
+`StorageExpire` whether the key was there. Its `Touch` calls `StorageExists`
+first and reports `found == false` without setting an expiry if the key is
+absent. The two calls are not atomic, so a key that goes away between them is
+still reported as found. The descriptor says so in a note.
+
 **What to do about it:** `Touch` reports a missing key as `found == false`, not
 as an error.
 
@@ -135,7 +141,12 @@ reader in between saw a permanent key.
 `Adapt` preserves that by default. `WithAtomicExpire()` closes the window by
 deferring the save until it knows whether an expiry is coming, which changes
 when a write happens and when its error is reported; read the option's
-documentation before turning it on.
+documentation before turning it on. Saves of one key land in the order they were
+made, even when calls from several goroutines flush them.
+
+Going the other way, `Import` still makes the two calls. If the save succeeds
+and the expiry fails, `SetTTL` and `Increment` return an error for which
+`iqkvs.IsAmbiguous` is true, because the value is stored without its expiry.
 
 **What to do about it:** `SetTTL` does both in one call.
 
@@ -292,6 +303,11 @@ An empty location, or one such as `:6379` whose host is empty, became an address
 with no host (`storage_redis.go:34`), which Go dials on the local machine. An
 unset environment variable is the usual way to write one. `ParseRedisLocation`
 returns `ErrNoHost` instead, and this is not preserved.
+
+The same goes for `/password` and `tls:///password`. The incumbent did not treat
+a slash at the very start as the separator (`storage_redis.go:29`), so it took
+the password for the host and dialled it, which put the password in the dial
+error.
 
 **What to do about it:** name the host.
 

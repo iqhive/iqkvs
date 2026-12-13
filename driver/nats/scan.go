@@ -6,6 +6,9 @@ import (
 	"iter"
 	"strings"
 
+	natsgo "github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
+
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/driverutil"
 )
@@ -65,26 +68,39 @@ func (s *Store) listKeys(ctx context.Context, o iqkvs.ScanOptions) ([]string, er
 	if err := s.checkScan(ctx, o); err != nil {
 		return nil, err
 	}
-	lister, err := s.kv.ListKeys(ctx)
+	// A watcher rather than the client library's ListKeys, whose goroutine
+	// blocks for good on a listing left before its end, and which reports a
+	// listing a lost connection cut short as a whole one.
+	w, err := s.kv.WatchAll(ctx, jetstream.IgnoreDeletes(), jetstream.MetaOnly())
 	if err != nil {
 		return nil, s.wrap(iqkvs.OpScan, err, false, true)
 	}
-	defer func() { _ = lister.Stop() }()
+	defer stopWatcher(w)
 	var out []string
-	for token := range lister.Keys() {
-		key, ok := s.keyOf(token)
-		if !ok || !strings.HasPrefix(key, o.Prefix) {
-			continue
-		}
-		out = append(out, key)
-		if !o.Unbounded && len(out) >= o.Limit {
-			break
+	for {
+		select {
+		case <-ctx.Done():
+			return nil, driverutil.Wrap(iqkvs.OpScan, driverName, ctx.Err(), driverutil.Classify(ctx.Err(), false, false))
+		case entry, ok := <-w.Updates():
+			if !ok {
+				if err := s.check(ctx, iqkvs.OpScan); err != nil {
+					return nil, err
+				}
+				return nil, s.wrap(iqkvs.OpScan, natsgo.ErrConnectionClosed, false, true)
+			}
+			if entry == nil {
+				return out, nil
+			}
+			key, ok := s.keyOf(entry.Key())
+			if !ok || !strings.HasPrefix(key, o.Prefix) {
+				continue
+			}
+			out = append(out, key)
+			if !o.Unbounded && len(out) >= o.Limit {
+				return out, nil
+			}
 		}
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, driverutil.Wrap(iqkvs.OpScan, driverName, err, driverutil.Classify(err, false, false))
-	}
-	return out, nil
 }
 
 func (s *Store) checkScan(ctx context.Context, o iqkvs.ScanOptions) error {

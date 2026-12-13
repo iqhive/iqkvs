@@ -642,3 +642,34 @@ func TestLifecycleAndEscapeHatches(t *testing.T) {
 		}
 	}
 }
+
+// The results are appended: what dst held stays, and the position a batch error
+// names is the key's and not the result's.
+func TestGetManyAppends(t *testing.T) {
+	s := open(t, func(c *pebble.Config) { c.MaxKeyBytes = 8 })
+	ctx := t.Context()
+	if err := s.Set(ctx, "a", []byte("1")); err != nil {
+		t.Fatal(err)
+	}
+	earlier := iqkvs.GetResult{Key: "a", Err: errors.New("an earlier failure")}
+	keys := []string{"a", "a key too long", "absent", "a"}
+	got, err := s.GetMany(ctx, keys, []iqkvs.GetResult{earlier})
+	var be *iqkvs.BatchError
+	if !errors.As(err, &be) || !slices.Equal(be.Indexes, []int{1}) {
+		t.Errorf("a batch whose second key is bad returned %v", err)
+	}
+	if len(got) != 1+len(keys) {
+		t.Fatalf("GetMany of %d keys after one result returned %d", len(keys), len(got))
+	}
+	if got[0].Key != earlier.Key || !errors.Is(got[0].Err, earlier.Err) || got[0].Found {
+		t.Error("GetMany changed a result dst already held")
+	}
+	for i, r := range got[1:] {
+		if hit := keys[i] == "a"; r.Key != keys[i] || r.Found != hit || (hit && string(r.Value) != "1") {
+			t.Errorf("result %d is for the wrong key or has the wrong value: found %v", i, r.Found)
+		}
+		if (r.Err != nil) != (i == 1) {
+			t.Errorf("result %d carries the error %v", i, r.Err)
+		}
+	}
+}

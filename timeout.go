@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"iter"
+	"sync/atomic"
 	"time"
 )
 
@@ -17,6 +18,11 @@ type TimeoutStore struct {
 	// forwards through.
 	features      FeatureSet
 	innerFeatures FeatureSet
+
+	// closed is set by Close and read only where NewIterator, over a store
+	// with no iterator of its own, refuses a walk: the store underneath is not
+	// asked there, so it cannot say it is closed.
+	closed atomic.Bool
 }
 
 // WithTimeout returns a store that applies a deadline to every operation.
@@ -93,7 +99,10 @@ func (t *TimeoutStore) Delete(ctx context.Context, key string) error {
 }
 
 // Close closes the store underneath, if it owns anything.
-func (t *TimeoutStore) Close() error { return Close(t.inner) }
+func (t *TimeoutStore) Close() error {
+	t.closed.Store(true)
+	return Close(t.inner)
+}
 
 // SetTTL stores value under key with an expiry.
 func (t *TimeoutStore) SetTTL(ctx context.Context, key string, value []byte, ttl time.Duration) error {
@@ -448,18 +457,30 @@ func (t *TimeoutStore) AtomicDeleteMany(ctx context.Context, keys []string) erro
 // starts when the iterator is created rather than when it is first advanced.
 // An iterator held open across a caller's own pauses will therefore expire, so
 // a caller who wants a long enumeration should use the store underneath.
+//
+// Over a store that has only a sequence, the sequence is adapted, as
+// [TTLStore.NewIterator] does and for the same reason.
 func (t *TimeoutStore) NewIterator(ctx context.Context, o ScanOptions) (Iterator, error) {
-	is, ok := t.innerFeatures.IteratorScanner()
+	if is, ok := t.innerFeatures.IteratorScanner(); ok {
+		ctx, cancel := t.with(ctx)
+		it, err := is.NewIterator(ctx, o)
+		if err != nil {
+			cancel()
+			return nil, err
+		}
+		return &timeoutIterator{Iterator: it, cancel: cancel}, nil
+	}
+	sc, ok := ScannerOf(t.innerFeatures)
 	if !ok {
 		return nil, t.unsupported(OpScan)
 	}
-	ctx, cancel := t.with(ctx)
-	it, err := is.NewIterator(ctx, o)
-	if err != nil {
-		cancel()
-		return nil, err
+	// A sequence can refuse only once it is pulled, which is too late for an
+	// iterator; see [scanOffered] and [refusedScan].
+	if err := o.Validate(); err != nil || !scanOffered(t.desc, o) {
+		return nil, refusedScan(ctx, t.closed.Load(), t.desc.Driver, err)
 	}
-	return &timeoutIterator{Iterator: it, cancel: cancel}, nil
+	ctx, cancel := t.with(ctx)
+	return &timeoutIterator{Iterator: IterSeq(sc.Scan(ctx, o)), cancel: cancel}, nil
 }
 
 // timeoutIterator releases the deadline's context when the iteration ends.

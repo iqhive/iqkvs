@@ -211,3 +211,71 @@ func TestPingAndStatsOverAStoreWithoutThem(t *testing.T) {
 		t.Error("a wrapper over a store with nothing but a scan composes nothing")
 	}
 }
+
+// slowFirst delays the value "first", so that a batch which writes one key
+// from two goroutines at once finishes with it.
+type slowFirst struct{ scanOnly }
+
+func (s slowFirst) Set(ctx context.Context, key string, v []byte) error {
+	if string(v) == "first" {
+		time.Sleep(20 * time.Millisecond)
+	}
+	return s.scanOnly.Set(ctx, key, v)
+}
+
+func TestTheLastItemForARepeatedKeyWins(t *testing.T) {
+	ctx := t.Context()
+	inner := slowFirst{filled(t, 0)}
+	if err := emulate.Wrap(inner).SetMany(ctx, []iqkvs.SetItem{
+		{Key: "k", Value: []byte("first")},
+		{Key: "other", Value: []byte("x")},
+		{Key: "k", Value: []byte("last")},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if v, _, err := inner.Get(ctx, "k"); err != nil || string(v) != "last" {
+		t.Errorf("the key holds %q, %v; want the last item given for it", v, err)
+	}
+}
+
+// refusesValue fails writes of one value, and of no other.
+type refusesValue struct{ scanOnly }
+
+func (r refusesValue) Set(ctx context.Context, key string, v []byte) error {
+	if string(v) == "refused" {
+		return errRefused
+	}
+	return r.scanOnly.Set(ctx, key, v)
+}
+
+func TestARepeatedKeyReportsEachOfItsPositions(t *testing.T) {
+	ctx := t.Context()
+	inner := refusesValue{filled(t, 0)}
+	err := emulate.Wrap(inner).SetMany(ctx, []iqkvs.SetItem{
+		{Key: "k", Value: []byte("refused")},
+		{Key: "other", Value: []byte("x")},
+		{Key: "k", Value: []byte("stored")},
+		{Key: "k", Value: []byte("refused")},
+	})
+	var be *iqkvs.BatchError
+	ok := errors.As(err, &be)
+	if !ok || !be.Partial || !slices.Equal(be.Indexes, []int{0, 3}) {
+		t.Fatalf("the batch returned %#v, want positions 0 and 3 of a partial batch", err)
+	}
+	if v, _, err := inner.Get(ctx, "k"); err != nil || string(v) != "stored" {
+		t.Errorf("the key holds %q, %v; want the last item that was not refused", v, err)
+	}
+}
+
+// Results are appended, so a caller's earlier results in the buffer survive.
+func TestAComposedBatchReadAppendsToTheCallersSlice(t *testing.T) {
+	dst := make([]iqkvs.GetResult, 1, 8)
+	dst[0].Key = "earlier"
+	got, err := emulate.Wrap(filled(t, 0)).GetMany(t.Context(), []string{"a", "b"}, dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 || got[0].Key != "earlier" || got[1].Key != "a" || got[2].Key != "b" {
+		t.Errorf("the batch returned %v", got)
+	}
+}

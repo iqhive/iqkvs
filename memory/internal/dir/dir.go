@@ -1099,11 +1099,20 @@ func (t *Table) Close() {}
 // It collects one published directory per shard, which is a consistent view of
 // each shard for as long as the snapshot is held, and it copies nothing. That is
 // the same property RM-B has and it is worth keeping: a directory nobody will
-// ever modify is already a snapshot, so the only cost is holding it.
+// ever modify is already a snapshot, so what it costs is holding it and the
+// moment the writers wait while it is collected.
+//
+// Every shard's writer lock is held until the last pointer is in hand, as
+// [engine.Snapshotter] requires. A writer can therefore wait on shards it is
+// not writing to; readers take no lock and wait for nothing.
 func (t *Table) Snapshot() engine.Snapshot {
 	dirs := make([]*directory, len(t.shards))
 	for i := range t.shards {
+		t.shards[i].mu.Lock()
 		dirs[i] = t.shards[i].dir.Load()
+	}
+	for i := range t.shards {
+		t.shards[i].mu.Unlock()
 	}
 	return &snapshot{dirs: dirs, shards: len(t.shards)}
 }

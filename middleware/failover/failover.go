@@ -2,7 +2,6 @@ package failover
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -70,13 +69,11 @@ type Store struct {
 	onBackup bool
 	probeAt  time.Time
 
-	// closed is set by Close and read by refuseScan, which judges an
-	// enumeration before either store sees it, where no store is there to say
-	// that the pair is closed. A call that reaches a store learns it from that
-	// store, where the store is one Close could close. A call the pair refuses
-	// because it lacks the capability, Scan, Keys and NewIterator over stores
-	// that cannot enumerate included, says unsupported whether or not the pair
-	// is closed.
+	// closed is set by Close and read by every call the pair offers, because
+	// Close leaves both stores open and neither would say that the pair is
+	// closed. A call the pair refuses because it lacks the capability, Scan,
+	// Keys and NewIterator over stores that cannot enumerate included, says
+	// unsupported whether or not the pair is closed.
 	closed atomic.Bool
 
 	primaryPinger iqkvs.Pinger
@@ -195,10 +192,27 @@ func (s *Store) OnSecondary() bool {
 	return s.onBackup
 }
 
-// Close closes both stores, and reports whatever either of them refused.
+// Close closes the pair and neither store.
+//
+// Both were opened by the caller, who is the one that knows when they are
+// finished with, and they may be in use elsewhere.
 func (s *Store) Close() error {
 	s.closed.Store(true)
-	return errors.Join(iqkvs.Close(s.primary), iqkvs.Close(s.secondary))
+	return nil
+}
+
+// refuseClosed refuses a call made after Close, or returns nil. A nil context
+// is reported ahead of it, which is the order the memory engines report the two
+// in.
+func (s *Store) refuseClosed(ctx context.Context, op iqkvs.Operation) error {
+	switch {
+	case !s.closed.Load():
+		return nil
+	case ctx == nil:
+		return s.nilContext(op)
+	default:
+		return s.closedErr(op)
+	}
 }
 
 // current returns the store to try first and the one to try after it.
@@ -305,6 +319,9 @@ func (s *Store) switched(failed iqkvs.Store) bool {
 // read runs a call against the store that is current, and against the other if
 // the first one stops answering.
 func (s *Store) read(ctx context.Context, op iqkvs.Operation, call func(iqkvs.Store) error) error {
+	if err := s.refuseClosed(ctx, op); err != nil {
+		return err
+	}
 	first, second := s.current(ctx)
 
 	err := call(first)
@@ -330,6 +347,9 @@ func (s *Store) read(ctx context.Context, op iqkvs.Operation, call func(iqkvs.St
 // only sense a caller cares about. The store still switches over, because an
 // ambiguous failure is still evidence that the backend is unwell.
 func (s *Store) write(ctx context.Context, op iqkvs.Operation, call func(iqkvs.Store) error) error {
+	if err := s.refuseClosed(ctx, op); err != nil {
+		return err
+	}
 	first, second := s.current(ctx)
 
 	err := call(first)
@@ -354,9 +374,10 @@ func (s *Store) write(ctx context.Context, op iqkvs.Operation, call func(iqkvs.S
 // cancels, or who set a deadline the backend was never going to meet, has said
 // something about their program rather than about the store. Nor does a call
 // made with a nil context, which is the caller's mistake whatever the store
-// asked answered; asking a nil context whether it had ended panicked.
+// asked answered; asking a nil context whether it had ended panicked. Nor does
+// an error the caller's own View function returned.
 func (s *Store) unwell(ctx context.Context, err error) bool {
-	return ctx != nil && ctx.Err() == nil && errkind.Backend(errkind.Of(err))
+	return ctx != nil && ctx.Err() == nil && !errkind.Callers(err) && errkind.Backend(errkind.Of(err))
 }
 
 // bothFailed is what a caller gets when neither store answered.
@@ -365,8 +386,11 @@ func (s *Store) unwell(ctx context.Context, err error) bool {
 // is not knowable from here, and they are joined rather than reformatted so
 // that each driver's own redaction survives: a message rebuilt from two error
 // strings is a message nobody redacted.
+//
+// An ambiguous failure of the second store goes first, so that the error is
+// not read as one that may be retried; see [errkind.Join].
 func (s *Store) bothFailed(op iqkvs.Operation, primary, secondary error) error {
-	return errors.Join(
+	return errkind.Join(
 		fmt.Errorf("iqkvs/failover: %s failed against both stores: %w", op, primary),
 		secondary,
 	)

@@ -189,6 +189,11 @@ func (s *Store) CompareAndSwap(ctx context.Context, key string, expected iqkvs.V
 }
 
 // CompareAndDelete deletes the key only if it is at expected.
+//
+// It is a transaction that checks the index and then deletes, not the agent's
+// own delete-cas, which answers true for a key that does not exist: two
+// callers holding one version would each be told that they had deleted it.
+// The index check fails on an absent key, and the transaction with it.
 func (s *Store) CompareAndDelete(ctx context.Context, key string, expected iqkvs.Version) (bool, error) {
 	if err := s.guard(ctx, iqkvs.OpCompareAndDelete, key); err != nil {
 		return false, err
@@ -200,7 +205,10 @@ func (s *Store) CompareAndDelete(ctx context.Context, key string, expected iqkvs
 	if err != nil || index == 0 {
 		return false, err
 	}
-	ok, _, err := s.kv.DeleteCAS(&api.KVPair{Key: s.path(key), ModifyIndex: index}, write(ctx))
+	ok, _, err := s.txn(api.KVTxnOps{
+		{Verb: api.KVCheckIndex, Key: s.path(key), Index: index},
+		{Verb: api.KVDelete, Key: s.path(key)},
+	}, s.read(ctx))
 	if err != nil {
 		return false, s.wrap(iqkvs.OpCompareAndDelete, err, true)
 	}

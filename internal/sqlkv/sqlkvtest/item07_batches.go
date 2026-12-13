@@ -1,8 +1,10 @@
 package sqlkvtest
 
 import (
+	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -41,6 +43,24 @@ func item07Batches(t *testing.T, s Subject) {
 		t.Errorf("GetMany = %q, want %q", got, want)
 	}
 
+	// One absent key and one refused key, so that a result's position is
+	// held to its own key's behind the caller's results.
+	carried := iqkvs.GetResult{Key: "carried", Value: []byte("kept"), Found: true}
+	tooLong := strings.Repeat("k", iqkvs.Inspect(st).Limits.MaxKeyBytes+1)
+	appended, err := br.GetMany(ctx, []string{"missing", tooLong, "a"}, []iqkvs.GetResult{carried})
+	var be *iqkvs.BatchError
+	if !errors.As(err, &be) {
+		t.Errorf("GetMany of a key past the limit = %v, want a BatchError", err)
+	}
+	switch {
+	case len(appended) != 4 || appended[0].Key != carried.Key || string(appended[0].Value) != "kept":
+		t.Errorf("GetMany did not append its 3 results to the caller's one: it returned %d", len(appended))
+	case appended[1].Key != "missing" || appended[1].Found || appended[1].Err != nil,
+		appended[2].Key != tooLong || appended[2].Err == nil,
+		appended[3].Key != "a" || string(appended[3].Value) != "2":
+		t.Error("GetMany's appended results are not in the order of its keys")
+	}
+
 	const n = 300
 	keys := make([]string, n)
 	items := make([]iqkvs.SetItem, n)
@@ -72,7 +92,7 @@ func item07Batches(t *testing.T, s Subject) {
 			t.Errorf("two batches over the same keys in opposite orders: %v", err)
 		}
 	}
-	res, err = br.GetMany(ctx, keys, res)
+	res, err = br.GetMany(ctx, keys, res[:0])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +104,7 @@ func item07Batches(t *testing.T, s Subject) {
 	if err := bw.DeleteMany(ctx, append(slices.Clone(keys), "a", "a")); err != nil {
 		t.Fatal(err)
 	}
-	res, err = br.GetMany(ctx, append(keys[:3:3], "a", "b"), res)
+	res, err = br.GetMany(ctx, append(keys[:3:3], "a", "b"), res[:0])
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -8,6 +8,8 @@ import (
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/alicebob/miniredis/v2/server"
+
+	"github.com/iqhive/iqkvs/internal/rediswire"
 )
 
 // casDouble answers the two things the in-process server has no answer for, so
@@ -173,12 +175,11 @@ func (d *casDouble) substitute(peer *server.Peer, args []string) {
 func (d *casDouble) answer(peer *server.Peer, cmd string, args []string) bool {
 	switch {
 	case cmd == "FUNCTION" && len(args) > 0 && strings.EqualFold(args[0], "LIST"):
-		// The probe asks whether the library is there rather than what is in
-		// it, so one library with its name is the whole of the answer.
+		// The probe asks for the library's name and looks for its revision in
+		// what describes its functions, so one function is the whole of the
+		// answer.
 		peer.WriteLen(1)
-		peer.WriteLen(2)
-		peer.WriteBulk("library_name")
-		peer.WriteBulk(functionLibraryName)
+		writeFunctionLibrary(peer, rediswire.FunctionLibraryRevision)
 		return true
 	case cmd == "COMMAND" && len(args) > 0 && strings.EqualFold(args[0], "DOCS"):
 		// The probe reads the server's own documentation of SET and looks for

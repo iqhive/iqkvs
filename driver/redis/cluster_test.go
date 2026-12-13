@@ -2,7 +2,11 @@ package redis
 
 import (
 	"errors"
+	"strconv"
 	"testing"
+	"time"
+
+	"github.com/alicebob/miniredis/v2/server"
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/kvtest"
@@ -155,4 +159,46 @@ func TestConformanceInClusterMode(t *testing.T) {
 		})
 		return namespace.Prefix(store, "{slot}")
 	}, kvtest.WithClock(clock{server: h.server}))
+}
+
+// TestAnIncrementCarryingAnExpiryFollowsAMovedSlot holds the transaction to what
+// the single command it replaced did.
+//
+// A slot that moves is the cluster working, and the client library follows it
+// for every command. A transaction has to be followed whole: half of it at the
+// new node would be a counter with no expiry or an expiry with no counter.
+func TestAnIncrementCarryingAnExpiryFollowsAMovedSlot(t *testing.T) {
+	h, store := clusterHarness(t)
+	h.warm(t, store)
+	owner := newHarness(t, configAnswers, defaultSettings())
+	moved := "MOVED " + strconv.Itoa(int(slotOf("counter"))) + " " + owner.server.Addr()
+	redirected := false
+	h.recordAnswering(t, func(c *server.Peer, cmd string, _ []string) bool {
+		switch cmd {
+		case "MULTI":
+			c.WriteOK()
+		case "SET", "INCRBY":
+			redirected = true
+			c.WriteError(moved)
+		case "EXEC":
+			c.WriteError("EXECABORT Transaction discarded because of previous errors.")
+		default:
+			return false
+		}
+		return true
+	})
+
+	value, err := store.Increment(t.Context(), "counter", 5, time.Minute)
+	if err != nil {
+		t.Fatalf("a counter whose slot moved: %v", err)
+	}
+	if !redirected {
+		t.Fatal("nothing was redirected, so this decided nothing")
+	}
+	if held, _ := owner.server.Get("counter"); value != 5 || held != "5" {
+		t.Errorf("the increment answered %d and the new owner holds %q, want 5 in both", value, held)
+	}
+	if owner.server.TTL("counter") <= 0 {
+		t.Error("the new owner's counter has no expiry")
+	}
 }

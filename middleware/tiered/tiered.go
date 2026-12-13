@@ -303,7 +303,11 @@ func WithFillTimeout(d time.Duration) Option {
 // client tracking, which no wrapper can speak on a driver's behalf.
 //
 // An event that cannot name the keys that changed, a reset, a lag or a
-// required resync, and a failure of the feed, empty L1. Over an L1 that
+// required resync, and a failure of the feed, empty L1. A feed that ends, with
+// a failure or without one, is called again after a pause that grows to a few
+// seconds while the feed delivers nothing, until [Store.Close], and L1 is
+// emptied before each call. A change made after that and before the new
+// subscription has taken hold is reported to nobody. Over an L1 that
 // cannot be emptied, which is one whose feature set offers no
 // [iqkvs.Clearer], they leave every entry in place, stale for as long as L1
 // keeps it, and the descriptor's notes say so. The same holds for

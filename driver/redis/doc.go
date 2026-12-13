@@ -55,7 +55,8 @@
 // capability depends on the server's own configuration cannot be built without
 // one: [OpenWatching] and the function and native strategies of [OpenCAS] refuse
 // an unprobed store and say so, and redis.WithProbe(true) is what asks for the
-// diagnostics anyway.
+// diagnostics anyway. [NewWatching] asks the server for one thing more, which
+// logical database the client is on.
 //
 // # Backend version window
 //
@@ -125,6 +126,11 @@
 // scripting, runs on every server and costs several round trips, a bounded
 // retry loop and one pinned connection. [CASNative] is the server's own IFEQ
 // modifier on SET, which is one command and exposes no version at all.
+//
+// A version moves on by one with each write, and a key's first version is not
+// one: a key removed and created again would hand out the versions it had
+// before, to a caller who may still be holding one. The programs start from the
+// server's clock and the transaction mode from a random number.
 //
 // What a versioned store gives up is stated in its descriptor rather than
 // discovered. Every versioned mode drops the counter, because a counter is a
@@ -265,14 +271,16 @@
 // whether this driver's function library is loaded, which [CASFunction] refuses
 // to open without, and whether the server's own documentation of SET names the
 // IFEQ modifier, which [CASNative] refuses to open without. Both are read-only
-// and neither is issued for a store that selected another mode. Four answers
-// are possible to each and the refusals say which: the server has it; the
-// server answered and does not have it; the server refused the diagnostic,
+// and neither is issued for a store that selected another mode. Five answers
+// are possible and the refusals say which: the server has it; the server
+// answered and does not have it; the server has the function library of an
+// earlier release of this driver, which only the first question can answer and
+// which FUNCTION LOAD REPLACE puts right; the server refused the diagnostic,
 // which is what an access control list that does not grant the command looks
 // like and which no amount of probing will fix; and nobody asked, which is what
 // a store opened with the probe off reports and which the refusal answers by
-// asking for redis.WithProbe(true). The fourth is a different sentence from the
-// third because the advice that fixes it fixes nothing about the other.
+// asking for redis.WithProbe(true). The last is a different sentence from the
+// one before it because the advice that fixes it fixes nothing about the other.
 //
 // The probe reads all four at Open, inside the one bounded check the
 // constructor is allowed, and it is read-only. A server whose access control

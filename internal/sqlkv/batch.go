@@ -35,11 +35,11 @@ func (s *Store) stopBatch() { _ = s.batchState }
 // deadlock each other, and a key named twice in one write is written once,
 // with the last item that names it.
 
-// GetMany reads several keys. The results are in the order of keys, a key
-// named twice reported twice.
+// GetMany reads several keys and appends their results to dst, in the order
+// of keys, a key named twice reported twice.
 func (s *Store) GetMany(ctx context.Context, keys []string, dst []iqkvs.GetResult) ([]iqkvs.GetResult, error) {
 	op := iqkvs.OpGetMany
-	out := dst[:0]
+	out := dst
 	if err := s.guardCtx(ctx, op); err != nil {
 		return out, err
 	}

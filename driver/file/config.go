@@ -41,6 +41,8 @@ type Config struct {
 	// It defaults to true, and turning it off changes what a crash costs: with
 	// it, a write that returned has reached the disk; without it, a write that
 	// returned has reached the operating system, and a power loss can lose it.
+	// A deletion is a write here, and what a power loss costs it is that the key
+	// comes back.
 	// It never leaves a half-written value either way, because the rename is
 	// atomic regardless. The descriptor reports which of the two you have.
 	Sync *bool `dsn:"sync"`

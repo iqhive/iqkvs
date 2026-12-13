@@ -15,7 +15,7 @@ func (s *Store) GetMany(ctx context.Context, keys []string, dst []iqkvs.GetResul
 	if err := s.check(ctx, iqkvs.OpGetMany); err != nil {
 		return dst, err
 	}
-	out := dst[:0]
+	out := dst
 	err := s.view(iqkvs.OpGetMany, func(b *bolt.Bucket) error {
 		now := s.now()
 		for _, key := range keys {
@@ -40,9 +40,12 @@ func (s *Store) GetMany(ctx context.Context, keys []string, dst []iqkvs.GetResul
 	if err != nil {
 		return out, err
 	}
-	errs := make([]error, len(out))
-	for i := range out {
-		errs[i] = out[i].Err
+	// A batch error names positions in keys, so what dst already held is not
+	// counted.
+	added := out[len(dst):]
+	errs := make([]error, len(added))
+	for i := range added {
+		errs[i] = added[i].Err
 	}
 	return out, driverutil.CollectBatchErrors(errs)
 }

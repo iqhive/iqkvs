@@ -118,7 +118,19 @@ func WithRedisMissSemantics() Option {
 //
 //	interface{ FlushPendingSave() error }
 //
-// which performs it. Nothing in the incumbent behaved this way, so nothing
+// which performs it.
+//
+// Saves of one key are written in the order they were made, whichever calls
+// write them. A save flushed while an earlier save of its key is still being
+// written is written next by the call writing that one, which also returns its
+// error, and a save replaced by a newer one while it waits is not written at
+// all. StorageLoad and StorageExists answer for a key being written with the
+// value saved, without waiting. StorageExpire, StorageDelete, StorageIncr and
+// StorageDecr wait for that key's write, so a hook the store calls from inside
+// a write must not use them on the key being written. StoragePrefixScan does
+// not wait either, and can miss a key another goroutine is still writing.
+//
+// Nothing in the incumbent behaved this way, so nothing
 // should turn this on without reading the register row for it.
 func WithAtomicExpire() Option {
 	return func(c *config) { c.atomicExpire = true }

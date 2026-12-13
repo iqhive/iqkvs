@@ -101,8 +101,9 @@
 //   - A merge holds the old frozen table and the new one at once, so the peak
 //     memory during a merge is about twice a shard.
 //   - Deletion frees nothing until the next merge, as described above.
-//   - Range and Snapshot observe one shard at a time, so they are not a single
-//     instant across the table, and the traits say so.
+//   - Range observes one shard at a time, so it is not a single instant across
+//     the table, and the traits say so. Snapshot is one, and holds every writer
+//     off while it collects the shards.
 //   - Reads answered from the overlay are not counted. Counting them would put
 //     a write to shared memory on the read path, which is the cost this engine
 //     family refuses to pay, so [iqkvs.Stats.OverlayHits] is left at zero and
@@ -1113,13 +1114,19 @@ func (t *Table) Close() {}
 // store is being written to keeps the frozen table it was taken from in memory
 // however many merges follow, which is the retention hazard seen from the other
 // side.
+//
+// Every shard's writer lock is held until the last pointer is in hand, as
+// [engine.Snapshotter] requires. A writer can therefore wait on shards it is
+// not writing to; readers take no lock and wait for nothing.
 func (t *Table) Snapshot() engine.Snapshot {
 	views := make([]shardView, len(t.shards))
 	for i := range t.shards {
-		// The same order as every other reader, for the same reason: a merge
-		// that overtakes this loop must not be able to hide a key from it.
+		t.shards[i].mu.Lock()
 		views[i].overlay = *t.shards[i].overlay.Load()
 		views[i].frozen = *t.shards[i].frozen.Load()
+	}
+	for i := range t.shards {
+		t.shards[i].mu.Unlock()
 	}
 	return &snapshot{views: views, shards: len(t.shards)}
 }

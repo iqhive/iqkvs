@@ -15,7 +15,7 @@ func (s *Store) GetMany(ctx context.Context, keys []string, dst []iqkvs.GetResul
 	if err := s.check(ctx, iqkvs.OpGetMany); err != nil {
 		return dst, err
 	}
-	out := dst[:0]
+	out := dst
 	valid := make([]string, 0, len(keys))
 	for _, key := range keys {
 		err := s.validateKey(iqkvs.OpGetMany, key)
@@ -36,12 +36,13 @@ func (s *Store) GetMany(ctx context.Context, keys []string, dst []iqkvs.GetResul
 			return out, s.wrap(iqkvs.OpGetMany, err, false)
 		}
 	}
-	for i := range out {
-		if out[i].Err != nil {
+	added := out[len(dst):]
+	for i := range added {
+		if added[i].Err != nil {
 			continue
 		}
-		if v, ok := found[out[i].Key]; ok {
-			out[i].Value, out[i].Found = v, true
+		if v, ok := found[added[i].Key]; ok {
+			added[i].Value, added[i].Found = v, true
 		}
 	}
 	return out, nil
@@ -90,7 +91,18 @@ func (s *Store) DeleteMany(ctx context.Context, keys []string) error {
 
 // bulk applies mutations a chunk at a time and records each row's failure at
 // its position in the caller's batch.
+//
+// Over a connection the caller lent, the rows go one request each: nothing can
+// stop the client library from sending a whole ApplyBulk again there, and it
+// does not send a single row's mutation again.
 func (s *Store) bulk(ctx context.Context, op iqkvs.Operation, keys []string, muts []*bt.Mutation, pos []int, errs []error) {
+	if !s.bulkOnce {
+		for i, key := range keys {
+			errs[pos[i]] = s.wrap(op, s.table.Apply(ctx, key, muts[i]), true)
+		}
+		return
+	}
+	ctx = context.WithValue(ctx, sendOnceKey{}, &sendOnce{})
 	for _, c := range driverutil.Chunk(len(keys), s.cfg.BulkChunk) {
 		rowErrs, err := s.table.ApplyBulk(ctx, keys[c[0]:c[1]], muts[c[0]:c[1]])
 		if err != nil {

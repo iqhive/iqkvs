@@ -93,7 +93,10 @@ func (t lz4Transform) Reverse(dst, src []byte) ([]byte, error) {
 	}
 	zr := lz4.NewReader(bytes.NewReader(src))
 	defer zr.Reset(nil)
-	r := io.LimitReader(zr, int64(t.limit)+1)
+	// No value is longer than the largest limit, so at that limit there is no
+	// byte past it to ask for, and adding one would wrap to a reader that
+	// returns nothing and a value that reads back empty.
+	r := io.LimitReader(zr, min(int64(t.limit), math.MaxInt64-1)+1)
 
 	out := bytes.NewBuffer(dst)
 	n, err := out.ReadFrom(r)

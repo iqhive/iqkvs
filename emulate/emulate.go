@@ -214,7 +214,8 @@ func (s *Store) GetMany(ctx context.Context, keys []string, dst []iqkvs.GetResul
 // write of its own.
 //
 // It is not atomic and never claims to be: some items may be stored and others
-// not, and the failures are reported by position.
+// not, and the failures are reported by position. Items with the same key are
+// written in the order given, so the last one wins as it does in a native batch.
 func (s *Store) SetMany(ctx context.Context, items []iqkvs.SetItem) error {
 	if bw, ok := iqkvs.FeaturesOf(s.inner).BatchWriter(); ok {
 		return bw.SetMany(ctx, items)
@@ -233,24 +234,35 @@ func (s *Store) SetMany(ctx context.Context, items []iqkvs.SetItem) error {
 		}
 	}
 
+	// One goroutine per key rather than per item: two writes to one key in
+	// parallel leave whichever finished last. Every item is still written, so
+	// that each position reports its own outcome.
+	positions := make(map[string][]int, len(items))
+	for i, it := range items {
+		positions[it.Key] = append(positions[it.Key], i)
+	}
+
 	errs := make([]error, len(items))
 	var wg sync.WaitGroup
 	sem := newSemaphore(s.opts.Concurrency)
 
-	for i, it := range items {
+	for _, sameKey := range positions {
 		wg.Go(func() {
 			sem.acquire()
 			defer sem.release()
 
-			switch {
-			case it.TTL > 0 && hasTTL:
-				errs[i] = ttlWriter.SetTTL(ctx, it.Key, it.Value, it.TTL)
-			case it.TTL > 0:
-				// Expiry is never emulated. Storing the value without one would
-				// make a temporary entry permanent, silently.
-				errs[i] = s.unsupported(iqkvs.OpSetMany)
-			default:
-				errs[i] = s.inner.Set(ctx, it.Key, it.Value)
+			for _, i := range sameKey {
+				it := items[i]
+				switch {
+				case it.TTL > 0 && hasTTL:
+					errs[i] = ttlWriter.SetTTL(ctx, it.Key, it.Value, it.TTL)
+				case it.TTL > 0:
+					// Expiry is never emulated. Storing the value without one would
+					// make a temporary entry permanent, silently.
+					errs[i] = s.unsupported(iqkvs.OpSetMany)
+				default:
+					errs[i] = s.inner.Set(ctx, it.Key, it.Value)
+				}
 			}
 		})
 	}

@@ -410,10 +410,15 @@ func TestUnprocessedItemsFailAtTheirPositions(t *testing.T) {
 		return 400, `{"__type":"com.amazonaws.dynamodb.v20120810#ValidationException"}`
 	})
 	ctx := t.Context()
-	got, err := s.GetMany(ctx, []string{"a", "b", "c"}, nil)
+	// A result dst already holds stays as it was, and the batch's follow it.
+	got, err := s.GetMany(ctx, []string{"a", "b", "c"}, []iqkvs.GetResult{{Key: "b", Value: []byte("earlier"), Found: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(got) != 4 || got[0].Key != "b" || string(got[0].Value) != "earlier" || got[0].Err != nil {
+		t.Fatalf("GetMany of three keys after one result returned %d, or changed the first", len(got))
+	}
+	got = got[1:]
 	if !got[0].Found || string(got[0].Value) != "1" || got[0].Err != nil {
 		t.Errorf("the processed key's result is %s", resultDiff(got[0], []byte("1")))
 	}

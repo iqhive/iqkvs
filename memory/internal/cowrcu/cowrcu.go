@@ -879,13 +879,27 @@ func (t *Table) Close() {}
 // likes, so capturing would let a caller stop a shard's writers indefinitely.
 // The copy is the price of that, and it is the one place this engine is
 // dearer than RM-B by design rather than by accident.
+//
+// Every shard's writer lock is held while the generations are pinned, as
+// [engine.Snapshotter] requires, and none while they are copied: a guard keeps
+// a generation from being reused, so copying under the locks would stop every
+// writer for a copy of the whole table and buy nothing. A guard is held until
+// its shard has been copied, so snapshots that overlap on a table being written
+// to can make a ring grow, as any reader that holds a generation can.
 func (t *Table) Snapshot() engine.Snapshot {
 	copies := make([]map[string]engine.Record, len(t.shards))
-	var g rcu.Guard
+	pinned := make([]*generation, len(t.shards))
+	guards := make([]rcu.Guard, len(t.shards))
 	for i := range t.shards {
-		s := &t.shards[i]
-		copies[i] = maps.Clone(s.ring.Acquire(&g).entries)
-		s.ring.Release(&g)
+		t.shards[i].mu.Lock()
+		pinned[i] = t.shards[i].ring.Acquire(&guards[i])
+	}
+	for i := range t.shards {
+		t.shards[i].mu.Unlock()
+	}
+	for i := range t.shards {
+		copies[i] = maps.Clone(pinned[i].entries)
+		t.shards[i].ring.Release(&guards[i])
 	}
 	return &snapshot{maps: copies, shards: len(t.shards)}
 }

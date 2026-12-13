@@ -156,8 +156,13 @@ func (r Record) Matches(token []byte) bool {
 // that a key is never gone before the caller asked. The caller has already
 // refused a duration that is not positive.
 func ExpiryFor(now time.Time, ttl time.Duration) int64 {
-	ms := (ttl + Resolution - 1) / Resolution
-	return now.UnixMilli() + int64(ms)
+	ms := int64(ttl / Resolution)
+	// Rounded by the remainder rather than by adding to ttl first, which would
+	// wrap the longest durations into an expiry already past.
+	if ttl%Resolution != 0 {
+		ms++
+	}
+	return now.UnixMilli() + ms
 }
 
 // WithExpiry returns r with an expiry at the given unix millisecond.

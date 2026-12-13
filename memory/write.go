@@ -574,7 +574,7 @@ func (s *store) notify(mark uint64, _ string, res engine.Result) {
 //
 // The two values are copied only for a subscription that asked for one. Both
 // copies happen inside the shard lock, and both were being made unconditionally
-// and then thrown away by [subscriber.offer], which nils out what the
+// and then thrown away by [subscriber.requested], which nils out what the
 // subscription did not request. A zero [iqkvs.WatchOptions] requests neither,
 // so that was the ordinary case rather than a corner of it.
 //

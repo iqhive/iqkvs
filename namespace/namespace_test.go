@@ -57,3 +57,35 @@ func TestClearIsDowngradedOverAStoreThatClears(t *testing.T) {
 		t.Errorf("Clear over a store that clears is %v, want emulated-weak", got)
 	}
 }
+
+// Bytes is always -1 here, so a caller who insists on a native size must be
+// refused even where the store underneath has one.
+func TestAStrictRequirementForBytesFails(t *testing.T) {
+	inner := kvtest.NewFake(kvtest.FakeOptions{})
+	want := iqkvs.Requirements{Capabilities: iqkvs.CapBytes, MinSupport: iqkvs.Native, Strict: true}
+	if err := iqkvs.Require(inner, want); err != nil {
+		t.Fatalf("the store underneath has no native size, so this test would prove nothing: %v", err)
+	}
+	s := namespace.Prefix(inner, "ns")
+	if err := iqkvs.Require(s, want); err == nil {
+		t.Error("a namespace that cannot weigh itself met a strict requirement for a native size")
+	}
+	if got, was := s.Descriptor().SupportFor(iqkvs.CapLen), inner.Descriptor().SupportFor(iqkvs.CapLen); got != was {
+		t.Errorf("the count went from %v to %v with the size", was, got)
+	}
+}
+
+// Results are appended, so a caller's earlier results in the buffer survive
+// and are not mistaken for this namespace's.
+func TestABatchReadAppendsToTheCallersSlice(t *testing.T) {
+	s := namespace.Prefix(kvtest.NewFake(kvtest.FakeOptions{}), "ns")
+	dst := make([]iqkvs.GetResult, 1, 8)
+	dst[0].Key = "ns:earlier"
+	got, err := s.GetMany(t.Context(), []string{"a", "b"}, dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 || got[0].Key != "ns:earlier" || got[1].Key != "a" || got[2].Key != "b" {
+		t.Errorf("the batch returned %v", got)
+	}
+}

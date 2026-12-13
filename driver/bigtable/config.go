@@ -115,6 +115,8 @@ type Config struct {
 
 	// ClientOptions are passed to the client library: credentials, an
 	// endpoint, a gRPC connection. A connection string cannot carry them.
+	// Over a connection lent here a bulk write goes one row a request, because
+	// the library cannot be kept from sending a whole bulk request twice there.
 	ClientOptions []option.ClientOption `dsn:"-"`
 
 	// OpenTimeout bounds the check Open makes that the table is there.

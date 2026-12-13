@@ -101,7 +101,7 @@ func New(ctx context.Context, client redis.UniversalClient, cfg Config, opts ...
 // newStore assembles the store, describes it, and performs the one bounded
 // check both constructors are allowed.
 func newStore(ctx context.Context, cfg Config, client redis.UniversalClient, own driverutil.Ownership) (*Store, error) {
-	s := &Store{cfg: driverutil.KeepConfig(cfg), client: client, own: own, retries: retryPolicyOf(client)}
+	s := &Store{cfg: driverutil.KeepConfig(cfg), client: client, own: own, retries: retryPolicyOf(client, own)}
 	s.desc = s.describe()
 	s.check = driverutil.OpenCheck{
 		Driver: driverName,
@@ -181,16 +181,17 @@ func (c Config) newClient(tlsConfig *tls.Config, tracked *connections) redis.Uni
 			MinIdleConns:          c.MinIdleConns,
 		})
 	case c.Cluster:
-		return redis.NewClusterClient(&redis.ClusterOptions{
+		client := redis.NewClusterClient(&redis.ClusterOptions{
 			Addrs:      c.Addrs,
 			Username:   c.Username,
 			Password:   c.Password,
 			ClientName: c.ClientName,
 			TLSConfig:  tlsConfig,
 			Dialer:     dial,
-			// A cluster client's own default is already no retries, because it
-			// follows a redirection instead. Saying it here is what keeps the
-			// two shapes the same when the library's default changes.
+			// This governs each node's client and not the cluster client's own
+			// loop, which is bounded by MaxRedirects and resends a command that
+			// failed on its connection as readily as one that was redirected.
+			// What keeps a write out of that loop is in retry.go.
 			MaxRetries: noRetries,
 			// The caller's context is the bound on an operation, which this
 			// library honours only when it is asked to. See retry.go.
@@ -206,6 +207,8 @@ func (c Config) newClient(tlsConfig *tls.Config, tracked *connections) redis.Uni
 			PoolSize:     c.PoolSize,
 			MinIdleConns: c.MinIdleConns,
 		})
+		client.OnNewNode(func(node *redis.Client) { node.AddHook(freshAttempt{}) })
+		return client
 	default:
 		return redis.NewClient(&redis.Options{
 			// One address, because this is one server. A configuration naming

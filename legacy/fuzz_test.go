@@ -225,7 +225,7 @@ func FuzzRedisLocation(f *testing.F) {
 			if got.UseTLS != scheme {
 				t.Fatalf("UseTLS is %v for a location whose tls:// prefix is %v", got.UseTLS, scheme)
 			}
-			if !strings.Contains(got.Address, ":") || strings.HasPrefix(got.Address, ":") {
+			if !strings.Contains(got.Address, ":") || strings.HasPrefix(got.Address, ":") || strings.HasPrefix(got.Address, "/") {
 				t.Fatalf("an accepted address of %d bytes lacks a host or a port", len(got.Address))
 			}
 		}
@@ -251,8 +251,9 @@ func FuzzRedisLocation(f *testing.F) {
 		case wantTLS != scheme, !strings.Contains(wantAddress, ":"):
 			// Q-13: the incumbent dropped TLS or the port here.
 			return
-		case strings.HasPrefix(wantAddress, ":"):
-			// Q-24: the incumbent dialled an empty host.
+		case strings.HasPrefix(wantAddress, ":"), strings.HasPrefix(wantAddress, "/"):
+			// Q-24: the incumbent dialled an empty host, or took the password
+			// after a leading slash for one.
 			if !errors.Is(err, legacy.ErrNoHost) {
 				t.Fatal("a location with no host was not refused")
 			}

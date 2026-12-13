@@ -163,8 +163,8 @@ type watchSnapshot struct {
 	// values and prev say whether any subscriber in subs asked for the new
 	// value or the old one, so that a store watched by subscribers that asked
 	// for neither does not copy two values per write and throw both away in
-	// [subscriber.offer]. The default [iqkvs.WatchOptions] asks for neither, so
-	// this is the common subscription rather than an unusual one.
+	// [subscriber.requested]. The default [iqkvs.WatchOptions] asks for
+	// neither, so this is the common subscription rather than an unusual one.
 	values bool
 	prev   bool
 }
@@ -393,30 +393,63 @@ func (h *watchHub) publishTo(snap *watchSnapshot, e iqkvs.Event) {
 	// property of the key and of this hub's seed and not of who is listening.
 	stripe := int(maphash.String(h.seed, e.Key) & watchStripeMask)
 
+	// The buffers in an event belong to whoever receives it, so no two
+	// subscribers may be handed the same ones. The last of them can have the
+	// event's own, which is what keeps a store with one subscriber at the one
+	// copy its publication site made, and it has to be the last: a subscriber
+	// may write to its event the moment it is queued, so a copy taken from
+	// buffers already handed over could carry that write.
+	var last *subscriber
 	for _, s := range snap.subs {
-		switch {
-		case s.offer(e, stripe):
+		if !s.matches(e) {
 			h.delivered.Add(1)
-		default:
-			h.dropped.Add(1)
+			continue
 		}
+		if last != nil {
+			h.deliver(last, cloneBuffers(last.requested(e)), stripe)
+		}
+		last = s
+	}
+	if last != nil {
+		h.deliver(last, last.requested(e), stripe)
 	}
 }
 
-// offer queues an event in the stripe the key belongs to, dropping that
-// stripe's oldest when the subscriber is already holding all it asked for. It
-// reports whether the event was queued without loss.
-func (s *subscriber) offer(e iqkvs.Event, stripe int) bool {
-	if !s.matches(e) {
-		return true
+// deliver offers an event to one subscriber and counts what became of it.
+func (h *watchHub) deliver(s *subscriber, e iqkvs.Event, stripe int) {
+	if s.offer(e, stripe) {
+		h.delivered.Add(1)
+		return
 	}
+	h.dropped.Add(1)
+}
+
+// cloneBuffers returns e over buffers of its own. [slices.Clone] keeps nil and
+// empty apart, which is how an event says whether it has a value.
+func cloneBuffers(e iqkvs.Event) iqkvs.Event {
+	e.Value = slices.Clone(e.Value)
+	e.Prev = slices.Clone(e.Prev)
+	e.Version.Token = slices.Clone(e.Version.Token)
+	return e
+}
+
+// requested strips what the subscription did not ask for. It comes before
+// [cloneBuffers] so that nothing is copied only to be thrown away.
+func (s *subscriber) requested(e iqkvs.Event) iqkvs.Event {
 	if !s.opts.WithValues {
 		e.Value = nil
 	}
 	if !s.opts.PrevValue {
 		e.Prev = nil
 	}
+	return e
+}
 
+// offer queues an event in the stripe the key belongs to, dropping that
+// stripe's oldest when the subscriber is already holding all it asked for. It
+// reports whether the event was queued without loss. The subscriber keeps the
+// event's buffers, so the caller gives them up.
+func (s *subscriber) offer(e iqkvs.Event, stripe int) bool {
 	if e.Type == iqkvs.EventReset {
 		return s.reset(e)
 	}

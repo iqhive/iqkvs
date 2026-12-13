@@ -39,10 +39,12 @@ const VersionForeign = -1
 
 // The versions this format carries are exact up to the range the server's own
 // scripting language counts in whole numbers, which is where a double stops
-// representing every integer and where its rendering of one turns exponential.
-// A key written to more times than that would carry a version neither end would
-// read back, and nothing in this repository is near it: it is stated because a
-// format's limits belong in the format rather than in somebody's memory.
+// representing every integer.
+// The programs read a version past that range as foreign. Nothing in this
+// repository is near it: a key's first version comes from the server's clock at
+// half a million a second, which takes five centuries to get there. It is stated
+// because a format's limits belong in the format rather than in somebody's
+// memory.
 
 // EncodeEnvelope wraps a payload at a version.
 //

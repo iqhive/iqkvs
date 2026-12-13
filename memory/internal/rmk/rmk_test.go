@@ -644,3 +644,9 @@ func TestAnOverwriteWithTheStoredBytesIsCountedApartFromOneWithNew(t *testing.T)
 		t.Errorf("writing new bytes %d times never compacted, so that run did not do the work either", overwrites)
 	}
 }
+
+func TestASnapshotIsOneInstantAcrossShards(t *testing.T) {
+	enginetest.RunSnapshotIsOneInstant(t, func(*testing.T) engine.Engine {
+		return rmk.New(rmk.Config{Shards: enginetest.SnapshotShards})
+	})
+}

@@ -42,15 +42,20 @@ const (
 	// lock. PostgreSQL never folds a CTE that locks rows into the statement,
 	// which MATERIALIZED makes explicit; a FOR UPDATE subquery in FROM has a
 	// volatile condition on it pushed below its lock. It takes the lock an
-	// UPDATE takes, and sqlLockForDelete a DELETE's. Each hands over the
-	// locked version's ctid, which no other session can move while the lock
-	// is held.
-	sqlLock          = `WITH l AS MATERIALIZED (SELECT ctid AS id, exp FROM {t} WHERE k = @k FOR NO KEY UPDATE) `
-	sqlLockForDelete = `WITH l AS MATERIALIZED (SELECT ctid AS id, exp FROM {t} WHERE k = @k FOR UPDATE) `
-	// sqlLockedLive is the row l locked, found by its ctid, a TID scan
-	// rather than a second walk of the key's index, and judged live after
-	// the lock. Each is a one-row subquery of l, which runs once.
-	sqlLockedLive = `t.ctid = (SELECT id FROM l) AND (SELECT l.exp IS NULL OR l.exp > ` + sqlClockNow + ` FROM l)`
+	// UPDATE takes, and sqlLockForDelete a DELETE's; sqlLockValue hands over
+	// the value too, which the other writes have no need to copy.
+	sqlLock          = `WITH l AS MATERIALIZED (SELECT k, life, ver, exp FROM {t} WHERE k = @k FOR NO KEY UPDATE) `
+	sqlLockForDelete = `WITH l AS MATERIALIZED (SELECT k, life, ver, exp FROM {t} WHERE k = @k FOR UPDATE) `
+	sqlLockValue     = `WITH l AS MATERIALIZED (SELECT k, v, exp FROM {t} WHERE k = @k FOR NO KEY UPDATE) `
+	// sqlLockedLive joins the statement to the row l locked, judged live
+	// after the lock. It joins by key, never by l's ctid: after a wait for a
+	// writer that committed, l is a version newer than the statement's
+	// snapshot, which a scan for that ctid cannot see, so the write would
+	// find a live key absent. By key the statement finds the version its
+	// snapshot holds, and PostgreSQL follows that to the locked one. What a
+	// write requires of the row it asks of l for the same reason: the
+	// snapshot's version may no longer be the row's.
+	sqlLockedLive = `t.k = @k AND t.k = l.k AND (l.exp IS NULL OR l.exp > ` + sqlClockNow + `)`
 	// sqlCounter is true of a live row whose value Increment may add @delta
 	// to: canonical decimal text of an int64 (ParseCounter's rule: no sign
 	// but a leading minus, no leading zero, no space, no "-0") whose sum
@@ -131,18 +136,21 @@ func base() []sqlkv.Statement {
 			`ON CONFLICT (k) DO UPDATE SET ` + reclaim(`EXCLUDED.v`, sqlDL)},
 		{ID: sqlkv.StmtExists, SQL: `SELECT 1 FROM {t} AS t WHERE k = @k AND ` + sqlLive},
 		{ID: sqlkv.StmtExpiration, SQL: `SELECT exp, ` + sqlNow + ` FROM {t} AS t WHERE k = @k AND ` + sqlLive},
-		{ID: sqlkv.StmtTouch, SQL: sqlLock + `UPDATE {t} AS t SET ver = t.ver + 1, exp = ` + sqlDL + ` WHERE ` + sqlLockedLive},
-		{ID: sqlkv.StmtPersist, SQL: sqlLock + `UPDATE {t} AS t SET ver = t.ver + 1, exp = NULL WHERE ` + sqlLockedLive},
+		{ID: sqlkv.StmtTouch, SQL: sqlLock + `UPDATE {t} AS t SET ver = t.ver + 1, exp = ` + sqlDL + ` FROM l WHERE ` + sqlLockedLive},
+		{ID: sqlkv.StmtPersist, SQL: sqlLock + `UPDATE {t} AS t SET ver = t.ver + 1, exp = NULL FROM l WHERE ` + sqlLockedLive},
 		// The sweep locks its batch in deadline order, skipping rows another
 		// session holds, and deletes the locked versions by ctid: a TID scan
 		// whatever the table's statistics say, where a k IN (...) join was
 		// planned as a sequential scan of a small table and grew with its
-		// dead rows. The deadline is judged again on the row deleted.
+		// dead rows. The deadline is judged again on the row deleted. A ctid
+		// is safe to hand over here as it is not in sqlLockedLive: a version
+		// too new for the snapshot is a key somebody has written since, which
+		// missing only leaves for the next sweep.
 		{ID: sqlkv.StmtSweep, SQL: `DELETE FROM {t} AS t WHERE t.ctid = ANY(ARRAY(SELECT s.ctid FROM {t} AS s ` +
 			`WHERE s.exp <= ` + sqlNowOnce + ` - @grace::bigint ORDER BY s.exp LIMIT @limit FOR UPDATE SKIP LOCKED)) ` +
 			`AND t.exp <= ` + sqlNowOnce + ` - @grace::bigint`},
 		{ID: sqlkv.StmtGetAndTouch, SQL: sqlLock + `UPDATE {t} AS t SET ver = t.ver + 1, exp = ` + sqlDL +
-			` WHERE ` + sqlLockedLive + ` RETURNING t.v`},
+			` FROM l WHERE ` + sqlLockedLive + ` RETURNING t.v`},
 
 		{ID: sqlkv.StmtGetVersioned, SQL: `SELECT v, life, ver, exp FROM {t} AS t WHERE k = @k AND ` + sqlLive},
 		{ID: sqlkv.StmtCreate, SQL: `INSERT INTO {t} AS t (k, v, life, ver, exp) VALUES (@k, @v, @life, 1, ` + sqlNewExp + `) ` +
@@ -150,11 +158,11 @@ func base() []sqlkv.Statement {
 			` WHERE t.exp IS NOT NULL AND ` + sqlLapsed},
 		{ID: sqlkv.StmtInsert, SQL: `INSERT INTO {t} (k, v, life, ver, exp) VALUES (@k, @v, @life, 1, ` + sqlNewExp + `)`},
 		{ID: sqlkv.StmtReplace, SQL: sqlLock + `UPDATE {t} AS t SET ver = t.ver + 1, v = @v, exp = ` + sqlModeExp +
-			` WHERE ` + sqlLockedLive},
+			` FROM l WHERE ` + sqlLockedLive},
 		{ID: sqlkv.StmtCompareAndSwap, SQL: sqlLock + `UPDATE {t} AS t SET ver = t.ver + 1, v = @v, exp = ` + sqlModeExp +
-			` WHERE t.life = @life AND t.ver = @ver AND ` + sqlLockedLive},
+			` FROM l WHERE l.life = @life AND l.ver = @ver AND ` + sqlLockedLive},
 		{ID: sqlkv.StmtCompareAndDelete, SQL: sqlLockForDelete + `DELETE FROM {t} AS t ` +
-			`WHERE t.life = @life AND t.ver = @ver AND ` + sqlLockedLive},
+			`USING l WHERE l.life = @life AND l.ver = @ver AND ` + sqlLockedLive},
 		{ID: sqlkv.StmtRowForUpdate, SQL: `WITH l AS MATERIALIZED (SELECT v, life, ver, exp FROM {t} WHERE k = @k FOR UPDATE) ` +
 			`SELECT v, life, ver, CASE WHEN l.exp IS NULL OR l.exp > ` + sqlClockNow + ` THEN 1 ELSE 0 END::bigint FROM l`},
 		{ID: sqlkv.StmtRowRewrite, SQL: `UPDATE {t} AS t SET life = @life, ver = @ver, v = @v, exp = ` + sqlModeExp + ` WHERE k = @k`},
@@ -164,8 +172,8 @@ func base() []sqlkv.Statement {
 			`CASE WHEN c.lapsed THEN `+sqlNewExp+` ELSE t.exp END`) +
 			` WHERE ` + sqlLapsed + ` OR ` + sqlCounter + ` RETURNING v`},
 		{ID: sqlkv.StmtRevision, SQL: `SELECT ver FROM {t} AS t WHERE k = @k AND ` + sqlLive},
-		{ID: sqlkv.StmtCompareAndSwapValue, SQL: sqlLock + `UPDATE {t} AS t SET ver = t.ver + 1, v = @v, exp = ` + sqlModeExp +
-			` WHERE t.v = @old::bytea AND ` + sqlLockedLive},
+		{ID: sqlkv.StmtCompareAndSwapValue, SQL: sqlLockValue + `UPDATE {t} AS t SET ver = t.ver + 1, v = @v, exp = ` + sqlModeExp +
+			` FROM l WHERE l.v = @old::bytea AND ` + sqlLockedLive},
 
 		{ID: sqlkv.StmtScanFwd, SQL: kv + hi + liveOnce + asc},
 		{ID: sqlkv.StmtScanFwdOpen, SQL: kv + liveOnce + asc},

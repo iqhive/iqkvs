@@ -70,11 +70,11 @@ func (s *Store) Append(ctx context.Context, key string, dst []byte) ([]byte, boo
 	// The destination is reset to what the caller passed before each attempt,
 	// because an attempt that appended part of a value before failing would
 	// otherwise leave that part in front of the next attempt's.
-	given := len(dst)
+	given := dst
 	var found bool
 	err := s.run(ctx, iqkvs.OpGet, func() error {
 		var err error
-		dst, found, err = r.Append(ctx, key, dst[:given])
+		dst, found, err = r.Append(ctx, key, given)
 		return err
 	})
 	return dst, found, err
@@ -337,10 +337,10 @@ func (s *Store) GetMany(ctx context.Context, keys []string, dst []iqkvs.GetResul
 	}
 	// As for Append: each attempt starts from the slice the caller passed, so
 	// a failed attempt's partial results are not in front of the next one's.
-	given := len(dst)
+	given := dst
 	err := s.run(ctx, iqkvs.OpGetMany, func() error {
 		var err error
-		dst, err = br.GetMany(ctx, keys, dst[:given])
+		dst, err = br.GetMany(ctx, keys, given)
 		return err
 	})
 	return dst, err

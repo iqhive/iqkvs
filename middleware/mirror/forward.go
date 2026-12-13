@@ -669,6 +669,7 @@ func (s *Store) Flush(ctx context.Context) error {
 //
 // Both, because a write goes to both and a mirror with one member down cannot
 // perform one under [AckBoth] and is silently diverging under [AckPrimary].
+// A failure of either is returned under both policies.
 func (s *Store) Ping(ctx context.Context) error {
 	_, has := s.features.Pinger()
 	if s.closed.Load() {
@@ -677,13 +678,17 @@ func (s *Store) Ping(ctx context.Context) error {
 	if !has {
 		return nil
 	}
-	return s.writeBoth(iqkvs.OpPing, func(_ iqkvs.Store, f iqkvs.FeatureSet) error {
-		p, ok := f.Pinger()
-		if !ok {
-			return nil
-		}
-		return p.Ping(ctx)
-	})
+	// Not through writeBoth, which under [AckPrimary] counts the secondary's
+	// failure as a write that failed there and does not return it.
+	return bothOutcome(iqkvs.OpPing, ping(ctx, s.primaryFeatures), ping(ctx, s.secondaryFeatures))
+}
+
+func ping(ctx context.Context, f iqkvs.FeatureSet) error {
+	p, ok := f.Pinger()
+	if !ok {
+		return nil
+	}
+	return p.Ping(ctx)
 }
 
 // Stats returns this wrapper's own counters.

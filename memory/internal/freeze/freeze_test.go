@@ -378,3 +378,9 @@ func merges(t *testing.T, e engine.Engine) uint64 {
 	e.Stats(stats)
 	return stats.StructuralPublications
 }
+
+func TestASnapshotIsOneInstantAcrossShards(t *testing.T) {
+	enginetest.RunSnapshotIsOneInstant(t, func(*testing.T) engine.Engine {
+		return freeze.New(freeze.Config{Shards: enginetest.SnapshotShards})
+	})
+}

@@ -542,3 +542,9 @@ func TestASweepThatOnlyMovesTheHintIsNotCountedAsAWrite(t *testing.T) {
 		t.Errorf("a sweep after the hint was corrected published %d roots, want none", got)
 	}
 }
+
+func TestASnapshotIsOneInstantAcrossShards(t *testing.T) {
+	enginetest.RunSnapshotIsOneInstant(t, func(*testing.T) engine.Engine {
+		return hamt.New(hamt.Config{Shards: enginetest.SnapshotShards})
+	})
+}

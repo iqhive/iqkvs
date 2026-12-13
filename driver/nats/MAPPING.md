@@ -17,7 +17,9 @@ against a server started in the test process, and holds every row to it.
 A key is the subject `$KV.<bucket>.<key>` and its value is the last message on
 it. The message's stream sequence is the key's revision. Reads fetch the last
 message for the subject from the stream's leader, with its headers, rather than
-by a direct get a replica may answer. The descriptor is built from the bucket's
+by a direct get a replica may answer, whether or not the bucket allows direct
+gets, so a connection with restricted permissions needs
+`$JS.API.STREAM.MSG.GET.KV_<bucket>`. The descriptor is built from the bucket's
 stream configuration, read at Open.
 
 ## Portable operations
@@ -69,19 +71,32 @@ dots, is refused before anything is sent. `KeyEncoding: base64url` accepts any
 non-empty key and makes the bucket's keys unreadable to other clients; a store
 with encoded keys skips, when listing, any key it could not have written.
 
-Per-key expiry is offered only when the bucket allows per-message TTLs and an
-expired value cannot uncover an older one: the bucket keeps one message per
-key, or places delete markers. On a bucket that keeps history with markers the
-server raises every TTL to the marker TTL, and the descriptor's TTL.Min says
-so. Touching or persisting a key writes its value again, which gives it a new
-revision.
+Per-key expiry is offered only when the bucket allows per-message TTLs and
+keeps one message per key. A bucket that keeps history has none, with delete
+markers or without: the server places a marker only for a key's last remaining
+message, so an expired value with an older one behind it would give way to
+that older one. Touching or persisting a key writes its value again, which
+gives it a new revision. An expiry past 36,500 days is refused, because the
+server wraps one that ends after 2262 into the past.
 
 A resumed watch replays what the stream still holds. A bucket keeps a bounded
 history per key, and a superseded value is a change the watcher did not see,
 so a resumption across any message the stream no longer holds opens with
 EventResyncRequired and Compacted rather than a silent gap. A bucket keeping
-one message per key resynchronises a resumption across any update. A deletion,
-a purge and an expiry all arrive as EventDelete.
+one message per key resynchronises a resumption across any update.
+
+A running watch that falls behind loses changes the same way, when a key is
+written more times than its history holds before they are delivered. It is told
+with EventLagged, whose Dropped is the number of stream messages missing before
+the event that follows. The count is for the whole bucket, so a watch with
+Prefix or Keys can be told of changes it did not ask for, and a message that
+was removed undelivered is reported once a later one arrives. Messages the
+watch has already had are not counted when they are superseded or purged.
+
+A deletion and a purge arrive as EventDelete, and so does an expiry on a bucket
+that places delete markers. Without markers the server removes an expired
+message and no event says so. Closing the store ends a watch with ErrClosed,
+over a lent connection too.
 
 A publish that timed out waiting for its acknowledgement may have been stored,
 and is reported as ambiguous. Error text carries a JetStream error's codes and

@@ -69,7 +69,7 @@ different deployment rather than the store being wrong.
 | batch | GetMany, SetMany, DeleteMany | MGET grouped by slot; MSET for a batch with no expiry in one scope and pipelined SET otherwise; UNLINK grouped by slot | native | Support[batch] |
 | atomic_batch | AtomicSetMany, AtomicDeleteMany | one MSET, or MULTI, a SET per item and EXEC when any item carries an expiry, each item written with PX or without one as the item asks; one UNLINK for the delete; a batch spanning hash slots is refused by name | native | Atomicity |
 | conditional | Create, Replace | SET NX and SET XX, with PX for an expiry and KEEPTTL where the caller asked to keep one | native | Atomicity |
-| counter | Increment | INCRBY, preceded by SET NX PX when the call carries an expiry, so that the expiry applies only where this call created the key | native | CounterEncoding |
+| counter | Increment | INCRBY, or MULTI, SET NX PX of zero, INCRBY and EXEC in one round trip when the call carries an expiry, so that the expiry applies only where this call created the key | native | CounterEncoding |
 | swap | Swap | SET with GET, which returns the previous value and writes the new one in one command | native | Support[swap] |
 | scan | Scan, Keys, NewIterator | SCAN MATCH COUNT per node, with MGET for the values when the caller asked for them | native | Scan.MayDuplicate |
 | len | Len | DBSIZE, summed over the primaries, which are the servers whose keyspaces together hold these keys once | native | Support[len] |
@@ -118,7 +118,7 @@ Three things, and only three, and none of them is in the table above.
 says otherwise. Section 6 forbids an adapter from retrying beyond what the
 native client unavoidably does, because a retried write is an ambiguous write
 the caller was never told about, so `Open` turns retries off and offers no way
-to turn them on. A caller who wants them builds their own client and uses `New`,
+to turn them on for a write. A caller who wants them builds their own client and uses `New`,
 where the policy is theirs; `Store.RetryPolicy` reports it and the descriptor
 carries a note saying so. `TestTheAdapterAddsNoRetryOfItsOwn` decides this by
 counting the commands an in-process Redis received while answering every one of
@@ -127,6 +127,19 @@ them with a failure that a client which retried would resend.
 Following a `MOVED` or an `ASK` on a cluster is not a retry and is not turned
 off. It is how a cluster tells a client where a slot is, and the other driver's
 library does the same thing.
+
+The cluster client has a loop of its own for that, bounded by `MaxRedirects`,
+and the same loop resends a command whose connection failed or whose reply timed
+out, whatever `MaxRetries` says. Every write a store from `Open` sends is marked
+as one the library must not repeat, which stops the resend and leaves the
+redirection, for single commands, pipelines and transactions. A read is not
+marked: sending one twice applies nothing, and the loop is how the library finds
+a node that has taken over. A write over a cluster is therefore returned to the
+caller where the library used to wait and repeat it: a refused dial, `TRYAGAIN`,
+`CLUSTERDOWN` and `LOADING` arrive as errors that are not ambiguous and are to
+be retried after a pause. A borrowed cluster client keeps its loop, and
+`Store.RetryPolicy` counts it. `clusterretry_test.go` counts what arrives for
+every write by each of the three routes.
 
 **A miss.** go-redis reports a key that is not there as a sentinel error, and
 the driver report item 5 forbids a miss from being an `*iqkvs.OpError`. Every read here

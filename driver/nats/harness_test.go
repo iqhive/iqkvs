@@ -79,13 +79,12 @@ func start() (*embedded, error) {
 	return &embedded{srv: srv, dir: dir, conn: conn, js: js}, nil
 }
 
-// bucket creates a bucket for one test. The default keeps sixteen messages
-// per key, so a resumed watch has history to replay, and places delete
-// markers, which is what lets a bucket with history expire a key.
+// bucket creates a bucket for one test. The default keeps one message per key
+// and places delete markers, which is the bucket that can expire a key.
 func (e *embedded) bucket(t testing.TB, adjust ...func(*jetstream.KeyValueConfig)) string {
 	t.Helper()
 	name := fmt.Sprintf("b%d", e.buckets.Add(1))
-	cfg := jetstream.KeyValueConfig{Bucket: name, History: 16, Storage: jetstream.MemoryStorage, LimitMarkerTTL: time.Minute}
+	cfg := jetstream.KeyValueConfig{Bucket: name, History: 1, Storage: jetstream.MemoryStorage, LimitMarkerTTL: time.Minute}
 	for _, fn := range adjust {
 		fn(&cfg)
 	}

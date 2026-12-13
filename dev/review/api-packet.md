@@ -755,7 +755,7 @@ Package iqkvs is a capability-aware key-value storage library for Go.
   - `WatchStream.Events()`: Events returns the channel of events.
   - `WatchStream.Err()`: Err returns the error that ended the subscription, if any.
   - `WatchStream.Close()`: Close ends the subscription and releases its resources.
-  - `func WatchStreamOf`: WatchStreamOf adapts a watch sequence to a WatchStream.
+  - `func WatchStreamOf`: WatchStreamOf adapts a watch to a WatchStream.
 - `type WatchTier`: WatchTier says how much a caller can rely on a change notification.
   - `(WatchTier) String()`: String returns the watch tier's name.
   - `WatchUnsupported`: WatchUnsupported means the store has no notifications.
@@ -1457,7 +1457,7 @@ Package file stores each value in its own file, in one directory.
   - `(Store) CompareAndSwapValue()`: CompareAndSwapValue replaces a value only if it currently equals old.
   - `(Store) Create()`: Create writes a key only if it is absent.
   - `(Store) Delete()`: Delete removes a key.
-  - `(Store) DeleteMany()`: DeleteMany removes several keys.
+  - `(Store) DeleteMany()`: DeleteMany removes several keys, and flushes each directory it removed from once, after the last of them.
   - `(Store) DeletePrefix()`: DeletePrefix removes every key beginning with prefix.
   - `(Store) Descriptor()`: Descriptor returns the store's description of itself.
   - `(Store) Exists()`: Exists reports whether a key is present, without returning its value.
@@ -1644,8 +1644,8 @@ Package goredis is a Redis-backed store built on the go-redis client.
   - `func WithProbe`: WithProbe decides whether Open asks the server about its own configuration, overriding the default that follows from which constructor was used.
   - `func WithReadFromReplicas`: WithReadFromReplicas sends read-only commands to replicas, which the descriptor reports as eventual consistency.
 - `type RetryPolicy`: RetryPolicy is what the client a store talks through does about a command that failed, and whether it honours the deadline on the caller's context.
-  - `RetryPolicy.Retries`: Retries reports whether the client resends a failed command.
-  - `RetryPolicy.Attempts`: Attempts is how many further attempts the client makes after the first.
+  - `RetryPolicy.Retries`: Retries reports whether the client resends a failed command, a write that may already have been applied included.
+  - `RetryPolicy.Attempts`: Attempts is the most further attempts the client makes after the first.
   - `RetryPolicy.HonoursContext`: HonoursContext reports whether a deadline on the caller's context bounds the wait for a reply.
   - `RetryPolicy.Known`: Known reports whether this driver could read the settings at all.
 - `type Store`: Store is a Redis-backed key-value store, reached through go-redis.
@@ -1870,7 +1870,7 @@ Package mysql stores values in a MySQL or MariaDB table: one table of keys and a
   - `(Store) Format()`: Format renders the same description under every verb.
   - `(Store) Get()`: Get returns the value stored under key, if it is present and has not lapsed.
   - `(Store) GetAndTouch()`: GetAndTouch returns key's live value and gives it a new expiry, ttl from now, which must be positive.
-  - `(Store) GetMany()`: GetMany reads several keys; the results are in the order of keys.
+  - `(Store) GetMany()`: GetMany reads several keys and appends their results to dst, in the order of keys.
   - `(Store) GetVersioned()`: GetVersioned returns a live value with the token a later write can be conditioned on.
   - `(Store) GoString()`: GoString renders the same text for %#v.
   - `(Store) Increment()`: Increment adds delta to a decimal counter, creating it at delta with an expiry of ttl (none when zero) if key holds no live value.
@@ -1963,7 +1963,7 @@ Package nats stores values in a NATS JetStream key-value bucket: a coordination 
   - `KeyEncodingBase64URL`: KeyEncodingBase64URL encodes keys with unpadded URL-safe base64, whose alphabet is inside the subject-token one.
 - `type Store`: Store is a store over one JetStream key-value bucket.
   - `func Open`: Open connects to a bucket that already exists.
-  - `(Store) Close()`: Close releases the connection, if the store dialled it.
+  - `(Store) Close()`: Close ends the store's watches and releases the connection, if the store dialled it.
   - `(Store) CompareAndDelete()`: CompareAndDelete deletes the key only if it is at expected.
   - `(Store) CompareAndSwap()`: CompareAndSwap writes replacement only if the key is at expected, or, for the zero version, holds nothing.
   - `(Store) CompareAndSwapValue()`: CompareAndSwapValue writes replacement only if the key holds exactly old.
@@ -2152,7 +2152,7 @@ Package postgres stores values in a PostgreSQL table: one table of keys and a on
   - `(Store) Format()`: Format renders the same description under every verb.
   - `(Store) Get()`: Get returns the value stored under key, if it is present and has not lapsed.
   - `(Store) GetAndTouch()`: GetAndTouch returns key's live value and gives it a new expiry, ttl from now, which must be positive.
-  - `(Store) GetMany()`: GetMany reads several keys; the results are in the order of keys.
+  - `(Store) GetMany()`: GetMany reads several keys and appends their results to dst, in the order of keys.
   - `(Store) GetVersioned()`: GetVersioned returns a live value with the token a later write can be conditioned on.
   - `(Store) GoString()`: GoString renders the same text for %#v.
   - `(Store) Increment()`: Increment adds delta to a decimal counter, creating it at delta with an expiry of ttl (none when zero) if key holds no live value.
@@ -2416,7 +2416,7 @@ Package sqlite stores values in a SQLite database: one table of keys in one file
   - `(Store) Format()`: Format renders the same description under every verb.
   - `(Store) Get()`: Get returns the value stored under key, if it is present and has not lapsed.
   - `(Store) GetAndTouch()`: GetAndTouch returns key's live value and gives it a new expiry, ttl from now, which must be positive.
-  - `(Store) GetMany()`: GetMany reads several keys; the results are in the order of keys.
+  - `(Store) GetMany()`: GetMany reads several keys and appends their results to dst, in the order of keys.
   - `(Store) GetVersioned()`: GetVersioned returns a live value with the token a later write can be conditioned on.
   - `(Store) GoString()`: GoString renders the same text for %#v.
   - `(Store) Increment()`: Increment adds delta to a decimal counter, creating it at delta with an expiry of ttl (none when zero) if key holds no live value.
@@ -3169,7 +3169,7 @@ Constants:
 
 Variables:
 
-- `ErrNoHost`: ErrNoHost is what ParseRedisLocation returns for a location that names no host, such as "" or ":6379".
+- `ErrNoHost`: ErrNoHost is what ParseRedisLocation returns for a location that names no host, such as "", ":6379" or "/password".
 - `ErrNotFound`: ErrNotFound is what Adapt returns from StorageLoad for a key that is not there, unless the caller chose otherwise.
 - `ErrNotReady`: ErrNotReady is what an adapted store returns once Ready reports false, which is the incumbent's own shape: every incumbent method begins by testing Ready and refusing.
 
@@ -3298,8 +3298,8 @@ Package memory provides the in-process key-value engines.
 - `type ImageSource`: ImageSource says how ReadMostly.LoadImageFile or Balanced.LoadImageFile read an image file.
   - `(ImageSource) String()`: String returns the source's name.
   - `ImageSourceNone`: ImageSourceNone means nothing was read, because the load failed before the file was.
-  - `ImageSourceHeap`: ImageSourceHeap means the file was read into memory the process owns, which is how every platform without a memory map reads it.
-  - `ImageSourceMapped`: ImageSourceMapped means the file was read through a read-only memory map, which was released before the load returned.
+  - `ImageSourceHeap`: ImageSourceHeap means the file was read into memory the process owns, which is how every platform reads it.
+  - `ImageSourceMapped`: ImageSourceMapped means the file was read through a read-only memory map.
 - `type QueueFullPolicy`: QueueFullPolicy says what a write does when the managed writer's queue is full.
   - `(QueueFullPolicy) String()`: String returns the policy's name, and reports a value that is neither constant as the number it holds.
   - `QueueBlock`: QueueBlock makes the caller wait for room.
@@ -3587,7 +3587,7 @@ Package failover sends calls to a second store when the first stops answering.
   - `(Store) AtomicSetMany()`: AtomicSetMany writes several keys as one indivisible operation.
   - `(Store) Bytes()`: Bytes refuses, for the reason Store.Len does.
   - `(Store) Clear()`: Clear refuses: clearing one store leaves the other as it was, and the precedent for refusing rather than guessing is the namespace wrapper, which never flushes a shared backend.
-  - `(Store) Close()`: Close closes both stores, and reports whatever either of them refused.
+  - `(Store) Close()`: Close closes the pair and neither store.
   - `(Store) CompareAndDelete()`: CompareAndDelete refuses, for the reason Store.CompareAndSwap does.
   - `(Store) CompareAndSwap()`: CompareAndSwap refuses: the version it compares came from one store and would be attempted against another, which the error model already calls invalid.
   - `(Store) CompareAndSwapValue()`: CompareAndSwapValue refuses: the value it compares against is one store's.
@@ -3950,7 +3950,7 @@ Package sharded spreads keys over several independent backends by consistent has
   - `(Store) CompareAndSwapValue()`: CompareAndSwapValue replaces the value under key if it still equals old.
   - `(Store) Create()`: Create stores value under key only if it is absent.
   - `(Store) Delete()`: Delete removes key.
-  - `(Store) DeleteMany()`: DeleteMany removes several keys, one request per member they fall on.
+  - `(Store) DeleteMany()`: DeleteMany removes several keys, one request per member they fall on, and reports a failure as Store.SetMany does.
   - `(Store) DeletePrefix()`: DeletePrefix removes every key beginning with prefix, on every member.
   - `(Store) Descriptor()`: Descriptor describes the router.
   - `(Store) Exists()`: Exists reports whether key is present.
@@ -4061,7 +4061,7 @@ Package tiered puts a cache in front of a store.
   - `(Store) CompareAndSwapValue()`: CompareAndSwapValue replaces the value under key on L2 if it still equals old.
   - `(Store) Create()`: Create stores value under key on L2 only if it is absent.
   - `(Store) Delete()`: Delete removes key.
-  - `(Store) DeleteMany()`: DeleteMany removes several keys.
+  - `(Store) DeleteMany()`: DeleteMany removes several keys, and reports a failure as Store.SetMany does.
   - `(Store) DeletePrefix()`: DeletePrefix removes every key beginning with prefix, from both tiers.
   - `(Store) Descriptor()`: Descriptor describes the tier.
   - `(Store) Exists()`: Exists reports whether key is present.

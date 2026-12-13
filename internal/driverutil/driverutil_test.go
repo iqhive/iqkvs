@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math"
 	"net"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -117,6 +119,12 @@ func TestExpiriesRoundUp(t *testing.T) {
 		{time.Second, time.Second, time.Second},
 		{time.Nanosecond, time.Second, time.Second},
 		{0, time.Second, 0},
+		// The longest duration is not a whole number of seconds, and the next
+		// second after it is not a duration.
+		{math.MaxInt64, time.Second, math.MaxInt64},
+		{math.MaxInt64 - 1, time.Second, math.MaxInt64},
+		{math.MaxInt64 / time.Second * time.Second, time.Second, math.MaxInt64 / time.Second * time.Second},
+		{time.Second, math.MaxInt64, math.MaxInt64},
 	} {
 		if got := driverutil.RoundUpTTL(c.ttl, c.resolution); got != c.want {
 			t.Errorf("RoundUpTTL(%v, %v) = %v, want %v", c.ttl, c.resolution, got, c.want)
@@ -165,6 +173,19 @@ func TestMemcachedExpiryBoundary(t *testing.T) {
 		late := time.Unix(now.Unix(), nanos)
 		if got, want := driverutil.MemcachedExpiry(long, late), late.Add(long).Unix()+1; got != want {
 			t.Errorf("an expiry past the boundary from %v became %d, want %d, the second after the deadline", late, got, want)
+		}
+	}
+}
+
+// The longest expiry rounds up to a second that is past the longest duration,
+// and the sum of it and the clock has to be made somewhere that holds it: the
+// wrapped one was a negative number, which memcached reads as already expired.
+func TestMemcachedExpiryHoldsTheLongestExpiry(t *testing.T) {
+	const seconds = math.MaxInt64/int64(time.Second) + 1
+	now := time.Unix(1_800_000_000, 0)
+	for _, ttl := range []time.Duration{math.MaxInt64, math.MaxInt64 - 1} {
+		if got, want := driverutil.MemcachedExpiry(ttl, now), now.Unix()+seconds; got != want {
+			t.Errorf("MemcachedExpiry(%d) = %d, want %d", ttl, got, want)
 		}
 	}
 }
@@ -374,5 +395,29 @@ func TestUnverifiedCapabilitiesAreUnknown(t *testing.T) {
 	}
 	if !d.Limits.ConfigDependent {
 		t.Error("the limits were not marked as depending on unverified configuration")
+	}
+}
+
+// A batch retried on the word of an item that was certainly not written would
+// send again one that may have been.
+func TestABatchErrorDoesNotHideAnAmbiguousItem(t *testing.T) {
+	definite := driverutil.Wrap(iqkvs.OpSetMany, "test", errors.New("refused"),
+		driverutil.Classification{Kind: iqkvs.KindCapacity, Retry: iqkvs.RetryBackoff})
+	ambiguous := driverutil.Wrap(iqkvs.OpSetMany, "test", errors.New("reply lost"),
+		driverutil.Classification{Kind: iqkvs.KindNotAvailable, Retry: iqkvs.RetryUnsafe, Ambiguous: true})
+
+	for name, errs := range map[string][]error{
+		"definite first":  {definite, nil, ambiguous},
+		"ambiguous first": {ambiguous, nil, definite},
+	} {
+		err := driverutil.CollectBatchErrors(errs)
+		if !iqkvs.IsAmbiguous(err) || iqkvs.IsRetryable(err) {
+			t.Errorf("%s: ambiguous %v, retryable %v; want an ambiguous error nobody retries",
+				name, iqkvs.IsAmbiguous(err), iqkvs.IsRetryable(err))
+		}
+		var batch *iqkvs.BatchError
+		if !errors.As(err, &batch) || !slices.Equal(batch.Indexes, []int{0, 2}) || !batch.Partial {
+			t.Errorf("%s: %#v, want positions 0 and 2 of a partial batch", name, err)
+		}
 	}
 }

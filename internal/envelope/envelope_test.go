@@ -3,6 +3,7 @@ package envelope
 import (
 	"bytes"
 	"errors"
+	"math"
 	"testing"
 	"time"
 
@@ -97,6 +98,19 @@ func TestExpiryIsRoundedUpAndLiveIsExclusive(t *testing.T) {
 	past := time.UnixMilli(-5_000)
 	if !(Record{Version: 1, Birth: 1}.WithExpiry(ExpiryFor(past, time.Second))).Live(past) {
 		t.Error("a record written before the epoch was dead on arrival")
+	}
+}
+
+func TestTheLongestExpiryIsNotInThePast(t *testing.T) {
+	now := time.UnixMilli(1_000_000)
+	for _, ttl := range []time.Duration{math.MaxInt64, math.MaxInt64 - 1} {
+		at := ExpiryFor(now, ttl)
+		if want := now.UnixMilli() + math.MaxInt64/int64(time.Millisecond) + 1; at != want {
+			t.Errorf("an expiry of %v became %d, want %d", ttl, at, want)
+		}
+		if !(Record{Version: 1, Birth: 1}.WithExpiry(at)).Live(now) {
+			t.Errorf("a record with an expiry of %v was dead on arrival", ttl)
+		}
 	}
 }
 

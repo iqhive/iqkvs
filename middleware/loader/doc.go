@@ -57,6 +57,32 @@
 // courtesy. A caller who cannot accept that leaves the negative cache off,
 // which is the default.
 //
+// # A write made while a load runs
+//
+// A load reads its source at one moment and is stored at a later one, and a
+// write made in between is the newer of the two. So a load's result is kept
+// only if nothing wrote to its key through this wrapper while the load ran: a
+// set, a delete, a batch, a transaction, a clear or a change to the key's
+// expiry. The same goes for remembering a miss or a failure. The callers
+// waiting on that load are still given what it returned, and the next read
+// starts again.
+//
+// A write that arrives while a load's value is being stored waits for that to
+// finish. It does not wait for the load function.
+//
+// The wrapper sees only what goes through it. A write made by another process,
+// or to the store underneath directly, can still be replaced by a load that
+// began before it, and is then served until the value expires. [WithFresh] is
+// what bounds that. A read that joins a load begun before a write may also be
+// given the value from before that write, once.
+//
+// # A load that panics
+//
+// A panic in the load function is raised in every caller waiting for that load,
+// so each of them can recover it. Where nobody is waiting, as in a background
+// refresh or a load whose callers have all given up, the panic ends the
+// program, as a panic on any goroutine does.
+//
 // # What runs in the background
 //
 // A refresh, and nothing else. This is the one wrapper in this group that needs

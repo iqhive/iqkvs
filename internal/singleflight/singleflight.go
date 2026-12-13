@@ -31,12 +31,43 @@
 // The consequence to state plainly: an error from a flight came from a context
 // that was not the waiter's, and so did a timeout. A caller who sees a deadline
 // exceeded here is seeing the flight's deadline and not their own.
+//
+// # A function that panics
+//
+// A flight runs on a goroutine of its own, where no caller's recover can reach
+// it, so a panic in it is raised again in every waiter as a [*PanicError],
+// which carries the original value and the stack it came from. Each of them can
+// recover it as they would have had they called the function themselves.
+//
+// If every waiter has gone by then there is nobody to raise it in, and it is
+// raised on the flight's goroutine, which ends the program, as a panic on any
+// goroutine nobody recovers does. Swallowing it would hide the defect.
 package singleflight
 
 import (
 	"context"
+	"fmt"
+	"runtime"
+	"runtime/debug"
 	"sync"
 )
+
+// PanicError is what a panic in a flight is raised again as.
+type PanicError struct {
+	// Value is what the function panicked with.
+	Value any
+	// Stack is the flight's stack, which the waiter's own does not show.
+	Stack []byte
+}
+
+// Error returns the original value and the stack it came from.
+func (p *PanicError) Error() string { return fmt.Sprintf("%v\n\n%s", p.Value, p.Stack) }
+
+// Unwrap returns the original value where it was an error.
+func (p *PanicError) Unwrap() error {
+	err, _ := p.Value.(error)
+	return err
+}
 
 // Group is a set of flights, at most one in flight per key.
 //
@@ -63,6 +94,27 @@ type flight[T any] struct {
 	done  chan struct{}
 	value T
 	err   error
+
+	// waiters, landed, panicked and exited are guarded by the group's mutex
+	// until done is closed. waiters is how many callers have not given up, so
+	// that a panic is known to have somebody to be raised in, and landed is
+	// set with the outcome, so that a waiter giving up at that moment knows
+	// it has been counted on.
+	waiters  int
+	landed   bool
+	panicked *PanicError
+	exited   bool
+}
+
+// result is what a waiter gets from a flight that has landed.
+func (f *flight[T]) result(joined bool) (T, bool, error) {
+	switch {
+	case f.panicked != nil:
+		panic(f.panicked)
+	case f.exited:
+		runtime.Goexit()
+	}
+	return f.value, joined, f.err
 }
 
 // Do returns the result of fn for key, running fn once however many callers ask
@@ -86,42 +138,74 @@ func (g *Group[T]) Do(
 		g.flights = make(map[string]*flight[T])
 	}
 	f, joined := g.flights[key]
-	switch {
-	case !joined:
+	if !joined {
 		f = &flight[T]{done: make(chan struct{})}
 		g.flights[key] = f
 		g.running++
-		g.mu.Unlock()
+	}
+	f.waiters++
+	g.mu.Unlock()
 
+	if !joined {
 		// A goroutine even for the caller that begins the flight, because that
 		// caller has to be released by its own context like every other. A
 		// flight running on the first caller's goroutine could not be left
 		// behind by the caller who started it.
-		go func() {
-			defer g.finished()
-			fctx, cancel := start()
-			defer cancel()
-
-			value, err := fn(fctx)
-
-			g.mu.Lock()
-			delete(g.flights, key)
-			g.mu.Unlock()
-
-			f.value, f.err = value, err
-			close(f.done)
-		}()
-	default:
-		g.mu.Unlock()
+		go g.fly(key, f, start, fn)
 	}
 
 	select {
 	case <-f.done:
-		return f.value, joined, f.err
+		return f.result(joined)
 	case <-ctx.Done():
+		g.mu.Lock()
+		f.waiters--
+		panicked := f.landed && f.panicked != nil
+		g.mu.Unlock()
+		if panicked {
+			// The flight found somebody waiting and left the panic to them.
+			return f.result(joined)
+		}
 		var zero T
 		return zero, joined, ctx.Err()
 	}
+}
+
+// fly runs one flight and hands its outcome to whoever is waiting.
+func (g *Group[T]) fly(key string, f *flight[T], start func() (context.Context, context.CancelFunc),
+	fn func(context.Context) (T, error),
+) {
+	defer g.finished()
+
+	returned := false
+	defer func() {
+		var panicked *PanicError
+		if !returned {
+			// Nothing to recover means that fn ended its goroutine, as a
+			// test's FailNow does.
+			if r := recover(); r != nil {
+				panicked = &PanicError{Value: r, Stack: debug.Stack()}
+			}
+		}
+
+		g.mu.Lock()
+		delete(g.flights, key)
+		f.landed = true
+		f.panicked = panicked
+		f.exited = !returned && panicked == nil
+		abandoned := f.waiters == 0
+		g.mu.Unlock()
+		close(f.done)
+
+		if panicked != nil && abandoned {
+			panic(panicked)
+		}
+	}()
+
+	fctx, cancel := start()
+	defer cancel()
+	f.value, f.err = fn(fctx)
+	returned = true
 }
 
 // finished records that one flight has ended.

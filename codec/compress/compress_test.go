@@ -77,6 +77,35 @@ func TestEveryTransformRoundTrips(t *testing.T) {
 	}
 }
 
+// The largest limit there is means no limit, and one byte more than it does not
+// exist. LZ4 asked for that byte, the count wrapped, and every value read back
+// empty without an error.
+func TestTheLargestLimitReadsValuesBack(t *testing.T) {
+	for _, tr := range transforms() {
+		t.Run(tr.name, func(t *testing.T) {
+			for _, limit := range []int{math.MaxInt, math.MaxInt - 1} {
+				built, err := tr.build(compress.WithMaxDecoded(limit))
+				if err != nil {
+					t.Fatal(err)
+				}
+				for name, value := range values() {
+					applied, err := built.Apply(nil, value)
+					if err != nil {
+						t.Fatalf("%s: %v", name, err)
+					}
+					back, err := built.Reverse([]byte("kept"), applied)
+					if err != nil {
+						t.Fatalf("%s: %v", name, err)
+					}
+					if want := append([]byte("kept"), value...); !bytes.Equal(back, want) {
+						t.Errorf("limit %d, %s: %d bytes came back as %d", limit, name, len(want), len(back))
+					}
+				}
+			}
+		})
+	}
+}
+
 // Both halves append, which is what lets a caller reuse one buffer for a batch
 // of values rather than collecting a slice per value.
 func TestEveryTransformAppendsToWhatItIsGiven(t *testing.T) {

@@ -70,6 +70,11 @@ type Store struct {
 	// the caller dialled and this driver cannot see their seam.
 	conns *connections
 
+	// database is the logical database the client is on. For a store over a
+	// borrowed client it is zero until [NewWatching] has asked the server,
+	// because nothing else here needs it.
+	database int
+
 	// probe is what Open's probe found, for a caller that wants to know why a
 	// capability is unknown.
 	probe driverutil.ProbeReport

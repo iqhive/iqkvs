@@ -67,6 +67,11 @@ revision it expects and is refused if the key has moved. `Replace`,
 `CompareAndSwapValue`, `Increment` and `Swap` are a read and such a publish,
 repeated if refused, up to `CASAttempts` times.
 
+Every read of a key goes to the stream's leader, even on a bucket that allows
+direct gets, which any replica may answer from behind a write that has already
+returned. A user with restricted permissions needs
+`$JS.API.STREAM.MSG.GET.KV_<bucket>`.
+
 ## Keys
 
 A key is part of a subject, so by default it is letters, digits and `-/_=.`,
@@ -77,18 +82,27 @@ it, which other clients of the bucket then see.
 ## Expiry
 
 Per-key expiry is the message's own TTL, which the server enforces, and it is
-offered only when the bucket allows per-message TTLs and an expired value
-cannot uncover an older one. On a bucket that keeps history with delete
-markers the server raises every TTL to the marker TTL, and the descriptor's
-`TTL.Min` says so. Touching or persisting a key writes it again, with a new
+offered only when the bucket allows per-message TTLs and keeps one message per
+key (`History: 1` with a `LimitMarkerTTL`, in the client library's terms). A
+bucket that keeps history refuses an expiry, with delete markers or without,
+because the server would remove the expired value and leave the one before it
+as the key's value. Touching or persisting a key writes it again, with a new
 revision.
+
+The longest expiry is 36,500 days, published as `TTL.Max`, and a longer one is
+refused with `ErrInvalidTTL`. The server keeps an expiry as nanoseconds since
+1970, and one that ends after 2262 removes the value at once.
 
 ## Watching
 
 A watch is revisioned: `FromVersion` resumes after a revision you saw. A
 bucket keeps bounded history per key, so a resumption across a change the
 stream no longer holds opens with `EventResyncRequired` rather than a silent
-gap.
+gap. A running watch that falls so far behind that the bucket discards changes
+before they are delivered gets `EventLagged` with how many messages it missed.
+That count covers the whole bucket, changes outside the watch's `Prefix` or
+`Keys` included. Closing the store ends its watches with `ErrClosed`, over a
+lent connection too.
 
 ## What it does not do
 

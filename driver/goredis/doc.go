@@ -122,6 +122,13 @@
 // command for a slot that had moved. The other Redis driver's library does the
 // same.
 //
+// The library's cluster client uses one loop for that and for resending a
+// command whose connection failed, whatever MaxRetries says. A write a store
+// from [Open] sends is marked as one not to be repeated, which stops the resend
+// and not the redirection; a read may be sent again, which applies nothing
+// twice. A borrowed cluster client keeps its loop, and [Store.RetryPolicy]
+// counts it.
+//
 // A miss is the other library behaviour worth naming here. go-redis reports a
 // key that is not there as a sentinel error, and the driver report item 5 forbids a
 // miss from being an *iqkvs.OpError. Every read in this driver converts it, and

@@ -158,7 +158,7 @@ func BenchmarkAgainstPgx(b *testing.B) {
 		var dst []iqkvs.GetResult
 		for b.Loop() {
 			var err error
-			if dst, err = s.GetMany(ctx, keys, dst); err != nil {
+			if dst, err = s.GetMany(ctx, keys, dst[:0]); err != nil {
 				b.Fatal(err)
 			}
 		}

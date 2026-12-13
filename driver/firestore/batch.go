@@ -24,7 +24,7 @@ func (s *Store) GetMany(ctx context.Context, keys []string, dst []iqkvs.GetResul
 	if err := s.check(ctx, iqkvs.OpGetMany); err != nil {
 		return dst, err
 	}
-	out := dst[:0]
+	out := dst
 	var names []string
 	seen := map[string]bool{}
 	for _, key := range keys {
@@ -45,28 +45,29 @@ func (s *Store) GetMany(ctx context.Context, keys []string, dst []iqkvs.GetResul
 	}
 	now := s.now()
 	given := map[string]bool{}
-	for i := range out {
-		if out[i].Err != nil {
+	added := out[len(dst):]
+	for i := range added {
+		if added[i].Err != nil {
 			continue
 		}
-		d, ok := found[s.docName(out[i].Key)]
+		d, ok := found[s.docName(added[i].Key)]
 		if !ok {
 			continue
 		}
 		st, ok := parse(d, true, s.keys.tag())
 		if !ok {
-			out[i].Err = corrupt(iqkvs.OpGetMany)
+			added[i].Err = corrupt(iqkvs.OpGetMany)
 			continue
 		}
 		if !st.live(now) {
 			continue
 		}
 		value := st.value
-		if given[out[i].Key] {
+		if given[added[i].Key] {
 			value = bytes.Clone(value)
 		}
-		given[out[i].Key] = true
-		out[i].Value, out[i].Found = value, true
+		given[added[i].Key] = true
+		added[i].Value, added[i].Found = value, true
 	}
 	return out, nil
 }

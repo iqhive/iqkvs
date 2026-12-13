@@ -157,6 +157,22 @@
 // where L1 holds an earlier write's copy, each do that, and so does a failure of
 // the removal a write makes in its copy's place. These are open.
 //
+// # A write that may have been made
+//
+// A write L2 fails ambiguously may have been made, so under write-through and
+// write-around it takes the key out of L1, and the caller is still given L2's
+// error. Every operation that changes a key does this, a batch, a transaction,
+// a prefix delete and a clear included, and it does so after the caller's
+// context has ended as well. The next read asks L2, so it settles what
+// happened. One case stays open: a request still on its way to L2 when that
+// read is made lands after it, and L1 then serves the older value until it
+// expires or is invalidated.
+//
+// [Store.SetMany] and [Store.DeleteMany] report a failure as an
+// [iqkvs.BatchError] that names the items that failed by position, says whether
+// any was applied, and is ambiguous if any item was. Under [WriteBack] they do
+// not; see below.
+//
 // # Invalidation, four ways
 //
 //   - A bounded L1 entry, through [WithL1TTL]. It needs nothing from the
@@ -175,6 +191,13 @@
 // changed, and a cache nobody is invalidating is worse than no cache. An L1
 // whose feature set offers no [iqkvs.Clearer] cannot be emptied, so over one
 // those events leave every entry in place, and the descriptor's notes say so.
+//
+// A feed that ends is subscribed to again, whether it failed or not, until the
+// tier is closed. The pause before each attempt starts at about a tenth of a
+// second and grows to a few seconds while the feed delivers nothing, and L1 is
+// emptied before each attempt, because what changed in between was reported to
+// nobody. A change made between that and the new subscription taking hold is
+// still missed, so a tier that cannot accept that sets [WithL1TTL] as well.
 //
 // A tier with no mechanism and no bound is one whose staleness has no bound
 // either, and its descriptor says so.

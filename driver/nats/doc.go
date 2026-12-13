@@ -41,8 +41,9 @@
 // # Backend configuration the descriptor depends on
 //
 // The bucket's stream configuration, read at Open. Per-key expiry is offered
-// only when the bucket allows per-message TTLs and an expired value cannot
-// uncover an older one, which needs a history of one or delete markers.
+// only when the bucket allows per-message TTLs and keeps one message per key,
+// because an expired value in a longer history uncovers the one before it,
+// delete markers or not.
 // Durability follows the storage type and the replica count, and retention
 // says the backend decides when the bucket has an age, size or count limit.
 // Construction creates nothing: the bucket must exist.

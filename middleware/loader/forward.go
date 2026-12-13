@@ -12,10 +12,12 @@ import (
 // This file forwards every operation, and there are three kinds of them.
 //
 // The single-key reads go through the loader: they consult the negative cache,
-// they fill a miss, and they may start a refresh. The writes forget what this
-// wrapper remembers about the key they touch, because a negative cache that
-// survived a write to its own key would report no value for a value this caller
-// had just written. Everything else forwards untouched.
+// they fill a miss, and they may start a refresh. The writes, a change to an
+// expiry included, keep a load that overlaps them from being kept over them
+// (see gate.go), and forget what this wrapper remembers about the key they
+// touch, because a negative cache that survived a write to its own key would
+// report no value for a value this caller had just written. Everything else
+// forwards untouched.
 //
 // A batch read does not load. GetMany reports what the store has, so a key it
 // misses is a key a Get would have filled, and a program that mixes the two
@@ -37,6 +39,7 @@ func (s *Store) GetString(ctx context.Context, key string) (string, bool, error)
 	if ctx == nil {
 		return "", false, s.nilContext()
 	}
+	seen := s.gates.at(key).done.Load()
 	if s.negativeHit(key) {
 		return "", false, nil
 	}
@@ -52,7 +55,7 @@ func (s *Store) GetString(ctx context.Context, key string) (string, bool, error)
 		return value, true, nil
 	}
 
-	loaded, found, err := s.fill(ctx, key)
+	loaded, found, err := s.fill(ctx, key, seen)
 	return string(loaded), found, err
 }
 
@@ -65,6 +68,7 @@ func (s *Store) Append(ctx context.Context, key string, dst []byte) ([]byte, boo
 	if ctx == nil {
 		return dst, false, s.nilContext()
 	}
+	seen := s.gates.at(key).done.Load()
 	if s.negativeHit(key) {
 		return dst, false, nil
 	}
@@ -80,7 +84,7 @@ func (s *Store) Append(ctx context.Context, key string, dst []byte) ([]byte, boo
 		return out, true, nil
 	}
 
-	loaded, found, err := s.fill(ctx, key)
+	loaded, found, err := s.fill(ctx, key, seen)
 	if err != nil || !found {
 		return dst, found, err
 	}
@@ -100,6 +104,7 @@ func (s *Store) View(ctx context.Context, key string, fn func([]byte) error) (bo
 	if ctx == nil {
 		return false, s.nilContext()
 	}
+	seen := s.gates.at(key).done.Load()
 	if s.negativeHit(key) {
 		return false, nil
 	}
@@ -112,7 +117,7 @@ func (s *Store) View(ctx context.Context, key string, fn func([]byte) error) (bo
 		return found, err
 	}
 
-	loaded, found, err := s.fill(ctx, key)
+	loaded, found, err := s.fill(ctx, key, seen)
 	if err != nil || !found {
 		return found, err
 	}
@@ -121,13 +126,19 @@ func (s *Store) View(ctx context.Context, key string, fn func([]byte) error) (bo
 
 // Set stores value under key.
 func (s *Store) Set(ctx context.Context, key string, value []byte) error {
-	s.forget(key)
+	if err := s.beginWrite(ctx, key); err != nil {
+		return err
+	}
+	defer s.endWrite(key)
 	return s.inner.Set(ctx, key, value)
 }
 
 // Delete removes key.
 func (s *Store) Delete(ctx context.Context, key string) error {
-	s.forget(key)
+	if err := s.beginWrite(ctx, key); err != nil {
+		return err
+	}
+	defer s.endWrite(key)
 	return s.inner.Delete(ctx, key)
 }
 
@@ -137,7 +148,10 @@ func (s *Store) SetString(ctx context.Context, key, value string) error {
 	if !ok {
 		return s.unsupported(iqkvs.OpSet)
 	}
-	s.forget(key)
+	if err := s.beginWrite(ctx, key); err != nil {
+		return err
+	}
+	defer s.endWrite(key)
 	return w.SetString(ctx, key, value)
 }
 
@@ -160,7 +174,10 @@ func (s *Store) SetTTL(ctx context.Context, key string, value []byte, ttl time.D
 	if !ok {
 		return s.unsupported(iqkvs.OpSet)
 	}
-	s.forget(key)
+	if err := s.beginWrite(ctx, key); err != nil {
+		return err
+	}
+	defer s.endWrite(key)
 	return w.SetTTL(ctx, key, value, ttl)
 }
 
@@ -170,6 +187,10 @@ func (s *Store) Touch(ctx context.Context, key string, ttl time.Duration) (bool,
 	if !ok {
 		return false, s.unsupported(iqkvs.OpTouch)
 	}
+	if err := s.beginWrite(ctx, key); err != nil {
+		return false, err
+	}
+	defer s.endWrite(key)
 	return x.Touch(ctx, key, ttl)
 }
 
@@ -183,6 +204,10 @@ func (s *Store) Persist(ctx context.Context, key string) (bool, error) {
 	if !ok {
 		return false, s.unsupported(iqkvs.OpPersist)
 	}
+	if err := s.beginWrite(ctx, key); err != nil {
+		return false, err
+	}
+	defer s.endWrite(key)
 	return p.Persist(ctx, key)
 }
 
@@ -194,6 +219,10 @@ func (s *Store) GetAndTouch(ctx context.Context, key string, ttl time.Duration) 
 	if !ok {
 		return nil, false, s.unsupported(iqkvs.OpGetAndTouch)
 	}
+	if err := s.beginWrite(ctx, key); err != nil {
+		return nil, false, err
+	}
+	defer s.endWrite(key)
 	return g.GetAndTouch(ctx, key, ttl)
 }
 
@@ -212,7 +241,10 @@ func (s *Store) Create(ctx context.Context, key string, value []byte, o iqkvs.Wr
 	if !ok {
 		return false, s.unsupported(iqkvs.OpCreate)
 	}
-	s.forget(key)
+	if err := s.beginWrite(ctx, key); err != nil {
+		return false, err
+	}
+	defer s.endWrite(key)
 	return c.Create(ctx, key, value, o)
 }
 
@@ -222,7 +254,10 @@ func (s *Store) Replace(ctx context.Context, key string, value []byte, o iqkvs.W
 	if !ok {
 		return false, s.unsupported(iqkvs.OpReplace)
 	}
-	s.forget(key)
+	if err := s.beginWrite(ctx, key); err != nil {
+		return false, err
+	}
+	defer s.endWrite(key)
 	return c.Replace(ctx, key, value, o)
 }
 
@@ -254,7 +289,10 @@ func (s *Store) CompareAndSwap(ctx context.Context, key string, expected iqkvs.V
 	if !ok {
 		return false, iqkvs.Version{}, s.unsupported(iqkvs.OpCompareAndSwap)
 	}
-	s.forget(key)
+	if err := s.beginWrite(ctx, key); err != nil {
+		return false, iqkvs.Version{}, err
+	}
+	defer s.endWrite(key)
 	return c.CompareAndSwap(ctx, key, expected, replacement, o)
 }
 
@@ -264,7 +302,10 @@ func (s *Store) CompareAndDelete(ctx context.Context, key string, expected iqkvs
 	if !ok {
 		return false, s.unsupported(iqkvs.OpCompareAndDelete)
 	}
-	s.forget(key)
+	if err := s.beginWrite(ctx, key); err != nil {
+		return false, err
+	}
+	defer s.endWrite(key)
 	return c.CompareAndDelete(ctx, key, expected)
 }
 
@@ -276,7 +317,10 @@ func (s *Store) CompareAndSwapValue(ctx context.Context, key string, old, replac
 	if !ok {
 		return false, s.unsupported(iqkvs.OpCompareAndSwap)
 	}
-	s.forget(key)
+	if err := s.beginWrite(ctx, key); err != nil {
+		return false, err
+	}
+	defer s.endWrite(key)
 	return c.CompareAndSwapValue(ctx, key, old, replacement, o)
 }
 
@@ -286,7 +330,10 @@ func (s *Store) Increment(ctx context.Context, key string, delta int64, ttl time
 	if !ok {
 		return 0, s.unsupported(iqkvs.OpIncrement)
 	}
-	s.forget(key)
+	if err := s.beginWrite(ctx, key); err != nil {
+		return 0, err
+	}
+	defer s.endWrite(key)
 	return c.Increment(ctx, key, delta, ttl)
 }
 
@@ -296,7 +343,10 @@ func (s *Store) Swap(ctx context.Context, key string, value []byte, o iqkvs.Writ
 	if !ok {
 		return nil, false, s.unsupported(iqkvs.OpSwap)
 	}
-	s.forget(key)
+	if err := s.beginWrite(ctx, key); err != nil {
+		return nil, false, err
+	}
+	defer s.endWrite(key)
 	return sw.Swap(ctx, key, value, o)
 }
 
@@ -315,9 +365,11 @@ func (s *Store) SetMany(ctx context.Context, items []iqkvs.SetItem) error {
 	if !ok {
 		return s.unsupported(iqkvs.OpSetMany)
 	}
-	for _, item := range items {
-		s.forget(item.Key)
+	end, err := s.writeMany(ctx, keysOf(items))
+	if err != nil {
+		return err
 	}
+	defer end()
 	return bw.SetMany(ctx, items)
 }
 
@@ -327,10 +379,20 @@ func (s *Store) DeleteMany(ctx context.Context, keys []string) error {
 	if !ok {
 		return s.unsupported(iqkvs.OpDeleteMany)
 	}
-	for _, key := range keys {
-		s.forget(key)
+	end, err := s.writeMany(ctx, keys)
+	if err != nil {
+		return err
 	}
+	defer end()
 	return bw.DeleteMany(ctx, keys)
+}
+
+func keysOf(items []iqkvs.SetItem) []string {
+	keys := make([]string, len(items))
+	for i, item := range items {
+		keys[i] = item.Key
+	}
+	return keys
 }
 
 // AtomicSetMany writes several keys as one indivisible operation.
@@ -339,9 +401,11 @@ func (s *Store) AtomicSetMany(ctx context.Context, items []iqkvs.SetItem) error 
 	if !ok {
 		return s.unsupported(iqkvs.OpSetMany)
 	}
-	for _, item := range items {
-		s.forget(item.Key)
+	end, err := s.writeMany(ctx, keysOf(items))
+	if err != nil {
+		return err
 	}
+	defer end()
 	return ab.AtomicSetMany(ctx, items)
 }
 
@@ -351,9 +415,11 @@ func (s *Store) AtomicDeleteMany(ctx context.Context, keys []string) error {
 	if !ok {
 		return s.unsupported(iqkvs.OpDeleteMany)
 	}
-	for _, key := range keys {
-		s.forget(key)
+	end, err := s.writeMany(ctx, keys)
+	if err != nil {
+		return err
 	}
+	defer end()
 	return ab.AtomicDeleteMany(ctx, keys)
 }
 
@@ -403,7 +469,11 @@ func (s *Store) DeletePrefix(ctx context.Context, prefix string) error {
 	}
 	// Which keys went is not something this wrapper can enumerate from here, so
 	// everything it remembers is dropped rather than some of it.
-	s.forgetAll()
+	end, err := s.writeAll(ctx)
+	if err != nil {
+		return err
+	}
+	defer end()
 	return p.DeletePrefix(ctx, prefix)
 }
 
@@ -441,7 +511,11 @@ func (s *Store) Clear(ctx context.Context) error {
 	if !ok {
 		return s.unsupported(iqkvs.OpClear)
 	}
-	s.forgetAll()
+	end, err := s.writeAll(ctx)
+	if err != nil {
+		return err
+	}
+	defer end()
 	return c.Clear(ctx)
 }
 
@@ -481,7 +555,11 @@ func (s *Store) Txn(ctx context.Context, fn func(iqkvs.Tx) error) error {
 	}
 	// What a transaction wrote is not enumerable from here, so everything
 	// remembered is dropped.
-	s.forgetAll()
+	end, err := s.writeAll(ctx)
+	if err != nil {
+		return err
+	}
+	defer end()
 	return tr.Txn(ctx, fn)
 }
 
@@ -500,6 +578,10 @@ func (s *Store) LoadImage(ctx context.Context, r io.Reader) error {
 	if !ok {
 		return s.unsupported(iqkvs.OpLoadImage)
 	}
-	s.forgetAll()
+	end, err := s.writeAll(ctx)
+	if err != nil {
+		return err
+	}
+	defer end()
 	return im.LoadImage(ctx, r)
 }

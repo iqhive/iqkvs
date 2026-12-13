@@ -71,8 +71,8 @@ func IterSeq(seq iter.Seq2[ScanEntry, error]) Iterator {
 // consistent walk, and a resumable enumeration for a cursor.
 //
 // [MapKeys] always builds its iterator from its own sequence with [IterSeq],
-// and [DefaultTTL] does over a store with only a sequence; each asks it before
-// building one. A sequence can refuse only once it is pulled, so where the
+// and [DefaultTTL] and [WithTimeout] do over a store with only a sequence; each
+// asks it before building one. A sequence can refuse only once it is pulled, so where the
 // store underneath refuses such a walk from its sequence, the refusal would
 // otherwise reach the caller from the iterator's Err after Next has returned
 // false, and a caller who tests the error NewIterator returned for

@@ -21,7 +21,8 @@
 // applies atomically; Get reads the latest cell. Create, Replace and
 // CompareAndSwapValue are CheckAndMutate, so the server compares and writes in
 // one step. GetMany is ReadRows over a row list, and SetMany and DeleteMany are
-// ApplyBulk, atomic per row and not per batch.
+// ApplyBulk, atomic per row and not per batch. No write is sent twice, so one
+// that may have been applied is reported as ambiguous and left to the caller.
 //
 // Increment is Bigtable's ReadModifyWrite, a big-endian signed 64-bit integer
 // in a counter column of its own, cfn:ctr unless configured. That differs from

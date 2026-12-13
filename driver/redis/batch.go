@@ -315,11 +315,8 @@ func (s *Store) transaction(
 		// Everything before EXEC is the queuing. A command the server would
 		// not even queue discards the whole transaction, so nothing was
 		// applied, which is what the caller needs to know.
-		for _, reply := range replies[:len(replies)-1] {
-			if replyErr := reply.Error(); replyErr != nil {
-				failure = s.wrap(op, replyErr, true, false)
-				return nil
-			}
+		if failure = s.queueFailure(op, replies[:len(replies)-1]); failure != nil {
+			return nil
 		}
 		// EXEC's reply is read by itself, because its own error, its absence
 		// and its contents each mean something different.
@@ -330,6 +327,23 @@ func (s *Store) transaction(
 		return s.wrap(op, err, true, true)
 	}
 	return failure
+}
+
+// queueFailure reports the first command before EXEC that the server did not
+// answer with QUEUED.
+//
+// It may be the server's refusal, which means nothing ran. It may equally be the
+// connection's failure, because the client library answers every command of a
+// batch with that, MULTI included, when the reply it lost was EXEC's. The batch
+// was sent whole, so the server may have run it.
+func (s *Store) queueFailure(op iqkvs.Operation, queued []rueidis.RedisResult) error {
+	for _, reply := range queued {
+		if err := reply.Error(); err != nil {
+			_, refused := rueidis.IsRedisErr(err)
+			return s.wrap(op, err, true, !refused)
+		}
+	}
+	return nil
 }
 
 // executed reads what happened inside the transaction, rather than what
@@ -349,6 +363,39 @@ func (s *Store) transaction(
 // the server's own refusal and marked as a write that took effect, which is
 // what stops anything above from treating it as a write that certainly did not.
 func (s *Store) executed(op iqkvs.Operation, commands int, exec rueidis.RedisResult) error {
+	results, err := s.execReplies(op, commands, exec)
+	if err != nil {
+		return err
+	}
+	for i := range results {
+		// A null element is a command that answered "no" rather than one that
+		// failed, which is what a conditional write inside a transaction would
+		// answer. Nothing built here is conditional, so this is not a failure
+		// of the batch.
+		if itemErr := results[i].Error(); itemErr != nil && !isMiss(itemErr) {
+			return s.partlyApplied(op, itemErr)
+		}
+	}
+	return nil
+}
+
+// partlyApplied reports a command that failed while the transaction it was in
+// ran.
+//
+// The transaction promised all of it or none and the server applied the rest,
+// so the write took effect whatever else is true of it.
+func (s *Store) partlyApplied(op iqkvs.Operation, err error) error {
+	class := classify(err, true, true)
+	class.Ambiguous = true
+	return driverutil.Wrap(op, driverName,
+		fmt.Errorf("%w: %w", errTransactionPartlyApplied, s.cfg.scrub(err)), class)
+}
+
+// execReplies is what each command of a transaction the server ran answered. An
+// error is a transaction it did not run, or one nobody can say that of.
+func (s *Store) execReplies(
+	op iqkvs.Operation, commands int, exec rueidis.RedisResult,
+) ([]rueidis.RedisMessage, error) {
 	results, err := exec.ToArray()
 	switch {
 	case isMiss(err):
@@ -356,39 +403,19 @@ func (s *Store) executed(op iqkvs.Operation, commands int, exec rueidis.RedisRes
 		// where a watched key changed. Nothing here watches, so this is a
 		// server doing something this driver did not ask for; nothing was
 		// applied either way.
-		return driverutil.Wrap(op, driverName, errTransactionDiscarded,
+		return nil, driverutil.Wrap(op, driverName, errTransactionDiscarded,
 			driverutil.Classification{Kind: iqkvs.KindConflict, Retry: iqkvs.RetryImmediate})
 	case err != nil:
-		return s.wrap(op, err, true, true)
+		return nil, s.wrap(op, err, true, true)
 	case len(results) != commands:
 		// A reply with a different number of items from the number of queued
 		// commands cannot be attributed to them. The server ran EXEC, so the
 		// commands ran; which of them took effect is what nothing here can
 		// say, and that is what ambiguous means.
-		return driverutil.Wrap(op, driverName, errMisalignedReply,
+		return nil, driverutil.Wrap(op, driverName, errMisalignedReply,
 			driverutil.Classification{Kind: iqkvs.KindCorrupt, Retry: iqkvs.RetryNever, Ambiguous: true})
 	}
-
-	for i := range results {
-		itemErr := results[i].Error()
-		switch {
-		case itemErr == nil:
-			continue
-		case isMiss(itemErr):
-			// A null element is a command that answered "no" rather than one
-			// that failed, which is what a conditional write inside a
-			// transaction would answer. Nothing built here is conditional, so
-			// this is not a failure of the batch.
-			continue
-		}
-		class := classify(itemErr, true, true)
-		// The batch promised every item or none and the server applied some of
-		// them, so the write took effect whatever else is true of it.
-		class.Ambiguous = true
-		return driverutil.Wrap(op, driverName,
-			fmt.Errorf("%w: %w", errTransactionPartlyApplied, s.cfg.scrub(itemErr)), class)
-	}
-	return nil
+	return results, nil
 }
 
 // groupBySlot returns the positions of the keys, grouped so that every group

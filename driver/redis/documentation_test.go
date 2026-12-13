@@ -9,7 +9,7 @@ import (
 // TestTheDocumentationCountsTheProbeAnswersTheCodeHas is a number in the
 // package documentation held to the code it counts.
 //
-// It said three for as long as there were four, which is the ordinary way
+// It once said three while there were four, which is the ordinary way
 // documentation goes wrong: a fourth answer was added because an operator whose
 // access control list refuses a diagnostic needs different advice from one who
 // never probed, the refusals were written, and the sentence that counts them was
@@ -24,7 +24,7 @@ func TestTheDocumentationCountsTheProbeAnswersTheCodeHas(t *testing.T) {
 	store := h.open(t)
 
 	outcomes := map[string]bool{}
-	for _, answer := range []casAnswer{casAnswerUnknown, casAnswerYes, casAnswerNo, casAnswerDenied} {
+	for _, answer := range []casAnswer{casAnswerUnknown, casAnswerYes, casAnswerNo, casAnswerDenied, casAnswerOutdated} {
 		store.cfg.CAS = CASFunction
 		store.casProbe.setFunctionAnswer(answer)
 		_, err := newCASStrategy(store)
@@ -34,8 +34,8 @@ func TestTheDocumentationCountsTheProbeAnswersTheCodeHas(t *testing.T) {
 		}
 		outcomes[err.Error()] = true
 	}
-	if len(outcomes) != 4 {
-		t.Fatalf("the four probe answers produce %d distinct outcomes, so one of them is a distinction this driver does not make: %v",
+	if len(outcomes) != 5 {
+		t.Fatalf("the five probe answers produce %d distinct outcomes, so one of them is a distinction this driver does not make: %v",
 			len(outcomes), outcomes)
 	}
 

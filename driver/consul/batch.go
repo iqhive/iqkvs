@@ -2,6 +2,7 @@ package consul
 
 import (
 	"context"
+	"slices"
 
 	"github.com/hashicorp/consul/api"
 
@@ -16,7 +17,8 @@ func (s *Store) GetMany(ctx context.Context, keys []string, dst []iqkvs.GetResul
 	if err := s.check(ctx, iqkvs.OpGetMany); err != nil {
 		return dst, err
 	}
-	out := dst[:0]
+	base := len(dst)
+	out := slices.Grow(dst, len(keys))
 	var valid []int
 	for i, key := range keys {
 		err := s.validateKey(iqkvs.OpGetMany, key)
@@ -39,7 +41,7 @@ func (s *Store) GetMany(ctx context.Context, keys []string, dst []iqkvs.GetResul
 		}
 		for j, i := range valid[c[0]:c[1]] {
 			if pair := resp.Results[j]; pair != nil && pair.ModifyIndex != 0 {
-				out[i].Value, out[i].Found = value(pair), true
+				out[base+i].Value, out[base+i].Found = value(pair), true
 			}
 		}
 	}

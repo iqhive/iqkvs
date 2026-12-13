@@ -132,10 +132,9 @@ func TestARefusedCommandIsIssuedOnce(t *testing.T) {
 // Two of them cost more than one, and both are here because a cost that is not
 // counted is a cost that grows. Persist sends its existence check with the
 // command rather than after it, so the two travel together. Increment carrying
-// an expiry against a key that already exists is the one operation in this
-// driver that puts two requests on the wire one after the other: what the first
-// answered is what decides whether the second is needed, so they cannot be
-// pipelined, and the alternative arrangement gives a permanent key an expiry.
+// an expiry is a transaction of two commands, sent as one batch of four whether
+// or not the key is there, because a decision taken between two requests is one
+// the key's expiry can undo.
 func TestOperationsCostTheRequestsTheMappingStates(t *testing.T) {
 	h := newHarness(t, configAnswers, defaultSettings())
 	store := h.open(t)
@@ -172,12 +171,10 @@ func TestOperationsCostTheRequestsTheMappingStates(t *testing.T) {
 		// existence check with it rather than after it.
 		{"Persist", func() { _, _ = store.Persist(ctx, "a") }, 2},
 		{"IncrementWithNoExpiry", func() { _, _ = store.Increment(ctx, "counter", 1, 0) }, 1},
-		// The conditional write both creates the counter and gives it its
-		// expiry, so a counter this call created costs one request.
-		{"IncrementCreatingWithAnExpiry", func() { _, _ = store.Increment(ctx, "fresh-counter", 1, time.Minute) }, 1},
-		// And a counter that was already there costs the conditional write that
-		// did not apply, and then the increment.
-		{"IncrementWithAnExpiryOnAnExistingKey", func() { _, _ = store.Increment(ctx, "fresh-counter", 1, time.Minute) }, 2},
+		// MULTI, the conditional write, the increment and EXEC, for a counter
+		// this call creates and for one that was already there.
+		{"IncrementCreatingWithAnExpiry", func() { _, _ = store.Increment(ctx, "fresh-counter", 1, time.Minute) }, 4},
+		{"IncrementWithAnExpiryOnAnExistingKey", func() { _, _ = store.Increment(ctx, "fresh-counter", 1, time.Minute) }, 4},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			before := h.server.Server().TotalCommands()

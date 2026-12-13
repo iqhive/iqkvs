@@ -114,6 +114,8 @@ internal/clock/clock.go: &Coarse{...} escapes to heap
 internal/clock/clock.go: &Fake{} escapes to heap
 internal/clock/clock.go: System{} escapes to heap
 internal/clock/clock.go: func literal escapes to heap
+internal/errkind/caller.go: &errkind.watchedTx{...} escapes to heap
+internal/errkind/caller.go: errkind.contextTx{...} escapes to heap
 internal/hash/iqhash.go: &IQHash{...} escapes to heap
 internal/observe/forward.go: &iqkvs.OpError{...} escapes to heap
 internal/observe/forward.go: func literal escapes to heap
@@ -138,8 +140,8 @@ internal/rcu/ring.go: "rcu: Retire of a slot that was not reserved or was alread
 internal/rcu/ring.go: "rcu: Retire of the generation that is currently published" escapes to heap
 internal/rcu/ring.go: append escapes to heap
 internal/rcu/ring.go: moved to heap: rcu.grown
+internal/singleflight/singleflight.go: &singleflight.PanicError{...} escapes to heap
 internal/singleflight/singleflight.go: &sync.Cond{...} escapes to heap
-internal/singleflight/singleflight.go: func literal escapes to heap
 internal/unsafeutil/convert_safe.go: ([]byte)(s) escapes to heap
 internal/unsafeutil/convert_safe.go: []byte{} escapes to heap
 internal/unsafeutil/convert_safe.go: string(b) escapes to heap
@@ -294,10 +296,9 @@ memory/image.go: shown[:64] + "..." escapes to heap
 memory/image.go: size escapes to heap
 memory/image.go: string(bytes) escapes to heap
 memory/image.go: what escapes to heap
+memory/imagefile.go: "bytes.Buffer.Grow: negative count" escapes to heap
 memory/imagefile.go: &errors.errorString{...} escapes to heap
-memory/imagefile_mmap.go: func literal escapes to heap
-memory/imagefile_mmap.go: syscall.Errno(19) escapes to heap
-memory/imagefile_mmap.go: syscall.Errno(22) escapes to heap
+memory/imagefile.go: &io.LimitedReader{...} escapes to heap
 memory/internal/cow/cow.go: &Table{...} escapes to heap
 memory/internal/cow/cow.go: &snapshot{...} escapes to heap
 memory/internal/cow/cow.go: append escapes to heap
@@ -369,6 +370,7 @@ memory/watch.go: &watchHub{...} escapes to heap
 memory/watch.go: &watchSnapshot{...} escapes to heap
 memory/watch.go: append escapes to heap
 memory/watch.go: func literal escapes to heap
+memory/watch.go: go.shape.[]uint8{} escapes to heap
 memory/watch.go: make([]*subscriber, 0, len(h.subs)) escapes to heap
 memory/watch.go: make([]iqkvs.TypedEvent[[]uint8], keep) escapes to heap
 memory/watch.go: make([]iqkvs.TypedEvent[[]uint8], min(max(len(r.buf) * 2, 16), limit)) escapes to heap
@@ -416,6 +418,7 @@ middleware/breaker/breaker.go: fmt.Sprintf("iqkvs/breaker: Cooldown is %s", ... 
 middleware/breaker/breaker.go: fmt.Sprintf("iqkvs/breaker: Failures is %d; a breaker that opens on no failure re..., ... argument...) escapes to heap
 middleware/breaker/breaker.go: fmt.Sprintf("iqkvs/breaker: Window is %s", ... argument...) escapes to heap
 middleware/breaker/breaker.go: func literal escapes to heap
+middleware/breaker/breaker.go: moved to heap: errkind.marked
 middleware/breaker/breaker.go: moved to heap: o
 middleware/breaker/breaker.go: o.Cooldown escapes to heap
 middleware/breaker/breaker.go: o.Failures escapes to heap
@@ -427,6 +430,7 @@ middleware/breaker/forward.go: &iqkvs.OpError{...} escapes to heap
 middleware/breaker/forward.go: func literal escapes to heap
 middleware/breaker/forward.go: iqkvs.scansByIterator{...} escapes to heap
 middleware/breaker/forward.go: moved to heap: #state1
+middleware/breaker/forward.go: moved to heap: errkind.marked
 middleware/breaker/forward.go: moved to heap: failure
 middleware/failover/failover.go: "iqkvs/failover: Wrap requires a primary store" escapes to heap
 middleware/failover/failover.go: "iqkvs/failover: Wrap requires a secondary store" escapes to heap
@@ -434,12 +438,11 @@ middleware/failover/failover.go: "iqkvs/failover: the primary and the secondary 
 middleware/failover/failover.go: "the primary is pinged every " + ~r0 + " while the secondary is in use, on the next call rather than on a ti... escapes to heap
 middleware/failover/failover.go: &Store{...} escapes to heap
 middleware/failover/failover.go: &errors.errorString{...} escapes to heap
-middleware/failover/failover.go: &errors.joinError{...} escapes to heap
 middleware/failover/failover.go: &iqkvs.OpError{...} escapes to heap
 middleware/failover/failover.go: []string{...} escapes to heap
 middleware/failover/failover.go: append escapes to heap
 middleware/failover/failover.go: func literal escapes to heap
-middleware/failover/failover.go: make([]error, 0, errors.n) escapes to heap
+middleware/failover/failover.go: moved to heap: errkind.marked
 middleware/failover/failover.go: moved to heap: o
 middleware/failover/failover.go: op escapes to heap
 middleware/failover/failover.go: wallClock{} escapes to heap
@@ -451,7 +454,14 @@ middleware/loader/forward.go: &iqkvs.OpError{...} escapes to heap
 middleware/loader/forward.go: append escapes to heap
 middleware/loader/forward.go: func literal escapes to heap
 middleware/loader/forward.go: iqkvs.scansByIterator{...} escapes to heap
+middleware/loader/forward.go: make([]string, len(items)) escapes to heap
 middleware/loader/forward.go: string(loaded) escapes to heap
+middleware/loader/gate.go: &gates{...} escapes to heap
+middleware/loader/gate.go: &loading{...} escapes to heap
+middleware/loader/gate.go: append escapes to heap
+middleware/loader/gate.go: func literal escapes to heap
+middleware/loader/gate.go: map[string]*loading{} escapes to heap
+middleware/loader/gate.go: map[string]int{} escapes to heap
 middleware/loader/loader.go: ", and for a further " + ~r0 + " while it is refreshed behind the caller" escapes to heap
 middleware/loader/loader.go: "a loaded value is served for " + ~r0 + " before it is loaded again" escapes to heap
 middleware/loader/loader.go: "a miss is remembered for " + ~r0 + ", so a read may report no value without asking the store, and a key ... + "during that window is not seen" escapes to heap
@@ -476,6 +486,7 @@ middleware/loader/loader.go: fmt.Sprintf("iqkvs/loader: Negative is %s", ... arg
 middleware/loader/loader.go: fmt.Sprintf("iqkvs/loader: Stale is %s", ... argument...) escapes to heap
 middleware/loader/loader.go: func literal escapes to heap
 middleware/loader/loader.go: make(map[string]time.Time) escapes to heap
+middleware/loader/loader.go: moved to heap: begun
 middleware/loader/loader.go: moved to heap: o
 middleware/loader/loader.go: o.EarlyRefresh escapes to heap
 middleware/loader/loader.go: o.Fresh escapes to heap
@@ -627,6 +638,7 @@ timeout.go: "iqkvs: WithTimeout requires a positive timeout" escapes to heap
 timeout.go: "iqkvs: WithTimeout requires a store" escapes to heap
 timeout.go: &OpError{...} escapes to heap
 timeout.go: &TimeoutStore{...} escapes to heap
+timeout.go: &seqIterator{...} escapes to heap
 timeout.go: &timeoutIterator{...} escapes to heap
 timeout.go: append escapes to heap
 timeout.go: func literal escapes to heap
@@ -636,5 +648,6 @@ version.go: "version(" + v.Driver + ", " + ~r0 + " bytes)" escapes to heap
 watch.go: "event(" + ~r0 + ")" escapes to heap
 watch.go: &watchStream{...} escapes to heap
 watch.go: func literal escapes to heap
+watch.go: moved to heap: #rv1
 watch.go: moved to heap: #state1
 watch.go: moved to heap: err

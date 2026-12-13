@@ -2,6 +2,7 @@ package redis
 
 import (
 	"context"
+	"math/rand/v2"
 	"strconv"
 
 	"github.com/redis/rueidis"
@@ -19,6 +20,23 @@ import (
 // deadline turns somebody else's write rate into this call's latency. Running
 // out is a conflict, which is a class a caller can act on.
 const casAttempts = 5
+
+// firstVersionBound is the most a new life of a key starts counting from in this
+// mode. It stays short of 1e14 for the reason the programs' clock does: an
+// earlier release renders a larger version wrongly.
+const firstVersionBound = 1 << 46
+
+// firstVersion is where a new life of a key starts counting in this mode.
+//
+// A key that was removed and created again must not hand out the versions it had
+// before, or a caller still holding one swaps against a value it never read. The
+// programs start from the server's clock, which they can read inside the write.
+// A transaction cannot use a reply in a command it has already queued, so here
+// the start is a random one: two lives would have to begin within a few writes
+// of each other out of seventy million million.
+func firstVersion() int64 {
+	return rand.Int64N(firstVersionBound) + 1
+}
 
 // watchCAS is candidate (d): WATCH, MULTI and EXEC.
 //
@@ -201,26 +219,31 @@ func (w *watchCAS) attemptStore(ctx context.Context, req casWrite) (casWritten, 
 //
 // The value and its version are written with the same expiry in the same
 // transaction, which is what keeps a version key from outliving the value it
-// describes or dying before it.
+// describes or dying before it. A key with no version is given somewhere to
+// count from first, because INCR would count a new life from one.
 func (w *watchCAS) writeCommands(d rueidis.DedicatedClient, req casWrite) []rueidis.Completed {
 	version := companionKey(req.key)
 	value := rueidis.BinaryString(req.value)
+	seed := d.B().Set().Key(version).Value(strconv.FormatInt(firstVersion(), 10)).Nx().Build()
 	switch {
 	case req.expiry > 0:
 		px := strconv.FormatInt(req.expiry, 10)
 		return []rueidis.Completed{
 			d.B().Arbitrary("SET").Keys(req.key).Args(value, "PX", px).Build(),
+			seed,
 			d.B().Incr().Key(version).Build(),
 			d.B().Pexpire().Key(version).Milliseconds(req.expiry).Build(),
 		}
 	case req.keepExpiry:
 		return []rueidis.Completed{
 			d.B().Arbitrary("SET").Keys(req.key).Args(value, "KEEPTTL").Build(),
+			seed,
 			d.B().Incr().Key(version).Build(),
 		}
 	default:
 		return []rueidis.Completed{
 			d.B().Arbitrary("SET").Keys(req.key).Args(value).Build(),
+			seed,
 			d.B().Incr().Key(version).Build(),
 			d.B().Persist().Key(version).Build(),
 		}
@@ -231,13 +254,11 @@ func (w *watchCAS) writeCommands(d rueidis.DedicatedClient, req casWrite) []ruei
 //
 // A null reply is the transaction the server discarded because a watched key
 // changed, which is the ordinary outcome of losing a race rather than a
-// failure. The version is the reply to the INCR inside it, which is the second
+// failure. The version is the reply to the INCR inside it, which is the third
 // queued command in every shape above.
 func (w *watchCAS) executed(op iqkvs.Operation, replies []rueidis.RedisResult) (int64, bool, error) {
-	for _, reply := range replies[:len(replies)-1] {
-		if err := reply.Error(); err != nil {
-			return 0, false, w.base.wrap(op, err, true, false)
-		}
+	if err := w.base.queueFailure(op, replies[:len(replies)-1]); err != nil {
+		return 0, false, err
 	}
 	items, err := replies[len(replies)-1].ToArray()
 	switch {
@@ -245,7 +266,7 @@ func (w *watchCAS) executed(op iqkvs.Operation, replies []rueidis.RedisResult) (
 		return 0, true, nil
 	case err != nil:
 		return 0, false, w.base.wrap(op, err, true, true)
-	case len(items) < 2:
+	case len(items) < 3:
 		return 0, false, driverutil.Wrap(op, driverName, errMisalignedReply,
 			driverutil.Classification{Kind: iqkvs.KindCorrupt, Retry: iqkvs.RetryNever, Ambiguous: true})
 	}
@@ -260,7 +281,7 @@ func (w *watchCAS) executed(op iqkvs.Operation, replies []rueidis.RedisResult) (
 			return 0, false, driverutil.Wrap(op, driverName, errTransactionPartlyApplied, class)
 		}
 	}
-	version, err := items[1].AsInt64()
+	version, err := items[2].AsInt64()
 	if err != nil {
 		return 0, false, w.base.wrap(op, err, true, true)
 	}
@@ -306,7 +327,7 @@ func (w *watchCAS) storeGroup(ctx context.Context, op iqkvs.Operation, items []i
 	var failure error
 	err := w.base.client.Dedicated(func(d rueidis.DedicatedClient) error {
 		slotKey := items[group[0]].Key
-		commands := make([]rueidis.Completed, 0, len(group)*3+2)
+		commands := make([]rueidis.Completed, 0, len(group)*4+2)
 		commands = append(commands, d.B().Multi().Build().SetSlot(slotKey))
 		for _, at := range group {
 			millis, _ := expiryFor(op, items[at].TTL, false)
@@ -337,7 +358,7 @@ func (w *watchCAS) storeGroup(ctx context.Context, op iqkvs.Operation, items []i
 					driverutil.Classification{Kind: iqkvs.KindConflict, Retry: iqkvs.RetryImmediate})
 			default:
 				for _, at := range group {
-					w.stats.stored(len(items[at].Value), w.overheadFor(items[at].Key, 1))
+					w.stats.stored(len(items[at].Value), w.overheadFor(items[at].Key, firstVersionBound))
 				}
 			}
 		}
@@ -420,8 +441,8 @@ func (w *watchCAS) attemptSwap(ctx context.Context, r casSwap) (bool, int64, boo
 			return nil
 		}
 		next := held + 1
-		if held < 0 {
-			next = 1
+		if held < 1 {
+			next = firstVersion()
 		}
 
 		w.stats.trip()
@@ -578,10 +599,8 @@ func (w *watchCAS) attemptDrop(ctx context.Context, key string, expected int64) 
 // executedSwap reports a transaction that failed rather than one that was
 // discarded, which the caller tells apart with [watchCAS.discarded].
 func (w *watchCAS) executedSwap(op iqkvs.Operation, replies []rueidis.RedisResult) error {
-	for _, reply := range replies[:len(replies)-1] {
-		if err := reply.Error(); err != nil {
-			return w.base.wrap(op, err, true, false)
-		}
+	if err := w.base.queueFailure(op, replies[:len(replies)-1]); err != nil {
+		return err
 	}
 	items, err := replies[len(replies)-1].ToArray()
 	switch {

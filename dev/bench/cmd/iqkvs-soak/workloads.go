@@ -364,7 +364,10 @@ func fileChurn(ctx context.Context, e *env) error {
 	})
 	wg.Wait()
 
-	time.Sleep(maxTTL + 100*time.Millisecond)
+	// A second more than the longest expiry, because driver/file rounds a
+	// deadline up to the whole second it falls in so that no key expires early,
+	// and a key written in the last moments can outlive its expiry by up to that.
+	time.Sleep(maxTTL + time.Second + 100*time.Millisecond)
 	if _, err := s.Sweep(context.Background()); err != nil {
 		e.fail("the last Sweep failed: %v", err)
 	}

@@ -10,6 +10,53 @@ the module when the change is not in the root.
 
 ### Changed
 
+- **Breaking:** `WatchStreamOf` takes the function that starts the watch, not a
+  sequence. Replace `WatchStreamOf(ctx, w.Watch(ctx, o), n)` with
+  `WatchStreamOf(ctx, func(ctx context.Context) iter.Seq2[Event, error] { return w.Watch(ctx, o) }, n)`.
+  `Close` ends an idle subscription, where it waited for the next event, and
+  `Err` is set by the time `Events` closes.
+- **Breaking:** `failover.Store.Close` leaves both stores open, because the
+  caller opened them. Close them yourself.
+- **Breaking:** `GetMany` appends to `dst` in every driver, as the interface
+  says. The bbolt, bigtable, consul, dynamodb, etcd, file, firestore, pebble
+  and SQL drivers overwrote it. Pass `dst[:0]` to reuse a buffer.
+- `kvtest`: the conformance suite checks that `GetMany` keeps what `dst` held. It
+  passed an empty slice, which a store that overwrites also satisfies.
+- **Breaking:** `driver/nats` offers per-key expiry only on a bucket that keeps
+  one message per key. On a bucket with history, an expired value uncovered the
+  one before it. Create the bucket with `History: 1` to use expiry. The longest
+  expiry is 36,500 days: the server wraps one that ends after 2262 into the
+  past, which removed the value at once.
+- `dsn` refuses a query it cannot read, one parameter given twice in different
+  case, an empty `ns`, and a `timeout` of zero or less. It dropped the
+  parameter or ignored it, so a malformed query could open the whole backend
+  instead of one namespace. Percent-encode `;` and `%` in a value.
+- `driver/nats` reads go to the stream's leader, also on a bucket that allows
+  direct gets. Restricted users need `$JS.API.STREAM.MSG.GET.KV_<bucket>`.
+- `driver/redis` versions start from the server's clock, or from a random
+  number in transaction mode, and not from one. Function mode needs the new
+  library, and refuses the old one at open: run `FUNCTION LOAD REPLACE` before
+  you upgrade the stores, which can go on calling it. Restricted users need
+  `TIME` for versioned scripts, `MULTI` and `EXEC` for `Increment` with an
+  expiry, and `CLIENT INFO` for `NewWatching`.
+- `driver/goredis`, `driver/dynamodb` and `driver/bigtable` return a write that
+  failed instead of letting the client library send it again, so a throttled
+  write, or one sent during a cluster failover, reaches the caller.
+- `codec/cbor` writes `time.Time` as RFC 3339 text in UTC with nanoseconds. It
+  dropped everything below a second. Values already stored still decode. The
+  encoded bytes of a time differ from earlier versions, a time decodes in UTC,
+  and a year outside 0 to 9999 is refused.
+- `LoadImageFile` reads the file into memory on every platform instead of
+  mapping it, so a load needs room for the image as well as the store.
+  `ImageSourceMapped` remains and is no longer reported.
+- A snapshot of a memory store holds off all writers while it collects the
+  shards. Reads are unaffected.
+- The mirror wrapper's `Ping` reports a failure of either member under both
+  policies.
+- `driver/bigtable` marks its bulk writes through the context, a third
+  exception to the house rules: the client library gives a driver no other
+  means to stop it sending a bulk request twice.
+
 - `hash.IQHash` is now a port of `github.com/iqhive/iqhash` v1.0.2 (commit `5ccb2796`,
   Apache-2.0), and its digests changed. The port in 0.9.1 said it was of v1.0.0 and was of
   a pre-release commit, `04c3a78`, which computes a different function; v1.0.0, v1.0.1 and
@@ -41,13 +88,11 @@ the module when the change is not in the root.
   module already has. It refused any tag not newer than the module's newest,
   whatever its line.
 - `driver/postgres`: Touch, Persist, GetAndTouch, Replace, the
-  compare-and-swaps and CompareAndDelete fetch the row their locking CTE
-  holds by its ctid, a TID scan, rather than walk the key's index a second
-  time. Judging such a write after its row lock, which closed the lapse and
-  deadline windows, costs it in kind a lock step and a second fetch of the
-  row that it did not have as one plain UPDATE: the CTE finds the key in its
-  index and locks the row, and the UPDATE or DELETE then fetches that
-  version again.
+  compare-and-swaps and CompareAndDelete judge a key after taking its row lock,
+  which closed the lapse and deadline windows. It costs a lock step and a second
+  fetch of the row that the write did not have as one plain UPDATE: the CTE
+  finds the key in its index and locks the row, and the UPDATE or DELETE then
+  joins that row by key.
 
 - The code follows the maintainer's house rules for Go, as far as a library
   can. No `else` remains, and no `init` function: the benchmark suites register
@@ -74,6 +119,79 @@ the module when the change is not in the root.
 
 ### Fixed
 
+- `driver/goredis`: a store built by `Open` over a cluster no longer resends a
+  write after a lost connection or a timeout, which could apply it twice.
+  `RetryPolicy` reports the resends of a borrowed cluster client.
+- `driver/redis`: a version is not issued again after its key is deleted or
+  expires, so a stale `CompareAndSwap` no longer succeeds against a new value.
+  Keys created by stores not yet upgraded still start at one.
+- `driver/redis`: a transaction whose reply was lost is reported as ambiguous.
+- `driver/redis`, `driver/goredis`: `Increment` with an expiry no longer leaves
+  a counter that never expires.
+- `driver/redis`: `NewWatching` subscribes on the borrowed client's own
+  database, and refuses if the server does not say which that is.
+- `driver/redis`: a sidecar `DeleteMany` error names positions in the caller's
+  list.
+- `driver/postgres`: Touch, Persist, GetAndTouch, Replace and
+  CompareAndSwapValue no longer report a live key as absent or changed after
+  waiting for another transaction that rewrote it.
+- `driver/dynamodb`: the SDK no longer resends a write. A lost reply could
+  apply `Increment` twice, or make a successful `Create` report that the key
+  was taken.
+- `driver/bigtable`: the client library no longer resends `Delete`,
+  `DeleteMany` or `SetMany`, which could remove or overwrite another client's
+  newer value.
+- `driver/file`: a key with an expiry no longer expires up to a second early.
+  With `Sync` on, a deletion is flushed to disk before it returns, and so are
+  the parents of a directory the store creates.
+- `driver/nats`: a watch that falls behind reports the number of messages it
+  missed with `EventLagged`. A limited listing no longer leaks a goroutine, and
+  a listing or watch cut short by a lost connection returns an error.
+- `driver/nats`, `driver/etcd`: closing a store ends its watches with
+  `ErrClosed`, over a borrowed client too.
+- `driver/consul`: `CompareAndDelete` returns false for a key that is already
+  gone, and a transaction the ACL system denies is an error, not a failed check.
+- `memory`: `Snapshot`, a `Scan` or `Keys` with `Consistent`, and `SaveImage`
+  observe one point in time across every shard. A view taken during writes could
+  hold a later write without an earlier one, or part of an atomic batch.
+- `memory`: each subscriber to a `Watch` receives its own `Value`, `Prev` and
+  `Version`. One subscriber writing to its event changed what the others read.
+- `memory`: `LoadImageFile` no longer ends the process when another program
+  truncates the file during a load, and no longer loads bytes changed after the
+  checksum was checked.
+- `memory`: with `EngineCLHT`, a key deleted and created again could be read,
+  then missed by a later read, then found again.
+- `emulate`: `SetMany` keeps the last item for a repeated key.
+- `WithTimeout` offers a working iterator over a store that has only a sequence.
+- `namespace.Prefix` publishes `Bytes` as `Unknown`, so a strict `Require` for
+  it fails.
+- The tiered wrapper no longer serves a replaced value from L1 after an L2 write
+  that may have been applied, and subscribes to its invalidation feed again when
+  the feed ends.
+- `SetMany` and `DeleteMany` on the sharded wrapper, and on the tiered wrapper
+  outside write-back, return a `BatchError` with positions in the caller's
+  batch.
+- A batch error, from a driver or a wrapper, no longer hides an ambiguous item
+  behind one that is safe to send again.
+- An error returned by a caller's `View` or `Txn` function no longer opens the
+  breaker, and one from `View` no longer switches a failover pair.
+- The loader no longer replaces a write, delete or clear made through it while a
+  load ran, and no longer caches a caller's cancellation as a miss. A panic in a
+  load function reaches the waiting callers, who can recover it. With no caller
+  waiting, it ends the program.
+- The retry, breaker and failover wrappers no longer panic when a store returns
+  no slice with a failed `GetMany` or `Append`.
+- `codec/compress`: LZ4 no longer reads every value back as empty when
+  `WithMaxDecoded` is `math.MaxInt`.
+- An expiry close to the longest `time.Duration` no longer wraps into the past in
+  the bbolt, pebble, etcd, memcached and file drivers, or in `legacy.Import`,
+  which refuses it with `ErrInvalidTTL`.
+- `legacy.Import`: `SetTTL` copies the value and stores nil as empty, `SetTTL`
+  and `Increment` are ambiguous when the value was stored and its expiry failed,
+  and `Touch` over Redis or an unnamed backend reports an absent key as not
+  found.
+- `legacy.WithAtomicExpire` writes saves of one key in order, and no longer loses
+  a save when two are made at once.
 - `driver/sqlite`: one store holds a database file, as the package
   documented and v0.9.1 did not do. Open takes an exclusive lock on
   `<path>-iqkvs.lck` before its first connection and releases it after its
@@ -289,6 +407,13 @@ the module when the change is not in the root.
 - The capability matrix has a column for `driver/firestore`, captured against the Firestore
   emulator the integration stack pins. The driver's acceptance test requires the column and
   the matrix had none.
+
+### Security
+
+- `dsn` parse errors no longer quote the connection string, and parameter errors
+  no longer quote the value. Both could put a credential in a log.
+- `legacy.ParseRedisLocation` refuses `/password` and `tls:///password` with
+  `ErrNoHost`. It returned the password as the address, which was then printed.
 
 ## [0.9.2] - 2026-11-06
 ### Added

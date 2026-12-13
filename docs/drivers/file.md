@@ -48,6 +48,14 @@ A write is a temporary file, an `fsync`, and a rename. The rename is atomic on
 every filesystem this runs on, so a crash never leaves a half-written value: a
 reader sees the old value or the new one.
 
+A deletion removes the file and then flushes its directory, because without that
+flush a power cut can bring the key back after `Delete` returned. `DeleteMany`,
+`DeletePrefix` and `Clear` flush each directory once, after the last file has
+gone from it. If the flush fails the error is ambiguous: the key is gone now and
+may return after a crash. The first write into a new `Fanout` subdirectory also
+flushes the directories above it, so it costs up to three more flushes than the
+writes that follow.
+
 `Sync` decides what a crash costs beyond that, and it defaults to on:
 
 | `Sync` | A write that returned has reached | `Durability` in the descriptor |
@@ -74,7 +82,7 @@ a key never disappears earlier than asked.
 |---|---|
 | `Dir` | the directory, created if absent |
 | `Fanout` | 0 to 3 levels of two-character subdirectories, to keep any one directory small |
-| `Sync` | fsync each write and its directory before returning; default on |
+| `Sync` | fsync each write or deletion and its directory before returning; default on |
 | `Ordered` | sort each directory listing, for a deterministic enumeration order |
 | `ReadOnly` | open without the write lock and refuse every write |
 | `BreakStaleLock` | take a lock left behind by a dead process; single-process tools only |

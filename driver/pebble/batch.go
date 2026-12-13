@@ -55,7 +55,7 @@ func (s *Store) GetMany(ctx context.Context, keys []string, dst []iqkvs.GetResul
 	snap := s.db.NewSnapshot()
 	defer snap.Close()
 	now := s.now()
-	out := dst[:0]
+	out := dst
 	errs := make([]error, len(keys))
 	for i, key := range keys {
 		result := iqkvs.GetResult{Key: key}

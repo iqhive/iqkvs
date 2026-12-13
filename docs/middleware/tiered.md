@@ -188,6 +188,18 @@ store := tiered.Wrap(l1, l2, tiered.WithWritePolicy(tiered.WriteAround))
   through a cache nobody reads is work spent on a key nobody asked for.
 - **Write-back** is an experiment. See below.
 
+A write L2 fails ambiguously may have been made, so under write-through and
+write-around it takes the key out of L1, and the caller is still given L2's
+error. Every operation that changes a key does this, a batch, a transaction, a
+prefix delete and a clear included, and it does so after the caller's context
+has ended as well. The next read asks L2, so it settles what happened. One case
+stays open: a request still on its way to L2 when that read is made lands after
+it, and L1 then serves the older value until it expires or is invalidated.
+
+`SetMany` and `DeleteMany` report a failure as an `iqkvs.BatchError` that names
+the items that failed by position, says whether any was applied, and is
+ambiguous if any item was. Under write-back they do not; see below.
+
 ## Invalidation, four ways
 
 <!-- fragment: four mechanisms side by side; three are options and the fourth is a call on a store built above -->
@@ -204,6 +216,13 @@ L1 rather than carrying on: those events say that some unknown set of keys
 changed, and a cache nobody is invalidating is worse than no cache. An L1 whose
 feature set offers no `Clear` cannot be emptied, so over one those events leave
 every entry in place, and the descriptor's notes say so.
+
+A feed that ends is subscribed to again, whether it failed or not, until the
+tier is closed. The pause before each attempt starts at about a tenth of a
+second and grows to a few seconds while the feed delivers nothing, and L1 is
+emptied before each attempt, because what changed in between was reported to
+nobody. A change made between that and the new subscription taking hold is still
+missed, so a tier that cannot accept that sets `WithL1TTL` as well.
 
 A tier with no mechanism and no bound is one whose staleness has no bound
 either, and its descriptor says so in its notes.

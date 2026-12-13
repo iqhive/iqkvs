@@ -1,6 +1,7 @@
 package bigtable
 
 import (
+	"errors"
 	"fmt"
 
 	"google.golang.org/grpc/codes"
@@ -20,9 +21,10 @@ const codeNotFound = codes.NotFound
 // write that reached the server and then failed with Unavailable or a
 // deadline may have been applied, so it is ambiguous and must not be retried
 // on the caller's behalf. The client library retries some requests itself
-// before an error reaches here: reads always, and a mutation only when it is
-// idempotent, which this driver's never are, because they carry the server's
-// timestamp rather than the client's.
+// before an error reaches here: reads always; a mutation of one row unless it
+// writes a cell at the server's timestamp, which is why every mutation this
+// driver sends does, a deletion included; and a bulk request that failed as a
+// whole whatever it carries, which sendonce.go stops.
 func classify(err error, isWrite, sent bool) driverutil.Classification {
 	if err == nil {
 		return driverutil.Classification{}
@@ -82,6 +84,10 @@ func (s *Store) wrap(op iqkvs.Operation, err error, isWrite bool) error {
 	const sent = true // every call site has sent the request by the time it wraps
 	if err == nil {
 		return nil
+	}
+	var once *sentOnceError
+	if errors.As(err, &once) {
+		err = once.err
 	}
 	class := classify(err, isWrite, sent)
 	if code, ok := grpcCode(err); ok {

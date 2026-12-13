@@ -185,10 +185,8 @@ func (h *hexKeys) Expiration(ctx context.Context, key string) (iqkvs.ExpirationI
 
 func (h *hexKeys) GetMany(ctx context.Context, keys []string, dst []iqkvs.GetResult) ([]iqkvs.GetResult, error) {
 	out, err := h.s.GetMany(ctx, rawKeysFor(keys), dst)
-	for i := range out {
-		if i < len(keys) {
-			out[i].Key = keys[i]
-		}
+	for i := range out[len(dst):] {
+		out[len(dst)+i].Key = keys[i]
 	}
 	return out, err
 }

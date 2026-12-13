@@ -212,8 +212,8 @@ func (s *store) LoadImage(ctx context.Context, r io.Reader) error {
 
 // loadPayload decodes a validated image and replaces the store's contents
 // with it. Every key and value is copied out of payload, so the store holds
-// nothing of it once this returns, which is what lets LoadImageFile release a
-// memory map the payload lives in.
+// nothing of it once this returns, and a small value kept for long does not
+// keep the whole image in memory with it.
 func (s *store) loadPayload(payload *arena.Arena, head arena.Header) error {
 	entries, index, err := decodeImage(payload, head)
 	if err != nil {

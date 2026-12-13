@@ -721,22 +721,21 @@ func FuzzLoadImage(f *testing.F) {
 		}
 		before := contentsOf(t, st)
 
-		// The same bytes through the file path, which on most platforms reads
-		// them through a memory map and validates them in place. The two paths
-		// must agree about every input: what one refuses the other refuses,
-		// and what one loads the other loads identically.
+		// The same bytes through the file path, which reads them with code of
+		// its own. The two paths must agree about every input: what one refuses
+		// the other refuses, and what one loads the other loads identically.
 		path := filepath.Join(t.TempDir(), "image")
 		if err := os.WriteFile(path, data, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		mapped := memory.NewReadMostly(memory.Config{Expiration: memory.ExpirationConfig{SweepInterval: time.Hour}})
-		defer func() { _ = mapped.Close() }()
+		fromFile := memory.NewReadMostly(memory.Config{Expiration: memory.ExpirationConfig{SweepInterval: time.Hour}})
+		defer func() { _ = fromFile.Close() }()
 		for i := range 4 {
-			if err := mapped.SetString(ctx, "kept"+strconv.Itoa(i), "value"); err != nil {
+			if err := fromFile.SetString(ctx, "kept"+strconv.Itoa(i), "value"); err != nil {
 				t.Fatal(err)
 			}
 		}
-		_, fileErr := mapped.LoadImageFile(ctx, path)
+		_, fileErr := fromFile.LoadImageFile(ctx, path)
 
 		if err := st.LoadImage(ctx, bytes.NewReader(data)); err != nil {
 			if after := contentsOf(t, st); !maps.Equal(after, before) {
@@ -745,7 +744,7 @@ func FuzzLoadImage(f *testing.F) {
 			if fileErr == nil {
 				t.Fatalf("the reader refused an image the file path loaded: %v", err)
 			}
-			if after := contentsOf(t, mapped); !maps.Equal(after, before) {
+			if after := contentsOf(t, fromFile); !maps.Equal(after, before) {
 				t.Fatalf("a refused image file changed the store from %d entries to %d", len(before), len(after))
 			}
 			return
@@ -753,7 +752,7 @@ func FuzzLoadImage(f *testing.F) {
 		if fileErr != nil {
 			t.Fatalf("the file path refused an image the reader loaded: %v", fileErr)
 		}
-		if a, b := contentsOf(t, st), contentsOf(t, mapped); !maps.Equal(a, b) {
+		if a, b := contentsOf(t, st), contentsOf(t, fromFile); !maps.Equal(a, b) {
 			t.Fatalf("the reader loaded %d entries and the file path %d, or different ones", len(a), len(b))
 		}
 		// A load that succeeded is allowed to have changed everything. What it

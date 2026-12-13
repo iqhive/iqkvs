@@ -577,3 +577,111 @@ func TestParseEndpointList(t *testing.T) {
 		}
 	}
 }
+
+// The query parser drops a pair it cannot read, so a namespace written with a
+// reserved character in it opened the whole backend and said nothing.
+func TestAQueryThatCannotBeReadIsAnError(t *testing.T) {
+	const value = "tenant-b-value"
+	for _, query := range []string{
+		"ns=" + value + ";x",
+		"ns=" + value + "%zz",
+		"ns=" + value + "%",
+		"a=1&ns=" + value + ";x&b=2",
+		"NS=" + value + "&ns=other",
+		"ns=" + value + "&Timeout=1s&timeout=2s",
+	} {
+		_, err := dsn.Parse("mem://host?" + query)
+		if !errors.Is(err, iqkvs.ErrInvalidArgument) {
+			t.Errorf("the query %q returned %v, want ErrInvalidArgument", query, err)
+			continue
+		}
+		if strings.Contains(err.Error(), value) {
+			t.Errorf("the error for the query %q quotes the value", query)
+		}
+	}
+}
+
+func TestAnUnusableSharedParameterIsRefusedBeforeTheDriverOpens(t *testing.T) {
+	opened := false
+	r := dsn.NewRegistry()
+	r.MustRegister("mem", func(context.Context, dsn.URL) (iqkvs.Store, error) {
+		opened = true
+		return memory.NewBalanced(memory.Config{}), nil
+	})
+	for _, query := range []string{"ns=", "ns", "timeout=0s", "timeout=-5s", "timeout="} {
+		store, err := r.Open(t.Context(), "mem://host?"+query)
+		if !errors.Is(err, iqkvs.ErrInvalidArgument) {
+			t.Errorf("%q returned %v, want ErrInvalidArgument", query, err)
+		}
+		if err == nil {
+			_ = iqkvs.Close(store)
+		}
+	}
+	if opened {
+		t.Error("the driver was opened for a connection string that is refused")
+	}
+}
+
+func TestAMalformedParameterValueIsNotQuoted(t *testing.T) {
+	const value = "s3cr3t-value"
+	u, err := dsn.Parse("x://h?p=" + value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, boolErr := u.Query.Bool("p")
+	_, _, intErr := u.Query.Int("p")
+	_, _, int64Err := u.Query.Int64("p")
+	_, _, durationErr := u.Query.Duration("p")
+	_, _, sizeErr := u.Query.Size("p")
+	_, _, enumErr := u.Query.Enum("p", "a", "b")
+	for what, err := range map[string]error{
+		"Bool": boolErr, "Int": intErr, "Int64": int64Err,
+		"Duration": durationErr, "Size": sizeErr, "Enum": enumErr,
+	} {
+		if err == nil || strings.Contains(err.Error(), value) {
+			t.Errorf("%s must fail without quoting the value", what)
+		}
+	}
+}
+
+// Each of these is refused with a userinfo whose end is ambiguous: an at sign
+// in the password, a token with no colon, no scheme, or a reserved character
+// that ends the authority early.
+func TestParseErrorsCarryNoPartOfTheUserinfo(t *testing.T) {
+	for i, raw := range []string{
+		"us3rname:p@ssw0rdTail@etcd.example:2379",
+		"s3cr3tToken@nats.example:4222",
+		"redis://us3rname:p@ssw0rdTail@host:badport",
+		"nats://s3cr3tToken@host:badport",
+		"redis://us3rname:pa/ssw0rdTail@host:6379",
+		"redis://us3rname:pa?ssw0rdTail@host:6379",
+		"redis://us3rname:pa#ssw0rdTail@host:6379",
+		"redis://us3rname:%zzssw0rdTail@host:6379",
+		"://us3rname:ssw0rdTail@host",
+		"redis://us3rname:ssw0rdTail@host?ns=a;b",
+	} {
+		_, err := dsn.Parse(raw)
+		if err == nil {
+			t.Errorf("case %d was accepted, so it proves nothing about the error", i)
+			continue
+		}
+		for _, part := range []string{"us3rname", "ssw0rdTail", "s3cr3tToken"} {
+			if strings.Contains(err.Error(), part) {
+				t.Errorf("case %d: the error carries part of the userinfo", i)
+			}
+		}
+	}
+}
+
+// An unescaped "?" in a token ends the authority, so the rest of the token
+// arrives as a parameter name and the message names the parameter.
+func TestAnUnknownParameterErrorCarriesNoCredentialTail(t *testing.T) {
+	u, err := dsn.Parse("nats://tok?ssw0rdTail@host")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = u.Query.CheckUnused()
+	if err == nil || strings.Contains(strings.ToLower(err.Error()), "ssw0rdtail") {
+		t.Error("the error must be reported without the tail of the token")
+	}
+}

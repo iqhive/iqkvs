@@ -246,3 +246,9 @@ func set(t *testing.T, e engine.Engine, key, value string) {
 		t.Fatal(err)
 	}
 }
+
+func TestASnapshotIsOneInstantAcrossShards(t *testing.T) {
+	enginetest.RunSnapshotIsOneInstant(t, func(*testing.T) engine.Engine {
+		return cowsingle.New(cowsingle.Config{Shards: enginetest.SnapshotShards})
+	})
+}

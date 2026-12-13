@@ -3,6 +3,8 @@ package etcd
 import (
 	"context"
 	"errors"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -328,4 +330,84 @@ func eventFor(deleted bool, key, value, prev string) *clientv3.Event {
 // watchResponseFor builds a cancelled watch response, for the fuzz target.
 func watchResponseFor(compactRevision int64) clientv3.WatchResponse {
 	return clientv3.WatchResponse{Canceled: true, CompactRevision: compactRevision}
+}
+
+// TestClosingAStoreEndsItsWatchesOverALentClient decides what Close does to a
+// subscription when there is no client of the store's own to take it down
+// with: the watch ends with ErrClosed, its stream and goroutines go, and the
+// client the caller lent still works.
+func TestClosingAStoreEndsItsWatchesOverALentClient(t *testing.T) {
+	client := rawClient(t, []string{shared.Endpoint()})
+	prefix := uniquePrefix()
+	s, err := New(t.Context(), client, Config{Prefix: prefix})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Put(t.Context(), prefix+"dial", ""); err != nil {
+		t.Fatal(err)
+	}
+	streams := func() int {
+		buf := make([]byte, 16<<20)
+		return strings.Count(string(buf[:runtime.Stack(buf, true)]), "clientv3.(*watchGrpcStream).run(")
+	}
+	before := streams()
+
+	started, ended := make(chan struct{}), make(chan error, 1)
+	go func() {
+		last := errors.New("the watch ended without an error")
+		first := true
+		for _, err := range s.Watch(t.Context(), iqkvs.WatchOptions{}) {
+			if err != nil {
+				last = err
+				continue
+			}
+			if first {
+				first = false
+				close(started)
+			}
+		}
+		ended <- last
+	}()
+	deadline := time.Now().Add(10 * time.Second)
+	for running := false; !running; {
+		if time.Now().After(deadline) {
+			t.Fatal("the watch reported no event for ten seconds of writes")
+		}
+		if err := s.Set(t.Context(), "k", nil); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-started:
+			running = true
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+
+	late := s.Watch(t.Context(), iqkvs.WatchOptions{})
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-ended:
+		if !errors.Is(err, iqkvs.ErrClosed) {
+			t.Errorf("the watch ended with %v, want ErrClosed", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the watch outlived the store it came from")
+	}
+	for _, err := range late {
+		if !errors.Is(err, iqkvs.ErrClosed) {
+			t.Errorf("a watch made before Close and started after it returned %v", err)
+		}
+	}
+	if _, err := client.Put(t.Context(), prefix+"after", ""); err != nil {
+		t.Errorf("the lent client stopped working: %v", err)
+	}
+	after := streams()
+	for ; after > before && time.Now().Before(deadline); after = streams() {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if after > before {
+		t.Errorf("%d watch streams were left running", after-before)
+	}
 }

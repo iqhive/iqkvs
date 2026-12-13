@@ -10,9 +10,9 @@ import (
 )
 
 // ParseImage refuses exactly what ReadImage refuses, which is what its
-// documentation promises: a file loaded through a memory map and the same file
-// loaded through a reader must be the same answer, or which of the two a
-// platform has decides whether a damaged file loads.
+// documentation promises: a file loaded by its path and the same file loaded
+// through a reader must be the same answer, or which of the two a caller uses
+// decides whether a damaged file loads.
 func TestParseImageRefusesWhatReadImageRefuses(t *testing.T) {
 	valid, _, _ := buildImage(t)
 	for name, breakIt := range imageDamage() {

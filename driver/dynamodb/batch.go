@@ -29,7 +29,7 @@ func (s *Store) GetMany(ctx context.Context, keys []string, dst []iqkvs.GetResul
 	if err := s.check(ctx, iqkvs.OpGetMany); err != nil {
 		return dst, err
 	}
-	out := dst[:0]
+	out := dst
 	var unique []string
 	seen := map[string]bool{}
 	for _, key := range keys {
@@ -65,14 +65,15 @@ func (s *Store) GetMany(ctx context.Context, keys []string, dst []iqkvs.GetResul
 			}
 		}
 	}
-	for i := range out {
+	added := out[len(dst):]
+	for i := range added {
 		switch {
-		case out[i].Err != nil:
-		case failed[out[i].Key]:
-			out[i].Err = errUnprocessed(iqkvs.OpGetMany)
+		case added[i].Err != nil:
+		case failed[added[i].Key]:
+			added[i].Err = errUnprocessed(iqkvs.OpGetMany)
 		default:
-			if r, ok := found[out[i].Key]; ok && r.found {
-				out[i].Value, out[i].Found = r.value, true
+			if r, ok := found[added[i].Key]; ok && r.found {
+				added[i].Value, added[i].Found = r.value, true
 			}
 		}
 	}
@@ -155,7 +156,7 @@ func (s *Store) batchWrite(ctx context.Context, op iqkvs.Operation, reqs []types
 	for _, c := range driverutil.Chunk(len(reqs), maxBatchWrites) {
 		resp, err := s.client.BatchWriteItem(ctx, &ddb.BatchWriteItemInput{
 			RequestItems: map[string][]types.WriteRequest{s.cfg.Table: reqs[c[0]:c[1]]},
-		})
+		}, sendOnce)
 		if err != nil {
 			wrapped := s.wrap(op, err, true)
 			for i := c[0]; i < c[1]; i++ {
@@ -240,7 +241,7 @@ func (s *Store) transact(ctx context.Context, op iqkvs.Operation, tx []types.Tra
 		return driverutil.Invalid(op, driverName, fmt.Errorf("%w: dynamodb: a transaction holds at most %d items and this one has %d",
 			iqkvs.ErrBatchTooLarge, maxTransact, len(tx)))
 	}
-	if _, err := s.client.TransactWriteItems(ctx, &ddb.TransactWriteItemsInput{TransactItems: tx}); err != nil {
+	if _, err := s.client.TransactWriteItems(ctx, &ddb.TransactWriteItemsInput{TransactItems: tx}, sendOnce); err != nil {
 		return s.wrap(op, err, true)
 	}
 	return nil

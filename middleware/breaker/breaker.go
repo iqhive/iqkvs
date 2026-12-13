@@ -336,15 +336,17 @@ func (s *Store) enter() (probe, made bool) {
 // have failed for the caller's reason, whatever the store returned, and counts
 // neither against the store nor for it. If it was the probe, the breaker
 // stays half-open and another call probes; such a probe used to close the
-// breaker. Asking a nil context whether it had ended panicked. A probe that
-// succeeded closes the breaker whatever its context says, because the store
+// breaker. Asking a nil context whether it had ended panicked. An error the
+// caller's own transaction function returned is taken the same way, because a
+// store may run that function before it has asked the backend anything. A probe
+// that succeeded closes the breaker whatever its context says, because the store
 // underneath answered it, and so does a probe that failed with a live context
 // and a failure of a kind that does not count. The breaker cannot tell an
 // answer the backend gave from one the store underneath gave without asking
 // it, so [Store.NewIterator] and a batch with nothing in it, which many stores
 // answer without asking, are never the probe.
 func (s *Store) leave(ctx context.Context, probe bool, err error) {
-	callers := err != nil && (ctx == nil || ctx.Err() != nil)
+	callers := err != nil && (ctx == nil || ctx.Err() != nil || errkind.Callers(err))
 	failed := err != nil && !callers && s.opts.Counts(errkind.Of(err))
 
 	s.mu.Lock()

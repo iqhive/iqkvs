@@ -79,6 +79,9 @@ default:
 }
 ```
 
+Where both members fail, the error holds both failures and is ambiguous if
+either of them is.
+
 Nothing here reissues anything. the error and retry model forbids retrying an
 ambiguous write, and it binds every middleware rather than only the one the
 record was written for.
@@ -104,6 +107,10 @@ The secondary is still written in the same call under either policy. Under
 `AckPrimary` it lags by exactly the writes that failed on it, and a migration
 that finishes with `SecondaryFailures` above zero has finished with two stores
 that differ.
+
+`Ping` reports either member's failure under both policies, because a member
+that does not answer is one the pair is not writing to, and `SecondaryFailures`
+does not count it.
 
 The descriptor states which policy is in force, so a reader of a descriptor does
 not have to infer it from behaviour.

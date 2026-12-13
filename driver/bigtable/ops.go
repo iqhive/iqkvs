@@ -102,8 +102,15 @@ func (s *Store) setMutation(value []byte) *bt.Mutation {
 
 // deleteMutation removes the key's value and counter cells. Other columns in
 // the row are not this store's and are left alone.
+//
+// It writes a cell first, which the deletion after it removes in the same
+// mutation, so the row ends as it would have without it. The cell is there for
+// its timestamp, the server's, which is the one thing the client library takes
+// as a reason not to send a mutation again. A deletion sent again after its
+// reply was lost would take a value another client has written since.
 func (s *Store) deleteMutation() *bt.Mutation {
 	m := bt.NewMutation()
+	m.Set(s.cfg.Family, s.cfg.Qualifier, bt.ServerTime, nil)
 	m.DeleteCellsInColumn(s.cfg.Family, s.cfg.Qualifier)
 	if !s.cfg.IncumbentCounters {
 		m.DeleteCellsInColumn(s.cfg.CounterFamily, s.cfg.CounterQualifier)

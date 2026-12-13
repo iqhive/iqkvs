@@ -67,13 +67,10 @@ func run(ctx context.Context) error {
 				environment("AWS_SECRET_ACCESS_KEY"),
 				environment("AWS_SESSION_TOKEN"),
 			),
-			// The SDK retries a request that failed in a way it considers
-			// transient, and a conditional write that was applied and whose
-			// reply was lost fails its own condition when it is sent again:
-			// a Create that succeeded would report that somebody else holds
-			// the key. One attempt leaves the retry to this program, which
-			// the error's classification is for.
-			RetryMaxAttempts: 1,
+			// No RetryMaxAttempts. The SDK's retries reach the store's reads
+			// alone: a write is sent once whatever is set here, and one that
+			// may have been applied comes back as an ambiguous error for
+			// this program to decide about.
 		},
 	})
 	if err != nil {

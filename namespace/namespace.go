@@ -122,8 +122,14 @@ func Prefix(inner iqkvs.Store, prefix string, opts ...Options) *Store {
 		rebuild.Drop |= iqkvs.CapLen | iqkvs.CapExactLen | iqkvs.CapBytes | iqkvs.CapExactBytes
 	default:
 		// A backend that can count a prefix cannot generally weigh one, so the
-		// size is reported as unknown and the exactness claim goes.
+		// size is reported as unknown and the exactness claim goes. The level
+		// goes to Unknown with it: at the inner store's own, a strict Require
+		// for a native Bytes passed over a store whose every answer is -1.
 		rebuild.Drop |= iqkvs.CapExactBytes
+		if iqkvs.Inspect(inner).SupportFor(iqkvs.CapBytes) > iqkvs.Unknown {
+			rebuild.Downgrade = mergeDowngrade(rebuild.Downgrade,
+				iqkvs.CapBytes, iqkvs.Unknown)
+		}
 	}
 
 	// Clearing is a namespace operation or it is nothing.
@@ -639,7 +645,8 @@ func (s *Store) Watch(ctx context.Context, o iqkvs.WatchOptions) iter.Seq2[iqkvs
 //
 // A backend that can count the keys under a prefix cannot generally weigh them,
 // and reporting the whole backend's size would be reporting somebody else's
-// data. The descriptor drops the exact-size capability accordingly.
+// data. The descriptor drops the exact-size capability and publishes the size
+// itself at [iqkvs.Unknown] accordingly.
 func (s *Store) Bytes(context.Context) (int64, error) { return -1, nil }
 
 // Len returns the number of entries in this namespace.

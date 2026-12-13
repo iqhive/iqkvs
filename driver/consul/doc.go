@@ -14,8 +14,9 @@
 // which the agent raises on every write to it. Create is a check-and-set at
 // index zero, compare-and-swap is one at the version's index, both in a
 // transaction that reads the key back so the new version is returned, and
-// compare-and-delete is a delete at an index. Batches are KV transactions of
-// up to sixty-four operations; the atomic ones are one transaction each.
+// compare-and-delete is an index check and a delete in one transaction.
+// Batches are KV transactions of up to sixty-four operations; the atomic ones
+// are one transaction each.
 //
 // # Backend version window
 //

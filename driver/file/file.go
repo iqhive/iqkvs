@@ -52,6 +52,10 @@ type Store struct {
 	// cannot reproduce.
 	birthSeq  sync.Mutex
 	birthNext uint64
+
+	// flushDir is syncDir, held as a field because nothing a test can read back
+	// from a filesystem says whether a directory was flushed.
+	flushDir func(string) error
 }
 
 // Open creates or opens a store in a directory.
@@ -76,7 +80,7 @@ func Open(ctx context.Context, cfg Config) (*Store, error) {
 				iqkvs.ErrInvalidArgument, dir)
 		}
 	default:
-		if err := os.MkdirAll(dir, cfg.DirMode); err != nil {
+		if err := makeDir(dir, cfg.DirMode, flushFor(cfg, syncDir)); err != nil {
 			return nil, fmt.Errorf("file: cannot create %s: %w", dir, err)
 		}
 	}
@@ -95,7 +99,7 @@ func Open(ctx context.Context, cfg Config) (*Store, error) {
 		return nil, err
 	}
 
-	s := &Store{cfg: cfg, dir: dir, lock: lock, done: make(chan struct{})}
+	s := &Store{cfg: cfg, dir: dir, lock: lock, done: make(chan struct{}), flushDir: syncDir}
 	s.birthNext = randomSeed()
 	s.desc = s.descriptor()
 
@@ -325,7 +329,7 @@ func (s *Store) now() time.Time {
 func (s *Store) writeFile(op iqkvs.Operation, rec record) error {
 	path, dir := s.pathFor(rec.key)
 
-	if err := os.MkdirAll(dir, s.cfg.DirMode); err != nil {
+	if err := makeDir(dir, s.cfg.DirMode, flushFor(s.cfg, s.flushDir)); err != nil {
 		return driverutil.Wrap(op, driverName, err, driverutil.Classify(err, true, false))
 	}
 
@@ -368,8 +372,59 @@ func (s *Store) writeFile(op iqkvs.Operation, rec record) error {
 	if s.cfg.syncing() {
 		// The rename is durable only once the directory entry is. Without
 		// this, a crash can leave the old file, the new file, or neither.
-		if err := syncDir(dir); err != nil {
-			return driverutil.Wrap(op, driverName, err, driverutil.Classify(err, true, true))
+		if err := s.flushDir(dir); err != nil {
+			return unflushed(op, err)
+		}
+	}
+	return nil
+}
+
+// unflushed reports a change that was made and whose directory was not flushed.
+// It is ambiguous whatever the filesystem's reason: the change is visible now,
+// and a crash may undo it.
+func unflushed(op iqkvs.Operation, err error) error {
+	return driverutil.Wrap(op, driverName, err,
+		driverutil.Classification{Kind: iqkvs.KindNotAvailable, Retry: iqkvs.RetryUnsafe, Ambiguous: true})
+}
+
+// flushFor is how the configuration flushes a directory, which with Sync off is
+// not at all.
+func flushFor(cfg Config, flush func(string) error) func(string) error {
+	if cfg.syncing() {
+		return flush
+	}
+	return func(string) error { return nil }
+}
+
+// makeDir creates dir and whatever is missing above it, and flushes the parent
+// of each directory it created. A directory's entry is in its parent, so a file
+// flushed into a new directory is still lost to a power cut that loses the
+// directory itself.
+//
+// A failure removes the new directories again: a later write that found them
+// there would take their entries to be durable.
+func makeDir(dir string, mode fs.FileMode, flush func(string) error) (err error) {
+	var created []string
+	for d := dir; ; d = filepath.Dir(d) {
+		if _, err := os.Stat(d); !errors.Is(err, fs.ErrNotExist) || d == filepath.Dir(d) {
+			break
+		}
+		created = append(created, d)
+	}
+	defer func() {
+		if err == nil {
+			return
+		}
+		for _, d := range created {
+			_ = os.Remove(d)
+		}
+	}()
+	if err := os.MkdirAll(dir, mode); err != nil {
+		return err
+	}
+	for _, d := range created {
+		if err := flush(filepath.Dir(d)); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -398,8 +453,23 @@ func syncDir(dir string) error {
 	return err
 }
 
-// removeFile deletes a key's file, reporting whether it was there.
+// removeFile deletes a key's file and flushes its directory, reporting whether
+// the file was there. Without the flush a power cut can bring back a key whose
+// deletion had returned.
 func (s *Store) removeFile(op iqkvs.Operation, key string) (bool, error) {
+	removed, err := s.unlinkFile(op, key)
+	if err != nil || !removed || !s.cfg.syncing() {
+		return removed, err
+	}
+	_, dir := s.pathFor(key)
+	if err := s.flushDir(dir); err != nil {
+		return false, unflushed(op, err)
+	}
+	return true, nil
+}
+
+// unlinkFile deletes a key's file and leaves the flush to the caller.
+func (s *Store) unlinkFile(op iqkvs.Operation, key string) (bool, error) {
 	path, _ := s.pathFor(key)
 
 	err := os.Remove(path)

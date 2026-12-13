@@ -7,6 +7,7 @@ import (
 
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/driverutil"
+	"github.com/iqhive/iqkvs/internal/rediswire"
 )
 
 // casAnswer is what the probe learnt about one thing a strategy needs.
@@ -36,6 +37,9 @@ const (
 	// run it, which is what an access control list that does not grant the
 	// command looks like.
 	casAnswerDenied
+	// casAnswerOutdated means the server has it from an earlier release of this
+	// driver, whose programs do not do what this one's do.
+	casAnswerOutdated
 )
 
 // casReadiness is what the probe learnt for the two strategies that need
@@ -100,6 +104,10 @@ func (s *Store) casDiagnostics() []driverutil.Diagnostic {
 // function mode is the one that costs a deployment step: loading it here would
 // be provisioning, which the read-only diagnostics rule forbids, so the driver reads and refuses
 // rather than writing and carrying on.
+//
+// A library from an earlier release is told from this one by the description its
+// functions carry. Its functions have the same names and would answer, with the
+// version rules this release replaced.
 func (s *Store) probeFunctionLibrary(ctx context.Context, _ *iqkvs.Descriptor) (map[string]string, error) {
 	result := s.client.Do(ctx, s.client.B().FunctionList().Libraryname(functionLibraryName).Build())
 	if err := result.Error(); err != nil {
@@ -118,13 +126,17 @@ func (s *Store) probeFunctionLibrary(ctx context.Context, _ *iqkvs.Descriptor) (
 		}
 		return nil, s.cfg.scrub(err)
 	}
-	libraries, err := result.ToArray()
+	listing, err := result.ToAny()
 	if err != nil {
 		return map[string]string{settingFunctionLibrary: "unknown"}, s.cfg.scrub(err)
 	}
-	if len(libraries) == 0 {
+	if libraries, ok := listing.([]any); ok && len(libraries) == 0 {
 		s.casProbe.setFunctionAnswer(casAnswerNo)
 		return map[string]string{settingFunctionLibrary: "not loaded"}, nil
+	}
+	if !namesToken(listing, rediswire.FunctionLibraryRevision, 0) {
+		s.casProbe.setFunctionAnswer(casAnswerOutdated)
+		return map[string]string{settingFunctionLibrary: "outdated"}, nil
 	}
 	s.casProbe.setFunctionAnswer(casAnswerYes)
 	return map[string]string{settingFunctionLibrary: "loaded"}, nil

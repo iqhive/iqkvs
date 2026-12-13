@@ -44,8 +44,8 @@ var reduced = regexp.MustCompile(`: nats: the server answered 404, error code [0
 
 // A bucket deleted under an open store is reported by every operation, as
 // what the server said: a publish no stream received was stored nowhere, so
-// it is unavailable and not ambiguous, and a listing or a watch of a stream
-// that is gone is refused as a request that cannot succeed, as Ping's is,
+// it is unavailable and not ambiguous, and a read, a listing or a watch of a
+// stream that is gone is refused as a request that cannot succeed, as Ping's is,
 // with the server's refusal reduced to its status and error codes in the
 // error text.
 func TestADeletedBucketIsReportedByEveryOperation(t *testing.T) {
@@ -71,7 +71,7 @@ func TestADeletedBucketIsReportedByEveryOperation(t *testing.T) {
 		retry iqkvs.RetryClass
 		run   func() error
 	}{
-		{"Get", iqkvs.OpGet, iqkvs.KindNotAvailable, iqkvs.RetryBackoff, func() error { _, _, err := s.Get(ctx, "k"); return err }},
+		{"Get", iqkvs.OpGet, iqkvs.KindInvalid, iqkvs.RetryNever, func() error { _, _, err := s.Get(ctx, "k"); return err }},
 		{"Set", iqkvs.OpSet, iqkvs.KindNotAvailable, iqkvs.RetryBackoff, func() error { return s.Set(ctx, "k", []byte("v")) }},
 		{"Delete", iqkvs.OpDelete, iqkvs.KindNotAvailable, iqkvs.RetryBackoff, func() error { return s.Delete(ctx, "k") }},
 		{"Ping", iqkvs.OpPing, iqkvs.KindInvalid, iqkvs.RetryNever, func() error { return s.Ping(ctx) }},
@@ -264,9 +264,25 @@ func TestBucketLimitsReachTheDescriptor(t *testing.T) {
 
 // A bucket that cannot expire a key refuses every operation that would give
 // one an expiry or report it, before anything is sent.
+//
+// One that keeps history is such a bucket even with delete markers. There an
+// expired value would give way to the one it replaced, and a touched key to
+// its copy from before, which never expires.
 func TestABucketWithoutExpiryRefusesExpiries(t *testing.T) {
-	s := open(t, func(c *jetstream.KeyValueConfig) { c.LimitMarkerTTL = 0 })
+	for name, adjust := range map[string]func(*jetstream.KeyValueConfig){
+		"NoMessageTTLs":      func(c *jetstream.KeyValueConfig) { c.LimitMarkerTTL = 0 },
+		"HistoryWithMarkers": func(c *jetstream.KeyValueConfig) { c.History = 4; c.LimitMarkerTTL = time.Second },
+	} {
+		t.Run(name, func(t *testing.T) { refusesExpiries(t, open(t, adjust)) })
+	}
+}
+
+func refusesExpiries(t *testing.T, s *nats.Store) {
+	t.Helper()
 	ctx := t.Context()
+	if _, ok := iqkvs.FeaturesOf(s).TTLWriter(); ok {
+		t.Error("the store offers a TTLWriter")
+	}
 	if err := s.SetTTL(ctx, "k", []byte("v"), time.Minute); !errors.Is(err, iqkvs.ErrUnsupported) {
 		t.Errorf("SetTTL returned %v", err)
 	}
@@ -278,6 +294,15 @@ func TestABucketWithoutExpiryRefusesExpiries(t *testing.T) {
 	}
 	if _, err := s.Create(ctx, "k", []byte("v"), iqkvs.WriteOptions{TTL: time.Minute}); !errors.Is(err, iqkvs.ErrUnsupported) {
 		t.Errorf("Create with an expiry returned %v", err)
+	}
+	if _, err := s.Touch(ctx, "k", time.Minute); !errors.Is(err, iqkvs.ErrUnsupported) {
+		t.Errorf("Touch returned %v", err)
+	}
+	if _, _, err := s.GetAndTouch(ctx, "k", time.Minute); !errors.Is(err, iqkvs.ErrUnsupported) {
+		t.Errorf("GetAndTouch returned %v", err)
+	}
+	if _, err := s.Increment(ctx, "k", 1, time.Minute); !errors.Is(err, iqkvs.ErrUnsupported) {
+		t.Errorf("Increment with an expiry returned %v", err)
 	}
 	if _, found, _ := s.Get(ctx, "k"); found {
 		t.Error("a refused write wrote")

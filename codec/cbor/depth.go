@@ -1,8 +1,10 @@
 package cbor
 
 import (
+	"bytes"
 	"reflect"
 	"sync"
+	"time"
 
 	"github.com/fxamacker/cbor/v2"
 )
@@ -42,9 +44,47 @@ func concrete(t reflect.Type) bool {
 	if known, ok := concreteTypes.Load(t); ok {
 		return known.(bool) //nolint:forcetypeassert // only bools are stored
 	}
-	answer := !holdsInterface(t, map[reflect.Type]bool{})
+	answer := !holds(t, isInterface, map[reflect.Type]bool{})
 	concreteTypes.Store(t, answer)
 	return answer
+}
+
+func isInterface(t reflect.Type) bool { return t.Kind() == reflect.Interface }
+
+// timed reports whether a value of type t can hold a time.Time that the library
+// writes as one, so that a type without one does not pay for the search
+// [mayHoldUnreadableTime] makes.
+func timed(t reflect.Type) bool {
+	return holds(t, isTime, map[reflect.Type]bool{})
+}
+
+func isTime(t reflect.Type) bool { return t == reflect.TypeFor[time.Time]() }
+
+// mayHoldUnreadableTime reports whether an encoding may hold a time whose year
+// is outside 0 to 9999. The encoder writes such a year with a sign or a fifth
+// digit, as RFC 3339 does not allow, and the decoder refuses it on every read.
+//
+// Decoding every value that holds a time would find one too, at the cost of a
+// decode on every write. Nothing the encoder writes of a year in range is
+// mistaken here: the byte before the year is then the length of the text, which
+// is neither a digit nor a minus sign. A string that holds such a date is, and
+// costs the decode that then accepts it.
+func mayHoldUnreadableTime(encoded []byte) bool {
+	const beforeT = len("1YYYY-MM-DD")
+	for at := 0; ; at++ {
+		i := bytes.IndexByte(encoded[at:], 'T')
+		if i < 0 {
+			return false
+		}
+		at += i
+		if at < beforeT {
+			continue
+		}
+		date := encoded[at-beforeT : at]
+		if date[5] == '-' && date[8] == '-' && (date[0] == '-' || (date[0] >= '0' && date[0] <= '9')) {
+			return true
+		}
+	}
 }
 
 // shallowTypes and concreteTypes hold what shallow and concrete have worked
@@ -53,24 +93,25 @@ func concrete(t reflect.Type) bool {
 //nolint:gochecknoglobals // caches of pure functions of a type, shared because the answer is the same for every caller
 var shallowTypes, concreteTypes sync.Map
 
-// holdsInterface reports whether a value of type t can hold an interface in
-// what the library writes of it. seen holds the types being looked into, so
-// that a type that contains itself is looked into once.
-func holdsInterface(t reflect.Type, seen map[reflect.Type]bool) bool {
+// holds reports whether a value of type t can hold a value of a type wanted
+// accepts in what the library writes of it. seen holds the types being looked
+// into, so that a type that contains itself is looked into once.
+func holds(t reflect.Type, wanted func(reflect.Type) bool, seen map[reflect.Type]bool) bool {
 	if writesItself(t) || seen[t] {
 		return false
 	}
 	seen[t] = true
-	switch t.Kind() {
-	case reflect.Interface:
+	if wanted(t) {
 		return true
+	}
+	switch t.Kind() {
 	case reflect.Pointer, reflect.Slice, reflect.Array:
-		return holdsInterface(t.Elem(), seen)
+		return holds(t.Elem(), wanted, seen)
 	case reflect.Map:
-		return holdsInterface(t.Key(), seen) || holdsInterface(t.Elem(), seen)
+		return holds(t.Key(), wanted, seen) || holds(t.Elem(), wanted, seen)
 	case reflect.Struct:
 		for f := range t.Fields() {
-			if (f.IsExported() || f.Anonymous) && holdsInterface(f.Type, seen) {
+			if (f.IsExported() || f.Anonymous) && holds(f.Type, wanted, seen) {
 				return true
 			}
 		}

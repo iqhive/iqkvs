@@ -112,31 +112,14 @@ type TypedEvent[T any] struct {
 // is delivered through the returned function, which blocks until the goroutine
 // has finished.
 func WatchChan(ctx context.Context, seq iter.Seq2[Event, error], buffer int) (<-chan Event, func() error) {
-	if buffer <= 0 {
-		buffer = DefaultWatchBuffer
-	}
-	// The one channel in the library with a buffer above one, kept by the
-	// maintainer's decision: its size is the caller's, who has the load the
-	// house rule asks a larger buffer to be justified by.
-	ch := make(chan Event, buffer)
+	ch := newWatchChannel(buffer)
 	done := make(chan struct{})
 	var err error
 
 	go func() {
 		defer close(done)
 		defer close(ch)
-		for event, e := range seq {
-			if e != nil {
-				err = e
-				return
-			}
-			select {
-			case ch <- event:
-			case <-ctx.Done():
-				err = ctx.Err()
-				return
-			}
-		}
+		err = sendEvents(ctx, seq, ch)
 	}()
 
 	return ch, func() error {
@@ -145,43 +128,94 @@ func WatchChan(ctx context.Context, seq iter.Seq2[Event, error], buffer int) (<-
 	}
 }
 
-// WatchStreamOf adapts a watch sequence to a [WatchStream].
+func newWatchChannel(buffer int) chan Event {
+	if buffer <= 0 {
+		buffer = DefaultWatchBuffer
+	}
+	// The one channel in the library with a buffer above one, kept by the
+	// maintainer's decision: its size is the caller's, who has the load the
+	// house rule asks a larger buffer to be justified by.
+	return make(chan Event, buffer)
+}
+
+func sendEvents(ctx context.Context, seq iter.Seq2[Event, error], ch chan<- Event) error {
+	for event, err := range seq {
+		if err != nil {
+			return err
+		}
+		select {
+		case ch <- event:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return nil
+}
+
+// errWatchStreamClosed is the cancellation cause that tells a Close from a
+// caller cancelling their own context, which is a reason Err has to report.
+var errWatchStreamClosed = errors.New("iqkvs: watch stream closed")
+
+// WatchStreamOf adapts a watch to a [WatchStream].
+//
+// It takes the function that starts the watch, and not a sequence, because
+// Close can end an idle subscription only by cancelling the context the
+// sequence waits on. watch must use the context it is given:
+//
+//	stream := iqkvs.WatchStreamOf(ctx, func(ctx context.Context) iter.Seq2[iqkvs.Event, error] {
+//		return watcher.Watch(ctx, o)
+//	}, 0)
 //
 // Like [WatchChan] it starts one goroutine; Close ends it and waits for it to
 // finish, so that a caller can be sure nothing is still running when Close
 // returns.
-func WatchStreamOf(ctx context.Context, seq iter.Seq2[Event, error], buffer int) WatchStream {
-	ctx, cancel := context.WithCancel(ctx)
-	ch, wait := WatchChan(ctx, seq, buffer)
-	return &watchStream{ch: ch, wait: wait, cancel: cancel}
+func WatchStreamOf(ctx context.Context, watch func(context.Context) iter.Seq2[Event, error], buffer int) WatchStream {
+	ctx, cancel := context.WithCancelCause(ctx)
+	seq := watch(ctx)
+	w := &watchStream{ch: newWatchChannel(buffer), done: make(chan struct{}), cancel: cancel}
+
+	go func() {
+		// done closes before ch, so that a caller who has seen Events close
+		// finds the error already there.
+		defer close(w.ch)
+		defer close(w.done)
+		defer cancel(nil)
+		err := sendEvents(ctx, seq, w.ch)
+		if errors.Is(err, context.Canceled) && errors.Is(context.Cause(ctx), errWatchStreamClosed) {
+			// Closing is not a failure, even though it cancels the context that
+			// the subscription was waiting on.
+			return
+		}
+		w.err = err
+	}()
+	return w
 }
 
 type watchStream struct {
-	ch     <-chan Event
-	wait   func() error
-	cancel context.CancelFunc
-	closed bool
-	err    error
+	ch     chan Event
+	cancel context.CancelCauseFunc
+	// done guards err: it is written before done closes and read only after.
+	done chan struct{}
+	err  error
 }
 
 // Events returns the channel of events.
 func (w *watchStream) Events() <-chan Event { return w.ch }
 
-// Err returns the error that ended the subscription, if any.
-func (w *watchStream) Err() error { return w.err }
+// Err returns the error that ended the subscription, and nil while it is still
+// running.
+func (w *watchStream) Err() error {
+	select {
+	case <-w.done:
+		return w.err
+	default:
+		return nil
+	}
+}
 
 // Close ends the subscription and waits for its goroutine to finish.
 func (w *watchStream) Close() error {
-	if w.closed {
-		return nil
-	}
-	w.closed = true
-	w.cancel()
-	w.err = w.wait()
-	if errors.Is(w.err, context.Canceled) {
-		// Closing is not a failure, even though it cancels the context that
-		// the subscription was waiting on.
-		w.err = nil
-	}
+	w.cancel(errWatchStreamClosed)
+	<-w.done
 	return nil
 }

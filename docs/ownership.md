@@ -130,6 +130,17 @@ The incumbent this library replaces did not do this — its memory backend kept
 the caller's slice — and auditing for callers that relied on it is the largest
 item in [that migration](migration/incumbent.md).
 
+## Watch events
+
+An event's `Value`, `Prev` and `Version` are yours, as the result of a `Get` is.
+When several subscribers watch the same key of a memory store, each gets its own
+copy, so one of them can decode or append in place without the others seeing it.
+
+Those copies are made while the write holds its lock. A single subscriber costs
+one copy of each value it asked for, and each further subscriber costs another.
+Leave `WithValues` and `PrevValue` off where you only need to know that a key
+changed.
+
 ## Where it is decided
 
 the zero-allocation read path is the zero-allocation read API and the retention

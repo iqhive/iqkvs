@@ -661,14 +661,18 @@ func theEnvelopeAndThePrograms(t *testing.T) {
 	}
 	sent := rec.take()
 
-	// The first write from nothing is version one, so the bytes in the server's
-	// keyspace are what the shared encoder produces for it, read through neither
-	// driver.
+	// Where a new key's version starts is the server's clock to say, so the
+	// version is read back out of the server's own keyspace, through neither
+	// driver, and the bytes have to be what the shared encoder gives for it.
 	stored, err := h.server.Get("wire/versioned")
 	if err != nil {
 		t.Fatalf("reading the server's own keyspace: %v", err)
 	}
-	if want := string(rediswire.EncodeEnvelope(1, payload)); stored != want {
+	_, version := rediswire.DecodeEnvelope([]byte(stored))
+	if version < 1 {
+		t.Fatalf("the driver stored %q, in which the shared decoder finds no version", stored)
+	}
+	if want := string(rediswire.EncodeEnvelope(version, payload)); stored != want {
 		t.Errorf("the driver stored %q and the shared encoder gives %q for the same value at the same version", stored, want)
 	}
 

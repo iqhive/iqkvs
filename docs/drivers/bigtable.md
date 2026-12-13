@@ -46,8 +46,12 @@ rule then ignores. `Create`, `Replace` and `CompareAndSwapValue` are
 per row and not across rows, with each row's failure reported at its position.
 
 A write that fails with `Unavailable` or a deadline may have been applied, and
-the error says so: the client library does not retry a write at the server's
-timestamp, and neither does this driver.
+the error says so. Nothing sends it again, deletions included: a `Delete` sent
+twice would take a key that another client had created in between. The client
+library retries a deletion, and a whole bulk request, unless it is prevented, so
+the driver prevents both. On a connection you lend with `option.WithGRPCConn`, or
+under `BIGTABLE_EMULATOR_HOST`, it cannot prevent the second, so `SetMany` and
+`DeleteMany` send their rows there one request at a time, which is slower.
 
 ## Counters
 

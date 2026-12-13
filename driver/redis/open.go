@@ -96,7 +96,7 @@ func New(ctx context.Context, client rueidis.Client, cfg Config, opts ...Option)
 // newStore assembles the store, describes it, and performs the one bounded
 // check both constructors are allowed.
 func newStore(ctx context.Context, cfg Config, client rueidis.Client, own driverutil.Ownership) (*Store, error) {
-	s := &Store{cfg: driverutil.KeepConfig(cfg), client: client, own: own}
+	s := &Store{cfg: driverutil.KeepConfig(cfg), client: client, own: own, database: cfg.DB}
 	s.desc = s.describe()
 	s.check = driverutil.OpenCheck{
 		Driver: driverName,

@@ -101,9 +101,8 @@ func redactedMark(secret string) string {
 //
 //  1. If the location begins with "tls://", the prefix is removed and TLS is
 //     used.
-//  2. If the last "/" of what is left is at a positive index, everything after
-//     it is the password and everything before it is the location. A leading
-//     slash, at index zero, is not a password separator.
+//  2. If what is left contains a "/", everything after the last one is the
+//     password and everything before it is the location.
 //  3. If what is left contains no ":", ":6379" is appended.
 //
 // The incumbent removed the prefix last, and that order is a defect this does
@@ -116,8 +115,10 @@ func redactedMark(secret string) string {
 // would be. Every location the incumbent read as a host, a port and the
 // transport security its scheme asked for gives the incumbent's values.
 //
-// A location whose host comes out empty, such as "" or ":6379", returns the
-// zero RedisLocation and [ErrNoHost] rather than an address to dial (Q-24).
+// A location whose host comes out empty, such as "", ":6379" or "/password",
+// returns the zero RedisLocation and [ErrNoHost] rather than an address to dial
+// (Q-24). The incumbent did not take a leading slash as a separator, so it
+// dialled, and this would have printed, "/password:6379" as the address.
 // Every other input returns a nil error.
 func ParseRedisLocation(s string) (RedisLocation, error) {
 	// storage_redis.go:40 removes the prefix after :29 has taken the
@@ -126,7 +127,7 @@ func ParseRedisLocation(s string) (RedisLocation, error) {
 	location, useTLS := strings.CutPrefix(s, "tls://")
 
 	password := ""
-	if i := strings.LastIndex(location, "/"); i > 0 {
+	if i := strings.LastIndex(location, "/"); i >= 0 {
 		password = location[i+1:]
 		location = location[:i]
 	}
@@ -138,8 +139,11 @@ func ParseRedisLocation(s string) (RedisLocation, error) {
 	}
 
 	// Go's dialler reads an empty host as this machine, so an unset variable
-	// would reach whatever Redis listens there. It is refused instead.
-	if strings.HasPrefix(location, ":") {
+	// would reach whatever Redis listens there. It is refused instead. So is a
+	// location that still begins with a slash: its host is as empty, and what
+	// follows the slash is the front of a password that has a slash in it, which
+	// an Address would print.
+	if strings.HasPrefix(location, ":") || strings.HasPrefix(location, "/") {
 		return RedisLocation{}, ErrNoHost
 	}
 

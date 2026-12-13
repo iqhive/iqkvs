@@ -393,3 +393,42 @@ func TestBatchesWithExpiriesSharePooledLeases(t *testing.T) {
 		t.Errorf("a batch of three items with one expiry took %d leases", len(leases))
 	}
 }
+
+// TestGetManyAppends holds the batch read to its contract: the results go
+// after whatever the caller's slice already held, so that a caller collecting
+// pages in one slice keeps the pages before. The positions a [iqkvs.BatchError]
+// names stay the keys' own rather than the slice's.
+func TestGetManyAppends(t *testing.T) {
+	t.Parallel()
+	for _, reads := range []BatchReadMode{BatchReadTransaction, BatchReadConcurrent} {
+		for _, room := range []int{0, 8} {
+			t.Run(fmt.Sprintf("%v/room%d", reads, room), func(t *testing.T) {
+				t.Parallel()
+				store := newHarness().open(t, WithBatchReads(reads))
+				if err := store.Set(t.Context(), "a", []byte("1")); err != nil {
+					t.Fatal(err)
+				}
+				dst := append(make([]iqkvs.GetResult, 0, 1+room), iqkvs.GetResult{Key: "before", Value: []byte("0"), Found: true})
+				out, err := store.GetMany(t.Context(), []string{"a", "", "absent", "a"}, dst)
+				var be *iqkvs.BatchError
+				if !errors.As(err, &be) || len(be.Indexes) != 1 || be.Indexes[0] != 1 {
+					t.Errorf("the error is %v, want a BatchError naming position 1", err)
+				}
+				if len(out) != 5 {
+					t.Fatalf("GetMany returned %d results, want 5", len(out))
+				}
+				if out[0].Key != "before" || string(out[0].Value) != "0" || !out[0].Found {
+					t.Error("the result the caller already had was lost")
+				}
+				for _, i := range []int{1, 4} {
+					if out[i].Key != "a" || string(out[i].Value) != "1" || !out[i].Found {
+						t.Errorf("result %d is not the key's that was asked for there", i)
+					}
+				}
+				if !errors.Is(out[2].Err, iqkvs.ErrInvalidKey) || out[3].Err != nil || out[3].Found {
+					t.Errorf("the refused and the absent key report %v and %v, %v", out[2].Err, out[3].Err, out[3].Found)
+				}
+			})
+		}
+	}
+}

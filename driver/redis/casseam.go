@@ -232,6 +232,9 @@ var (
 	errFunctionLibraryMissing = fmt.Errorf(
 		"%w: redis: the function mode needs the library loaded on the server, and the probe did not find it; an operator loads it with FUNCTION LOAD from redis.FunctionLibrary, because loading it from a constructor would be provisioning",
 		iqkvs.ErrUnsupported)
+	errFunctionLibraryOutdated = fmt.Errorf(
+		"%w: redis: the function mode needs this release's library, and the one loaded on this server is from an earlier release; an operator replaces it with FUNCTION LOAD REPLACE from redis.FunctionLibrary, which stores that have not been upgraded can go on calling",
+		iqkvs.ErrUnsupported)
 	errFunctionLibraryUnknown = fmt.Errorf(
 		"%w: redis: the function mode needs the probe to confirm the library, and this store did not probe; pass redis.WithProbe(true), or choose a mode that needs nothing deployed",
 		iqkvs.ErrUnsupported)
@@ -288,7 +291,7 @@ func newCASStrategy(s *Store) (casStrategy, error) {
 		case casAnswerDenied:
 			return nil, driverutil.Wrap(iqkvs.OpOpen, driverName, errNativeCompareDenied,
 				driverutil.Classification{Kind: iqkvs.KindUnsupported, Retry: iqkvs.RetryNever})
-		case casAnswerUnknown:
+		case casAnswerUnknown, casAnswerOutdated:
 			return nil, driverutil.Wrap(iqkvs.OpOpen, driverName, errNativeCompareUnknown,
 				driverutil.Classification{Kind: iqkvs.KindUnsupported, Retry: iqkvs.RetryNever})
 		}
@@ -300,6 +303,9 @@ func newCASStrategy(s *Store) (casStrategy, error) {
 			return newScriptCAS(s, mode, versioning), nil
 		case casAnswerNo:
 			return nil, driverutil.Wrap(iqkvs.OpOpen, driverName, errFunctionLibraryMissing,
+				driverutil.Classification{Kind: iqkvs.KindUnsupported, Retry: iqkvs.RetryNever})
+		case casAnswerOutdated:
+			return nil, driverutil.Wrap(iqkvs.OpOpen, driverName, errFunctionLibraryOutdated,
 				driverutil.Classification{Kind: iqkvs.KindUnsupported, Retry: iqkvs.RetryNever})
 		case casAnswerDenied:
 			return nil, driverutil.Wrap(iqkvs.OpOpen, driverName, errFunctionLibraryDenied,

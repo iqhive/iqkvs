@@ -48,16 +48,20 @@ type Store struct {
 	js     jetstream.JetStream
 	kv     jetstream.KeyValue
 	stream jetstream.Stream
+	// api is the client library's older JetStream interface. Its message read
+	// goes to the stream's leader unless asked not to, where the newer one
+	// turns into a direct get, which any replica answers, on every bucket
+	// that allows them, and buckets allow them by default.
+	api    natsgo.JetStreamContext
 	prefix string
 
 	// ttl says whether the bucket can expire a key by itself: it allows
-	// per-message TTLs, and an expired message cannot uncover an older one,
-	// because the bucket keeps one message per key or places a marker.
+	// per-message TTLs and keeps one message per key. A bucket that keeps
+	// history cannot, with delete markers or without: the server places a
+	// marker only for a subject's last remaining message, so an expired
+	// value with an older one behind it is removed alone and the older one
+	// becomes the key's value again.
 	ttl bool
-	// minTTL is the shortest expiry the bucket keeps. The server raises a
-	// message's TTL to the delete-marker TTL on a bucket that keeps history,
-	// so that no marker is missed, and a second is its floor otherwise.
-	minTTL time.Duration
 	// maxValue is the largest value a message can carry here.
 	maxValue int
 	// enc turns a key into a subject token, or is nil for raw keys.
@@ -141,6 +145,10 @@ func (s *Store) attach(ctx context.Context) error {
 	if err != nil {
 		return s.wrap(iqkvs.OpOpen, err, false, false)
 	}
+	api, err := s.conn.JetStream()
+	if err != nil {
+		return s.wrap(iqkvs.OpOpen, err, false, false)
+	}
 	kv, err := js.KeyValue(ctx, s.cfg.Bucket)
 	if errors.Is(err, jetstream.ErrBucketNotFound) {
 		return driverutil.Wrap(iqkvs.OpOpen, driverName,
@@ -150,17 +158,13 @@ func (s *Store) attach(ctx context.Context) error {
 	if err != nil {
 		return s.wrap(iqkvs.OpOpen, err, false, true)
 	}
-	stream, err := js.Stream(ctx, "KV_"+s.cfg.Bucket)
+	stream, err := js.Stream(ctx, s.streamName())
 	if err != nil {
 		return s.wrap(iqkvs.OpOpen, err, false, true)
 	}
 	info := stream.CachedInfo()
-	s.js, s.kv, s.stream = js, kv, stream
-	s.ttl = info.Config.AllowMsgTTL && (info.Config.MaxMsgsPerSubject == 1 || info.Config.SubjectDeleteMarkerTTL > 0)
-	s.minTTL = time.Second
-	if info.Config.MaxMsgsPerSubject != 1 && info.Config.SubjectDeleteMarkerTTL > 0 {
-		s.minTTL = max(roundTTL(info.Config.SubjectDeleteMarkerTTL), time.Second)
-	}
+	s.js, s.kv, s.stream, s.api = js, kv, stream, api
+	s.ttl = info.Config.AllowMsgTTL && info.Config.MaxMsgsPerSubject == 1
 	s.maxValue = int(s.conn.MaxPayload()) - 1024
 	if m := int(info.Config.MaxMsgSize); m > 0 && m-1024 < s.maxValue {
 		s.maxValue = m - 1024
@@ -168,7 +172,11 @@ func (s *Store) attach(ctx context.Context) error {
 	return nil
 }
 
-// Close releases the connection, if the store dialled it.
+// streamName is the stream JetStream keeps the bucket in.
+func (s *Store) streamName() string { return "KV_" + s.cfg.Bucket }
+
+// Close ends the store's watches and releases the connection, if the store
+// dialled it.
 func (s *Store) Close() error {
 	s.closed.Do(func() {
 		close(s.done)
@@ -335,7 +343,10 @@ func (s *Store) validateTTL(op iqkvs.Operation, ttl time.Duration) error {
 		return driverutil.Invalid(op, driverName, fmt.Errorf("%w: nats: the expiry is %v", iqkvs.ErrInvalidTTL, ttl))
 	case !s.ttl:
 		return unsupported(op, "this bucket cannot expire a key: it does not allow per-message TTLs, "+
-			"or it keeps history without delete markers, so an expired value would uncover the one before it")
+			"or it keeps history, so an expired value would uncover the one before it")
+	case ttl > maxTTL:
+		return driverutil.Invalid(op, driverName,
+			fmt.Errorf("%w: nats: the expiry is %v and the longest is %v", iqkvs.ErrInvalidTTL, ttl, maxTTL))
 	default:
 		return nil
 	}
@@ -357,8 +368,8 @@ type record struct {
 // every write that has returned, rather than by a direct get, which a replica
 // may answer.
 func (s *Store) read(ctx context.Context, op iqkvs.Operation, key string) (record, error) {
-	msg, err := s.stream.GetLastMsgForSubject(ctx, s.prefix+s.token(key))
-	if errors.Is(err, jetstream.ErrMsgNotFound) {
+	msg, err := s.api.GetLastMsg(s.streamName(), s.prefix+s.token(key), natsgo.Context(ctx))
+	if errors.Is(err, natsgo.ErrMsgNotFound) {
 		return record{}, nil
 	}
 	if err != nil {
@@ -405,7 +416,7 @@ func (s *Store) publish(ctx context.Context, op iqkvs.Operation, key string, val
 		opts = append(opts, jetstream.WithExpectLastSequencePerSubject(*expect))
 	}
 	if ttl > 0 {
-		opts = append(opts, jetstream.WithMsgTTL(max(roundTTL(ttl), s.minTTL)))
+		opts = append(opts, jetstream.WithMsgTTL(roundTTL(ttl)))
 	}
 	ack, err := s.js.Publish(ctx, s.prefix+s.token(key), value, opts...)
 	if err != nil {
@@ -418,15 +429,16 @@ func (s *Store) publish(ctx context.Context, op iqkvs.Operation, key string, val
 }
 
 // roundTTL rounds an expiry up to whole seconds, which is the resolution the
-// server keeps, so a key never expires earlier than asked. publish raises it
-// to the bucket's floor as well, which the server would do anyway; doing it
-// here keeps the expiry this store reports the one the server applies.
+// server keeps, so a key never expires earlier than asked.
 func roundTTL(ttl time.Duration) time.Duration {
-	if r := ttl % time.Second; r != 0 {
-		ttl += time.Second - r
-	}
-	return ttl
+	return driverutil.RoundUpTTL(ttl, time.Second)
 }
+
+// maxTTL is the longest expiry a key is given. The server adds an expiry to the
+// message's time in nanoseconds since 1970, which stops fitting in 2262: one
+// that ends after that wraps into the past and the value is gone at once. A
+// century stays clear of it until 2162.
+const maxTTL = 100 * 365 * 24 * time.Hour
 
 // wrongLastSequence reports the server's refusal of a conditional publish.
 func wrongLastSequence(err error) bool {

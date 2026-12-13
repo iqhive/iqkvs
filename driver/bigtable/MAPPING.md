@@ -82,7 +82,16 @@ Set writes at the server's timestamp, so a writer whose clock is behind
 another's cannot write a value that the latest-cell rule then ignores. A write
 at the server's timestamp is not idempotent, so the client library does not
 retry it: a write that fails with Unavailable or a deadline may have been
-applied, and the error says so.
+applied, and the error says so. The library does retry a deletion, and one sent
+again takes whatever another client wrote in between, so a deletion here writes a
+cell at the server's timestamp and removes it in the same mutation, which leaves
+the row as it would have been.
+
+The library also sends a whole ApplyBulk again when the request itself fails,
+whatever its rows carry. The driver stops that with an interceptor on the
+connection. A connection lent through `option.WithGRPCConn`, or dialled by the
+library for `BIGTABLE_EMULATOR_HOST`, has no such interceptor, so SetMany and
+DeleteMany send one MutateRow per row over it.
 
 Error text never carries the server's message, which can quote the request and
 so the row key; it carries the status code.

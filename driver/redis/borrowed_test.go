@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2/server"
 	"github.com/redis/rueidis"
 
 	"github.com/iqhive/iqkvs"
@@ -101,4 +102,96 @@ func TestABorrowedStoreStillReadsWhatItIsDocumentedToRead(t *testing.T) {
 		t.Fatalf("a borrowed store refused the configuration it is documented to read: %v", err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
+}
+
+// borrowedOn is a client somebody else built, on a logical database of theirs.
+func borrowedOn(tb testing.TB, h *harness, database int) rueidis.Client {
+	tb.Helper()
+	client, err := rueidis.NewClient(rueidis.ClientOption{
+		InitAddress:       []string{h.server.Addr()},
+		SelectDB:          database,
+		ForceSingleClient: true,
+		DisableCache:      true,
+	})
+	if err != nil {
+		tb.Fatal(err)
+	}
+	tb.Cleanup(client.Close)
+	return client
+}
+
+// clientInfo answers CLIENT INFO as a server would for a connection, which the
+// in-process one does not.
+func clientInfo(reply string) func(*server.Peer, string, []string) bool {
+	return func(c *server.Peer, cmd string, args []string) bool {
+		if cmd != "CLIENT" || len(args) == 0 || !strings.EqualFold(args[0], "INFO") {
+			return false
+		}
+		c.WriteBulk(reply)
+		return true
+	}
+}
+
+// TestAWatchOverABorrowedClientReadsItsDatabasesChannels is the feed that used
+// to be silent.
+//
+// A notification's channel names the logical database, and the client's owner
+// chose that. A store that assumed zero subscribed successfully to channels
+// nobody publishes its changes on.
+func TestAWatchOverABorrowedClientReadsItsDatabasesChannels(t *testing.T) {
+	h := newHarness(t, configAnswers, watchSettings())
+	h.recordAnswering(t, clientInfo("id=7 addr=127.0.0.1:1 name=db=9 db=3 sub=0 resp=3 user=default\n"))
+	store, err := NewWatching(t.Context(), borrowedOn(t, h, 3), Config{Name: "borrowed"}, WithProbe(true))
+	if err != nil {
+		t.Fatalf("opening a watch over a borrowed client: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	sub := watchInBackground(t, store, iqkvs.WatchOptions{})
+	deadline := time.Now().Add(5 * time.Second)
+	for h.server.Publish("__keyspace@3__:changed", watchEventSet) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("nothing subscribed to the channels of the client's own database")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	select {
+	case event := <-sub.events:
+		if event.Key != "changed" {
+			t.Errorf("the event names %q", event.Key)
+		}
+	case err := <-sub.errs:
+		t.Fatalf("the subscription ended: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Error("a change in the client's own database was not delivered")
+	}
+}
+
+// TestAWatchOverABorrowedClientIsRefusedWhenItsDatabaseIsUnknown decides that
+// the database is never guessed at.
+func TestAWatchOverABorrowedClientIsRefusedWhenItsDatabaseIsUnknown(t *testing.T) {
+	for _, row := range []struct {
+		name   string
+		answer func(*server.Peer, string, []string) bool
+	}{
+		{"TheServerRefusesTheCommand", nil},
+		{"TheReplyNamesNoDatabase", clientInfo("id=7 addr=127.0.0.1:1")},
+		{"TheReplyNamesSomethingElse", clientInfo("id=7 db=many")},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			h := newHarness(t, configAnswers, watchSettings())
+			h.recordAnswering(t, row.answer)
+			client := borrowedOn(t, h, 3)
+			_, err := NewWatching(t.Context(), client, Config{Name: "borrowed"}, WithProbe(true))
+			if !errors.Is(err, iqkvs.ErrUnsupported) {
+				t.Fatalf("the watch opened or failed with %v, want a refusal", err)
+			}
+			if !strings.Contains(err.Error(), "CLIENT INFO") {
+				t.Errorf("the refusal does not name what is missing: %v", err)
+			}
+			if err := client.Do(t.Context(), client.B().Ping().Build()).Error(); err != nil {
+				t.Errorf("the refusal closed a client it did not own: %v", err)
+			}
+		})
+	}
 }

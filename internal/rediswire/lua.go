@@ -111,22 +111,60 @@ func newScript(name string, keys int, source string) Script {
 	return Script{Name: name, Keys: keys, Source: source, SHA: hex.EncodeToString(sum[:])}
 }
 
+// luaVersionHelpers decide what version a write leaves behind.
+//
+// A key that is there moves on by one. A key that is not starts a new life, and
+// a life that started at one would hand out again the versions its predecessor
+// did: a caller still holding one of those would swap against, or delete, a
+// value it has never read. So a life starts from the server's clock instead,
+// at a tick no earlier life of the key has reached.
+//
+// The tick is two microseconds and is counted from 2026, which is a balance
+// between two limits. It has to be shorter than the time the server takes to
+// remove a key and create it again, and two such creates were never closer than
+// three microseconds when pipelined at Redis 7.4. And a driver from before
+// these programs renders a version with fourteen significant digits, so it
+// damages one of 1e14 or more where it shares the keyspace; counted this way
+// the clock reaches that in 2032, where microseconds since 1970 passed it long
+// ago. These programs are exact to 2^53, and a larger field is not theirs.
+//
+// A server whose clock is before 2026 is counted from 1970, because a first
+// version has to be positive. A clock that steps back does not bring the old
+// behaviour back: a new life then starts at some earlier tick rather than at
+// the one number every life used to share.
+const luaVersionHelpers = `local function iqtext(n)
+  return string.format('%.0f', n)
+end
+local function iqparse(field)
+  local n = tonumber(field)
+  if not n or not (n >= 1) or n > 9007199254740991 then return -1 end
+  if iqtext(n) ~= field then return -1 end
+  return n
+end
+local function iqfirst()
+  local sec, usec = unpack(redis.call('TIME'))
+  sec = tonumber(sec)
+  if sec >= 1767225600 then sec = sec - 1767225600 end
+  return sec * 500000 + math.floor(tonumber(usec) / 2) + 1
+end
+local function iqnext(cur)
+  if cur > 0 then return cur + 1 end
+  return iqfirst()
+end
+`
+
 // luaEnvelopeHelpers reads the version out of a stored value.
 //
 // A value with no envelope is another client's, and it is reported as a
 // negative version so that it matches no expectation a caller can hold: a
 // compare-and-swap against it refuses rather than replacing data whose shape
 // this driver does not understand.
-const luaEnvelopeHelpers = `local function iqver(raw)
+const luaEnvelopeHelpers = luaVersionHelpers + `local function iqver(raw)
   if not raw then return 0 end
   if string.sub(raw, 1, 4) ~= 'iq1|' then return -1 end
   local bar = string.find(raw, '|', 5, true)
   if not bar then return -1 end
-  local field = string.sub(raw, 5, bar - 1)
-  local n = tonumber(field)
-  if not n or n < 1 then return -1 end
-  if tostring(n) ~= field then return -1 end
-  return n
+  return iqparse(string.sub(raw, 5, bar - 1))
 end
 local function iqpayload(raw)
   local bar = string.find(raw, '|', 5, true)
@@ -153,11 +191,10 @@ local prev = false
 if raw then
   if cur > 0 then prev = iqpayload(raw) else prev = raw end
 end
-if cur < 0 then cur = 0 end
-local nextv = cur + 1
-iqwrite(KEYS[1], 'iq1|' .. tostring(nextv) .. '|' .. ARGV[1], tonumber(ARGV[2]))
-if ARGV[4] == '1' and prev then return {'1', tostring(nextv), prev} end
-return {'1', tostring(nextv)}
+local nextv = iqnext(cur)
+iqwrite(KEYS[1], 'iq1|' .. iqtext(nextv) .. '|' .. ARGV[1], tonumber(ARGV[2]))
+if ARGV[4] == '1' and prev then return {'1', iqtext(nextv), prev} end
+return {'1', iqtext(nextv)}
 `
 
 // luaEnvelopeSwap writes only if the version, or the value, is the expected one.
@@ -168,29 +205,33 @@ if ARGV[1] == 'val' then
   local p = raw
   if cur > 0 then p = iqpayload(raw) end
   if p ~= ARGV[2] then return {'0'} end
-  if cur < 0 then cur = 0 end
 else
   if cur < 0 then return {'0'} end
-  if tostring(cur) ~= ARGV[2] then return {'0'} end
+  if iqtext(cur) ~= ARGV[2] then return {'0'} end
 end
-local nextv = cur + 1
-iqwrite(KEYS[1], 'iq1|' .. tostring(nextv) .. '|' .. ARGV[3], tonumber(ARGV[4]))
-return {'1', tostring(nextv)}
+local nextv = iqnext(cur)
+iqwrite(KEYS[1], 'iq1|' .. iqtext(nextv) .. '|' .. ARGV[3], tonumber(ARGV[4]))
+return {'1', iqtext(nextv)}
 `
 
 // luaEnvelopeDrop removes a key only if its version is the expected one.
 const luaEnvelopeDrop = luaEnvelopeHelpers + `local cur = iqver(redis.call('GET', KEYS[1]))
 if cur < 1 then return 0 end
-if tostring(cur) ~= ARGV[1] then return 0 end
+if iqtext(cur) ~= ARGV[1] then return 0 end
 redis.call('UNLINK', KEYS[1])
 return 1
 `
 
 // luaEnvelopeMany writes a batch of values, each into its own fresh envelope.
-const luaEnvelopeMany = luaEnvelopeHelpers + `for i = 1, #KEYS do
+//
+// The clock is read before the first write rather than at the first new key, so
+// that a server that refuses TIME to this connection refuses the whole batch.
+const luaEnvelopeMany = luaEnvelopeHelpers + `local first = iqfirst()
+for i = 1, #KEYS do
   local cur = iqver(redis.call('GET', KEYS[i]))
-  if cur < 0 then cur = 0 end
-  iqwrite(KEYS[i], 'iq1|' .. tostring(cur + 1) .. '|' .. ARGV[i * 2 - 1], tonumber(ARGV[i * 2]))
+  local nextv = first
+  if cur > 0 then nextv = cur + 1 end
+  iqwrite(KEYS[i], 'iq1|' .. iqtext(nextv) .. '|' .. ARGV[i * 2 - 1], tonumber(ARGV[i * 2]))
 end
 return 1
 `
@@ -200,14 +241,12 @@ return 1
 //
 // Keeping the two expiries together is the whole difficulty of the sidecar: a
 // version key that outlives its value would answer for a key that is not there,
-// and one that dies first would leave a value whose version restarts at one.
-const luaSidecarHelpers = `local function iqversion(datakey, verkey)
+// and one that dies first would leave a value whose version no caller can match.
+const luaSidecarHelpers = luaVersionHelpers + `local function iqversion(datakey, verkey)
   if redis.call('EXISTS', datakey) == 0 then return 0 end
   local raw = redis.call('GET', verkey)
   if not raw then return -1 end
-  local n = tonumber(raw)
-  if not n or n < 1 then return -1 end
-  return n
+  return iqparse(raw)
 end
 local function iqwrite(datakey, verkey, value, version, px)
   if px > 0 then
@@ -231,11 +270,10 @@ if cond == 'XX' and exists == 0 then return {'0'} end
 local prev = false
 if ARGV[4] == '1' and exists == 1 then prev = redis.call('GET', KEYS[1]) end
 local cur = iqversion(KEYS[1], KEYS[2])
-if cur < 0 then cur = 0 end
-local nextv = cur + 1
-iqwrite(KEYS[1], KEYS[2], ARGV[1], tostring(nextv), tonumber(ARGV[2]))
-if prev then return {'1', tostring(nextv), prev} end
-return {'1', tostring(nextv)}
+local nextv = iqnext(cur)
+iqwrite(KEYS[1], KEYS[2], ARGV[1], iqtext(nextv), tonumber(ARGV[2]))
+if prev then return {'1', iqtext(nextv), prev} end
+return {'1', iqtext(nextv)}
 `
 
 // luaSidecarSwap writes only if the version, or the value, is the expected one.
@@ -243,30 +281,32 @@ const luaSidecarSwap = luaSidecarHelpers + `local cur = iqversion(KEYS[1], KEYS[
 if ARGV[1] == 'val' then
   if redis.call('EXISTS', KEYS[1]) == 0 then return {'0'} end
   if redis.call('GET', KEYS[1]) ~= ARGV[2] then return {'0'} end
-  if cur < 0 then cur = 0 end
 else
   if cur < 0 then return {'0'} end
-  if tostring(cur) ~= ARGV[2] then return {'0'} end
+  if iqtext(cur) ~= ARGV[2] then return {'0'} end
 end
-local nextv = cur + 1
-iqwrite(KEYS[1], KEYS[2], ARGV[3], tostring(nextv), tonumber(ARGV[4]))
-return {'1', tostring(nextv)}
+local nextv = iqnext(cur)
+iqwrite(KEYS[1], KEYS[2], ARGV[3], iqtext(nextv), tonumber(ARGV[4]))
+return {'1', iqtext(nextv)}
 `
 
 // luaSidecarDrop removes a value and its version key together.
 const luaSidecarDrop = luaSidecarHelpers + `local cur = iqversion(KEYS[1], KEYS[2])
 if cur < 1 then return 0 end
-if tostring(cur) ~= ARGV[1] then return 0 end
+if iqtext(cur) ~= ARGV[1] then return 0 end
 redis.call('UNLINK', KEYS[1], KEYS[2])
 return 1
 `
 
-// luaSidecarMany writes a batch of values and moves each version on.
-const luaSidecarMany = luaSidecarHelpers + `for i = 1, #KEYS, 2 do
+// luaSidecarMany writes a batch of values and moves each version on. It reads the
+// clock first for the reason [luaEnvelopeMany] does.
+const luaSidecarMany = luaSidecarHelpers + `local first = iqfirst()
+for i = 1, #KEYS, 2 do
   local at = math.floor((i + 1) / 2)
   local cur = iqversion(KEYS[i], KEYS[i + 1])
-  if cur < 0 then cur = 0 end
-  iqwrite(KEYS[i], KEYS[i + 1], ARGV[at * 2 - 1], tostring(cur + 1), tonumber(ARGV[at * 2]))
+  local nextv = first
+  if cur > 0 then nextv = cur + 1 end
+  iqwrite(KEYS[i], KEYS[i + 1], ARGV[at * 2 - 1], iqtext(nextv), tonumber(ARGV[at * 2]))
 end
 return 1
 `
@@ -327,6 +367,15 @@ func ScriptsFor(rep Representation) Scripts {
 // be two deployments to keep in step.
 const FunctionLibraryName = "iqkvs"
 
+// FunctionLibraryRevision is the description every function in the library
+// carries, and what a probe looks for to tell this library from one an operator
+// loaded for an earlier release.
+//
+// A change to a program in the library changes this text. The library's name and
+// its functions' names stay, because a store that has not been upgraded calls
+// them, and so an operator can replace the library before the stores.
+const FunctionLibraryRevision = "iqkvs library revision 2"
+
 // FunctionLibrary returns the Redis Functions library the function mode calls.
 //
 // An operator loads it, with FUNCTION LOAD or FUNCTION LOAD REPLACE, before a
@@ -347,7 +396,9 @@ func FunctionLibrary() string {
 		b.WriteString("local function " + script.Name + "(KEYS, ARGV)\n")
 		b.WriteString(script.Source)
 		b.WriteString("end\n")
-		b.WriteString("redis.register_function('" + script.Name + "', " + script.Name + ")\n\n")
+		b.WriteString("redis.register_function{function_name='" + script.Name +
+			"', callback=" + script.Name +
+			", description='" + FunctionLibraryRevision + "'}\n\n")
 	}
 	return b.String()
 }

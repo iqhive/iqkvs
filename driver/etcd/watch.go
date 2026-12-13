@@ -10,6 +10,7 @@ import (
 	clientv3 "go.etcd.io/etcd/client/v3"
 
 	"github.com/iqhive/iqkvs"
+	"github.com/iqhive/iqkvs/internal/driverutil"
 )
 
 // Watch subscribes to changes in this store's scope.
@@ -36,6 +37,9 @@ import (
 // An expiry arrives as a deletion. etcd deletes a key whose lease has gone and
 // its event says delete; nothing in the response distinguishes that from a
 // deletion somebody asked for, so this driver does not invent the distinction.
+//
+// Closing the store ends the watch with [iqkvs.ErrClosed], over a borrowed
+// client as over the store's own.
 func (s *Store) Watch(ctx context.Context, o iqkvs.WatchOptions) iter.Seq2[iqkvs.Event, error] {
 	if err := s.guard(ctx, iqkvs.OpWatch); err != nil {
 		return watchError(err)
@@ -46,12 +50,29 @@ func (s *Store) Watch(ctx context.Context, o iqkvs.WatchOptions) iter.Seq2[iqkvs
 	}
 
 	return func(yield func(iqkvs.Event, error) bool) {
+		closed := func() bool {
+			if !s.closed.Load() {
+				return false
+			}
+			yield(iqkvs.Event{}, driverutil.Closed(iqkvs.OpWatch, driverName))
+			return true
+		}
+		if closed() {
+			return
+		}
 		// The subscription's own context, so that a consumer who stops
 		// iterating stops the stream. Without it the watcher would outlive the
 		// loop and the goroutines behind it would be a leak a Close could not
 		// reach.
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
+		go func() {
+			select {
+			case <-s.done:
+				cancel()
+			case <-ctx.Done():
+			}
+		}()
 
 		// A watcher of this subscription's own rather than the client's shared
 		// one, so that closing it ends this subscription's stream and nothing
@@ -69,10 +90,13 @@ func (s *Store) Watch(ctx context.Context, o iqkvs.WatchOptions) iter.Seq2[iqkvs
 		}
 
 		for resp := range watcher.Watch(ctx, key, options...) {
-			if !s.deliver(resp, o, yield) {
+			// Before the response is read, because what a closing client
+			// sends is its own cancellation, which says nothing of Close.
+			if closed() || !s.deliver(resp, o, yield) {
 				return
 			}
 		}
+		closed()
 	}
 }
 

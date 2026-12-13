@@ -3,6 +3,7 @@ package etcd
 import (
 	"bytes"
 	"context"
+	"slices"
 	"sync"
 
 	"go.etcd.io/etcd/api/v3/mvccpb"
@@ -29,11 +30,14 @@ import (
 // its twin, because the returned bytes belong to the caller.
 func (s *Store) GetMany(ctx context.Context, keys []string, dst []iqkvs.GetResult) ([]iqkvs.GetResult, error) {
 	if err := s.guard(ctx, iqkvs.OpGetMany); err != nil {
-		return nil, err
+		return dst, err
 	}
-	results := resultsFor(keys, dst)
+	out := resultsFor(keys, dst)
+	// Only this batch's share, so that the positions below and the ones a
+	// BatchError names are the caller's keys' and not offset by what dst held.
+	results := out[len(dst):]
 	if len(keys) == 0 {
-		return results, nil
+		return out, nil
 	}
 
 	switch s.cfg.BatchReads {
@@ -41,10 +45,10 @@ func (s *Store) GetMany(ctx context.Context, keys []string, dst []iqkvs.GetResul
 		s.getManyConcurrent(ctx, keys, results)
 	default:
 		if err := s.getManyTransaction(ctx, keys, results); err != nil {
-			return results, err
+			return out, err
 		}
 	}
-	return results, driverutil.CollectBatchErrors(errorsOf(results))
+	return out, driverutil.CollectBatchErrors(errorsOf(results))
 }
 
 // getManyTransaction reads the batch as transactions of ranges, every chunk
@@ -383,17 +387,12 @@ func (s *Store) putOps(ctx context.Context, op iqkvs.Operation, items []iqkvs.Se
 	return ops, attached, nil
 }
 
-// resultsFor prepares the result slice, reusing the caller's when it is large
-// enough.
+// resultsFor appends an empty result per key to the caller's slice, reusing
+// its array when that has room.
 func resultsFor(keys []string, dst []iqkvs.GetResult) []iqkvs.GetResult {
-	switch {
-	case cap(dst) >= len(keys):
-		dst = dst[:len(keys)]
-	default:
-		dst = make([]iqkvs.GetResult, len(keys))
-	}
-	for i := range dst {
-		dst[i] = iqkvs.GetResult{Key: keys[i]}
+	dst = slices.Grow(dst, len(keys))
+	for _, key := range keys {
+		dst = append(dst, iqkvs.GetResult{Key: key})
 	}
 	return dst
 }

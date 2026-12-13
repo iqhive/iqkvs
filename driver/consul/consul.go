@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -531,6 +532,9 @@ func classify(err error, isWrite, sent bool) driverutil.Classification {
 		// not known: a write it refused with a 500 may have reached the log.
 		return driverutil.Classification{Kind: iqkvs.KindUnknown, Retry: iqkvs.RetryNever, Ambiguous: ambiguous}
 	}
+	if errors.Is(err, errTxnDenied) {
+		return driverutil.Classification{Kind: iqkvs.KindInvalid, Retry: iqkvs.RetryNever}
+	}
 	var status api.StatusError
 	if errors.As(err, &status) {
 		switch {
@@ -585,12 +589,23 @@ var errShortTxn = errors.New("consul: the transaction was rolled back")
 // which can quote a key, must not reach the error text.
 var errTxnRefused = errors.New("consul: the agent refused the transaction")
 
+// errTxnDenied is a transaction the ACL system refused. The agent answers one
+// as it answers a failed check, with 409 and an error per operation, so left
+// to its status a caller without permission would be told that the key had
+// moved on.
+var errTxnDenied = errors.New("consul: the agent denied permission for the transaction")
+
 // txn runs one transaction. It reports the agent's refusal of the transaction
-// as errTxnRefused, without the agent's message.
+// as errTxnRefused, or errTxnDenied, without the agent's message.
 func (s *Store) txn(ops api.KVTxnOps, q *api.QueryOptions) (bool, *api.KVTxnResponse, error) {
 	ok, resp, _, err := s.kv.Txn(ops, q)
 	if err != nil && strings.HasPrefix(err.Error(), "Failed request: ") {
 		return false, nil, errTxnRefused
+	}
+	if err == nil && !ok && slices.ContainsFunc(resp.Errors, func(e *api.TxnError) bool {
+		return strings.HasPrefix(e.What, "Permission denied")
+	}) {
+		return false, nil, errTxnDenied
 	}
 	return ok, resp, err
 }

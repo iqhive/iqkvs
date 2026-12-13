@@ -565,3 +565,9 @@ func del(t *testing.T, e engine.Engine, key string) {
 		t.Errorf("deleting %q: %v", key, err)
 	}
 }
+
+func TestASnapshotIsOneInstantAcrossShards(t *testing.T) {
+	enginetest.RunSnapshotIsOneInstant(t, func(*testing.T) engine.Engine {
+		return cowrcu.New(cowrcu.Config{Shards: enginetest.SnapshotShards})
+	})
+}

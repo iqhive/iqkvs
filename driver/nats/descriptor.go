@@ -61,14 +61,10 @@ func (s *Store) descriptor() iqkvs.Descriptor {
 	switch {
 	case s.ttl:
 		expiration = iqkvs.NativeCoarse
-		ttl = iqkvs.TTLDescriptor{Min: s.minTTL, Resolution: time.Second}
+		ttl = iqkvs.TTLDescriptor{Min: time.Second, Max: maxTTL, Resolution: time.Second}
 		notes = append(notes, "an expiry is the message's own TTL, rounded up to a second; touching or persisting a key writes it again with a new revision")
-		if s.minTTL > time.Second {
-			notes = append(notes, "the bucket keeps history with delete markers, so the server raises every expiry to the marker TTL, "+
-				s.minTTL.String()+"; a shorter one is kept for that long")
-		}
 	default:
-		notes = append(notes, "the bucket does not allow per-message TTLs, or keeps history without delete markers, so there is no per-key expiry")
+		notes = append(notes, "the bucket does not allow per-message TTLs, or keeps history, where an expired value would uncover the one before it, so there is no per-key expiry")
 	}
 
 	implementation := "nats (" + s.cfg.Bucket + ")"

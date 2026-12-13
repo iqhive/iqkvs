@@ -153,7 +153,7 @@ func TestTheNativeColumnIsWhatArrives(t *testing.T) {
 		{
 			capability: "counter", name: "IncrementCarryingAnExpiry",
 			call:      func() { _, _ = store.Increment(ctx, "counter", 1, time.Minute) },
-			want:      []string{"SET", "INCRBY"},
+			want:      []string{"MULTI", "SET", "INCRBY", "EXEC"},
 			alsoNamed: []string{"NX", "PX"},
 		},
 		{

@@ -1555,12 +1555,20 @@ func (t *Table) Close() {}
 // Snapshot returns a point-in-time view.
 //
 // It is one atomic load per shard, and each load takes the index, the vector
-// and the arena together, because they are one immutable generation. There is
-// no ordering to get right and nothing to copy.
+// and the arena together, because they are one immutable generation, so there
+// is nothing to copy.
+//
+// Every shard's writer lock is held until the last pointer is in hand, as
+// [engine.Snapshotter] requires. A writer can therefore wait on shards it is
+// not writing to; readers take no lock and wait for nothing.
 func (t *Table) Snapshot() engine.Snapshot {
 	published := make([]*generation, len(t.shards))
 	for i := range t.shards {
+		t.shards[i].mu.Lock()
 		published[i] = t.shards[i].gen.Load()
+	}
+	for i := range t.shards {
+		t.shards[i].mu.Unlock()
 	}
 	return &snapshot{gens: published, shards: len(t.shards), ordered: t.ordered}
 }

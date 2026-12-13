@@ -40,6 +40,13 @@ import (
 //     and does not bring it back; and a write that stores the key whatever
 //     it held reclaims it with a fresh life, rather than carry on the life
 //     it had before it lapsed.
+//   - Committed: a write that acts only on a live key, over a key another
+//     transaction rewrites and commits while it waits, acts on the row that
+//     transaction left: it finds the key live, with the value now there, and
+//     a version read before the rewrite no longer matches. The row has
+//     changed under the statement's snapshot, so a write that looks for the
+//     locked version in that snapshot finds nothing, and reports a key that
+//     was live throughout as absent.
 //   - Fallback: Increment over a value that is no counter, which lapses
 //     while a key-share holder keeps it, starts the counter again at the
 //     delta: its locked fallback judges the row after the wait.
@@ -79,6 +86,7 @@ func item22Holders(t *testing.T, s Subject) {
 			}
 		})
 	}
+	t.Run("CommittedRewrite", func(t *testing.T) { holdersCommitted(t, s) })
 	t.Run("KeyShare", func(t *testing.T) {
 		t.Run("IncrementFallback", func(t *testing.T) { holdersFallback(t, s) })
 	})
@@ -236,7 +244,7 @@ func holdersDeadline(t *testing.T, s Subject, how Holder) {
 			versions[keys[i]] = vv.Version
 		}
 	}
-	results := runHeld(t, s, st, keys, writes, how)
+	results := runHeld(t, keys, writes, s.lockAs(t, st, how))
 	var windows, deadlocked []string
 	for i, w := range writes {
 		r := results[i]
@@ -407,7 +415,7 @@ func holdersLapse(t *testing.T, s Subject, how Holder) {
 			versions[keys[i]] = vv.Version
 		}
 	}
-	results := runHeld(t, s, st, keys, writes, how)
+	results := runHeld(t, keys, writes, s.lockAs(t, st, how))
 	overwritten(t, vr, keys, versions, writes, results, overwrites)
 	var windows []string
 	for i, w := range writes {
@@ -474,10 +482,10 @@ func holdersFallback(t *testing.T, s Subject) {
 	if s.Hooks.CounterFallbacks != nil {
 		before = s.Hooks.CounterFallbacks(st)
 	}
-	results := runHeld(t, s, st, []string{key}, []heldWrite{{name: "Increment", run: func(ctx context.Context, k string) (string, error) {
+	results := runHeld(t, []string{key}, []heldWrite{{name: "Increment", run: func(ctx context.Context, k string) (string, error) {
 		n, err := co.Increment(ctx, k, 5, 0)
 		return strconv.FormatInt(n, 10), err
-	}}}, HoldKeyShare)
+	}}}, s.lockAs(t, st, HoldKeyShare))
 	r := results[0]
 	switch {
 	case r.err != nil:
@@ -493,6 +501,96 @@ func holdersFallback(t *testing.T, s Subject) {
 	t.Logf("item 22: the guarded statement refused the value %d times", ran)
 	if s.Engine == sqlkv.EnginePostgres && ran == 0 {
 		t.Error("item 22: on PostgreSQL the guarded statement did not refuse the value while it was live, so the fallback did not wait and this decides nothing")
+	}
+}
+
+// holdersCommitted is item 22's committed half: each write that acts only on
+// a live key waits for a transaction that rewrites the key and commits.
+func holdersCommitted(t *testing.T, s Subject) {
+	if s.Hooks.Hold == nil {
+		t.Skip("item 22: the subject supplies no Hold hook")
+	}
+	st := s.Open(t, nil)
+	ctx := t.Context()
+	f := iqkvs.FeaturesOf(st)
+	const before, held, value = "before", "held", "rewritten"
+	type committed struct {
+		heldWrite
+		// after is the value the key holds once the write has returned.
+		after string
+	}
+	var cases []committed
+	add := func(name string, ok bool, want, after string, run func(ctx context.Context, key string) (string, error)) {
+		if ok {
+			cases = append(cases, committed{heldWrite{name: name, run: run, live: want}, after})
+		}
+	}
+	tc, ok := f.Toucher()
+	add("Touch", ok, "true", held, func(ctx context.Context, k string) (string, error) {
+		found, err := tc.Touch(ctx, k, time.Hour)
+		return strconv.FormatBool(found), err
+	})
+	pe, ok := f.Persister()
+	add("Persist", ok, "true", held, func(ctx context.Context, k string) (string, error) {
+		found, err := pe.Persist(ctx, k)
+		return strconv.FormatBool(found), err
+	})
+	gt, ok := f.GetToucher()
+	add("GetAndTouch", ok, held, held, func(ctx context.Context, k string) (string, error) {
+		v, _, err := gt.GetAndTouch(ctx, k, time.Hour)
+		return string(v), err
+	})
+	cw, ok := f.ConditionalWriter()
+	add("Replace", ok, "true", value, func(ctx context.Context, k string) (string, error) {
+		done, err := cw.Replace(ctx, k, []byte(value), iqkvs.WriteOptions{})
+		return strconv.FormatBool(done), err
+	})
+	vcas, ok := f.ValueCompareAndSwapper()
+	add("CompareAndSwapValue", ok, "true", value, func(ctx context.Context, k string) (string, error) {
+		done, err := vcas.CompareAndSwapValue(ctx, k, []byte(held), []byte(value), iqkvs.WriteOptions{})
+		return strconv.FormatBool(done), err
+	})
+	cas, okCAS := f.CompareAndSwapper()
+	vr, okVR := f.VersionedReader()
+	versions := map[string]iqkvs.Version{}
+	add("CompareAndSwap", okCAS && okVR, "false", held, func(ctx context.Context, k string) (string, error) {
+		done, _, err := cas.CompareAndSwap(ctx, k, versions[k], []byte(value), iqkvs.WriteOptions{})
+		return strconv.FormatBool(done), err
+	})
+	add("CompareAndDelete", okCAS && okVR, "false", held, func(ctx context.Context, k string) (string, error) {
+		done, err := cas.CompareAndDelete(ctx, k, versions[k])
+		return strconv.FormatBool(done), err
+	})
+	keys := make([]string, len(cases))
+	writes := make([]heldWrite, len(cases))
+	for i, c := range cases {
+		keys[i], writes[i] = "item22-committed-"+c.name, c.heldWrite
+		if err := st.Set(ctx, keys[i], []byte(before)); err != nil {
+			t.Fatal(err)
+		}
+		if okVR {
+			vv, _, err := vr.GetVersioned(ctx, keys[i])
+			if err != nil {
+				t.Fatal(err)
+			}
+			versions[keys[i]] = vv.Version
+		}
+	}
+	results := runHeld(t, keys, writes, func(key string) func() {
+		commit := s.Hooks.Hold(t, st, key, []byte(held))
+		return func() {
+			if err := commit(); err != nil {
+				t.Errorf("item 22: committing the rewrite of %q: %v", key, err)
+			}
+		}
+	})
+	for i, c := range cases {
+		if r := results[i]; r.err != nil || r.got != c.live {
+			t.Errorf("item 22: %s over a live key rewritten while it waited = %q, %v; want %q", c.name, r.got, r.err, c.live)
+		}
+		if v, found, err := st.Get(ctx, keys[i]); err != nil || !found || string(v) != c.after {
+			t.Errorf("item 22: after %s the key reads %q, %v, %v; want %q", c.name, v, found, err, c.after)
+		}
 	}
 }
 
@@ -542,15 +640,20 @@ type heldResult struct {
 	released time.Time
 }
 
+// lockAs takes a key's row lock through the subject's Lock hook, as how says.
+func (s Subject) lockAs(t *testing.T, st iqkvs.Store, how Holder) func(key string) (release func()) {
+	return func(key string) func() { return s.Hooks.Lock(t, st, key, how) }
+}
+
 // runHeld takes a holder on each key, runs each write over its key while
 // the holders keep them, checks that every write is waiting, lets the
 // holders go after holdFor and returns what each write returned.
-func runHeld(t *testing.T, s Subject, st iqkvs.Store, keys []string, writes []heldWrite, how Holder) []heldResult {
+func runHeld(t *testing.T, keys []string, writes []heldWrite, hold func(key string) (release func())) []heldResult {
 	t.Helper()
 	ctx := t.Context()
 	releases := make([]func(), len(keys))
 	for i, k := range keys {
-		releases[i] = s.Hooks.Lock(t, st, k, how)
+		releases[i] = hold(k)
 	}
 	began := time.Now()
 	results := make([]heldResult, len(writes))

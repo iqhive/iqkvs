@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
+	"github.com/iqhive/iqkvs/internal/backoff"
 	"github.com/iqhive/iqkvs/internal/errkind"
 )
 
@@ -61,39 +62,72 @@ func (s *Store) Invalidate(ctx context.Context, keys ...string) error {
 // rate climbs, which is the shape of a cache serving stale values.
 func (s *Store) Invalidations() uint64 { return s.invalidations.Load() }
 
-// startInvalidation runs the feed until Close.
+// feedBase and feedSteps are the wait before a feed that ended is subscribed to
+// again: a random half of 100ms, doubled for each subscription in a row that
+// delivered nothing, up to 6.4 seconds. The ceiling is also about how long L1
+// may serve what nothing is invalidating while a backend refuses every
+// subscription, because L1 is emptied before each one, which is why it is
+// seconds and not minutes.
+const (
+	feedBase  = 100 * time.Millisecond
+	feedSteps = 6
+)
+
+// startInvalidation runs the feed until Close, subscribing again whenever it
+// ends.
+//
+// A watch ends at its first failure, so a dropped connection used to end the
+// invalidation for good while reads went on filling L1.
 //
 // One goroutine, registered before it starts so that Close waits for it rather
 // than leaving it to be collected. It runs under this store's own context and
 // not any caller's, because a feed belongs to the store.
 func (s *Store) startInvalidation() {
 	s.watching.Go(func() {
-		for event, err := range s.opts.Invalidation(s.base) {
-			if s.base.Err() != nil {
+		for attempt := 0; ; attempt++ {
+			if s.followFeed() {
+				attempt = 0
+			}
+			if backoff.Sleep(s.base, attempt, feedBase, feedSteps) != nil {
 				return
 			}
-			if err != nil {
-				// A feed that failed has stopped saying what changed, and
-				// every L1 entry is now stale for an unknown time. Nothing
-				// here can repair that, and a wrapper that silently carried on
-				// would be serving a cache nobody is invalidating; what it can
-				// do is empty L1, which costs a refill and is correct.
-				_ = s.emptyL1()
-				continue
-			}
-			switch event.Type {
-			case iqkvs.EventReset, iqkvs.EventLagged, iqkvs.EventResyncRequired:
-				// The feed cannot say which keys changed, so every one of them
-				// may have.
-				_ = s.emptyL1()
-			default:
-				if event.Key != "" {
-					_ = s.dropFromL1(s.base, event.Key)
-					s.invalidations.Add(1)
-				}
-			}
+			// What changed since the last subscription ended was reported to
+			// nobody, and reads have filled L1 in the meantime.
+			_ = s.emptyL1()
 		}
 	})
+}
+
+// followFeed applies one subscription's events until it ends, and reports
+// whether it delivered any.
+func (s *Store) followFeed() (delivered bool) {
+	for event, err := range s.opts.Invalidation(s.base) {
+		if s.base.Err() != nil {
+			return delivered
+		}
+		if err != nil {
+			// A feed that failed has stopped saying what changed, and
+			// every L1 entry is now stale for an unknown time. Nothing
+			// here can repair that, and a wrapper that silently carried on
+			// would be serving a cache nobody is invalidating; what it can
+			// do is empty L1, which costs a refill and is correct.
+			_ = s.emptyL1()
+			continue
+		}
+		delivered = true
+		switch event.Type {
+		case iqkvs.EventReset, iqkvs.EventLagged, iqkvs.EventResyncRequired:
+			// The feed cannot say which keys changed, so every one of them
+			// may have.
+			_ = s.emptyL1()
+		default:
+			if event.Key != "" {
+				_ = s.dropFromL1(s.base, event.Key)
+				s.invalidations.Add(1)
+			}
+		}
+	}
+	return delivered
 }
 
 // emptyL1 removes everything from L1, for the events that cannot name a key.
@@ -143,6 +177,49 @@ func (s *Store) dropFromL1(ctx context.Context, key string) error {
 	defer st.mu.Unlock()
 	defer st.changed()
 	return s.l1.Delete(ctx, key)
+}
+
+// dropIfApplied takes keys out of L1 after L2 failed a change to them with
+// err, where L2 may have made the change all the same.
+//
+// What L1 holds may then be what the change replaced, and a caller who reads
+// the key back to settle the failure would be answered with it, as would every
+// read after that for as long as L1 kept it. The removal is made under
+// [Store.removalContext], because the caller's deadline passing is the
+// commonest way such a failure arises, and its own failure is not returned:
+// the caller is owed L2's.
+//
+// It counts as a change, so a read that asked L2 before the removal does not
+// put the old value back. One that asks L2 after it, while a request L2 has
+// not finished with is still to be applied, does: nothing here can see that
+// request land, and only an invalidation or the bound corrects it.
+func (s *Store) dropIfApplied(ctx context.Context, err error, keys ...string) {
+	if !mayHaveApplied(err) {
+		return
+	}
+	rctx, cancel := s.removalContext(ctx)
+	defer cancel()
+	for _, key := range keys {
+		_ = s.dropUnlessWaiting(rctx, key, nil)
+	}
+}
+
+// mayHaveApplied reports whether a change that failed with err may have been
+// made: the failure says so, or it carries no classification and nothing in it
+// says the request was refused.
+func mayHaveApplied(err error) bool {
+	var classified *iqkvs.OpError
+	if errors.As(err, &classified) {
+		return iqkvs.IsAmbiguous(err)
+	}
+	return errkind.Backend(errkind.Of(err))
+}
+
+// mayHaveAppliedPart is mayHaveApplied for a change to keys nobody named. A
+// backend may make one in several requests, and then a failure that certainly
+// did not make the last of them says nothing about those before it.
+func mayHaveAppliedPart(err error) bool {
+	return mayHaveApplied(err) || errkind.Backend(errkind.Of(err))
 }
 
 // copyToL1 is write-through's write to L1, made once L2 has the write, under

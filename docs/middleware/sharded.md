@@ -126,6 +126,11 @@ because a version belongs to the member that minted it. Ahead of that refusal,
 and of the merge, it reports a nil context as `ErrInvalidArgument` and then a
 context that has already ended as the context's own error.
 
+`SetMany` and `DeleteMany` send each member its part of the batch, and report a
+failure as an `iqkvs.BatchError` whose `Indexes` are positions in the batch the
+caller gave. It is `Partial` if any item was applied, on any member, and
+ambiguous if any member's failure was.
+
 The descriptor says `Unordered` even where every member is `Bytewise`: a merge
 of ordered sequences is not ordered unless something merges them, and merging
 them means holding one entry from every member. This package enumerates the

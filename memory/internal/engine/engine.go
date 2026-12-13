@@ -174,7 +174,8 @@ type Traits struct {
 	// by enginetest.Run, which is where the author of the next ordered table
 	// finds out what the field committed them to.
 	Ordered bool
-	// Snapshot means the table can produce a point-in-time view.
+	// Snapshot means the table is a [Snapshotter], with everything that
+	// promises.
 	Snapshot bool
 	// RangeIsConsistent means Range observes one instant rather than walking a
 	// structure that changes underneath it.
@@ -439,6 +440,18 @@ func Fence(mu sync.Locker) {
 type Snapshotter interface {
 	// Snapshot returns a view of the table as it is now. The view is unaffected
 	// by later writes, and must be released when it is no longer needed.
+	//
+	// The view is one state the table was in, across every partition: it never
+	// holds a write without one that completed before that write began, nor
+	// part of an atomic batch. A table that publishes per partition has to hold
+	// every writer off while it collects them, because a collection that runs
+	// beside the writers joins partitions from different moments. Writer locks
+	// are taken in ascending order, which is the order an atomic batch takes
+	// them in, so the two cannot deadlock.
+	//
+	// Those locks rule out calling it from anything a table runs inside a critical
+	// section: an [UpdateFunc], a [BatchFunc], a [ChangeHook] or a
+	// reclamation's callback.
 	Snapshot() Snapshot
 }
 

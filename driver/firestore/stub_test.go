@@ -514,10 +514,16 @@ func TestStubGetManyRealignsTheAnswers(t *testing.T) {
 		return nil
 	}
 	keys := []string{"b", "a", "absent", "b", "c"}
-	got, err := st.GetMany(t.Context(), keys, nil)
+	// The results follow what dst already holds, which may name a key of this
+	// call and stays as it was.
+	got, err := st.GetMany(t.Context(), keys, []iqkvs.GetResult{{Key: "a", Value: []byte("earlier"), Found: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(got) != 1+len(keys) || got[0].Key != "a" || string(got[0].Value) != "earlier" {
+		t.Fatalf("GetMany of %d keys after one result returned %d, and did not keep the first", len(keys), len(got))
+	}
+	got = got[1:]
 	if req := s.sent("BatchGetDocuments"); len(req) != 1 || len(req[0].(*pb.BatchGetDocumentsRequest).GetDocuments()) != 4 {
 		t.Errorf("GetMany of five keys, one repeated, asked for %d names", len(req[0].(*pb.BatchGetDocumentsRequest).GetDocuments()))
 	}

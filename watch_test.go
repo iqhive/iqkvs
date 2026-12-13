@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
+	"github.com/iqhive/iqkvs/memory"
 )
 
 func eventSeq(events ...iqkvs.Event) iter.Seq2[iqkvs.Event, error] {
@@ -83,10 +84,9 @@ func TestWatchChanSurfacesSequenceErrors(t *testing.T) {
 // Close must leave nothing running, or a program that opens and closes many
 // subscriptions accumulates goroutines.
 func TestWatchStreamCloseStopsItsGoroutine(t *testing.T) {
-	endless := func(yield func(iqkvs.Event, error) bool) {
-		for {
-			if !yield(iqkvs.Event{Type: iqkvs.EventPut, Key: "k"}, nil) {
-				return
+	endless := func(context.Context) iter.Seq2[iqkvs.Event, error] {
+		return func(yield func(iqkvs.Event, error) bool) {
+			for yield(iqkvs.Event{Type: iqkvs.EventPut, Key: "k"}, nil) {
 			}
 		}
 	}
@@ -160,5 +160,110 @@ func TestDefaultWatchBufferIsBounded(t *testing.T) {
 	}
 	if cap(ch) != iqkvs.DefaultWatchBuffer {
 		t.Errorf("buffer capacity %d, want the default %d", cap(ch), iqkvs.DefaultWatchBuffer)
+	}
+}
+
+// idleWatch is a subscription with nothing to say, which only its context ends.
+func idleWatch(ctx context.Context) iter.Seq2[iqkvs.Event, error] {
+	return func(yield func(iqkvs.Event, error) bool) {
+		<-ctx.Done()
+		yield(iqkvs.Event{}, ctx.Err())
+	}
+}
+
+// Nothing arrives on an idle subscription, so only the context its sequence
+// waits on can end it.
+func TestWatchStreamCloseEndsAnIdleSubscription(t *testing.T) {
+	store := memory.NewBalanced(memory.Config{})
+	t.Cleanup(func() { _ = store.Close() })
+	watcher, ok := iqkvs.FeaturesOf(store).Watcher()
+	if !ok {
+		t.Fatal("the store has no watch, so this test would prove nothing")
+	}
+	stream := iqkvs.WatchStreamOf(t.Context(), func(ctx context.Context) iter.Seq2[iqkvs.Event, error] {
+		return watcher.Watch(ctx, iqkvs.WatchOptions{})
+	}, 1)
+
+	closed := make(chan struct{})
+	for range 2 {
+		go func() {
+			_ = stream.Close()
+			closed <- struct{}{}
+		}()
+	}
+	for range 2 {
+		select {
+		case <-closed:
+		case <-time.After(10 * time.Second):
+			t.Fatal("Close did not end an idle subscription")
+		}
+	}
+	for range stream.Events() {
+		// Draining, because an event already buffered is still delivered.
+	}
+	if err := stream.Err(); err != nil {
+		t.Errorf("Err after Close = %v, want nil", err)
+	}
+}
+
+// A caller ranging over Events reads Err when the range ends, without closing
+// first. The repetition is for the race detector and for the moment between
+// the channel closing and the error being visible.
+func TestWatchStreamErrIsThereWhenEventsCloses(t *testing.T) {
+	failing := func(context.Context) iter.Seq2[iqkvs.Event, error] {
+		return func(yield func(iqkvs.Event, error) bool) {
+			if yield(iqkvs.Event{Type: iqkvs.EventPut, Key: "a"}, nil) {
+				yield(iqkvs.Event{}, iqkvs.ErrUnavailable)
+			}
+		}
+	}
+	for range 200 {
+		stream := iqkvs.WatchStreamOf(t.Context(), failing, 1)
+		for range stream.Events() {
+			_ = stream.Err()
+		}
+		if err := stream.Err(); !errors.Is(err, iqkvs.ErrUnavailable) {
+			t.Fatalf("Err once Events closed = %v, want ErrUnavailable", err)
+		}
+		if err := stream.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := stream.Err(); !errors.Is(err, iqkvs.ErrUnavailable) {
+			t.Fatalf("Err after Close = %v; closing hid why the subscription ended", err)
+		}
+	}
+}
+
+func TestWatchStreamErrMayBeReadDuringClose(t *testing.T) {
+	stream := iqkvs.WatchStreamOf(t.Context(), idleWatch, 1)
+	read := make(chan error)
+	go func() {
+		for range stream.Events() {
+			// Waiting for the channel to close.
+		}
+		read <- stream.Err()
+	}()
+	if err := stream.Err(); err != nil {
+		t.Errorf("Err while running = %v", err)
+	}
+	if err := stream.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-read; err != nil {
+		t.Errorf("Err after Close = %v, want nil", err)
+	}
+}
+
+// The caller's own cancellation is why the subscription ended, and a Close
+// afterwards, which every caller defers, does not change that.
+func TestWatchStreamReportsTheCallersCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	stream := iqkvs.WatchStreamOf(ctx, idleWatch, 1)
+	cancel()
+	if err := stream.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := stream.Err(); !errors.Is(err, context.Canceled) {
+		t.Errorf("Err = %v, want context.Canceled", err)
 	}
 }

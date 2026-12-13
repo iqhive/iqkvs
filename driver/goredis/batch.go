@@ -162,7 +162,7 @@ func (s *Store) SetMany(ctx context.Context, items []iqkvs.SetItem) error {
 			for at := chunk[0]; at < chunk[1]; at++ {
 				args = append(args, items[at].Key, items[at].Value)
 			}
-			commands = append(commands, pipe.Do(ctx, args...))
+			commands = append(commands, s.queueWrite(ctx, pipe, args...))
 		}
 		replies, _ := pipe.Exec(ctx)
 		if len(replies) != len(commands) {
@@ -188,7 +188,7 @@ func (s *Store) SetMany(ctx context.Context, items []iqkvs.SetItem) error {
 		// The expiry cannot be refused here, because validateItems has already
 		// refused every batch carrying one that would be.
 		millis, _ := expiryFor(iqkvs.OpSetMany, item.TTL, false)
-		commands[i] = pipe.Do(ctx, setArgs(item.Key, item.Value, setOptions{expiryMillis: millis})...)
+		commands[i] = s.queueWrite(ctx, pipe, setArgs(item.Key, item.Value, setOptions{expiryMillis: millis})...)
 	}
 	replies, _ := pipe.Exec(ctx)
 	if len(replies) != len(commands) {
@@ -225,7 +225,7 @@ func (s *Store) DeleteMany(ctx context.Context, keys []string) error {
 		for i, at := range group {
 			grouped[i] = keys[at]
 		}
-		commands = append(commands, pipe.Do(ctx, s.deleteArgs(grouped...)...))
+		commands = append(commands, s.queueWrite(ctx, pipe, s.deleteArgs(grouped...)...))
 	}
 
 	replies, _ := pipe.Exec(ctx)
@@ -282,7 +282,7 @@ func (s *Store) AtomicSetMany(ctx context.Context, items []iqkvs.SetItem) error 
 		for _, item := range items {
 			args = append(args, item.Key, item.Value)
 		}
-		err := s.client.Do(ctx, args...).Err()
+		err := s.write(ctx, args...).Err()
 		return s.wrap(ctx, iqkvs.OpSetMany, err, true, true)
 	}
 	return s.transaction(ctx, iqkvs.OpSetMany, func(pipe redis.Pipeliner) []*redis.Cmd {
@@ -295,7 +295,7 @@ func (s *Store) AtomicSetMany(ctx context.Context, items []iqkvs.SetItem) error 
 			// PX 0 for the items that carry no expiry would be refused whole
 			// by the server and write nothing at all.
 			millis, _ := expiryFor(iqkvs.OpSetMany, item.TTL, false)
-			commands[i] = pipe.Do(ctx, setArgs(item.Key, item.Value, setOptions{expiryMillis: millis})...)
+			commands[i] = s.queueWrite(ctx, pipe, setArgs(item.Key, item.Value, setOptions{expiryMillis: millis})...)
 		}
 		return commands
 	})
@@ -320,7 +320,7 @@ func (s *Store) AtomicDeleteMany(ctx context.Context, keys []string) error {
 	if err := s.requireOneScope(iqkvs.OpDeleteMany, keys); err != nil {
 		return err
 	}
-	err := s.client.Do(ctx, s.deleteArgs(keys...)...).Err()
+	err := s.write(ctx, s.deleteArgs(keys...)...).Err()
 	return s.wrap(ctx, iqkvs.OpDeleteMany, err, true, true)
 }
 
@@ -349,6 +349,42 @@ func (s *Store) transaction(
 	ctx context.Context, op iqkvs.Operation,
 	build func(redis.Pipeliner) []*redis.Cmd,
 ) error {
+	commands, err := s.commit(ctx, op, build)
+	if err != nil {
+		return err
+	}
+	for _, cmd := range commands {
+		// A null element is a command that answered "no" rather than one that
+		// failed, which is what a conditional write inside a transaction would
+		// answer. Nothing built here is conditional, so this is not a failure
+		// of the batch.
+		if itemErr := cmd.Err(); itemErr != nil && !isMiss(itemErr) {
+			return s.partlyApplied(op, itemErr)
+		}
+	}
+	return nil
+}
+
+// partlyApplied reports a command that failed while the transaction it was in
+// ran.
+//
+// The transaction promised all of it or none and the server applied the rest,
+// so the write took effect whatever else is true of it.
+func (s *Store) partlyApplied(op iqkvs.Operation, err error) error {
+	class := classify(err, true, true)
+	class.Ambiguous = true
+	return driverutil.Wrap(op, driverName,
+		fmt.Errorf("%w: %w", errTransactionPartlyApplied, s.cfg.scrub(err)), class)
+}
+
+// commit runs commands between MULTI and EXEC and returns them once the server
+// has run the transaction. An error is a transaction the server did not run, or
+// one nobody can say that of; what each command answered is the caller's to
+// read.
+func (s *Store) commit(
+	ctx context.Context, op iqkvs.Operation,
+	build func(redis.Pipeliner) []*redis.Cmd,
+) ([]*redis.Cmd, error) {
 	pipe := s.client.TxPipeline()
 	commands := build(pipe)
 	replies, err := pipe.Exec(ctx)
@@ -359,7 +395,7 @@ func (s *Store) transaction(
 		// server discarded. Nothing here watches a key, so this is a server
 		// doing something this driver did not ask for; nothing was applied
 		// either way.
-		return driverutil.Wrap(op, driverName, errTransactionDiscarded,
+		return nil, driverutil.Wrap(op, driverName, errTransactionDiscarded,
 			driverutil.Classification{Kind: iqkvs.KindConflict, Retry: iqkvs.RetryImmediate})
 	case redis.HasErrorPrefix(err, "EXECABORT"):
 		// A command was refused at queueing time, or EXEC itself was, so the
@@ -375,48 +411,29 @@ func (s *Store) transaction(
 		// refused itself for a condition that clears is reported the same way,
 		// and for anything else as the discarded transaction it is.
 		if refusal := refusedWhenQueued(commands); refusal != nil {
-			return s.wrap(ctx, op, refusal, true, false)
+			return nil, s.wrap(ctx, op, refusal, true, false)
 		}
 		if refusedUntilItClears(err.Error()) {
-			return s.wrap(ctx, op, err, true, false)
+			return nil, s.wrap(ctx, op, err, true, false)
 		}
-		return driverutil.Wrap(op, driverName,
+		return nil, driverutil.Wrap(op, driverName,
 			fmt.Errorf("%w: %w", errTransactionDiscarded, s.cfg.scrub(err)),
 			driverutil.Classification{Kind: iqkvs.KindConflict, Retry: iqkvs.RetryImmediate})
 	case err != nil && !errors.As(err, new(redis.Error)):
 		// The pipeline never completed, which is a transport failure. Whether
 		// the server ran the transaction is exactly what nothing here can say.
-		return s.wrap(ctx, op, err, true, true)
+		return nil, s.wrap(ctx, op, err, true, true)
 	}
 	if len(replies) != len(commands) {
 		// A reply with a different number of items from the number of queued
 		// commands cannot be attributed to them. The server ran EXEC, so the
 		// commands ran; which of them took effect is what nothing here can
 		// say, and that is what ambiguous means.
-		return driverutil.Wrap(op, driverName, errMisalignedReply,
+		return nil, driverutil.Wrap(op, driverName, errMisalignedReply,
 			driverutil.Classification{Kind: iqkvs.KindCorrupt, Retry: iqkvs.RetryNever, Ambiguous: true})
 	}
 
-	for _, cmd := range commands {
-		itemErr := cmd.Err()
-		switch {
-		case itemErr == nil:
-			continue
-		case isMiss(itemErr):
-			// A null element is a command that answered "no" rather than one
-			// that failed, which is what a conditional write inside a
-			// transaction would answer. Nothing built here is conditional, so
-			// this is not a failure of the batch.
-			continue
-		}
-		class := classify(itemErr, true, true)
-		// The batch promised every item or none and the server applied some of
-		// them, so the write took effect whatever else is true of it.
-		class.Ambiguous = true
-		return driverutil.Wrap(op, driverName,
-			fmt.Errorf("%w: %w", errTransactionPartlyApplied, s.cfg.scrub(itemErr)), class)
-	}
-	return nil
+	return commands, nil
 }
 
 // refusedWhenQueued returns the server's refusal of the first command of a

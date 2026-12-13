@@ -2,6 +2,7 @@ package redis
 
 import (
 	"context"
+	"errors"
 	"iter"
 	"maps"
 	"slices"
@@ -407,7 +408,30 @@ func (c *casBase) DeleteMany(ctx context.Context, keys []string) error {
 		}
 	}
 	c.counters.trip()
-	return c.base.DeleteMany(ctx, c.withCompanions(keys))
+	err := c.base.DeleteMany(ctx, c.withCompanions(keys))
+	var batch *iqkvs.BatchError
+	if !errors.As(err, &batch) {
+		return err
+	}
+	return &iqkvs.BatchError{
+		Indexes: callerPositions(batch.Indexes, len(keys)),
+		Partial: batch.Partial,
+		Err:     batch.Err,
+	}
+}
+
+// callerPositions turns positions in [casBase.withCompanions]'s list into
+// positions in the caller's.
+//
+// An item is the pair, so a key whose version key was not removed is one that
+// failed: a caller who was not told would leave the version key behind.
+func callerPositions(failed []int, keys int) []int {
+	out := make([]int, len(failed))
+	for i, at := range failed {
+		out[i] = at % keys
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // AtomicDeleteMany removes every key or none, within one hash slot.
@@ -624,8 +648,10 @@ func (c *casBase) getVersioned(ctx context.Context, key string) (iqkvs.Versioned
 // compare two integers than two opaque tokens.
 //
 // The versions this driver issues really are increasing integers per key, which
-// is what [iqkvs.NumericVersion] is for: they start at one and move on with
-// every write this store makes. A value another client wrote has no revision of
+// is what [iqkvs.NumericVersion] is for: they move on by one with every write
+// this store makes. Where a key starts is not a number to read anything into,
+// and one that is removed and created again starts somewhere else, so that no
+// version it had before is handed out twice. A value another client wrote has no revision of
 // its own and reports zero, which is a number no version this driver issues
 // ever takes.
 func (c *casBase) revision(ctx context.Context, key string) (uint64, bool, error) {

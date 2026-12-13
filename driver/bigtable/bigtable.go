@@ -46,6 +46,10 @@ type Store struct {
 	// either the latest of both.
 	value, counter, either bt.Filter
 
+	// bulkOnce says that the store's connection carries the interceptor that
+	// keeps a bulk write from being sent twice.
+	bulkOnce bool
+
 	closed sync.Once
 	done   chan struct{}
 }
@@ -70,13 +74,15 @@ func Open(ctx context.Context, cfg Config) (*Store, error) {
 	if cfg.Emulator != "" {
 		var err error
 		conn, err = grpc.NewClient("passthrough:///"+cfg.Emulator,
-			grpc.WithTransportCredentials(insecure.NewCredentials()))
+			grpc.WithTransportCredentials(insecure.NewCredentials()),
+			grpc.WithChainStreamInterceptor(interceptSendOnce))
 		if err != nil {
 			return nil, driverutil.Wrap(iqkvs.OpOpen, driverName, err,
 				driverutil.Classification{Kind: iqkvs.KindInvalid, Retry: iqkvs.RetryNever})
 		}
 		opts = append(opts, option.WithGRPCConn(conn))
 	}
+	opts = append(opts, option.WithGRPCDialOption(grpc.WithChainStreamInterceptor(interceptSendOnce)))
 
 	client, err := bt.NewClientWithConfig(ctx, cfg.Project, cfg.Instance, config, opts...)
 	if err != nil {
@@ -99,7 +105,14 @@ func Open(ctx context.Context, cfg Config) (*Store, error) {
 
 	pctx, cancel := context.WithTimeout(ctx, cfg.OpenTimeout)
 	defer cancel()
-	if err := s.probe(pctx); err != nil {
+	// The probe is the store's first stream, so it finds out whether the
+	// interceptor is there. The options cannot say: a connection the caller
+	// dialled, or one the library dialled for BIGTABLE_EMULATOR_HOST, takes no
+	// dial option of this driver's.
+	var once sendOnce
+	err = s.probe(context.WithValue(pctx, sendOnceKey{}, &once))
+	s.bulkOnce = once.reached.Load()
+	if err != nil {
 		_ = s.release()
 		if status, ok := grpcCode(err); ok && status == codeNotFound {
 			return nil, driverutil.Wrap(iqkvs.OpOpen, driverName,

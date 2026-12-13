@@ -595,8 +595,8 @@ func (t *Table) Traits() engine.Traits {
 	return engine.Traits{
 		Name:    "copy-on-write sharded map",
 		Ordered: false,
-		// Each shard's published map is immutable, so a snapshot is just a
-		// collected set of pointers.
+		// Each shard's published map is immutable, so a snapshot is a set of
+		// pointers, collected with the writers held off.
 		Snapshot: true,
 		// Range walks shard by shard, and a write to a shard it has already
 		// passed will not be seen. That is not one instant.
@@ -632,10 +632,18 @@ func (t *Table) Stats(dst *iqkvs.Stats) {
 func (t *Table) Close() {}
 
 // Snapshot returns a point-in-time view.
+//
+// Every shard's writer lock is held until the last pointer is in hand, as
+// [engine.Snapshotter] requires. A writer can therefore wait on shards it is
+// not writing to; readers take no lock and wait for nothing.
 func (t *Table) Snapshot() engine.Snapshot {
 	published := make([]*map[string]engine.Record, len(t.shards))
 	for i := range t.shards {
+		t.shards[i].mu.Lock()
 		published[i] = t.shards[i].entries.Load()
+	}
+	for i := range t.shards {
+		t.shards[i].mu.Unlock()
 	}
 	return &snapshot{maps: published, shards: len(t.shards)}
 }

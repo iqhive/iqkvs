@@ -68,7 +68,10 @@ One consequence of borrowing surprises people, so it is stated here rather than
 discovered. Probing is off by default over a borrowed client, since a caller who
 dialled may not want this driver issuing diagnostics on their connection, and
 two of the shapes below cannot be built without one. `redis.WithProbe(true)`
-asks for the diagnostics anyway.
+asks for the diagnostics anyway. `NewWatching` also asks the server which logical
+database the client is on, with `CLIENT INFO`, because a notification's channel
+names the database. A server that does not say refuses the watch: the wrong
+database's channels would deliver nothing and report no error.
 
 A connection string is the other way in, once `Register` has added the schemes to
 a registry:
@@ -201,15 +204,15 @@ than about what it will do next.
 digits, so a number another client wrote as text is one this store can add to
 and a number this store wrote is one anything else on the server can read.
 
-An increment that carries an expiry is the one operation in this driver that
-puts two requests on the wire one after the other. The counter is written with
-`SET NX PX` first, and the increment follows only where that found the key
-already there, so the expiry applies to the key this call created and to no
-other. The reason is that a `PEXPIRE` sent after an `INCRBY` cannot tell a key
-this call created from a key that already held zero, and the failure mode of
-getting that wrong is a permanent key acquiring an expiry, which is data loss on
-a schedule. An increment carrying no expiry, and one that creates the key, are
-each a single request.
+An increment that carries an expiry is a transaction of two commands, sent in one
+round trip: `SET NX PX` writes a zero with the expiry where the key is absent,
+and `INCRBY` adds to whatever is then there. The expiry therefore applies to the
+key this call created and to no other. A `PEXPIRE` sent after an `INCRBY` cannot
+tell a key this call created from a key that already held zero, and getting that
+wrong gives a permanent key an expiry, which is data loss on a schedule. The two
+commands are in one transaction because a key that expired between them would
+come back with no expiry at all. The connection's user needs permission to run
+`MULTI` and `EXEC` for it.
 
 ## Batches, and removals
 
@@ -361,10 +364,16 @@ constructor that wrote to a caller's server while answering a request for a
 connection would be provisioning it. `redis.FunctionLibrary()` returns the text
 to load.
 
-Four different answers are possible to each of those two questions and the
-refusals say which, because the advice that fixes one fixes nothing about
-another: the server has it; the server answered and does not have it; the server
-refused the diagnostic, which is what an access control list that does not grant
+The library changes with the programs in it, so a server carrying the library of
+an earlier release is refused as well, and the refusal names the step: load the
+new text with `FUNCTION LOAD REPLACE`. Do that before upgrading the stores. The
+library and its functions keep their names, so a store that has not been upgraded
+goes on calling them.
+
+Five different answers are possible and the refusals say which, because the
+advice that fixes one fixes nothing about another: the server has it; the server
+answered and does not have it; the server has an earlier release's library,
+which only the function mode can be told; the server refused the diagnostic, which is what an access control list that does not grant
 the command looks like and which no amount of probing will fix; and nobody
 asked, which is a store opened with the probe off and is answered by
 `redis.WithProbe(true)`.
@@ -400,12 +409,29 @@ limit is smaller as well, because the version key has to fit on the server too.
 **The native mode gives up the version and keeps everything else.** It has the
 value comparison, the counter and the count, and no version token at all.
 
+### What a version counts from
+
+A version moves on by one with each write this store makes, and the first
+version of a key is not one. If it were, a key that was deleted or expired and
+then created again would hand out the versions it had before, and a caller
+holding one of those would swap against a value they had never read. The
+scripted modes start a new key from the server's clock, and the transaction mode
+starts it from a random number. Compare versions for equality, and read nothing
+into where they begin.
+
+Values stored by an earlier release keep their versions and can be swapped as
+before, and the two releases can share a keyspace until 2032. A key that an
+earlier release creates still starts at one, so the repeat is closed for a
+keyspace once every store writing to it is upgraded. The scripts and the library
+run `TIME`, which a user whose access control list names commands one at a time
+has to be granted.
+
 ### The value envelope, and the value that looks like one
 
 `CASEnvelope` stores `iq1|<ver>|payload`, so the version travels with the value
 and no second key exists. A value this store wrote is therefore not a value a
 plain `GET` reads. Written through the envelope store, the bytes `payload` come
-back from a plain store as `iq1|1|payload`, whole, with no version. Nothing is
+back from a plain store as `iq1|<ver>|payload`, whole, with no version. Nothing is
 corrupted and nothing is reinterpreted: it is opaque, and a caller reaches that
 keyspace through `OpenCAS`.
 
@@ -567,7 +593,9 @@ it to. There are four refusals, because there are four different things to do
 about it: the server named too little, which the setting fixes; the server
 refused `CONFIG GET`, which a grant fixes; the diagnostic failed for some other
 reason, which `Store.ProbeReport` says more about; and nobody asked, which
-`redis.WithProbe(true)` answers.
+`redis.WithProbe(true)` answers. `NewWatching` has a fifth: the server would not
+say which logical database the borrowed client is on, which a grant of
+`CLIENT INFO` fixes.
 
 Which event classes the server publishes decides what can arrive, and a store
 opened against a server missing one says so in its descriptor's notes rather

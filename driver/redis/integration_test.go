@@ -683,10 +683,9 @@ func integrationLoadFunctionLibrary(t *testing.T, server integrationServer) erro
 // already on the server is character for character the one this build would
 // have loaded.
 //
-// Character for character rather than by a version field, because the library
-// carries no version and inventing one would put the honesty in the field
-// rather than in the code: a library edited without its version being touched
-// would pass. What FUNCTION LIST WITHCODE returns is the text the server was
+// Character for character rather than by the revision its functions carry,
+// because that would put the honesty in the field rather than in the code: a
+// library edited without its revision being touched would pass. What FUNCTION LIST WITHCODE returns is the text the server was
 // given, so comparing it with [FunctionLibrary] compares the thing that will
 // run with the thing this repository ships.
 //

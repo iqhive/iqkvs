@@ -100,7 +100,8 @@ func (s *Store) DeletePrefix(ctx context.Context, prefix string) error {
 	return s.core.DeletePrefix(ctx, prefix)
 }
 
-// GetMany reads several keys; the results are in the order of keys.
+// GetMany reads several keys and appends their results to dst, in the order of
+// keys.
 func (s *Store) GetMany(ctx context.Context, keys []string, dst []iqkvs.GetResult) ([]iqkvs.GetResult, error) {
 	return s.core.GetMany(ctx, keys, dst)
 }

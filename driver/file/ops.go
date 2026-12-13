@@ -166,28 +166,43 @@ func (s *Store) nextRecord(key string, value []byte, prev record, found bool, o 
 
 // expiryFor converts a duration to the stored unix second.
 //
-// It rounds up, so an expiry is honoured for at least as long as asked. A value
-// that disappears early is data loss; one that lingers for under a second is
-// untidiness, and the descriptor says the resolution is a second.
+// The deadline is what is rounded up, and not the duration: a write seldom
+// lands on a whole second, and dropping the fraction of the second it landed in
+// would take that much off the expiry. A value that disappears early is data
+// loss; one that lingers for under a second is untidiness, and the descriptor
+// says the resolution is a second.
 func (s *Store) expiryFor(ttl time.Duration) int64 {
-	return s.now().Add(driverutil.RoundUpTTL(ttl, time.Second)).Unix()
+	at := s.now().Add(ttl)
+	sec := at.Unix()
+	if at.Nanosecond() > 0 {
+		sec++
+	}
+	return sec
 }
 
 // Delete removes a key. Deleting a key that is not there is not an error.
 func (s *Store) Delete(ctx context.Context, key string) error {
+	_, err := s.deleteWith(ctx, key, s.removeFile)
+	return err
+}
+
+// deleteWith is Delete with the removal given, so that a batch can leave the
+// flush until it has removed everything.
+func (s *Store) deleteWith(ctx context.Context, key string,
+	remove func(iqkvs.Operation, string) (bool, error),
+) (bool, error) {
 	if err := s.checkWrite(ctx, iqkvs.OpDelete); err != nil {
-		return err
+		return false, err
 	}
 	if err := s.validateKey(iqkvs.OpDelete, key); err != nil {
-		return err
+		return false, err
 	}
 
 	mu := s.stripeFor(key)
 	mu.Lock()
 	defer mu.Unlock()
 
-	_, err := s.removeFile(iqkvs.OpDelete, key)
-	return err
+	return remove(iqkvs.OpDelete, key)
 }
 
 // Touch resets a key's expiry.

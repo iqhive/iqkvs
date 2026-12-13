@@ -76,11 +76,29 @@
 // a value that cannot change under it, so there is no need for a sequence lock,
 // a version counter or a retry.
 //
-// Ordering within a bucket is by store order, not by fence. An insert stores
-// the entry pointer first and the tag second, so a reader that sees the tag is
-// guaranteed to see the pointer. A delete clears the tag first and the pointer
-// second. Go's sync/atomic operations are sequentially consistent, so those two
-// pairs are all the ordering the protocol needs.
+// The slot pointer alone decides whether an entry is there, and the tag is only
+// a hint about where to look. An insert stores the tag first and the pointer
+// second; a delete clears the pointer first and the tag second. A tag whose
+// pointer is nil is therefore an ordinary state, and everything that follows a
+// tag must treat it as an empty slot.
+//
+// The tag cannot be the deciding store, because a reader loads the metadata word
+// once and then works from that copy. One that loaded it before a delete still
+// holds the key's tag when the key is created again in the same slot. Were the
+// pointer stored first, that reader would return the new entry while a read
+// starting later found no tag and missed it: a write seen and then unseen.
+//
+// With the pointer deciding, every miss has an instant to belong to. A reader
+// whose copy lacks the tag loaded it before the pointer was stored, or after a
+// delete had already removed the pointer. A key deleted from one slot and
+// created in another, in the same bucket or further along the chain, can be
+// missed in both, but only by a reader that passed the new slot before the
+// create and reached the old one after the delete, and the key was absent in
+// between. That holds when one atomic batch deletes and creates the key too,
+// because readers are not isolated from a batch.
+//
+// Go's sync/atomic operations are sequentially consistent, so store order is all
+// the ordering this needs.
 //
 // An entry never moves within its chain while it is live. There is no
 // compaction and no backward shift, because either would let a reader that has
@@ -209,6 +227,7 @@ import (
 	"github.com/iqhive/iqkvs"
 	ihash "github.com/iqhive/iqkvs/internal/hash"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
+	"github.com/iqhive/iqkvs/memory/internal/testhook"
 )
 
 // cacheLine is the line size this layout packs against. A bucket is built to
@@ -593,6 +612,9 @@ func (t *Table) Get(h uint64, key string, now int64) (engine.Record, bool) {
 			g = g.next.Load()
 			continue
 		}
+		// Where a test parks a reader holding a metadata word that is about to
+		// go stale. It compiles to nothing without the test-hook build tag.
+		testhook.At("clht.get.tags")
 		for b := head; b != nil; {
 			for i := range slotsPerBucket {
 				if tagAt(m, i) != tag {
@@ -640,17 +662,22 @@ func findLocked(head *bucket, h uint64, key string, tag uint8) (holder *bucket, 
 // placeLocked stores e in the first free slot of the chain, extending it if
 // every slot is taken. The caller must hold the head bucket's lock.
 //
-// The pointer is stored before the tag, so a reader that sees the tag is
-// guaranteed to see the entry. A new overflow bucket is filled before it is
-// linked, so a reader walking the chain sees either no bucket or a whole one.
+// The pointer goes last because it is the store that makes the entry visible: a
+// reader may already hold this slot's tag from an entry since deleted, and would
+// otherwise return the new one before a later reader could find it. A new
+// overflow bucket is reachable only through its link, so there the link is the
+// store that decides, and the order in which the bucket is filled does not
+// matter as long as it is filled first.
 func placeLocked(g *generation, head *bucket, e *entry) {
 	tag := ihash.Fingerprint(e.hash)
 	for b := head; ; {
 		m := b.meta.Load()
 		for i := range slotsPerBucket {
 			if tagAt(m, i) == 0 {
-				b.slots[i].Store(e)
 				b.meta.Store(withTag(m, i, tag))
+				// Where a test parks a writer between the two stores.
+				testhook.At("clht.place")
+				b.slots[i].Store(e)
 				return
 			}
 		}
@@ -669,14 +696,14 @@ func placeLocked(g *generation, head *bucket, e *entry) {
 
 // clearLocked empties a slot. The caller must hold the head bucket's lock.
 //
-// The tag goes first so that a reader which has already read the metadata word
-// and then loads the pointer sees either the entry, and orders itself before the
-// delete, or nil, and orders itself after it. The slot is left empty rather than
-// tombstoned, and the entry is not moved, because moving a live entry within a
-// chain is how a reader loses a key that was present throughout.
+// The pointer goes first so that it decides a delete as it decides an insert:
+// from that store on every reader misses, whether or not it still holds the tag.
+// Clearing the tag afterwards only frees the slot. The slot is left empty rather
+// than tombstoned, and the entry is not moved, because moving a live entry within
+// a chain is how a reader loses a key that was present throughout.
 func clearLocked(b *bucket, slot int) {
-	b.meta.Store(withTag(b.meta.Load(), slot, 0))
 	b.slots[slot].Store(nil)
+	b.meta.Store(withTag(b.meta.Load(), slot, 0))
 }
 
 // Update applies fn to a key under the bucket's own lock.

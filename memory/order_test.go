@@ -8,8 +8,10 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/iqhive/iqkvs"
+	ihash "github.com/iqhive/iqkvs/internal/hash"
 	"github.com/iqhive/iqkvs/memory/internal/engine"
 )
 
@@ -607,11 +609,9 @@ func TestABoundedScanOfTheOrderedTableDoesNotMaterialiseIt(t *testing.T) {
 //
 // It used to take the live walk, so the option was accepted and then served by
 // the one enumeration this package documents as not being one instant. Counted
-// rather than checked for consistency, because the snapshot collects one atomic
-// load per shard in a loop and is therefore not one instant across shards
-// either: what this pins is which walk the option reaches, which is a fact
-// about the front end, and how far short that walk falls is a fact about the
-// engine seam. [store.collect] says both.
+// here, because which walk the option reaches is a fact about the front end
+// that does not need a race to land;
+// [TestAConsistentScanIsOneInstantAcrossShards] checks the result.
 //
 // Over [probeTable] because no real table can be asked whether a snapshot was
 // taken of it.
@@ -648,6 +648,91 @@ func TestAConsistentScanTakesTheSnapshotsWalk(t *testing.T) {
 				t.Errorf("the scan took %d snapshots, want %d", seen.snapshots, c.want)
 			}
 		})
+	}
+}
+
+// A caller who asks for one point in time is entitled to a state the store was
+// in. The writer sets first and then second, so a scan holding a later second
+// than first has joined two moments.
+func TestAConsistentScanIsOneInstantAcrossShards(t *testing.T) {
+	// Enough shards that a write lands while they are being collected.
+	const shards = 1024
+	rm := NewReadMostly(Config{Shards: shards})
+	t.Cleanup(func() { _ = rm.Close() })
+
+	keyIn := func(shard int) string {
+		for i := 0; ; i++ {
+			k := "k" + strconv.Itoa(i)
+			if ihash.Shard(rm.table.Hash(k), rm.table.Shards()) == shard {
+				return k
+			}
+		}
+	}
+	if n := rm.table.Shards(); n != shards {
+		t.Fatalf("the store has %d shards, want %d", n, shards)
+	}
+	first, second := keyIn(0), keyIn(shards-1)
+	write := func(n int) error {
+		if err := rm.Set(t.Context(), first, []byte(strconv.Itoa(n))); err != nil {
+			return err
+		}
+		return rm.Set(t.Context(), second, []byte(strconv.Itoa(n)))
+	}
+	if err := write(0); err != nil {
+		t.Fatal(err)
+	}
+
+	var (
+		wg       sync.WaitGroup
+		stop     atomic.Bool
+		rounds   atomic.Int64
+		writeErr error
+	)
+	wg.Go(func() {
+		for n := 1; !stop.Load(); n++ {
+			if writeErr = write(n); writeErr != nil {
+				return
+			}
+			rounds.Store(int64(n))
+		}
+	})
+
+	torn, scans := 0, 0
+	deadline := time.Now().Add(30 * time.Second)
+	for scans < 2000 || rounds.Load() < 100 {
+		if time.Now().After(deadline) {
+			t.Errorf("%d scans and %d rounds of writes in 30s, which is too few to settle anything", scans, rounds.Load())
+			break
+		}
+		got := map[string]int{}
+		for e, err := range rm.Scan(t.Context(), iqkvs.ScanOptions{Unbounded: true, Values: true, Consistent: true}) {
+			if err != nil {
+				t.Errorf("scanning: %v", err)
+				break
+			}
+			n, err := strconv.Atoi(string(e.Value))
+			if err != nil {
+				t.Errorf("the scan holds %q for %q", e.Value, e.Key)
+			}
+			got[e.Key] = n
+		}
+		if len(got) != 2 {
+			t.Errorf("the scan yielded %d keys, want 2", len(got))
+			break
+		}
+		scans++
+		if got[second] > got[first] {
+			torn++
+		}
+	}
+	stop.Store(true)
+	wg.Wait()
+
+	if writeErr != nil {
+		t.Fatalf("writing: %v", writeErr)
+	}
+	if torn != 0 {
+		t.Errorf("%d of %d consistent scans show the later of two ordered writes without the earlier one", torn, scans)
 	}
 }
 

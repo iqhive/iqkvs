@@ -570,7 +570,7 @@ func Update(ctx context.Context, store Store, key string, fn func(current []byte
 func ValidatePortableKey(key string) (error)
 func ValidateTTL(ttl time.Duration) (error)
 func WatchChan(ctx context.Context, seq iter.Seq2[Event, error], buffer int) (<-chan Event, func() error)
-func WatchStreamOf(ctx context.Context, seq iter.Seq2[Event, error], buffer int) (WatchStream)
+func WatchStreamOf(ctx context.Context, watch func(context.Context) iter.Seq2[Event, error], buffer int) (WatchStream)
 func WeakerConsistency(a, b Consistency) (Consistency)
 func WeakerDurability(a, b Durability) (Durability)
 func WeakerSupport(a, b SupportLevel) (SupportLevel)

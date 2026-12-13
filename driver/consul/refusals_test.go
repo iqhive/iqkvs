@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -12,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -212,7 +214,7 @@ func calls() []call {
 		{"Delete", iqkvs.OpDelete, true, false, func(ctx context.Context, s *consul.Store) error {
 			return s.Delete(ctx, secretKey)
 		}},
-		{"CompareAndDelete", iqkvs.OpCompareAndDelete, true, false, func(ctx context.Context, s *consul.Store) error {
+		{"CompareAndDelete", iqkvs.OpCompareAndDelete, true, true, func(ctx context.Context, s *consul.Store) error {
 			_, err := s.CompareAndDelete(ctx, secretKey, someVersion)
 			return err
 		}},
@@ -458,6 +460,123 @@ func TestShortTransactionsFail(t *testing.T) {
 	}
 	if ok, err := s.Create(t.Context(), "a", []byte("1"), iqkvs.WriteOptions{}); ok || err != nil {
 		t.Errorf("a Create the agent's check-and-set refused returned %v, %v; want false and no error", ok, err)
+	}
+}
+
+// kvAgent answers deletions over one key as Consul does, the two ways a
+// caller can ask for a conditional one included: ?cas= on a key that does not
+// exist is answered true (agent/consul/state/kvs.go, kvsDeleteCASTxn, held
+// there by TestStateStore_KVSDeleteCAS), where a transaction's check-index
+// fails (kvsCheckIndexTxn) and takes the whole transaction with it. index is
+// the key's modify index, zero while it is absent.
+func kvAgent(index *uint64) func(r *http.Request) (int, string, http.Header) {
+	return func(r *http.Request) (int, string, http.Header) {
+		if r.Method == http.MethodDelete {
+			cas, _ := strconv.ParseUint(r.URL.Query().Get("cas"), 10, 64)
+			deleted := *index == 0 || *index == cas
+			if deleted {
+				*index = 0
+			}
+			return http.StatusOK, strconv.FormatBool(deleted), nil
+		}
+		var ops []struct {
+			KV struct {
+				Verb  string
+				Index uint64
+			}
+		}
+		if r.URL.Path != "/v1/txn" || json.NewDecoder(r.Body).Decode(&ops) != nil {
+			return http.StatusBadRequest, "", nil
+		}
+		next := *index
+		for i, op := range ops {
+			switch {
+			case op.KV.Verb == "check-index" && (next == 0 || next != op.KV.Index):
+				return http.StatusConflict, fmt.Sprintf(`{"Results":null,"Errors":[{"OpIndex":%d,"What":"failed index check"}]}`, i), nil
+			case op.KV.Verb == "delete":
+				next = 0
+			case op.KV.Verb != "check-index":
+				return http.StatusBadRequest, "", nil
+			}
+		}
+		*index = next
+		return http.StatusOK, `{"Results":[],"Errors":null}`, nil
+	}
+}
+
+// One version deletes a key once: the second caller holding it, finding the
+// key gone, is told that it deleted nothing.
+func TestCompareAndDeleteReportsOnlyItsOwnDeletion(t *testing.T) {
+	a := newFakeAgent(t)
+	s := a.open(t)
+	index := uint64(7)
+	a.set(kvAgent(&index))
+	at := func(i byte) iqkvs.Version {
+		return iqkvs.Version{Driver: "consul", Token: []byte{0, 0, 0, 0, 0, 0, 0, i}}
+	}
+	if ok, err := s.CompareAndDelete(t.Context(), "k", at(6)); ok || err != nil || index != 7 {
+		t.Errorf("a stale version returned %v, %v and left the key at %d; want false and 7", ok, err, index)
+	}
+	if ok, err := s.CompareAndDelete(t.Context(), "k", at(7)); !ok || err != nil || index != 0 {
+		t.Errorf("the current version returned %v, %v and left the key at %d; want true and 0", ok, err, index)
+	}
+	if ok, err := s.CompareAndDelete(t.Context(), "k", at(7)); ok || err != nil {
+		t.Errorf("a key already deleted returned %v, %v; want false", ok, err)
+	}
+}
+
+// Consul answers a transaction the ACL system denied with the status of a
+// failed check, and it is not one.
+func TestADeniedTransactionIsNotAFailedCheck(t *testing.T) {
+	a := newFakeAgent(t)
+	s := a.open(t)
+	a.set(func(*http.Request) (int, string, http.Header) {
+		return http.StatusConflict, `{"Results":null,"Errors":[{"OpIndex":0,"What":"Permission denied: token lacks permission 'key:write' on \"` +
+			secretKey + `\""}]}`, nil
+	})
+	for _, c := range calls() {
+		if !c.txn {
+			continue
+		}
+		t.Run(c.name, func(t *testing.T) {
+			err := c.run(t.Context(), s)
+			op := opError(t, err)
+			if op.Kind != iqkvs.KindInvalid || op.Retry != iqkvs.RetryNever || op.Ambiguous {
+				t.Errorf("a denied transaction is %v, %v, ambiguous %v; want invalid, never, false", op.Kind, op.Retry, op.Ambiguous)
+			}
+			if strings.Contains(err.Error(), secretKey) {
+				t.Error("the agent's message, which quotes the key, reached the error text")
+			}
+		})
+	}
+}
+
+// GetMany appends, so a caller collecting pages in one slice keeps the pages
+// before, and each key's value and error land on that key's result.
+func TestGetManyAppends(t *testing.T) {
+	a := newFakeAgent(t)
+	s := a.open(t)
+	a.set(func(*http.Request) (int, string, http.Header) {
+		return http.StatusOK, `{"Results":[{"KV":{"Key":"app/a","Value":"MQ==","ModifyIndex":3}},{"KV":{"Key":"app/b","ModifyIndex":0}}],"Errors":null}`, nil
+	})
+	for _, room := range []int{0, 8} {
+		dst := append(make([]iqkvs.GetResult, 0, 1+room), iqkvs.GetResult{Key: "before", Value: []byte("0"), Found: true})
+		out, err := s.GetMany(t.Context(), []string{"a", "", "b"}, dst)
+		if err != nil || len(out) != 4 {
+			t.Fatalf("GetMany returned %d results, %v; want 4", len(out), err)
+		}
+		if out[0].Key != "before" || string(out[0].Value) != "0" || !out[0].Found {
+			t.Error("the result the caller already had was lost")
+		}
+		if out[1].Key != "a" || string(out[1].Value) != "1" || !out[1].Found {
+			t.Error("the present key's result is not its own")
+		}
+		if !errors.Is(out[2].Err, iqkvs.ErrInvalidKey) || out[1].Err != nil || out[3].Err != nil {
+			t.Errorf("the errors are %v, %v, %v; want only the second", out[1].Err, out[2].Err, out[3].Err)
+		}
+		if out[3].Key != "b" || out[3].Found {
+			t.Error("the absent key's result is not its own")
+		}
 	}
 }
 

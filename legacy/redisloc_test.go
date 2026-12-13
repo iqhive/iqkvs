@@ -132,6 +132,33 @@ func TestParseRedisLocation(t *testing.T) {
 			in:         "tls://:6379/" + testPassword,
 			wantNoHost: true,
 		},
+		// The slash at index zero was not a separator, so each of these came
+		// back with the password in the address.
+		{
+			name:       "APasswordAndNothingBeforeIt",
+			in:         "/" + testPassword,
+			wantNoHost: true,
+		},
+		{
+			name:       "TLSWithAPasswordAndNothingBeforeIt",
+			in:         "tls:///" + testPassword,
+			wantNoHost: true,
+		},
+		{
+			name:       "APasswordWithASlashAndNothingBeforeIt",
+			in:         "/" + testPassword + "/rest",
+			wantNoHost: true,
+		},
+		{
+			name:       "TLSWithAPasswordWithASlashAndNothingBeforeIt",
+			in:         "tls:///" + testPassword + "/rest",
+			wantNoHost: true,
+		},
+		{
+			name:       "APasswordWithAColonAndNothingBeforeIt",
+			in:         "/" + testPassword + ":6379",
+			wantNoHost: true,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := legacy.ParseRedisLocation(tc.in)
@@ -191,18 +218,33 @@ func TestATLSLocationAlwaysUsesTLS(t *testing.T) {
 // no host can be its password, so the refusal is the fixed sentinel and the
 // values are the zero ones.
 func TestARefusedLocationCarriesNothingFromIt(t *testing.T) {
-	got, err := legacy.ParseRedisLocation("tls://:6379/" + testPassword)
-	if !errors.Is(err, legacy.ErrNoHost) {
-		t.Fatal("a location with no host was not refused with ErrNoHost")
-	}
-	if err.Error() != legacy.ErrNoHost.Error() {
-		t.Error("the refusal is not the fixed sentinel, so it may carry the location")
-	}
-	if !errors.Is(err, iqkvs.ErrInvalidArgument) {
-		t.Error("ErrNoHost does not wrap iqkvs.ErrInvalidArgument")
-	}
-	if got != (legacy.RedisLocation{}) {
-		t.Error("a refused location came back with values to dial")
+	for _, in := range []string{
+		"tls://:6379/" + testPassword,
+		"/" + testPassword,
+		"tls:///" + testPassword,
+		"/" + testPassword + "/rest",
+	} {
+		got, err := legacy.ParseRedisLocation(in)
+		for what, text := range map[string]string{
+			"error": fmt.Sprint(err), "String": got.String(), "GoString": got.GoString(),
+		} {
+			if strings.Contains(text, testPassword) {
+				t.Errorf("the %s of a location of %d bytes holds the password", what, len(in))
+			}
+		}
+		if !errors.Is(err, legacy.ErrNoHost) {
+			t.Errorf("a location of %d bytes with no host was not refused with ErrNoHost", len(in))
+			continue
+		}
+		if err.Error() != legacy.ErrNoHost.Error() {
+			t.Error("the refusal is not the fixed sentinel, so it may carry the location")
+		}
+		if !errors.Is(err, iqkvs.ErrInvalidArgument) {
+			t.Error("ErrNoHost does not wrap iqkvs.ErrInvalidArgument")
+		}
+		if got != (legacy.RedisLocation{}) {
+			t.Error("a refused location came back with values to dial")
+		}
 	}
 }
 

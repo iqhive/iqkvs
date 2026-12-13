@@ -18,7 +18,7 @@ func (s *Store) GetMany(ctx context.Context, keys []string, dst []iqkvs.GetResul
 		return dst, err
 	}
 
-	out := dst[:0]
+	out := dst
 	errs := make([]error, len(keys))
 	for i, key := range keys {
 		value, found, err := s.Get(ctx, key)
@@ -63,15 +63,21 @@ func (s *Store) SetMany(ctx context.Context, items []iqkvs.SetItem) error {
 	return driverutil.CollectBatchErrors(errs)
 }
 
-// DeleteMany removes several keys.
+// DeleteMany removes several keys, and flushes each directory it removed from
+// once, after the last of them.
 func (s *Store) DeleteMany(ctx context.Context, keys []string) error {
 	if err := s.checkWrite(ctx, iqkvs.OpDeleteMany); err != nil {
 		return err
 	}
 
 	errs := make([]error, len(keys))
+	removed := removals{}
 	for i, key := range keys {
-		errs[i] = s.Delete(ctx, key)
+		ok, err := s.deleteWith(ctx, key, s.unlinkFile)
+		errs[i] = err
+		if ok {
+			removed.add(s, key, i)
+		}
 		if ctx.Err() != nil {
 			for j := i + 1; j < len(keys); j++ {
 				errs[j] = driverutil.Wrap(iqkvs.OpDeleteMany, driverName, ctx.Err(),
@@ -80,5 +86,6 @@ func (s *Store) DeleteMany(ctx context.Context, keys []string) error {
 			break
 		}
 	}
+	s.flushRemovals(iqkvs.OpDeleteMany, removed, errs)
 	return driverutil.CollectBatchErrors(errs)
 }

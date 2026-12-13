@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alicebob/miniredis/v2/server"
+
 	"github.com/iqhive/iqkvs"
 )
 
@@ -342,6 +344,31 @@ func TestTheFunctionModeRefusesAServerWithoutTheLibrary(t *testing.T) {
 	}
 }
 
+// TestTheFunctionModeRefusesALibraryFromAnEarlierRelease decides what a server
+// nobody has loaded this release's library onto does.
+//
+// The functions there have the names this store calls and would answer, with the
+// version rules that library was written with. Opening over it would state a
+// version's promise and leave somebody else's program to keep it.
+func TestTheFunctionModeRefusesALibraryFromAnEarlierRelease(t *testing.T) {
+	h := newHarness(t, configAnswers, defaultSettings())
+	h.recordAnswering(t, func(peer *server.Peer, cmd string, _ []string) bool {
+		if cmd != "FUNCTION" {
+			return false
+		}
+		peer.WriteLen(1)
+		writeFunctionLibrary(peer, "")
+		return true
+	})
+	_, err := OpenCAS(t.Context(), h.config(), WithCAS(CASFunction), WithVersioning())
+	if !errors.Is(err, iqkvs.ErrUnsupported) {
+		t.Fatalf("opening over an earlier release's library gave %v, want a refusal", err)
+	}
+	if !strings.Contains(err.Error(), "FUNCTION LOAD REPLACE") {
+		t.Errorf("the refusal does not name the step an operator has to perform: %v", err)
+	}
+}
+
 // TestTheFunctionLibraryIsTheSameProgramsAsTheScripts is what makes candidate
 // (c) a comparison of delivery rather than of algorithm.
 //
@@ -358,7 +385,7 @@ func TestTheFunctionLibraryIsTheSameProgramsAsTheScripts(t *testing.T) {
 		if !strings.Contains(library, script.source) {
 			t.Errorf("the library does not carry %s byte for byte, so the function mode runs different code from the script mode", script.name)
 		}
-		if !strings.Contains(library, "redis.register_function('"+script.name+"'") {
+		if !strings.Contains(library, "redis.register_function{function_name='"+script.name+"'") {
 			t.Errorf("the library does not register %s, so the function mode would call something that is not there", script.name)
 		}
 	}

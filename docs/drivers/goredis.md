@@ -219,11 +219,23 @@ been applied, and sending it again either does nothing or overwrites what
 somebody else wrote in between, while the caller sees one success. So `Open`
 turns retries off and offers no way to turn them back on.
 
+On a cluster that setting is not enough. The cluster client has a loop of its
+own, bounded by `MaxRedirects`, which follows a redirection and also resends a
+command whose connection failed or whose reply timed out, whatever `MaxRetries`
+says. A store from `Open` marks each write as one the library must not repeat, so
+a write is sent to the slot's owner once, in a pipeline and in a transaction as
+well as by itself, and a moved slot is still followed. A read may be sent again,
+which applies nothing twice. A write that meets a refused connection,
+`TRYAGAIN`, `CLUSTERDOWN` or `LOADING` comes back to the caller as an error that
+is safe to retry after a pause, where the library used to wait and repeat it.
+
 A caller who wants them has a supported way to have them, which is to build the
 client themselves and use `New`. The policy is then theirs, is visible in their
 own code, and is published rather than hidden: `Store.RetryPolicy` reports what
 the client this store talks through was configured to do, and a borrowed client
-that retries adds a note to the descriptor saying so. `Open` also sets the
+that retries adds a note to the descriptor saying so. A borrowed cluster client
+retries even with `MaxRetries` off, up to `MaxRedirects` times, which is three
+unless it is set, and both the report and the note count that. `Open` also sets the
 client option that makes the caller's context bound the wait for a reply, which
 go-redis leaves off by default, and reports rather than corrects a borrowed
 client that lacks it.

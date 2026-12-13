@@ -98,6 +98,9 @@ type Store struct {
 	features iqkvs.FeatureSet
 
 	closed atomic.Bool
+	// done is closed by Close, which is how a running watch hears of it: over
+	// a borrowed client nothing else that Close does reaches the stream.
+	done chan struct{}
 	// closing serialises Close with itself, so that a second call neither
 	// closes a borrowed client nor releases an owned one twice.
 	closing sync.Mutex
@@ -237,7 +240,8 @@ func (s *Store) Prefix() string { return s.cfg.Prefix }
 //
 // It is idempotent and safe to call concurrently, it closes only a client this
 // store built, and a client lent to [New] is still usable afterwards. Every
-// operation after it returns [iqkvs.ErrClosed].
+// operation after it returns [iqkvs.ErrClosed], and a watch that is running
+// ends with it.
 //
 // It revokes no lease. A lease this store granted may carry keys this store no
 // longer knows about, and under a pooled strategy it certainly carries keys
@@ -263,6 +267,7 @@ func (s *Store) Close() error {
 	// The flag is set before the client is closed, so that an operation
 	// arriving while this runs is refused rather than issued into a connection
 	// that is going away.
+	close(s.done)
 	s.leases.forget()
 	return s.own.Release(s.client.Close)
 }

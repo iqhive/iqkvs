@@ -836,13 +836,16 @@ func (s *suite) testBatch(t *testing.T) {
 
 			// The buffer exists so that a caller with a reusable slice performs
 			// no allocation per batch.
-			buf := make([]iqkvs.GetResult, 0, 8)
+			// It starts with a result of the caller's, because a store that
+			// overwrites the slice answers as one that appends when it is empty.
+			buf := make([]iqkvs.GetResult, 1, 8)
+			buf[0] = iqkvs.GetResult{Key: "held", Value: []byte("kept"), Found: true}
 			results, err := br.GetMany(ctx, []string{"x"}, buf)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(results) != 1 {
-				t.Fatalf("got %d results", len(results))
+			if len(results) != 2 || results[0].Key != "held" || string(results[0].Value) != "kept" || results[1].Key != "x" {
+				t.Fatalf("got %d results, want the one the buffer held and then the one asked for", len(results))
 			}
 			if cap(results) != cap(buf) {
 				t.Error("the provided buffer was not used")

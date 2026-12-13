@@ -7,6 +7,7 @@ import (
 	"github.com/alicebob/miniredis/v2/server"
 
 	"github.com/iqhive/iqkvs"
+	"github.com/iqhive/iqkvs/internal/rediswire"
 	"github.com/iqhive/iqkvs/kvtest"
 )
 
@@ -139,6 +140,21 @@ func (s casSubject) factory(h *harness) kvtest.Factory {
 	}
 }
 
+// writeFunctionLibrary writes FUNCTION LIST's description of a library holding
+// one function, registered with the description given.
+func writeFunctionLibrary(peer *server.Peer, description string) {
+	peer.WriteLen(4)
+	peer.WriteBulk("library_name")
+	peer.WriteBulk(functionLibraryName)
+	peer.WriteBulk("functions")
+	peer.WriteLen(1)
+	peer.WriteLen(4)
+	peer.WriteBulk("name")
+	peer.WriteBulk(scriptsFor(repPlain).swap.name)
+	peer.WriteBulk("description")
+	peer.WriteBulk(description)
+}
+
 // functionsLoaded makes the scripted server report that this driver's function
 // library is loaded.
 //
@@ -152,12 +168,8 @@ func functionsLoaded(tb testing.TB, h *harness) *recorder {
 	return h.recordAnswering(tb, func(peer *server.Peer, cmd string, args []string) bool {
 		switch {
 		case cmd == "FUNCTION" && len(args) > 0 && strings.EqualFold(args[0], "LIST"):
-			// One library, with no detail in it: the probe asks whether the
-			// library is there rather than what is in it.
 			peer.WriteLen(1)
-			peer.WriteLen(2)
-			peer.WriteBulk("library_name")
-			peer.WriteBulk(functionLibraryName)
+			writeFunctionLibrary(peer, rediswire.FunctionLibraryRevision)
 			return true
 		case cmd == "FCALL":
 			// The emulator cannot run a function, and this answers as a server

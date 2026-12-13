@@ -26,7 +26,7 @@ move.
 | batch | GetMany, SetMany, DeleteMany | KV transactions of up to sixty-four get-or-empty, set or delete operations, each atomic, the batch not | native | Limits.MaxBatchOps |
 | atomic_batch | AtomicSetMany, AtomicDeleteMany | one KV transaction | native | Atomicity |
 | conditional | Create, Replace | Create is a check-and-set at index zero; Replace is a read and a check-and-set at the index read, repeated if refused | emulated-strong | Atomicity |
-| version | GetVersioned, CompareAndSwap, CompareAndDelete, Revision | the modify index; a check-and-set in a transaction that reads the key back, and a delete at an index | native | Support[version] |
+| version | GetVersioned, CompareAndSwap, CompareAndDelete, Revision | the modify index; a check-and-set in a transaction that reads the key back, and a delete in a transaction that checks the index, which fails for an absent key where the agent's own delete-cas succeeds | native | Support[version] |
 | value_cas | CompareAndSwapValue | a read, a comparison and a check-and-set at the index read, repeated if refused | emulated-strong | Support[value_cas] |
 | counter | Increment | a read, decimal arithmetic and a check-and-set, repeated if refused | emulated-strong | CounterEncoding |
 | swap | Swap | a read and a check-and-set, repeated if refused | emulated-strong | Atomicity |

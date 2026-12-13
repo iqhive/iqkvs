@@ -1,6 +1,7 @@
 package driverutil
 
 import (
+	"math"
 	"time"
 
 	"github.com/iqhive/iqkvs"
@@ -13,14 +14,23 @@ import (
 // disappears before the caller asked is data loss, and one that lingers is
 // untidiness. Every conversion in this package rounds the same way for the same
 // reason.
+//
+// An expiry too long for the next multiple to be a time.Duration becomes the
+// longest duration there is. That is not a multiple of the resolution, but the
+// last multiple would be shorter than the caller asked for, and the sum would
+// wrap to a negative expiry, which a backend reads as one already past.
 func RoundUpTTL(ttl, resolution time.Duration) time.Duration {
 	if ttl <= 0 || resolution <= 0 {
 		return ttl
 	}
-	if rem := ttl % resolution; rem != 0 {
-		ttl += resolution - rem
+	rem := ttl % resolution
+	if rem == 0 {
+		return ttl
 	}
-	return ttl
+	if pad := resolution - rem; ttl <= math.MaxInt64-pad {
+		return ttl + pad
+	}
+	return math.MaxInt64
 }
 
 // TTLSeconds converts an expiry to whole seconds, rounding up.
@@ -74,7 +84,9 @@ const MemcachedRelativeLimit = 60 * 60 * 24 * 30
 // The absolute time is rounded up to a whole second, as the duration is. It was
 // the Unix time of the deadline, which drops the fraction of a second the clock
 // was into when it was read, so an expiry past the boundary was set up to a
-// second earlier than the caller asked for.
+// second earlier than the caller asked for. It is summed in seconds rather than
+// as a time.Duration, which the longest expiry no longer fits once it has been
+// rounded up to a whole second.
 func MemcachedExpiry(ttl time.Duration, now time.Time) int64 {
 	seconds := TTLSeconds(ttl)
 	if seconds == 0 {
@@ -83,9 +95,8 @@ func MemcachedExpiry(ttl time.Duration, now time.Time) int64 {
 	if seconds < MemcachedRelativeLimit {
 		return seconds
 	}
-	deadline := now.Add(time.Duration(seconds) * time.Second)
-	stamp := deadline.Unix()
-	if deadline.Nanosecond() > 0 {
+	stamp := now.Unix() + seconds
+	if now.Nanosecond() > 0 {
 		stamp++
 	}
 	return stamp

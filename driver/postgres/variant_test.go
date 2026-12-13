@@ -1,6 +1,7 @@
 package postgres_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/iqhive/iqkvs/driver/postgres"
@@ -18,4 +19,33 @@ func TestTheFakeRunsWhatShips(t *testing.T) {
 	libpq := postgres.SpecFor(180000)
 	libpq.Arrays = sqlkv.ArrayTextLiteral
 	sqlkvtest.CheckVariant(t, "postgres18-libpq", libpq)
+}
+
+// TestALockedWriteFindsItsRowByKey holds every write that locks its row first
+// to joining the locked row by key. A ctid it was handed after a wait can
+// name a version newer than its snapshot, which the statement cannot see, and
+// only a server with two writers shows the live key reported absent
+// (sqlkvtest item 22).
+func TestALockedWriteFindsItsRowByKey(t *testing.T) {
+	locked := map[sqlkv.StmtID]string{
+		sqlkv.StmtTouch: "Touch", sqlkv.StmtPersist: "Persist", sqlkv.StmtGetAndTouch: "GetAndTouch",
+		sqlkv.StmtReplace: "Replace", sqlkv.StmtCompareAndSwap: "CompareAndSwap",
+		sqlkv.StmtCompareAndDelete: "CompareAndDelete", sqlkv.StmtCompareAndSwapValue: "CompareAndSwapValue",
+	}
+	for _, version := range []int{150000, 180000} {
+		held := 0
+		for _, st := range postgres.SpecFor(version).SQL {
+			name, ok := locked[st.ID]
+			if !ok {
+				continue
+			}
+			held++
+			if strings.Contains(st.SQL, "ctid") || !strings.Contains(st.SQL, "t.k = l.k") {
+				t.Errorf("version %d: %s does not join the row it locked by key: %s", version, name, st.SQL)
+			}
+		}
+		if held != len(locked) {
+			t.Errorf("version %d: held %d statements, want %d", version, held, len(locked))
+		}
+	}
 }

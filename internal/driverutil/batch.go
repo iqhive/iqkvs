@@ -30,17 +30,21 @@ func Chunk(total, maxPerRequest int) [][2]int {
 //
 // Positions rather than keys, so the error can be logged without disclosing
 // what was being stored.
+//
+// The failure it carries is an ambiguous one where any item's was. A caller
+// reads that one failure to decide whether to send the batch again, and an
+// item certain not to have been written would hide one that may have been.
 func CollectBatchErrors(errs []error) error {
 	var (
 		failed    []int
-		firstErr  error
+		carried   error
 		succeeded int
 	)
 	for i, err := range errs {
 		if err != nil {
 			failed = append(failed, i)
-			if firstErr == nil {
-				firstErr = err
+			if carried == nil || (iqkvs.IsAmbiguous(err) && !iqkvs.IsAmbiguous(carried)) {
+				carried = err
 			}
 			continue
 		}
@@ -52,7 +56,7 @@ func CollectBatchErrors(errs []error) error {
 	return &iqkvs.BatchError{
 		Indexes: failed,
 		Partial: succeeded > 0,
-		Err:     firstErr,
+		Err:     carried,
 	}
 }
 

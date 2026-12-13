@@ -578,26 +578,13 @@ func (s *store) collect(o iqkvs.ScanOptions) []iqkvs.ScanEntry {
 		return limit == 0 || o.Direction == iqkvs.Reverse || len(out) < limit
 	}
 
-	// A consistent enumeration takes the snapshot's walk, which is the closest
-	// walk this package has to the one instant the option asks for and is the
-	// walk the option's own documentation describes. It used to take the live
-	// walk, which is not close at all: [engine.Traits.RangeIsConsistent] is
-	// false for every table here, so a live walk takes each shard's generation
-	// as it reaches it and a write into a shard it has already passed is
-	// missing from a result that also holds a shard it reached afterwards. A
-	// snapshot takes every generation before the first key is yielded, so the
-	// window in which the result can straddle two states shrinks from the whole
-	// walk to the collection of the pointers.
-	//
-	// It does not close that window, and nothing here claims it does.
-	// [engine.Snapshotter] collects one atomic load per shard in a loop rather
-	// than one instant across shards, so a walk can still report a state the
-	// store was never in; the store-level probe that measures how often is in
-	// the round's report rather than in a comment, because the size of a window
-	// belongs to the machine it was measured on. What that leaves is
-	// [iqkvs.CapConsistentScan] promising more than any table here delivers,
-	// which is a question about the engine seam rather than about this
-	// function, and it is written down rather than covered over.
+	// A consistent enumeration takes the snapshot's walk, because the live one
+	// is not one instant: [engine.Traits.RangeIsConsistent] is false for every
+	// table here that is split into shards, so a live walk takes each shard's
+	// generation as it reaches it and a write into a shard it has already
+	// passed is missing from a result that also holds a shard it reached
+	// afterwards. [engine.Snapshotter] promises one state across every shard,
+	// taken before the first key is yielded.
 	//
 	// The fall back to the live walk cannot be reached, because
 	// [store.refuseScan] has already turned away a consistent scan of a table

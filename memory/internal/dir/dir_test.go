@@ -1265,3 +1265,13 @@ func writeMany(t *testing.T, e *dir.Table, keys []string, atomicBatch bool) {
 		t.Fatalf("writing %d keys as a batch: %v", len(keys), err)
 	}
 }
+
+func TestASnapshotIsOneInstantAcrossShards(t *testing.T) {
+	for _, b := range builders() {
+		t.Run(b.name, func(t *testing.T) {
+			enginetest.RunSnapshotIsOneInstant(t, func(*testing.T) engine.Engine {
+				return b.new(dir.Config{Shards: enginetest.SnapshotShards})
+			})
+		})
+	}
+}

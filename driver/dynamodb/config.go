@@ -81,6 +81,9 @@ type Config struct {
 	ConsistentRead bool `dsn:"consistent"`
 
 	// AWS is the SDK configuration: credentials, retries, the HTTP client.
+	// Its retries apply to reads. A write is sent once whatever it says,
+	// because a write that was applied and whose reply was lost must not be
+	// sent again, and the same holds for a lent Client.
 	// A connection string cannot carry it. Nil loads nothing from the
 	// environment on the caller's behalf; the caller builds it, usually with
 	// the SDK's config.LoadDefaultConfig.

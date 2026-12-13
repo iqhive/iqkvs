@@ -1458,7 +1458,7 @@ func earlierDeadline(a, b int64) int64 {
 //
 // The previous value is copied only for a set that asked for it, as it is at
 // the other two sites. It was copied for every entry reclaimed and nilled out
-// again in [subscriber.offer] for a subscription that had not asked, which is a
+// again in [subscriber.requested] for a subscription that had not asked, which is a
 // copy of a value per entry on a pass whose whole purpose is to give memory
 // back.
 //

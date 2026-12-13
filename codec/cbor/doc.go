@@ -21,6 +21,20 @@
 // encodings of one value are therefore equal as bytes, which matters because a
 // caller may hash or compare an encoding even though the store no longer can.
 //
+// A time.Time is written as RFC 3339 text in UTC, with as many fractional
+// digits as it needs, so it reads back as the same instant to the nanosecond,
+// and one instant is written the same way whatever zone it was given in. The
+// zone is not kept: a time reads back in UTC. Encode refuses, as an invalid
+// argument, a time whose year in UTC is outside 0 to 9999, which that text
+// cannot hold.
+//
+// Earlier versions of this package wrote a time as an integer, the whole
+// seconds since 1970, and dropped the rest. Those values still decode, to the
+// second they kept and in the local zone. The two forms of one time differ as
+// bytes, so a hash or a comparison of encodings made before the change does not
+// match one made after it. A time held in an interface reads back as a string
+// where it read back as an integer.
+//
 // Decoding refuses a value with duplicate map keys, because such a value is
 // ambiguous rather than merely unexpected, and accepts a value carrying fields
 // this program does not know, because that is what a value written by a later

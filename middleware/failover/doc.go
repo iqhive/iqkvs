@@ -30,6 +30,9 @@
 // ambiguous is returned to the caller, unreissued, and the store still switches
 // over, because the failure was still evidence that the backend is unwell.
 //
+// An error returned by the function given to [Store.View] is about the value it
+// was shown, so it comes back as it was returned and moves the pair nowhere.
+//
 // # What the descriptor says, and why it is not the intersection
 //
 // [iqkvs.IntersectDescriptors] computes the floor, and it is necessary and not
@@ -119,6 +122,12 @@
 // way, one it would otherwise pass on included. An enumeration the pair passes
 // on is answered by the current store, which says for itself whether its
 // context is nil or done.
+//
+// # Ownership
+//
+// [Store.Close] closes the pair and leaves both stores open: the caller opened
+// them, and may still be using them. After it, every call the pair offers
+// answers [iqkvs.ErrClosed].
 //
 // # It runs nothing
 //

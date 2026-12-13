@@ -21,13 +21,14 @@ import (
 // the configuration the conformance suite's own keys fit.
 func TestDriverReport(t *testing.T) {
 	report := kvtest.DriverReport(t, kvtest.Subject{
-		Name:      "nats",
-		Tier:      kvtest.Tier2,
-		Factory:   (&bucketPool{}).open,
-		Connected: true,
-		Package:   ".",
-		Doc:       "doc.go",
-		Mapping:   "MAPPING.md",
+		Name:        "nats",
+		Tier:        kvtest.Tier2,
+		Factory:     (&bucketPool{}).open,
+		Conformance: []kvtest.Option{kvtest.WithContract(oneMessageContract(open(t)))},
+		Connected:   true,
+		Package:     ".",
+		Doc:         "doc.go",
+		Mapping:     "MAPPING.md",
 		FuzzedElsewhere: []kvtest.FuzzedElsewhere{
 			{
 				Package: filepath.Join("..", "..", "dsn"),
@@ -192,7 +193,7 @@ func (p *bucketPool) open(tb testing.TB) iqkvs.Store {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	cfg := jetstream.KeyValueConfig{Bucket: name, History: 16, Storage: jetstream.MemoryStorage, LimitMarkerTTL: time.Minute}
+	cfg := jetstream.KeyValueConfig{Bucket: name, History: 1, Storage: jetstream.MemoryStorage, LimitMarkerTTL: time.Minute}
 	if _, err := e.js.CreateOrUpdateKeyValue(ctx, cfg); err != nil {
 		tb.Fatalf("creating bucket: %v", err)
 	}

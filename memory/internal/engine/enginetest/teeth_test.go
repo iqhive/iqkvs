@@ -135,7 +135,12 @@ func TestTeethChild(t *testing.T) {
 		t.Fatalf("no broken table is called %q", name)
 	}
 	build := teethCases()[i].build
-	enginetest.Run(t, func(*testing.T) engine.Engine { return build() })
+	newTable := func(*testing.T) engine.Engine { return build() }
+	if teethCases()[i].snapshots {
+		enginetest.RunSnapshotIsOneInstant(t, newTable)
+		return
+	}
+	enginetest.Run(t, newTable)
 }
 
 const teethEnv = "IQKVS_ENGINETEST_TEETH"
@@ -163,6 +168,9 @@ type teethCase struct {
 	// with, whatever GOMAXPROCS it would otherwise inherit. The kernel
 	// interleaves the threads that run those Ps even on one processor.
 	inFlight bool
+	// snapshots runs [enginetest.RunSnapshotIsOneInstant] in place of the
+	// suite.
+	snapshots bool
 }
 
 // inFlightProcs is the GOMAXPROCS a [teethCase.inFlight] child is given at
@@ -572,6 +580,17 @@ func teethCases() []teethCase {
 				"the snapshot holds 2 entries, want 1",
 			},
 			build: func() engine.Engine { return snapshotIsLive{ordered()} },
+		},
+		{
+			name: "SnapshotIsSmeared", defect: "reads each part of a snapshot at a different moment",
+			want: []string{
+				failed("OrderedWrites"),
+				failed("AtomicBatches"),
+				"snapshots show a state the table was never in",
+			},
+			build:     func() engine.Engine { return snapshotIsSmeared{ordered()} },
+			inFlight:  true,
+			snapshots: true,
 		},
 		{
 			name: "SnapshotWalkReversed", defect: "walks a snapshot backwards while claiming order",
@@ -1256,6 +1275,24 @@ func (s snapshotIsLive) Snapshot() engine.Snapshot { return liveView{s.orderedTa
 type liveView struct{ engine.Engine }
 
 func (liveView) Release() {}
+
+// snapshotIsSmeared answers each read of a snapshot from a later moment than
+// the read before it.
+type snapshotIsSmeared struct{ orderedTable }
+
+func (s snapshotIsSmeared) Snapshot() engine.Snapshot {
+	return smearedView{liveView{s.orderedTable}}
+}
+
+type smearedView struct{ liveView }
+
+func (v smearedView) Get(h uint64, key string, now int64) (engine.Record, bool) {
+	r, ok := v.liveView.Get(h, key, now)
+	// Long enough for a writer to finish a round between two reads, so that
+	// the case does not depend on a race landing.
+	time.Sleep(10 * time.Microsecond)
+	return r, ok
+}
 
 // snapshotWalk walks a snapshot backwards when reversed, and walks nothing in
 // it otherwise.

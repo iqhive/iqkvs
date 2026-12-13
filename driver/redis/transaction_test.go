@@ -1,8 +1,10 @@
 package redis
 
 import (
+	"context"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -176,6 +178,147 @@ func TestATransactionThatSucceededIsStillSuccess(t *testing.T) {
 		value, found, err := store.Get(ctx, item.Key)
 		if err != nil || !found || string(value) != string(item.Value) {
 			t.Errorf("%q is %q, found=%v, err=%v", item.Key, value, found, err)
+		}
+	}
+}
+
+// loseExec reads EXEC and never answers it, and ends the connection at once when
+// asked to.
+//
+// It is what a caller sees when a server ran the transaction and the reply was
+// lost, and what they see when it did not run, which is why the error has to say
+// nobody knows. MULTI is answered here for the reason [scriptedExec] gives.
+func loseExec(hangUp bool) func(*server.Peer, string, []string) bool {
+	var queuing, lost atomic.Bool
+	return func(c *server.Peer, cmd string, _ []string) bool {
+		switch {
+		case cmd == "EXEC":
+			lost.Store(true)
+			if hangUp {
+				c.Close()
+			}
+		case lost.Load():
+			// The client library tidies the connection before giving it back,
+			// and would wait minutes for a server that never answered that.
+			c.Close()
+		case cmd == "MULTI":
+			queuing.Store(true)
+			c.WriteOK()
+		case queuing.Load():
+			c.WriteInline("QUEUED")
+		default:
+			return false
+		}
+		return true
+	}
+}
+
+// TestALostExecIsAmbiguous is the write a caller must not be told is safe to
+// repeat.
+//
+// The client library answers every command of a batch with the connection's
+// error, MULTI included, so a driver that reads the first of them as a refusal
+// to queue calls a transaction that may have run one that certainly did not. How
+// many of them it gives that error to depends on how the reply was lost, so a
+// connection that ended and a caller who stopped waiting are both here.
+func TestALostExecIsAmbiguous(t *testing.T) {
+	transactional := casSubject{mode: CASTransaction, versioning: true}
+	rows := []struct {
+		name string
+		call func(context.Context, *Store, CASStore, iqkvs.Version) error
+	}{
+		{"AtomicSetMany", func(ctx context.Context, s *Store, _ CASStore, _ iqkvs.Version) error {
+			return s.AtomicSetMany(ctx, []iqkvs.SetItem{{Key: "k", Value: []byte("v"), TTL: time.Minute}})
+		}},
+		{"IncrementCarryingAnExpiry", func(ctx context.Context, s *Store, _ CASStore, _ iqkvs.Version) error {
+			_, err := s.Increment(ctx, "k", 1, time.Minute)
+			return err
+		}},
+		{"VersionedSet", func(ctx context.Context, _ *Store, c CASStore, _ iqkvs.Version) error {
+			return c.Set(ctx, "held", []byte("v"))
+		}},
+		{"VersionedSetMany", func(ctx context.Context, _ *Store, c CASStore, _ iqkvs.Version) error {
+			return c.(iqkvs.BatchWriter).SetMany(ctx, []iqkvs.SetItem{{Key: "held", Value: []byte("v")}})
+		}},
+		{"CompareAndSwap", func(ctx context.Context, _ *Store, c CASStore, held iqkvs.Version) error {
+			_, _, err := c.(iqkvs.CompareAndSwapper).CompareAndSwap(ctx, "held", held, []byte("v"), iqkvs.WriteOptions{})
+			return err
+		}},
+		{"CompareAndDelete", func(ctx context.Context, _ *Store, c CASStore, held iqkvs.Version) error {
+			_, err := c.(iqkvs.CompareAndSwapper).CompareAndDelete(ctx, "held", held)
+			return err
+		}},
+	}
+	for _, loss := range []struct {
+		name   string
+		wait   time.Duration
+		hangUp bool
+	}{
+		{"TheConnectionEnded", time.Minute, true},
+		{"TheCallerStoppedWaiting", 100 * time.Millisecond, false},
+	} {
+		for _, row := range rows {
+			t.Run(loss.name+"/"+row.name, func(t *testing.T) {
+				h := newHarness(t, configAnswers, defaultSettings())
+				store, versioned := h.open(t), transactional.openCAS(t, h)
+				if err := versioned.Set(t.Context(), "held", []byte("before")); err != nil {
+					t.Fatal(err)
+				}
+				held, _, err := versioned.(iqkvs.VersionedReader).GetVersioned(t.Context(), "held")
+				if err != nil {
+					t.Fatal(err)
+				}
+				h.recordAnswering(t, loseExec(loss.hangUp))
+
+				ctx, cancel := context.WithTimeout(t.Context(), loss.wait)
+				defer cancel()
+				err = row.call(ctx, store, versioned, held.Version)
+				if err == nil {
+					t.Fatal("a transaction whose reply was lost was reported as success")
+				}
+				var opErr *iqkvs.OpError
+				if !errors.As(err, &opErr) {
+					t.Fatalf("the failure is %T: %v", err, err)
+				}
+				if !opErr.Ambiguous || iqkvs.IsRetryable(err) {
+					t.Errorf("ambiguous=%v retryable=%v, and the server may have run it: %v",
+						opErr.Ambiguous, iqkvs.IsRetryable(err), err)
+				}
+			})
+		}
+	}
+}
+
+// TestACommandTheServerWouldNotQueueIsNotAmbiguous is the other side of it: the
+// server answered, and discarded the transaction.
+func TestACommandTheServerWouldNotQueueIsNotAmbiguous(t *testing.T) {
+	h := newHarness(t, configAnswers, defaultSettings())
+	store := h.open(t)
+	h.recordAnswering(t, func(c *server.Peer, cmd string, _ []string) bool {
+		switch cmd {
+		case "MULTI":
+			c.WriteOK()
+		case "SET", "INCRBY":
+			c.WriteError("OOM command not allowed when used memory > 'maxmemory'")
+		case "EXEC":
+			c.WriteError("EXECABORT Transaction discarded because of previous errors.")
+		default:
+			return false
+		}
+		return true
+	})
+	for name, call := range map[string]func() error{
+		"AtomicSetMany": func() error {
+			return store.AtomicSetMany(t.Context(), []iqkvs.SetItem{{Key: "k", Value: []byte("v"), TTL: time.Minute}})
+		},
+		"Increment": func() error {
+			_, err := store.Increment(t.Context(), "k", 1, time.Minute)
+			return err
+		},
+	} {
+		var opErr *iqkvs.OpError
+		if err := call(); !errors.As(err, &opErr) || opErr.Ambiguous || opErr.Kind != iqkvs.KindCapacity {
+			t.Errorf("%s: a transaction the server discarded is reported as %v", name, err)
 		}
 	}
 }

@@ -233,7 +233,7 @@ func (c *cache) evicted(key string, r engine.Record) {
 // wants, and the copy is still made only for a set that asked for it, because
 // this runs inside the shard lock on every write to a full cache and a
 // subscription that did not ask for the previous value has that copy nilled out
-// again in [subscriber.offer].
+// again in [subscriber.requested].
 func (c *cache) publishRemoval(kind iqkvs.EventType, key string, r engine.Record) {
 	snap := c.hub.changeSnapshot()
 	if snap == nil {

@@ -375,9 +375,12 @@ type WatchStream interface {
 	// Events returns the channel of events. It is closed when the subscription
 	// ends.
 	Events() <-chan Event
-	// Err returns the error that ended the subscription, if any.
+	// Err returns the error that ended the subscription, if any. It is nil
+	// while the subscription runs, is set by the time the channel closes, and
+	// does not report Close as an error.
 	Err() error
-	// Close ends the subscription and releases its resources.
+	// Close ends the subscription and releases its resources. It may be called
+	// more than once, and from any goroutine.
 	Close() error
 }
 

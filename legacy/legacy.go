@@ -49,7 +49,7 @@ var ErrNotFound = fmt.Errorf("iqkvs/legacy: object not found: %w", iqkvs.ErrNotF
 var ErrNotReady = errors.New("iqkvs/legacy: store is not ready")
 
 // ErrNoHost is what [ParseRedisLocation] returns for a location that names no
-// host, such as "" or ":6379". The incumbent handed such an address to its
+// host, such as "", ":6379" or "/password". The incumbent handed such an address to its
 // dialler, and Go's dialler reads an empty host as this machine, so an unset
 // environment variable reached whatever Redis was listening locally.
 //

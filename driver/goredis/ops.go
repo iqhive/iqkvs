@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/redis/go-redis/v9"
+
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/internal/driverutil"
 )
@@ -180,7 +182,7 @@ func (s *Store) Set(ctx context.Context, key string, value []byte) error {
 	if err := s.validateWrite(iqkvs.OpSet, key, value); err != nil {
 		return err
 	}
-	err := s.client.Do(ctx, setArgs(key, value, setOptions{})...).Err()
+	err := s.write(ctx, setArgs(key, value, setOptions{})...).Err()
 	return s.wrap(ctx, iqkvs.OpSet, err, true, true)
 }
 
@@ -196,7 +198,7 @@ func (s *Store) SetTTL(ctx context.Context, key string, value []byte, ttl time.D
 	if err != nil {
 		return err
 	}
-	err = s.client.Do(ctx, setArgs(key, value, setOptions{expiryMillis: millis})...).Err()
+	err = s.write(ctx, setArgs(key, value, setOptions{expiryMillis: millis})...).Err()
 	return s.wrap(ctx, iqkvs.OpSet, err, true, true)
 }
 
@@ -209,7 +211,7 @@ func (s *Store) Delete(ctx context.Context, key string) error {
 	if err := s.validateKey(iqkvs.OpDelete, key); err != nil {
 		return err
 	}
-	err := s.client.Do(ctx, s.deleteArgs(key)...).Err()
+	err := s.write(ctx, s.deleteArgs(key)...).Err()
 	return s.wrap(ctx, iqkvs.OpDelete, err, true, true)
 }
 
@@ -245,7 +247,7 @@ func (s *Store) Touch(ctx context.Context, key string, ttl time.Duration) (bool,
 	if err != nil {
 		return false, err
 	}
-	applied, err := s.client.Do(ctx, "PEXPIRE", key, strconv.FormatInt(millis, 10)).Int64()
+	applied, err := s.write(ctx, "PEXPIRE", key, strconv.FormatInt(millis, 10)).Int64()
 	if err != nil {
 		return false, s.wrap(ctx, iqkvs.OpTouch, err, true, true)
 	}
@@ -268,7 +270,7 @@ func (s *Store) Persist(ctx context.Context, key string) (bool, error) {
 	}
 
 	pipe := s.client.Pipeline()
-	persist := pipe.Persist(ctx, key)
+	persist := s.queueWrite(ctx, pipe, "PERSIST", key)
 	exists := pipe.Exists(ctx, key)
 	// The pipeline's own error is the first of its commands' errors, so it is
 	// read off the commands instead: a failure of the whole pipeline is set on
@@ -280,11 +282,11 @@ func (s *Store) Persist(ctx context.Context, key string) (bool, error) {
 		// driver that indexed it anyway would answer with a panic.
 		return false, s.misaligned(iqkvs.OpPersist)
 	}
-	removed, err := persist.Result()
+	removed, err := persist.Int64()
 	if err != nil {
 		return false, s.wrap(ctx, iqkvs.OpPersist, err, true, true)
 	}
-	if removed {
+	if removed > 0 {
 		return true, nil
 	}
 	present, err := exists.Result()
@@ -307,7 +309,7 @@ func (s *Store) GetAndTouch(ctx context.Context, key string, ttl time.Duration) 
 		return nil, false, err
 	}
 
-	value, err := s.client.Do(ctx, "GETEX", key, "PX", strconv.FormatInt(millis, 10)).Text()
+	value, err := s.write(ctx, "GETEX", key, "PX", strconv.FormatInt(millis, 10)).Text()
 	switch {
 	case isMiss(err):
 		return nil, false, nil
@@ -384,7 +386,7 @@ func (s *Store) conditionalSet(
 	// reason about.
 	mode.keepExpiry = o.PreserveTTL && millis == 0 && mode.onlyIfPresent
 
-	err = s.client.Do(ctx, setArgs(key, value, mode)...).Err()
+	err = s.write(ctx, setArgs(key, value, mode)...).Err()
 	switch {
 	case isMiss(err):
 		// The condition did not hold, which SET reports as a nil reply.
@@ -408,7 +410,7 @@ func (s *Store) Swap(ctx context.Context, key string, value []byte, o iqkvs.Writ
 		return nil, false, err
 	}
 
-	previous, err := s.client.Do(ctx, setArgs(key, value, setOptions{
+	previous, err := s.write(ctx, setArgs(key, value, setOptions{
 		returnPrevious: true,
 		expiryMillis:   millis,
 		keepExpiry:     o.PreserveTTL && millis == 0,
@@ -426,11 +428,11 @@ func (s *Store) Swap(ctx context.Context, key string, value []byte, o iqkvs.Writ
 // Increment adds delta to the value under key and returns the result.
 //
 // The expiry applies only when this call creates the key, which is what the
-// portable contract says and is the part Redis has no single command for. It is
-// done by writing the counter conditionally first: a SET that only takes effect
-// when the key is absent both creates the counter and gives it its expiry
-// indivisibly, and an existing key falls through to INCRBY, whose expiry is
-// untouched.
+// portable contract says and is the part Redis has no single command for. A
+// conditional write of zero creates the counter with its expiry and does
+// nothing to a key that is there, and the increment follows it inside one
+// transaction: sent as two requests, a key that expired between them would be
+// created again by the increment, with no expiry at all.
 func (s *Store) Increment(ctx context.Context, key string, delta int64, ttl time.Duration) (int64, error) {
 	if err := s.guard(ctx, iqkvs.OpIncrement); err != nil {
 		return 0, err
@@ -444,33 +446,56 @@ func (s *Store) Increment(ctx context.Context, key string, delta int64, ttl time
 	}
 
 	if millis > 0 {
-		create := s.client.Do(ctx, setArgs(key,
-			driverutil.FormatCounter(delta),
-			setOptions{onlyIfAbsent: true, expiryMillis: millis})...).Err()
-		switch {
-		case create == nil:
-			// The key was absent, so this call created it with its expiry and
-			// the counter holds exactly the delta.
-			return delta, nil
-		case !isMiss(create):
-			return 0, s.wrap(ctx, iqkvs.OpIncrement, create, true, true)
-		}
-		// The key was already there, and its expiry is not this call's
-		// business. A later increment that refreshed it would make a counter
-		// immortal, which is Touch's job and is spelled differently.
+		return s.incrementExpiring(ctx, key, delta, millis)
 	}
-
-	value, err := s.client.IncrBy(ctx, key, delta).Result()
+	value, err := s.write(ctx, "INCRBY", key, driverutil.FormatCounter(delta)).Int64()
 	if err != nil {
-		if sentinel := counterError(err); sentinel != nil {
-			// Both, rather than one of them. The portable sentinel is what a
-			// caller branches on, and the server's own error is what they read
-			// when they have to know exactly what it said; the error-classification contract requires
-			// that errors.As still reach it.
-			return 0, driverutil.Invalid(iqkvs.OpIncrement, driverName,
-				fmt.Errorf("%w: %w", sentinel, s.cfg.scrub(err)))
-		}
-		return 0, s.wrap(ctx, iqkvs.OpIncrement, err, true, true)
+		return 0, s.incrementFailure(ctx, err)
 	}
 	return value, nil
+}
+
+// incrementExpiring is the increment that gives the key an expiry if it creates
+// it.
+func (s *Store) incrementExpiring(ctx context.Context, key string, delta, millis int64) (int64, error) {
+	commands, err := s.commit(ctx, iqkvs.OpIncrement, func(pipe redis.Pipeliner) []*redis.Cmd {
+		return []*redis.Cmd{
+			s.queueWrite(ctx, pipe, setArgs(key, driverutil.FormatCounter(0),
+				setOptions{onlyIfAbsent: true, expiryMillis: millis})...),
+			s.queueWrite(ctx, pipe, "INCRBY", key, driverutil.FormatCounter(delta)),
+		}
+	})
+	if err != nil {
+		return 0, err
+	}
+
+	create := commands[0].Err()
+	if create != nil && !isMiss(create) {
+		return 0, s.partlyApplied(iqkvs.OpIncrement, create)
+	}
+	value, err := commands[1].Int64()
+	switch {
+	case err == nil:
+		return value, nil
+	case create == nil:
+		// The counter was created and then not added to, so it stands at zero
+		// until its expiry. Calling that a plain refusal would say nothing
+		// changed.
+		return 0, s.partlyApplied(iqkvs.OpIncrement, err)
+	default:
+		return 0, s.incrementFailure(ctx, err)
+	}
+}
+
+// incrementFailure names the server's refusal of an increment portably.
+func (s *Store) incrementFailure(ctx context.Context, err error) error {
+	if sentinel := counterError(err); sentinel != nil {
+		// Both, rather than one of them. The portable sentinel is what a
+		// caller branches on, and the server's own error is what they read
+		// when they have to know exactly what it said; the error-classification contract requires
+		// that errors.As still reach it.
+		return driverutil.Invalid(iqkvs.OpIncrement, driverName,
+			fmt.Errorf("%w: %w", sentinel, s.cfg.scrub(err)))
+	}
+	return s.wrap(ctx, iqkvs.OpIncrement, err, true, true)
 }

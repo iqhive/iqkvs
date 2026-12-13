@@ -759,3 +759,74 @@ func FuzzFileStore(f *testing.F) {
 		return open(tb, func(c *file.Config) { c.Clock = clock })
 	})
 }
+
+// A key lives at least as long as it was asked to, wherever in a second the
+// write lands, and no longer than the second its deadline falls in. The
+// conformance suite's clock starts on a whole second, which hides a deadline
+// that lost its fraction.
+func TestExpiryIsNotEarlyWithinASecond(t *testing.T) {
+	const ttl = time.Second
+	value := []byte("1")
+	o := iqkvs.WriteOptions{TTL: ttl}
+	writes := map[string]func(context.Context, *file.Store) error{
+		"SetTTL": func(ctx context.Context, s *file.Store) error { return s.SetTTL(ctx, "k", value, ttl) },
+		"SetMany": func(ctx context.Context, s *file.Store) error {
+			return s.SetMany(ctx, []iqkvs.SetItem{{Key: "k", Value: value, TTL: ttl}})
+		},
+		"Create": func(ctx context.Context, s *file.Store) error { _, err := s.Create(ctx, "k", value, o); return err },
+		"Swap":   func(ctx context.Context, s *file.Store) error { _, _, err := s.Swap(ctx, "k", value, o); return err },
+		"Increment": func(ctx context.Context, s *file.Store) error {
+			_, err := s.Increment(ctx, "k", 1, ttl)
+			return err
+		},
+	}
+	// These need the key there first.
+	for name, run := range map[string]func(context.Context, *file.Store) error{
+		"Replace":     func(ctx context.Context, s *file.Store) error { _, err := s.Replace(ctx, "k", value, o); return err },
+		"Touch":       func(ctx context.Context, s *file.Store) error { _, err := s.Touch(ctx, "k", ttl); return err },
+		"GetAndTouch": func(ctx context.Context, s *file.Store) error { _, _, err := s.GetAndTouch(ctx, "k", ttl); return err },
+		"CompareAndSwap": func(ctx context.Context, s *file.Store) error {
+			v, _, err := s.GetVersioned(ctx, "k")
+			if err != nil {
+				return err
+			}
+			_, _, err = s.CompareAndSwap(ctx, "k", v.Version, value, o)
+			return err
+		},
+		"CompareAndSwapValue": func(ctx context.Context, s *file.Store) error {
+			_, err := s.CompareAndSwapValue(ctx, "k", value, value, o)
+			return err
+		},
+	} {
+		writes[name] = func(ctx context.Context, s *file.Store) error {
+			if err := s.Set(ctx, "k", value); err != nil {
+				return err
+			}
+			return run(ctx, s)
+		}
+	}
+
+	for name, run := range writes {
+		for _, fraction := range []time.Duration{0, 1, 500 * time.Millisecond, time.Second - 1} {
+			t.Run(fmt.Sprintf("%s/%v", name, fraction), func(t *testing.T) {
+				clock := kvtest.NewClockAt(time.Unix(1_000_000, int64(fraction)))
+				s := open(t, func(c *file.Config) { c.Clock = clock })
+				ctx := t.Context()
+				if err := run(ctx, s); err != nil {
+					t.Fatal(err)
+				}
+				clock.Advance(ttl - 1)
+				if found, err := s.Exists(ctx, "k"); err != nil || !found {
+					t.Errorf("the key was gone a nanosecond before its expiry: found %v, error %v", found, err)
+				}
+				if n, err := s.Sweep(ctx); err != nil || n != 0 {
+					t.Errorf("a sweep a nanosecond before the expiry removed %d, error %v", n, err)
+				}
+				clock.Advance(time.Second)
+				if found, err := s.Exists(ctx, "k"); err != nil || found {
+					t.Errorf("the key outlived its expiry by a second: found %v, error %v", found, err)
+				}
+			})
+		}
+	}
+}

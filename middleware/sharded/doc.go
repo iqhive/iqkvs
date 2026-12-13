@@ -82,6 +82,11 @@
 // [iqkvs.ErrInvalidArgument] and then a context that has already ended as the
 // context's own error.
 //
+// [Store.SetMany] and [Store.DeleteMany] send each member its part of the
+// batch, and report a failure as an [iqkvs.BatchError] whose Indexes are
+// positions in the batch the caller gave. It is Partial if any item was
+// applied, on any member, and ambiguous if any member's failure was.
+//
 // # Ordering
 //
 // The descriptor says [iqkvs.Unordered] even where every member is

@@ -97,6 +97,15 @@ func (b Backend) capabilities() iqkvs.Capability {
 	return base | iqkvs.CapTTL
 }
 
+// expireHidesAMiss reports whether StorageExpire may return nil for a key that
+// is not there.
+//
+// KVSRedis does, because EXPIRE reports an absent key as a zero rather than as
+// an error (storage_redis.go:198). A backend nobody named may be KVSRedis.
+func (b Backend) expireHidesAMiss() bool {
+	return b == BackendRedis || b == BackendUnknown
+}
+
 // ttl returns the expiries an imported store of this backend accepts.
 func (b Backend) ttl() iqkvs.TTLDescriptor {
 	if b == BackendBigtable {

@@ -70,6 +70,13 @@
 //     that fails this way leaves the breaker half-open, and another call
 //     probes. A probe that succeeds closes the breaker whatever its context
 //     says, because the store underneath answered it.
+//   - An error the caller's own function returned does not count. [Store.View]
+//     and [Store.Txn] hand a function to the store, and what that function
+//     returns is about the caller's program. View shows its function a value,
+//     so the store answered and the call counts for the backend. A Txn
+//     function's error counts as a failure only where an operation inside the
+//     transaction had failed in a way that counts, because the function is then
+//     most likely passing that on.
 //
 // Ambiguity changes none of that. A write that may have been applied and whose
 // response never came back is evidence about the backend, and the kind the

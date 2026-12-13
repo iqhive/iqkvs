@@ -138,6 +138,19 @@ Where a value is bytes rather than text, say so in the type. A `[]byte` field is
 carried as base64 by JSON, as a byte string by CBOR and msgpack and as a `bytes`
 field by protocol buffers, and every one of those is exact.
 
+### Times in CBOR
+
+`codec/cbor` writes a `time.Time` as RFC 3339 text in UTC, to the nanosecond. It
+reads back as the same instant, in UTC whatever zone it was written from.
+
+The stored form changed. Earlier versions wrote the whole seconds since 1970 as
+an integer and dropped the fraction. Those values still decode, to the second
+they kept, and a store can hold both forms. The bytes differ, though, so a
+hash or a comparison of encodings taken before the change does not match one
+taken after it, and a program in another language that reads these values has to
+accept the text. A time held in an interface field reads back as a string, where
+it used to read back as an integer.
+
 ### What an encrypted value is bound to
 
 `codec/aead` authenticates each value's envelope version and the identifier of
@@ -176,7 +189,7 @@ than corrupt data on every read after it:
 | --- | --- |
 | `codec.Gob` | a value nested more than 10,000 levels deep |
 | `codec/msgpack` | a value nested more than `msgpack.MaxNesting` containers deep, and an array or struct key in a map whose key type is an interface |
-| `codec/cbor` | a value nested more than 32 levels deep, and in a map whose key type is an interface an array or struct key, or two keys that encode alike, such as `int(1)` and `uint(1)` |
+| `codec/cbor` | a value nested more than 32 levels deep, and in a map whose key type is an interface an array or struct key, or two keys that encode alike, such as `int(1)` and `uint(1)`; a `time.Time` field whose year in UTC is outside 0 to 9999 |
 | `codec/proto` | a message nested more than 10,000 levels deep, each map entry counting as one |
 | `codec/compress`, `codec/aead` | a value larger than the transform's `WithMaxDecoded` |
 

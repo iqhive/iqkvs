@@ -307,11 +307,11 @@ func ReadImage(r io.Reader) (*Arena, Header, error) {
 // ParseImage validates an image that is already in memory and returns its
 // arena over data itself, without copying.
 //
-// It is ReadImage for a caller holding the whole image, such as a read-only
-// memory map of a file, and it refuses exactly what ReadImage refuses. The
-// arena aliases data and nothing here writes to it, so data may be memory the
-// process cannot write; the caller keeps it valid for as long as it uses the
-// arena. Bytes after the payload are ignored, as ReadImage leaves them unread.
+// It is ReadImage for a caller holding the whole image, such as a file read into
+// memory, and it refuses exactly what ReadImage refuses. The arena aliases data
+// and nothing here writes to it. The caller keeps data valid, and unchanged by
+// anything else, for as long as it uses the arena: the checksum says what the
+// bytes were when they were checked. Bytes after the payload are ignored, as ReadImage leaves them unread.
 func ParseImage(data []byte) (*Arena, Header, error) {
 	if len(data) < HeaderSize {
 		return nil, Header{}, fmt.Errorf("%w: arena: the image ends inside the image header", iqkvs.ErrCorrupt)

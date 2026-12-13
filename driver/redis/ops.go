@@ -426,11 +426,11 @@ func (s *Store) Swap(ctx context.Context, key string, value []byte, o iqkvs.Writ
 // Increment adds delta to the value under key and returns the result.
 //
 // The expiry applies only when this call creates the key, which is what the
-// portable contract says and is the part Redis has no single command for. It is
-// done by writing the counter conditionally first: a SET that only takes effect
-// when the key is absent both creates the counter and gives it its expiry
-// indivisibly, and an existing key falls through to INCRBY, whose expiry is
-// untouched.
+// portable contract says and is the part Redis has no single command for. A
+// conditional write of zero creates the counter with its expiry and does
+// nothing to a key that is there, and the increment follows it inside one
+// transaction: sent as two requests, a key that expired between them would be
+// created again by the increment, with no expiry at all.
 func (s *Store) Increment(ctx context.Context, key string, delta int64, ttl time.Duration) (int64, error) {
 	if err := s.guard(ctx, iqkvs.OpIncrement); err != nil {
 		return 0, err
@@ -444,37 +444,73 @@ func (s *Store) Increment(ctx context.Context, key string, delta int64, ttl time
 	}
 
 	if millis > 0 {
-		create := s.client.Do(ctx, s.setCommand(key,
-			driverutil.FormatCounter(delta),
-			setOptions{onlyIfAbsent: true, expiryMillis: millis})).Error()
-		switch {
-		case create == nil:
-			// The key was absent, so this call created it with its expiry and
-			// the counter holds exactly the delta.
-			return delta, nil
-		case !isMiss(create):
-			return 0, s.wrap(iqkvs.OpIncrement, create, true, true)
-		}
-		// The key was already there, and its expiry is not this call's
-		// business. A later increment that refreshed it would make a counter
-		// immortal, which is Touch's job and is spelled differently.
+		return s.incrementExpiring(ctx, key, delta, millis)
 	}
-
 	value, err := s.client.Do(ctx,
 		s.client.B().Incrby().Key(key).Increment(delta).Build()).AsInt64()
 	if err != nil {
-		if sentinel := counterError(err); sentinel != nil {
-			// Both, rather than one of them. The portable sentinel is what a
-			// caller branches on, and the server's own error is what they read
-			// when they have to know exactly what it said; the error-classification contract requires
-			// that errors.As still reach it, and replacing it here was the one
-			// path in this driver where it could not.
-			return 0, driverutil.Invalid(iqkvs.OpIncrement, driverName,
-				fmt.Errorf("%w: %w", sentinel, s.cfg.scrub(err)))
-		}
-		return 0, s.wrap(iqkvs.OpIncrement, err, true, true)
+		return 0, s.incrementFailure(err)
 	}
 	return value, nil
+}
+
+// incrementExpiring is the increment that gives the key an expiry if it creates
+// it.
+//
+// The transaction goes out with every other command rather than on a connection
+// of its own as [Store.transaction] does. Nothing is read before it, and on a
+// cluster this is the form the client library sends again, whole, to the node a
+// moved slot is now on, as it does the single command of an increment with no
+// expiry. MULTI and EXEC name no slot for that reason: their having none is
+// what tells the library there is a transaction to keep together.
+func (s *Store) incrementExpiring(ctx context.Context, key string, delta, millis int64) (int64, error) {
+	replies := s.client.DoMulti(ctx,
+		s.client.B().Multi().Build(),
+		s.setCommand(key, driverutil.FormatCounter(0),
+			setOptions{onlyIfAbsent: true, expiryMillis: millis}),
+		s.client.B().Incrby().Key(key).Increment(delta).Build(),
+		s.client.B().Exec().Build())
+	if len(replies) != 4 {
+		return 0, s.misaligned(iqkvs.OpIncrement)
+	}
+	if err := s.queueFailure(iqkvs.OpIncrement, replies[:3]); err != nil {
+		return 0, err
+	}
+	results, err := s.execReplies(iqkvs.OpIncrement, 2, replies[3])
+	if err != nil {
+		return 0, err
+	}
+
+	create := results[0].Error()
+	if create != nil && !isMiss(create) {
+		return 0, s.partlyApplied(iqkvs.OpIncrement, create)
+	}
+	value, err := results[1].AsInt64()
+	switch {
+	case err == nil:
+		return value, nil
+	case create == nil:
+		// The counter was created and then not added to, so it stands at zero
+		// until its expiry. Calling that a plain refusal would say nothing
+		// changed.
+		return 0, s.partlyApplied(iqkvs.OpIncrement, err)
+	default:
+		return 0, s.incrementFailure(err)
+	}
+}
+
+// incrementFailure names the server's refusal of an increment portably.
+func (s *Store) incrementFailure(err error) error {
+	if sentinel := counterError(err); sentinel != nil {
+		// Both, rather than one of them. The portable sentinel is what a
+		// caller branches on, and the server's own error is what they read
+		// when they have to know exactly what it said; the error-classification contract requires
+		// that errors.As still reach it, and replacing it here was the one
+		// path in this driver where it could not.
+		return driverutil.Invalid(iqkvs.OpIncrement, driverName,
+			fmt.Errorf("%w: %w", sentinel, s.cfg.scrub(err)))
+	}
+	return s.wrap(iqkvs.OpIncrement, err, true, true)
 }
 
 // validateWrite applies the published limits to a key and a value before

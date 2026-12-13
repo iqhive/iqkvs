@@ -28,7 +28,7 @@ import (
 store := failover.Wrap(primary, secondary,
 	failover.WithRecoveryInterval(10*time.Second),
 )
-defer store.Close()
+defer store.Close() // leaves primary and secondary open
 ```
 
 ## It is a switch, not a replica
@@ -57,6 +57,9 @@ cares about.
 An ambiguous write still switches the store over, because an ambiguous failure
 is still evidence that the backend is unwell. What it does not do is send the
 write somewhere else.
+
+An error returned by the function given to `View` is about the value it was
+shown, so it comes back as it was returned and moves the pair nowhere.
 
 ## The descriptor is not the intersection
 
@@ -137,6 +140,12 @@ its context is nil or done.
 `Stats` answers from whichever store is current rather than summing the two,
 because adding two backends' counters reports a store that does not exist.
 `OnSecondary` says which one answered.
+
+## Ownership
+
+`Close` closes the pair and leaves both stores open: the caller opened them, and
+may still be using them. After it, every call the pair offers answers
+`ErrClosed`.
 
 ## Recovery
 

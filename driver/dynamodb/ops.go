@@ -14,6 +14,15 @@ import (
 	"github.com/iqhive/iqkvs/internal/driverutil"
 )
 
+// sendOnce is the option every write is sent with. The SDK would otherwise send
+// a write again after a failure that leaves nobody able to say whether the first
+// was applied: a conditional write then fails the condition its own first
+// attempt made false, an increment is counted twice, and a delete takes a key
+// another client has created since. It is an option of the call rather than of
+// the client so that it holds for a lent client too, and leaves the retries the
+// caller configured to reads.
+func sendOnce(o *ddb.Options) { o.Retryer = aws.NopRetryer{} }
+
 // get reads one item.
 func (s *Store) get(ctx context.Context, op iqkvs.Operation, key, projection string) (record, error) {
 	in := &ddb.GetItemInput{
@@ -96,7 +105,7 @@ func (s *Store) put(ctx context.Context, op iqkvs.Operation, key string, value [
 		if ttl > 0 {
 			w.exp = expiryAt(now, ttl)
 		}
-		out, err := s.client.UpdateItem(ctx, s.updateInput(key, w, condAbsentOrLive, nil, now, old))
+		out, err := s.client.UpdateItem(ctx, s.updateInput(key, w, condAbsentOrLive, nil, now, old), sendOnce)
 		if err == nil {
 			return decode(out.Attributes, now), nil
 		}
@@ -106,7 +115,7 @@ func (s *Store) put(ctx context.Context, op iqkvs.Operation, key string, value [
 		// The item is there and has lapsed: a new life, on the condition
 		// that it is still lapsed.
 		w.fresh, w.keepExpiry = true, false
-		_, err = s.client.UpdateItem(ctx, s.updateInput(key, w, condLapsed, nil, now, old))
+		_, err = s.client.UpdateItem(ctx, s.updateInput(key, w, condLapsed, nil, now, old), sendOnce)
 		if err == nil {
 			return record{}, nil
 		}
@@ -122,7 +131,7 @@ func (s *Store) Delete(ctx context.Context, key string) error {
 	if err := s.guard(ctx, iqkvs.OpDelete, key); err != nil {
 		return err
 	}
-	_, err := s.client.DeleteItem(ctx, &ddb.DeleteItemInput{TableName: aws.String(s.cfg.Table), Key: keyOf(key)})
+	_, err := s.client.DeleteItem(ctx, &ddb.DeleteItemInput{TableName: aws.String(s.cfg.Table), Key: keyOf(key)}, sendOnce)
 	if err != nil {
 		return s.wrap(iqkvs.OpDelete, err, true)
 	}
@@ -141,7 +150,7 @@ func (s *Store) writeFor(value []byte, o iqkvs.WriteOptions, now time.Time) valu
 
 // conditional runs one UpdateItem and reports whether its condition held.
 func (s *Store) conditional(ctx context.Context, op iqkvs.Operation, in *ddb.UpdateItemInput) (record, bool, error) {
-	out, err := s.client.UpdateItem(ctx, in)
+	out, err := s.client.UpdateItem(ctx, in, sendOnce)
 	if conditionFailed(err) {
 		return record{}, false, nil
 	}
@@ -249,7 +258,7 @@ func (s *Store) CompareAndDelete(ctx context.Context, key string, exp iqkvs.Vers
 		ConditionExpression:       aws.String(condAtVersion),
 		ExpressionAttributeNames:  exprNames(condAtVersion),
 		ExpressionAttributeValues: values,
-	})
+	}, sendOnce)
 	if conditionFailed(err) {
 		return false, nil
 	}

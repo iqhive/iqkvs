@@ -1,9 +1,12 @@
 package redis
 
 import (
+	"errors"
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/alicebob/miniredis/v2/server"
 
 	"github.com/iqhive/iqkvs"
 )
@@ -236,5 +239,77 @@ func TestAppendFillsTheCallersBuffer(t *testing.T) {
 	}
 	if string(out) != "kept" {
 		t.Errorf("a miss changed the caller's buffer to %q", out)
+	}
+}
+
+// TestACounterThatExpiresUnderAnIncrementKeepsAnExpiry is the key that used to
+// live for ever.
+//
+// The key is there when the increment arrives and expires before it is applied.
+// Whatever the increment then creates has to carry the expiry the caller gave,
+// because a rate limit that never expires is a caller locked out for good.
+func TestACounterThatExpiresUnderAnIncrementKeepsAnExpiry(t *testing.T) {
+	h := newHarness(t, configAnswers, defaultSettings())
+	store := h.open(t)
+	ctx := t.Context()
+	if _, err := store.Increment(ctx, "window", 7, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	expired := false
+	h.recordAnswering(t, func(_ *server.Peer, cmd string, _ []string) bool {
+		if cmd == "INCRBY" && !expired {
+			expired = true
+			h.server.Del("window")
+		}
+		return false
+	})
+
+	value, err := store.Increment(ctx, "window", 1, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !expired {
+		t.Fatal("the key never expired, so this decided nothing")
+	}
+	if value != 1 {
+		t.Errorf("the counter answered %d after the key had gone, want 1", value)
+	}
+	if left := h.server.TTL("window"); left <= 0 {
+		t.Error("the counter was created again with no expiry")
+	}
+}
+
+// TestARefusedIncrementCarryingAnExpiryChangesNothing holds the transaction to
+// the errors the single command gives and to leaving the key as it was.
+func TestARefusedIncrementCarryingAnExpiryChangesNothing(t *testing.T) {
+	h := newHarness(t, configAnswers, defaultSettings())
+	store := h.open(t)
+	ctx := t.Context()
+	for _, row := range []struct {
+		name, held string
+		want       error
+	}{
+		{"Overflow", "9223372036854775807", iqkvs.ErrOverflow},
+		{"NotAnInteger", "words", iqkvs.ErrNotAnInteger},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			if err := store.SetTTL(ctx, "held", []byte(row.held), time.Hour); err != nil {
+				t.Fatal(err)
+			}
+			_, err := store.Increment(ctx, "held", 1, time.Minute)
+			if !errors.Is(err, row.want) {
+				t.Errorf("the refusal is %v, want %v", err, row.want)
+			}
+			var opErr *iqkvs.OpError
+			if errors.As(err, &opErr) && opErr.Ambiguous {
+				t.Errorf("a refusal that changed nothing is ambiguous: %v", err)
+			}
+			if value, err := h.server.Get("held"); err != nil || value != row.held {
+				t.Errorf("the key holds %q after a refusal: %v", value, err)
+			}
+			if left := h.server.TTL("held"); left != time.Hour {
+				t.Errorf("the key's expiry is %v after a refusal, want the hour it had", left)
+			}
+		})
 	}
 }

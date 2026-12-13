@@ -50,6 +50,20 @@ conditional `UpdateItem` each, so DynamoDB makes every comparison.
 `BatchWriteItem`, twenty-five items a request, and an item DynamoDB leaves
 unprocessed is reported at its position rather than retried.
 
+## Retries
+
+Every write is sent once, whatever retries the SDK configuration or a lent
+client asks for. A write that was applied and whose reply was lost leaves nobody
+able to say so, and the SDK's own retry makes that worse: a `Create` that
+succeeded fails its own condition the second time and reports that somebody else
+holds the key, `Increment` counts twice, and `Delete` takes a key another client
+has created since. The error says when a write is in doubt, through
+`iqkvs.IsAmbiguous`, and sending it again is your decision. A throttled write
+comes back to you too, as `KindCapacity`, where the SDK would have waited and
+tried again; it was not applied, so it is safe to repeat.
+
+Reads keep the retries you configured, or the SDK's default of three attempts.
+
 ## Expiry
 
 DynamoDB deletes an expired item when it gets to it, which can take days. The
@@ -88,18 +102,16 @@ this repository can change a client it did not build: print the store or its
 
 The package's `Example`, in
 [`driver/dynamodb/example_test.go`](https://github.com/iqhive/iqkvs/blob/main/driver/dynamodb/example_test.go), is the
-configuration the driver report's ninth item asks a driver to publish. It names no
-`Endpoint`, so the store talks to the regional HTTPS endpoint with the
+configuration the driver report's ninth item asks a driver to publish. It names
+no `Endpoint`, so the store talks to the regional HTTPS endpoint with the
 certificate verified; `Endpoint` is for DynamoDB Local. The keys come from the
-environment rather than from source, and the SDK is told to make one attempt:
-its own retry of a conditional write that was applied and whose reply was lost
-fails that write's condition, so a `Create` that succeeded would report that
-somebody else holds the key. The configuration has no timeout of its own, so
-`Open` is given a context with a deadline and `iqkvs.WithTimeout` bounds every
-operation after it. `ConsistentRead` is set, and a strict `iqkvs.Require` asks
-for the linearizable reads it gives. Its enumeration carries a limit, which
-matters more here than anywhere: a scan reads the table from the start whatever
-its prefix.
+environment rather than from source. The SDK's retries are left at their
+default, because the store applies them to reads alone. The configuration has no
+timeout of its own, so `Open` is given a context with a deadline and
+`iqkvs.WithTimeout` bounds every operation after it, a read's retries included.
+`ConsistentRead` is set, and a strict `iqkvs.Require` asks for the linearizable
+reads it gives. Its enumeration carries a limit, which matters more here than
+anywhere: a scan reads the table from the start whatever its prefix.
 
 `go test` compiles it and does not run it, because running it needs a table.
 `TestTheExampleShowsWhatASecureConfigurationNeeds` reads its source and fails

@@ -187,10 +187,3 @@ linters:
       - path: 'driver/firestore/emulatorvar\.go'
         text: 'os\.Getenv'
         linters: [ forbidigo ]
-      # The same warning on the memory engines' LoadImageFile, whose whole job
-      # is to read the file its caller names. The path is the caller's argument
-      # and is never joined to anything; the file is opened read-only and
-      # mapped read-only.
-      - path: 'memory/imagefile_(mmap|heap)\.go'
-        text: 'G304'
-        linters: [ gosec ]

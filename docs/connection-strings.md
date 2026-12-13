@@ -39,7 +39,8 @@ turn verification off.
 
 Two parameters mean the same thing for every backend and are handled before any
 driver sees the string: `ns` wraps the store in a namespace, and `timeout`
-bounds every operation.
+bounds every operation. An empty `ns` is an error, and so is a `timeout` of zero
+or less.
 
 ## A registry is a value
 
@@ -103,18 +104,23 @@ iqkvs/dsn: memory: unknown parameter "entires"; did you mean "entries"?
 Not a warning and not silence. A parameter a driver did not read is either a
 misspelling or a parameter meant for a different backend, and both are worth a
 failed start rather than a store configured differently from what the string
-says. The suggestion is a Damerau–Levenshtein distance over the parameters the
-driver actually has.
+says. A query that cannot be read fails the same way, so percent-encode any `;`
+or `%` in a value, and so does one parameter given twice in different case.
+Neither error quotes a value.
+
+The suggestion is a Damerau–Levenshtein distance over the parameters the driver
+actually has.
 
 An unknown *scheme* is `ErrUnsupported` and names the ones that are registered.
 
 ## Credentials
 
 `URL.String()` returns the string with credentials removed, and that is what
-reaches an error message or a log line. A user name with a password keeps the
-user name and loses the password, `redis://user:***@host`. A userinfo with no
-password is removed whole, `nats://***@host`, because some schemes read it as
-the credential itself: NATS takes `nats://token@host` as a token. Redaction sees
+reaches a log line. An error from parsing quotes none of the string, because
+where the credential ends in text that did not parse is a guess. A user name
+with a password keeps the user name and loses the password,
+`redis://user:***@host`. A userinfo with no password is removed whole,
+`nats://***@host`, because some schemes read it as the credential itself: NATS takes `nats://token@host` as a token. Redaction sees
 text rather than a driver, so it takes that reading for every scheme, and a
 Redis user name written without a password is removed as well. Every other way a parsed `URL` leaves a
 program says the same thing: each `fmt` verb, `%#v` and `%d` included,

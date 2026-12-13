@@ -82,6 +82,9 @@ clause as a person's judgement and this is the fact that judgement is about.
 
 Every write is a temporary file, an optional fsync and a rename. That is what
 makes a value either wholly present or wholly absent after a crash, and it is
-also the ceiling on the write rate. Turning Sync off moves durability from
+also the ceiling on the write rate. A deletion is an unlink and an fsync of the
+directory the file was in, which a batch does once for each directory, and a
+deletion whose fsync failed is reported as ambiguous. The files a sweep reclaims
+are not flushed: one that came back would still be expired. Turning Sync off moves durability from
 fsynced to buffered by the operating system, and the descriptor says so rather
 than leaving a caller to infer it from the configuration.

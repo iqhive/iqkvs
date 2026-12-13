@@ -563,7 +563,7 @@ func openNATS() (iqkvs.Store, func() error, error) {
 	js, err := jetstream.New(admin)
 	if err == nil {
 		_, err = js.CreateKeyValue(ctx, jetstream.KeyValueConfig{
-			Bucket: "matrix", History: 16, Storage: jetstream.MemoryStorage, LimitMarkerTTL: time.Minute,
+			Bucket: "matrix", History: 1, Storage: jetstream.MemoryStorage, LimitMarkerTTL: time.Minute,
 		})
 	}
 	admin.Close()

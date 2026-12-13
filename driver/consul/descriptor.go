@@ -27,7 +27,7 @@ func (s *Store) descriptor() iqkvs.Descriptor {
 
 	consistency := iqkvs.Eventual
 	notes := []string{
-		"a key's version is its modify index; Create, compare-and-swap and compare-and-delete are the agent's check-and-set",
+		"a key's version is its modify index; Create and compare-and-swap are the agent's check-and-set, and compare-and-delete is an index check and a delete in one transaction",
 		"replace, value compare-and-swap, counters and swap are a read and a check-and-set at the index read",
 		"a scan is one listing, answered at one index, so it is a snapshot",
 		"a watch compares successive blocking-query listings, so a key written twice between two answers is one event",

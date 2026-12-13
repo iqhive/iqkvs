@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
+	"github.com/iqhive/iqkvs/internal/errkind"
 )
 
 // This file forwards every operation to the member or members it belongs to.
@@ -424,7 +425,8 @@ func (s *Store) GetMany(ctx context.Context, keys []string, dst []iqkvs.GetResul
 //
 // It is not indivisible and never was: the portable contract says so, and here
 // the reason is visible rather than implied, because the members commit
-// separately.
+// separately. A failure is an [iqkvs.BatchError] naming positions in items, and
+// not in the part of it a member was sent.
 func (s *Store) SetMany(ctx context.Context, items []iqkvs.SetItem) error {
 	_, has := s.features.BatchWriter()
 	if err := s.gate(iqkvs.OpSetMany, has); err != nil {
@@ -437,11 +439,12 @@ func (s *Store) SetMany(ctx context.Context, items []iqkvs.SetItem) error {
 	s.countBatch(len(items))
 	s.sets.Add(uint64(len(items)))
 
-	var errs []error
+	errs := make([]error, len(items))
+	var applied bool
 	for member, positions := range s.group(keys) {
 		bw, ok := s.memberFeatures[member].BatchWriter()
 		if !ok {
-			errs = append(errs, s.unsupported(iqkvs.OpSetMany))
+			errkind.Spread(errs, positions, s.unsupported(iqkvs.OpSetMany))
 			continue
 		}
 		part := make([]iqkvs.SetItem, len(positions))
@@ -449,13 +452,14 @@ func (s *Store) SetMany(ctx context.Context, items []iqkvs.SetItem) error {
 			part[i] = items[at]
 		}
 		if err := bw.SetMany(ctx, part); err != nil {
-			errs = append(errs, err)
+			applied = errkind.Spread(errs, positions, err) || applied
 		}
 	}
-	return errors.Join(errs...)
+	return errkind.Batch(errs, applied)
 }
 
-// DeleteMany removes several keys, one request per member they fall on.
+// DeleteMany removes several keys, one request per member they fall on, and
+// reports a failure as [Store.SetMany] does.
 func (s *Store) DeleteMany(ctx context.Context, keys []string) error {
 	_, has := s.features.BatchWriter()
 	if err := s.gate(iqkvs.OpDeleteMany, has); err != nil {
@@ -464,11 +468,12 @@ func (s *Store) DeleteMany(ctx context.Context, keys []string) error {
 	s.countBatch(len(keys))
 	s.deletes.Add(uint64(len(keys)))
 
-	var errs []error
+	errs := make([]error, len(keys))
+	var applied bool
 	for member, positions := range s.group(keys) {
 		bw, ok := s.memberFeatures[member].BatchWriter()
 		if !ok {
-			errs = append(errs, s.unsupported(iqkvs.OpDeleteMany))
+			errkind.Spread(errs, positions, s.unsupported(iqkvs.OpDeleteMany))
 			continue
 		}
 		part := make([]string, len(positions))
@@ -476,10 +481,10 @@ func (s *Store) DeleteMany(ctx context.Context, keys []string) error {
 			part[i] = keys[at]
 		}
 		if err := bw.DeleteMany(ctx, part); err != nil {
-			errs = append(errs, err)
+			applied = errkind.Spread(errs, positions, err) || applied
 		}
 	}
-	return errors.Join(errs...)
+	return errkind.Batch(errs, applied)
 }
 
 // AtomicSetMany writes several keys as one indivisible operation, and refuses

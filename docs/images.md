@@ -51,23 +51,34 @@ source, err := store.LoadImageFile(ctx, "/var/lib/myapp/cache.image")
 if err != nil {
 	log.Printf("starting cold: %v", err)
 }
-log.Printf("loaded the image from the %v", source) // mapped, or heap
+log.Printf("loaded the image from the %v", source) // heap
 ```
 
-On Linux, macOS and the BSDs it reads the file through a read-only memory map,
-checks it where it lies, and releases the map before returning; everywhere else
-it reads the file into memory, and the returned `ImageSource` says which. The
-map saves the copy of the whole file that `LoadImage` makes into a buffer before
-it can check a byte, so a large image is held once rather than twice while it
-loads.
+It reads the file into memory once, checks that copy, and loads from it. If
+another program truncates or overwrites the file during the load, you get the
+image as it was read or an error, and an error leaves the store as it was. A file that shrinks partway through the
+read returns `ErrCorrupt`, the same as any other damaged image.
+
+The cost is memory. While the load runs, the process holds the file's bytes as
+well as the store being built from them, so allow for the size of the image on
+top of the size of the store. `LoadImage` needs at least that much and usually
+more, because a stream does not say how long it is and its buffer has to grow as
+the bytes arrive.
+
+Earlier versions read the file through a memory map where the platform had one,
+which avoided that copy. It also meant that a program truncating the file during
+a load killed the process reading it. `ImageSourceMapped` is still exported, but
+no load reports it.
 
 It does not make a load instant. Every key and value is copied out of the image
 into the store and the store's index is built from them, so a load takes time in
-proportion to the image either way; that copy is what makes it safe to release
-the map, and what makes a write after the load a write to the store rather than
-to the file. A load that could begin serving before it had read every entry
-would need the index in the file, which is a format change and a decision
-the image format leaves open.
+proportion to the image either way. A load that could begin serving before it
+had read every entry would need the index in the file, which is a format change
+and a decision the image format leaves open.
+
+Being refused a half-written image still means a cold start. To avoid that, save
+to a temporary file in the same directory, close it, and rename it over the old
+one. A load then sees the old image or the new one.
 
 ## An image is a snapshot, not a journal
 

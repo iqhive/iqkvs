@@ -38,7 +38,8 @@
 // merely reporting it. The error a caller gets carries the failing member's own
 // kind, retry advice and ambiguity, so [iqkvs.IsAmbiguous] reports true
 // wherever the failing write may have committed and [iqkvs.IsRetryable] reports
-// false for it.
+// false for it. Where both fail, the error holds both failures and is ambiguous
+// if either of them is.
 //
 // # Which member is acknowledged
 //
@@ -52,6 +53,10 @@
 //     still written, in the same call, and its failures are counted by
 //     [Store.SecondaryFailures] rather than returned. The durability is the
 //     primary's and the secondary lags by exactly those writes.
+//
+// [Store.Ping] reports either member's failure under both policies, because a
+// member that does not answer is one the pair is not writing to, and
+// [Store.SecondaryFailures] does not count it.
 //
 // The descriptor states which one is in force, so a reader of a descriptor does
 // not have to infer it from behaviour.

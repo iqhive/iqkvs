@@ -70,7 +70,7 @@ row's level is a property of this code and does not move.
 | batch | GetMany, SetMany, DeleteMany | MGET grouped by slot; MSET for a batch with no expiry in one scope and pipelined SET otherwise; UNLINK grouped by slot | native | Support[batch] |
 | atomic_batch | AtomicSetMany, AtomicDeleteMany | one MSET, or MULTI, a SET per item and EXEC when any item carries an expiry, each item written with PX or without one as the item asks; one UNLINK for the delete; a batch spanning hash slots is refused by name | native | Atomicity |
 | conditional | Create, Replace | SET NX and SET XX, with PX for an expiry and KEEPTTL where the caller asked to keep one | native | Atomicity |
-| counter | Increment | INCRBY, preceded by SET NX PX when the call carries an expiry, so that the expiry applies only where this call created the key | native | CounterEncoding |
+| counter | Increment | INCRBY, or MULTI, SET NX PX of zero, INCRBY and EXEC in one round trip when the call carries an expiry, so that the expiry applies only where this call created the key | native | CounterEncoding |
 | swap | Swap | SET with GET, which returns the previous value and writes the new one in one command | native | Support[swap] |
 | scan | Scan, Keys, NewIterator | SCAN MATCH COUNT per node, with MGET for the values when the caller asked for them | native | Scan.MayDuplicate |
 | len | Len | DBSIZE, summed over the primaries, which are the servers whose keyspaces together hold these keys once | native | Support[len] |
@@ -228,8 +228,26 @@ writes the same bytes. A value another client wrote is reported as having no
 version of its own, and no comparison matches it, because this driver cannot say
 what state a value it did not write is in.
 
-That last sentence holds for every shape but one, and the exception is the
-boundary of the cross-driver promise read in the direction the promise did not
+**A version moves on by one with each write, and a key's first version is not
+one.** A key that was removed and created again would otherwise hand out the
+versions it had before, and a caller still holding one would swap against, or
+delete, a value they had never read. The programs start a new life at the
+server's clock, read with `TIME` inside the write and counted in steps of two
+microseconds from the start of 2026. The transaction mode cannot use a reply in
+a command it has already queued, so it starts at a random number below 2^46 and
+seeds the version key with `SET NX` before the `INCR`. An earlier release of this driver writes back
+correctly only a version below 1e14. The random start always is, and the clock
+is until 2032, so the two releases can share a keyspace until then. A
+key an earlier release creates still starts at one, so the repeat is closed only
+once every writer is upgraded. A value already stored keeps its version and
+moves on from it.
+
+Two lives of a key could share a version again only where the server's clock was
+set back in between and the new life began on a step the old one had counted
+through, or where two random starts landed within a few writes of each other.
+
+That a foreign value has no version holds for every shape but one, and the
+exception is the boundary of the cross-driver promise read in the direction the promise did not
 state. A plain store of either driver stores the caller's own bytes with nothing
 added and nothing escaped, so a value beginning with `iq1|`, a positive decimal
 with no leading zero, and a bar is byte for byte what an envelope is. The
@@ -252,7 +270,11 @@ by name: `redis.FunctionLibrary` is built from the same sources, and a test hold
 the library to carrying them byte for byte. Loading it is an operator's step,
 because loading a library from a constructor is the provisioning principle 16
 forbids, and a store in that mode refuses to open where the probe did not find
-the library.
+the library. It refuses a library from an earlier release too, which it tells by
+the revision in each function's description: `FUNCTION LOAD REPLACE` puts the
+new one in place, and a store that has not been upgraded goes on calling it by
+the same names. The programs run `TIME`, so a user whose access control list
+names its commands one at a time needs that one as well.
 
 ## The watching store
 
@@ -310,6 +332,13 @@ interleaved. A subscription holds one connection per primary for its lifetime,
 from the same pool `Config.PoolSize` sizes, which is the second place in this
 driver that holds a connection to itself; the first is the transaction an atomic
 batch with expiries needs.
+
+A channel names the logical database as well as the key, so the subscription has
+to be made on the database the client selected. `redis.OpenWatching` selected it.
+`redis.NewWatching` borrows a client somebody else built, and reads the `db` field
+of the server's answer to `CLIENT INFO`; a server that does not answer, or answers
+without it, refuses the watch, because a subscription to another database's
+channels succeeds and delivers nothing.
 
 A compare-and-swap store has no subscription either, and the two are separate
 stores rather than one store with both: `redis.OpenCAS` returns a shape built
@@ -369,20 +398,19 @@ here because no field can state it.
 
 `Increment` is where this driver knowingly differs from the paragraph of the
 plan that describes it. The plan says `INCRBY` with the `PEXPIRE` that applies
-only when the call created the key; this driver writes the counter with
-`SET NX PX` first and falls through to `INCRBY` when the key was there. The
-reason is that `PEXPIRE` after `INCRBY` cannot tell a key this call created from
-a key that already held zero, and the failure mode of getting it wrong is a
-permanent key acquiring an expiry, which is data loss on a schedule.
+only when the call created the key; this driver sends `SET NX PX` of zero and
+`INCRBY` between `MULTI` and `EXEC`. The reason is that `PEXPIRE` after `INCRBY`
+cannot tell a key this call created from a key that already held zero, and the
+failure mode of getting it wrong is a permanent key acquiring an expiry, which is
+data loss on a schedule. The two commands are in one transaction because a key
+that expired between them would be created again by `INCRBY` with no expiry at
+all.
 
-What that costs is worth stating, because section 3 budgets a remote adapter
-in round trips. The two commands are sequential rather than pipelined: the
-second is built only after the first has answered, because what the first
-answered is what decides whether the second is needed at all. So an increment
-carrying an expiry against a key that is already there is the one operation in
-this driver that puts two requests on the wire one after the other; an increment
-carrying no expiry, and one that creates the key, are each a single request.
-`sent_test.go` counts all three.
+What that costs is worth stating, because section 3 budgets a remote adapter in
+round trips. The four commands travel together, so an increment carrying an
+expiry is one round trip whether or not the key is there, and one carrying no
+expiry is a single command. `sent_test.go` counts each. The connection's user
+needs permission to run `MULTI` and `EXEC` for the first of them.
 
 Removing a key is `UNLINK` or `DEL`, and which of the two is criterion
 criterion 37 and a deployment's to make: `Config.BlockingDelete`, or `blockingdelete`

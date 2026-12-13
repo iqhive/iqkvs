@@ -14,6 +14,9 @@
 // differently from what was written down, and nobody finds out until the
 // symptom is a performance problem months later.
 //
+// A query that cannot be read is an error for the same reason, and so is a
+// parameter given twice in different case.
+//
 // # No global state by default
 //
 // A registry is a value. Drivers do not register themselves in an init
@@ -127,12 +130,19 @@ type Params struct {
 	scheme string
 }
 
-func newParams(scheme string, values url.Values) *Params {
+func newParams(scheme string, values url.Values) (*Params, error) {
 	p := &Params{values: map[string][]string{}, used: map[string]bool{}, scheme: scheme}
 	for k, v := range values {
-		p.values[strings.ToLower(k)] = v
+		name := strings.ToLower(k)
+		if _, exists := p.values[name]; exists {
+			// Map order would otherwise choose which spelling wins, so the same
+			// string could open two differently configured stores.
+			return nil, fmt.Errorf("%w: the %q parameter is given more than once in different case",
+				iqkvs.ErrInvalidArgument, redactName(name))
+		}
+		p.values[name] = v
 	}
-	return p
+	return p, nil
 }
 
 // Has reports whether a parameter was given, and marks it read.
@@ -178,7 +188,7 @@ func (p *Params) Bool(name string) (bool, bool, error) {
 		// A bare parameter, as in "?tls", means true.
 		return true, true, nil
 	default:
-		return false, true, p.invalid(name, raw, "a boolean")
+		return false, true, p.invalid(name, "a boolean")
 	}
 }
 
@@ -190,7 +200,7 @@ func (p *Params) Int(name string) (int, bool, error) {
 	}
 	v, err := strconv.Atoi(raw)
 	if err != nil {
-		return 0, true, p.invalid(name, raw, "an integer")
+		return 0, true, p.invalid(name, "an integer")
 	}
 	return v, true, nil
 }
@@ -203,7 +213,7 @@ func (p *Params) Duration(name string) (time.Duration, bool, error) {
 	}
 	v, err := time.ParseDuration(raw)
 	if err != nil {
-		return 0, true, p.invalid(name, raw, "a duration such as 100ms or 5s")
+		return 0, true, p.invalid(name, "a duration such as 100ms or 5s")
 	}
 	return v, true, nil
 }
@@ -216,7 +226,7 @@ func (p *Params) Size(name string) (int64, bool, error) {
 	}
 	v, err := ParseSize(raw)
 	if err != nil {
-		return 0, true, p.invalid(name, raw, "a size such as 64KiB or 2MB")
+		return 0, true, p.invalid(name, "a size such as 64KiB or 2MB")
 	}
 	return v, true, nil
 }
@@ -233,7 +243,7 @@ func (p *Params) Enum(name string, allowed ...string) (string, bool, error) {
 			return a, true, nil
 		}
 	}
-	return "", true, p.invalid(name, raw, "one of "+strings.Join(allowed, ", "))
+	return "", true, p.invalid(name, "one of "+strings.Join(allowed, ", "))
 }
 
 // List returns a comma-separated parameter.
@@ -252,8 +262,10 @@ func (p *Params) List(name string) ([]string, bool) {
 	return out, true
 }
 
-func (p *Params) invalid(name, value, want string) error {
-	return fmt.Errorf("%w: the %s parameter %q is not %s", iqkvs.ErrInvalidArgument, name, value, want)
+// invalid leaves the value out of the message, because a value can be a
+// credential and the message is about to be logged.
+func (p *Params) invalid(name, want string) error {
+	return fmt.Errorf("%w: the %s parameter is not %s", iqkvs.ErrInvalidArgument, name, want)
 }
 
 // Unused returns the parameters nothing read, in a stable order.
@@ -308,7 +320,7 @@ type UnknownParamError struct {
 // The driver's own fuzzer found that within seconds of being pointed at it.
 func (e *UnknownParamError) Error() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "iqkvs/dsn: %s: unknown parameter %q", e.Scheme, redactUnparsed(e.Name))
+	fmt.Fprintf(&b, "iqkvs/dsn: %s: unknown parameter %q", e.Scheme, redactName(e.Name))
 	switch {
 	case e.Suggestion != "":
 		fmt.Fprintf(&b, "; did you mean %q?", e.Suggestion)
@@ -460,35 +472,45 @@ func ParseSize(s string) (int64, error) {
 
 // Parse reads a connection string.
 //
-// It never panics, and its errors never contain the password: a connection
-// string that fails to parse is about to be logged.
+// It never panics, and its errors quote neither the userinfo nor a parameter's
+// value: a connection string that fails to parse is about to be logged.
 func Parse(raw string) (URL, error) {
-	redacted := Redact(raw)
-	// The error paths below quote a string that did not parse, so they take the
-	// conservative redaction rather than the URL-shaped one.
-	refused := redactUnparsed(raw)
+	// The error paths below quote none of the string. Where the credential ends
+	// in text that did not parse is a guess, and a wrong guess puts part of a
+	// password in a log. net/url's own errors quote their input, so they are
+	// not wrapped either.
 
 	// A connection string names a scheme and an authority. Without the "//",
 	// "host:6379" parses as the scheme "host" with the opaque part "6379",
 	// which is valid to the URL parser and is not what anybody meant.
 	if !strings.Contains(raw, "://") {
 		return URL{}, fmt.Errorf(
-			"%w: %q is not a connection string; it needs a scheme, as in redis://%s",
-			iqkvs.ErrInvalidArgument, refused, refused)
+			"%w: the connection string has no scheme; it needs one, as in redis://host:6379",
+			iqkvs.ErrInvalidArgument)
 	}
 
 	u, err := parseEndpointURL(raw)
 	if err != nil {
-		return URL{}, fmt.Errorf("%w: cannot parse %q", iqkvs.ErrInvalidArgument, refused)
+		return URL{}, fmt.Errorf(
+			"%w: cannot parse the connection string; check its scheme, hosts and ports, and percent-encode any reserved character in the user name or password",
+			iqkvs.ErrInvalidArgument)
 	}
 	if u.Scheme == "" {
-		return URL{}, fmt.Errorf("%w: %q has no scheme", iqkvs.ErrInvalidArgument, refused)
+		return URL{}, fmt.Errorf("%w: the connection string has no scheme", iqkvs.ErrInvalidArgument)
+	}
+	// URL.Query discards a pair it cannot read. A discarded `ns` opens the
+	// whole backend instead of one namespace.
+	query, err := url.ParseQuery(u.RawQuery)
+	if err != nil {
+		return URL{}, fmt.Errorf(
+			"%w: cannot parse the connection string's parameters; separate them with & and percent-encode any ; or %% in a value",
+			iqkvs.ErrInvalidArgument)
 	}
 
 	out := URL{
 		Scheme: strings.ToLower(u.Scheme),
 		Path:   u.Path,
-		Raw:    redacted,
+		Raw:    Redact(raw),
 	}
 	if u.User != nil {
 		out.User = u.User.Username()
@@ -506,7 +528,10 @@ func Parse(raw string) (URL, error) {
 	// A scheme with no authority, such as memory://readmostly, puts its
 	// selector in the host position; one such as file:///var/lib puts it in the
 	// path. Both are kept as given.
-	out.Query = newParams(out.Scheme, u.Query())
+	out.Query, err = newParams(out.Scheme, query)
+	if err != nil {
+		return URL{}, err
+	}
 	return out, nil
 }
 
@@ -649,7 +674,17 @@ func redactAuthority(raw string, offset int) (out string, resume int, ok bool) {
 	return head + raw[offset+at:], len(head), true
 }
 
-func redactUnparsed(raw string) string { return redactFrom(raw, 0) }
+// redactName removes what could be a credential from a parameter name.
+//
+// An unescaped "?" in a userinfo ends the authority early, so the tail of the
+// credential and the host are read as a name. The last "@" is where that tail
+// can end, and a colon need not come before it.
+func redactName(name string) string {
+	if at := strings.LastIndexByte(name, '@'); at >= 0 {
+		return "***" + name[at:]
+	}
+	return name
+}
 
 // redactFrom replaces every credential-shaped run at or after start.
 //
@@ -853,7 +888,9 @@ func (r *Registry) Schemes() []string {
 //
 // Two parameters are handled here rather than by any driver, because they mean
 // the same thing for every backend: `ns` wraps the store in a namespace, and
-// `timeout` bounds every operation.
+// `timeout` bounds every operation. An empty `ns` and a `timeout` that is not
+// positive are errors, because the store would otherwise open with no namespace
+// or no bound when the string asked for one.
 func (r *Registry) Open(ctx context.Context, raw string) (iqkvs.Store, error) {
 	u, err := Parse(raw)
 	if err != nil {
@@ -885,10 +922,16 @@ func (r *Registry) Open(ctx context.Context, raw string) (iqkvs.Store, error) {
 
 	// Read the shared parameters before the driver sees them, so it does not
 	// report them as unknown.
-	namespacePrefix, _ := u.Query.String("ns")
+	namespacePrefix, hasNamespace := u.Query.String("ns")
+	if hasNamespace && namespacePrefix == "" {
+		return nil, fmt.Errorf("%w: the ns parameter is empty", iqkvs.ErrInvalidArgument)
+	}
 	timeout, hasTimeout, err := u.Query.Duration("timeout")
 	if err != nil {
 		return nil, err
+	}
+	if hasTimeout && timeout <= 0 {
+		return nil, u.Query.invalid("timeout", "a positive duration")
 	}
 
 	store, err := open(ctx, u)
@@ -896,10 +939,10 @@ func (r *Registry) Open(ctx context.Context, raw string) (iqkvs.Store, error) {
 		return nil, err
 	}
 
-	if hasTimeout && timeout > 0 {
+	if hasTimeout {
 		store = iqkvs.WithTimeout(store, timeout)
 	}
-	if namespacePrefix != "" {
+	if hasNamespace {
 		store = wrapNamespace(store, namespacePrefix)
 	}
 	return store, nil
@@ -917,7 +960,7 @@ func (p *Params) Int64(name string) (int64, bool, error) {
 	}
 	v, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil {
-		return 0, true, p.invalid(name, raw, "an integer")
+		return 0, true, p.invalid(name, "an integer")
 	}
 	return v, true, nil
 }

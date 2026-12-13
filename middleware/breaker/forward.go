@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
+	"github.com/iqhive/iqkvs/internal/errkind"
 )
 
 // This file forwards every operation but Stats through the state machine.
@@ -75,11 +76,11 @@ func (s *Store) Append(ctx context.Context, key string, dst []byte) ([]byte, boo
 	// The destination is reset to what the caller passed before each attempt,
 	// because an attempt that appended part of a value before failing would
 	// otherwise leave that part in front of the next attempt's.
-	given := len(dst)
+	given := dst
 	var found bool
 	err := s.run(ctx, iqkvs.OpGet, func() error {
 		var err error
-		dst, found, err = r.Append(ctx, key, dst[:given])
+		dst, found, err = r.Append(ctx, key, given)
 		return err
 	})
 	return dst, found, err
@@ -101,11 +102,20 @@ func (s *Store) View(ctx context.Context, key string, fn func([]byte) error) (bo
 		return false, s.unsupported(iqkvs.OpGet)
 	}
 	var found bool
+	var callers error
 	err := s.run(ctx, iqkvs.OpGet, func() error {
 		var err error
-		found, err = v.View(ctx, key, fn)
+		found, err = v.View(ctx, key, errkind.View(fn))
+		if errkind.Callers(err) {
+			// fn was shown a value, so the store underneath answered.
+			callers = errkind.Unmark(err)
+			return nil
+		}
 		return err
 	})
+	if callers != nil {
+		return found, callers
+	}
 	return found, err
 }
 
@@ -348,10 +358,10 @@ func (s *Store) GetMany(ctx context.Context, keys []string, dst []iqkvs.GetResul
 	}
 	// As for Append: each attempt starts from the slice the caller passed, so
 	// a failed attempt's partial results are not in front of the next one's.
-	given := len(dst)
+	given := dst
 	err := s.batch(ctx, iqkvs.OpGetMany, len(keys), func() error {
 		var err error
-		dst, err = br.GetMany(ctx, keys, dst[:given])
+		dst, err = br.GetMany(ctx, keys, given)
 		return err
 	})
 	return dst, err
@@ -587,7 +597,8 @@ func (s *Store) Txn(ctx context.Context, fn func(iqkvs.Tx) error) error {
 	if !ok {
 		return s.unsupported(iqkvs.OpTxn)
 	}
-	return s.run(ctx, iqkvs.OpTxn, func() error { return tr.Txn(ctx, fn) })
+	err := s.run(ctx, iqkvs.OpTxn, func() error { return tr.Txn(ctx, errkind.Txn(fn, s.opts.Counts)) })
+	return errkind.Unmark(err)
 }
 
 // SaveImage writes the store's contents.

@@ -790,3 +790,9 @@ func TestABatchCannotEscapeTheReadPathBound(t *testing.T) {
 		t.Errorf("Len = %d after a batch of %d", got, batch)
 	}
 }
+
+func TestASnapshotIsOneInstantAcrossShards(t *testing.T) {
+	enginetest.RunSnapshotIsOneInstant(t, func(*testing.T) engine.Engine {
+		return delta.New(delta.Config{Shards: enginetest.SnapshotShards})
+	})
+}

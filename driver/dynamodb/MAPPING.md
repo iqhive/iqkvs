@@ -71,6 +71,11 @@ writes; a version token read before a batch write never matches after it. An
 item DynamoDB leaves unprocessed is reported at its position in a BatchError
 and is not retried here.
 
+Every write is sent once, whatever retries the SDK configuration or a lent
+client asks for. A write that failed and may have been applied says so in its
+error, and a throttled one is reported as a capacity failure rather than waited
+out. Reads keep the retries the caller configured.
+
 Without ConsistentRead a read may not see a write that has returned, and the
 descriptor says Eventual. A table whose time to live does not name `exp` never
 has a lapsed item removed; reads treat it as absent regardless.

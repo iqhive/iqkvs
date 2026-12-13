@@ -240,8 +240,12 @@ func casLoad(
 		if err != nil {
 			return nil, 0, false, err
 		}
-		if joined := driverutil.CollectBatchErrors(errs); joined != nil {
-			return nil, 0, false, joined
+		// One key was asked for, so this is one failure and not a batch error,
+		// whose positions would count the version key as an item.
+		for _, err := range errs {
+			if err != nil {
+				return nil, 0, false, err
+			}
 		}
 		if !found[0] {
 			return nil, 0, false, nil
@@ -360,7 +364,7 @@ func (s *scriptCAS) storeMany(ctx context.Context, op iqkvs.Operation, items []i
 			continue
 		}
 		for _, at := range groups[i] {
-			s.stats.stored(len(items[at].Value), s.overheadFor(items[at].Key, 1))
+			s.stats.stored(len(items[at].Value), s.overheadFor(items[at].Key, firstVersionBound))
 		}
 	}
 	return driverutil.CollectBatchErrors(errs)

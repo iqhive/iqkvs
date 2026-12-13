@@ -10,6 +10,7 @@ import (
 	"github.com/iqhive/iqkvs"
 	"github.com/iqhive/iqkvs/dsn"
 	"github.com/iqhive/iqkvs/internal/driverutil"
+	"github.com/iqhive/iqkvs/internal/errkind"
 )
 
 // Dropped is every capability this wrapper refuses whatever its two members
@@ -358,6 +359,11 @@ func (s *Store) writeBoth(op iqkvs.Operation, to func(iqkvs.Store, iqkvs.Feature
 		return primaryErr
 	}
 
+	return bothOutcome(op, primaryErr, secondaryErr)
+}
+
+// bothOutcome is the error of a call that needed both members.
+func bothOutcome(op iqkvs.Operation, primaryErr, secondaryErr error) error {
 	switch {
 	case primaryErr == nil && secondaryErr == nil:
 		return nil
@@ -371,7 +377,11 @@ func (s *Store) writeBoth(op iqkvs.Operation, to func(iqkvs.Store, iqkvs.Feature
 		// Both failures are kept rather than one, and joined rather than
 		// reformatted, so that each driver's own redaction survives: a message
 		// rebuilt from two error strings is a message nobody redacted.
-		return errors.Join(
+		//
+		// An ambiguous failure goes first whichever member it is from, so that
+		// the error is not read as one that may be retried; see
+		// [errkind.Join].
+		return errkind.Join(
 			fmt.Errorf("iqkvs/mirror: %s failed on both members: %w", op, primaryErr),
 			secondaryErr,
 		)

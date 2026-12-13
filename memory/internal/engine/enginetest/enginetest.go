@@ -1761,6 +1761,131 @@ func requireBytewise(t *testing.T, e engine.Engine, when string) {
 	}
 }
 
+// SnapshotShards is how many shards to build a table with for
+// [RunSnapshotIsOneInstant]. A torn view needs a write to land while the shards
+// are being collected, so a table with a handful of them passes whether or not
+// it is sound.
+const SnapshotShards = 1024
+
+// RunSnapshotIsOneInstant checks that a snapshot is a state the table was in.
+//
+// It is apart from [Run] because it needs a table of [SnapshotShards] shards,
+// and the rest of the suite is about small ones.
+func RunSnapshotIsOneInstant(t *testing.T, newTable Factory) {
+	t.Helper()
+
+	for _, c := range []struct {
+		name  string
+		write func(e engine.Engine, hs []uint64, keys []string, val string) error
+		torn  func(first, second int) bool
+	}{
+		{
+			name: "OrderedWrites",
+			write: func(e engine.Engine, hs []uint64, keys []string, val string) error {
+				for i, k := range keys {
+					if _, err := e.Update(hs[i], k, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {
+						return engine.Record{Val: val}, engine.ActionSet, nil
+					}); err != nil {
+						return err
+					}
+				}
+				return nil
+			},
+			torn: func(first, second int) bool { return second > first },
+		},
+		{
+			name: "AtomicBatches",
+			write: func(e engine.Engine, hs []uint64, keys []string, val string) error {
+				_, err := e.UpdateMany(hs, keys, 0, func(int, engine.Record, bool, bool) (engine.Record, engine.Action, error) {
+					return engine.Record{Val: val}, engine.ActionSet, nil
+				}, true)
+				return err
+			},
+			torn: func(first, second int) bool { return first != second },
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newTable(t)
+			sn, ok := e.(engine.Snapshotter)
+			if !ok {
+				t.Fatal("this table has no snapshots")
+			}
+			// The first and last shards, because the whole collection lies
+			// between them.
+			keys := []string{keyInShard(e, 0), keyInShard(e, e.Shards()-1)}
+			if keys[0] == keys[1] {
+				keys[1] += "-other"
+			}
+			hs := hashes(e, keys)
+			if err := c.write(e, hs, keys, "0"); err != nil {
+				t.Fatal(err)
+			}
+
+			var (
+				wg       sync.WaitGroup
+				stop     atomic.Bool
+				rounds   atomic.Int64
+				writeErr error
+			)
+			wg.Go(func() {
+				for n := 1; !stop.Load(); n++ {
+					if writeErr = c.write(e, hs, keys, strconv.Itoa(n)); writeErr != nil {
+						return
+					}
+					rounds.Store(int64(n))
+				}
+			})
+
+			// Both floors have to be met, because a collection that holds the
+			// writer off for most of the run would otherwise be checked
+			// against a table that hardly changed.
+			const snapshots, writes = 2000, 100
+			torn, taken := 0, 0
+			deadline := time.Now().Add(30 * time.Second)
+			for taken < snapshots || rounds.Load() < writes {
+				if time.Now().After(deadline) {
+					t.Errorf("%d snapshots and %d rounds of writes in 30s, which is too few to settle anything", taken, rounds.Load())
+					break
+				}
+				view := sn.Snapshot()
+				var got [2]int
+				for i, k := range keys {
+					r, found := view.Get(hs[i], k, 0)
+					v, err := strconv.Atoi(r.Val)
+					if !found || err != nil {
+						t.Errorf("the snapshot holds %q for %q, found=%v", r.Val, k, found)
+					}
+					got[i] = v
+				}
+				view.Release()
+				taken++
+				if c.torn(got[0], got[1]) {
+					torn++
+				}
+			}
+			stop.Store(true)
+			wg.Wait()
+
+			if writeErr != nil {
+				t.Fatalf("writing: %v", writeErr)
+			}
+			if torn != 0 {
+				t.Errorf("%d of %d snapshots show a state the table was never in", torn, taken)
+			}
+		})
+	}
+}
+
+// keyInShard returns a key the table files under the given shard.
+func keyInShard(e engine.Engine, shard int) string {
+	for i := 0; ; i++ {
+		k := "k" + strconv.Itoa(i)
+		if ihash.Shard(e.Hash(k), e.Shards()) == shard {
+			return k
+		}
+	}
+}
+
 func put(t *testing.T, e engine.Engine, key, value string, exp int64) {
 	t.Helper()
 	_, err := e.Update(e.Hash(key), key, 0, func(engine.Record, bool, bool) (engine.Record, engine.Action, error) {

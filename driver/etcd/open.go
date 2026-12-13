@@ -87,7 +87,7 @@ func New(ctx context.Context, client *clientv3.Client, cfg Config, opts ...Optio
 // newStore assembles the store, describes it, and performs the one bounded
 // check both constructors are allowed.
 func newStore(ctx context.Context, cfg Config, client *clientv3.Client, own driverutil.Ownership) (*Store, error) {
-	s := &Store{cfg: driverutil.KeepConfig(cfg), client: client, own: own, leases: newLeaseSeam(cfg, client)}
+	s := &Store{cfg: driverutil.KeepConfig(cfg), client: client, own: own, leases: newLeaseSeam(cfg, client), done: make(chan struct{})}
 	s.desc = s.describe()
 	s.check = driverutil.OpenCheck{
 		Driver: driverName,

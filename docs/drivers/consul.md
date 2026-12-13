@@ -83,11 +83,12 @@ configuration carries a credential.
 
 ## Versions and batches
 
-A key's version is its modify index. `Create`, compare-and-swap and
-compare-and-delete are the agent's own check-and-set. Batches are KV
-transactions of up to sixty-four operations, and the atomic batch is one
-transaction. A scan is one listing, which the agent answers at one index, so it
-is a snapshot, in byte order.
+A key's version is its modify index. `Create` and compare-and-swap are the
+agent's own check-and-set. Compare-and-delete is an index check and a delete in
+one transaction, because the agent's own conditional delete reports success for
+a key that is already gone. Batches are KV transactions of up to sixty-four
+operations, and the atomic batch is one transaction. A scan is one listing,
+which the agent answers at one index, so it is a snapshot, in byte order.
 
 ## Keys
 

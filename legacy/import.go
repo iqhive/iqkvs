@@ -221,6 +221,10 @@ func describe(b Backend, name string) iqkvs.Descriptor {
 		notes = append(notes,
 			"an increment preserves an expiry this store set itself, in this process; one set elsewhere is lost by an increment, as it was on the incumbent")
 	}
+	if capabilities.Has(iqkvs.CapTTL) && b.expireHidesAMiss() {
+		notes = append(notes,
+			"touch checks that the key exists and then sets its expiry, in two calls: a key that goes away between them is reported as found")
+	}
 	if b == BackendUnknown {
 		notes = append(notes,
 			"no incumbent backend was named, so every guarantee here is the weakest of the three; name one with WithIncumbentBackend")
@@ -300,28 +304,34 @@ func (s *imported) Set(ctx context.Context, key string, value []byte) error {
 	if err := s.pre(ctx, iqkvs.OpSet, true); err != nil {
 		return err
 	}
-	// The incumbent's memory backend stored a nil value happily and then
-	// refused to read it back: StorageLoad asserts the stored value to []byte
-	// and returns a 500 saying the type assertion failed when the result is
-	// nil (storage_memory.go:52-55). A value written here has to be readable
-	// here, so a nil slice is stored as an empty one, which is what every
-	// caller meant and what the round trip then preserves.
-	// The store underneath may keep the caller's slice rather than copy it:
-	// KVSMemory does exactly that (storage_memory.go:39), so a caller reusing
-	// its buffer changed what was stored. [iqkvs.Writer] says the store copies
-	// or fully consumes the value before returning, so the copy happens here,
-	// once, where the incumbent's behaviour stops being observable.
-	//
-	// make rather than append(nil, ...): appending nothing to a nil slice
-	// yields a nil slice, and a nil value is the one thing KVSMemory stores
-	// happily and then refuses to read back (storage_memory.go:52-55). A copy
-	// of an empty value has to be an empty value and not no value at all.
-	value = append(make([]byte, 0, len(value)), value...)
+	value = ownedCopy(value)
 	if err := s.g.StorageSave(key, value); err != nil {
 		return driverutil.Wrap(iqkvs.OpSet, "legacy", err, driverutil.Classify(err, true, true))
 	}
 	s.forget(key)
 	return nil
+}
+
+// ownedCopy returns the copy of a caller's value that is handed to the store
+// underneath, which is never nil.
+//
+// The incumbent's memory backend stored a nil value happily and then refused to
+// read it back: StorageLoad asserts the stored value to []byte and returns a
+// 500 saying the type assertion failed when the result is nil
+// (storage_memory.go:52-55). A value written here has to be readable here, so a
+// nil slice is stored as an empty one, which is what every caller meant and
+// what the round trip then preserves.
+//
+// The store underneath may keep the caller's slice rather than copy it:
+// KVSMemory does exactly that (storage_memory.go:39), so a caller reusing its
+// buffer changed what was stored. [iqkvs.Writer] says the store copies or fully
+// consumes the value before returning, so the copy happens here, once, where
+// the incumbent's behaviour stops being observable.
+//
+// make rather than append(nil, ...): appending nothing to a nil slice yields a
+// nil slice.
+func ownedCopy(value []byte) []byte {
+	return append(make([]byte, 0, len(value)), value...)
 }
 
 // Delete removes key. A key that is not there is not an error.
@@ -368,17 +378,39 @@ func (s *imported) SetTTL(ctx context.Context, key string, value []byte, ttl tim
 	if err != nil {
 		return driverutil.Invalid(iqkvs.OpSet, "legacy", err)
 	}
-	if err := s.g.StorageSave(key, value); err != nil {
+	if err := s.g.StorageSave(key, ownedCopy(value)); err != nil {
 		return driverutil.Wrap(iqkvs.OpSet, "legacy", err, driverutil.Classify(err, true, true))
 	}
+	// The save cleared any earlier expiry. If the new one now fails, an
+	// increment that restored the earlier one would delete a value that has none.
+	s.forget(key)
 	if err := s.g.StorageExpire(key, seconds); err != nil {
-		return driverutil.Wrap(iqkvs.OpSet, "legacy", err, driverutil.Classify(err, true, true))
+		return expireFailed(iqkvs.OpSet, err)
 	}
 	s.remember(key, seconds)
 	return nil
 }
 
+// expireFailed reports a StorageExpire that failed after the StorageSave of the
+// same operation had succeeded.
+//
+// The value is already stored, so the operation is ambiguous whatever the
+// failure was, including one [driverutil.Classify] does not recognise and
+// reports as a write that did not happen. A caller told that would not know to
+// look for a value with no expiry, or would count an increment twice.
+func expireFailed(op iqkvs.Operation, err error) error {
+	c := driverutil.Classify(err, true, true)
+	c.Retry, c.Ambiguous = iqkvs.RetryUnsafe, true
+	return driverutil.Wrap(op, "legacy", err, c)
+}
+
 // Touch sets a new expiry on an existing key.
+//
+// KVSRedis returned nil from StorageExpire whether or not the key was there
+// (storage_redis.go:198), so over it, and over a backend nobody named, a nil is
+// not evidence of a key and StorageExists is asked first. A key that goes away
+// between the two calls is still reported as found, and the descriptor says so:
+// the interface underneath has no call that answers both at once.
 func (s *imported) Touch(ctx context.Context, key string, ttl time.Duration) (bool, error) {
 	if err := s.pre(ctx, iqkvs.OpTouch, true); err != nil {
 		return false, err
@@ -386,6 +418,15 @@ func (s *imported) Touch(ctx context.Context, key string, ttl time.Duration) (bo
 	seconds, err := wholeSeconds(ttl)
 	if err != nil {
 		return false, driverutil.Invalid(iqkvs.OpTouch, "legacy", err)
+	}
+	if s.cfg.backend.expireHidesAMiss() {
+		found, err := s.g.StorageExists(key)
+		switch {
+		case err != nil && !s.cfg.isMiss(err):
+			return false, driverutil.Wrap(iqkvs.OpTouch, "legacy", err, driverutil.Classify(err, false, true))
+		case err != nil || !found:
+			return false, nil
+		}
 	}
 	if err := s.g.StorageExpire(key, seconds); err != nil {
 		if s.cfg.isMiss(err) {
@@ -465,7 +506,7 @@ func (s *imported) Increment(ctx context.Context, key string, delta int64, ttl t
 	s.forget(key)
 	if restore > 0 {
 		if err := s.g.StorageExpire(key, restore); err != nil {
-			return 0, driverutil.Wrap(iqkvs.OpIncrement, "legacy", err, driverutil.Classify(err, true, true))
+			return 0, expireFailed(iqkvs.OpIncrement, err)
 		}
 		s.remember(key, restore)
 	}
@@ -547,12 +588,14 @@ func (s *imported) Ping(ctx context.Context) error {
 }
 
 // wholeSeconds converts an expiry to the whole seconds StorageExpire takes,
-// rounding up so that a key never disappears before the caller asked.
+// rounding up so that a key never disappears before the caller asked. An expiry
+// past what a 32-bit int holds is refused rather than shortened to fit, for the
+// same reason.
 func wholeSeconds(ttl time.Duration) (int, error) {
 	if ttl <= 0 {
 		return 0, iqkvs.ErrInvalidTTL
 	}
-	seconds := (ttl + time.Second - 1) / time.Second
+	seconds := driverutil.TTLSeconds(ttl)
 	if seconds > math.MaxInt32 {
 		return 0, iqkvs.ErrInvalidTTL
 	}

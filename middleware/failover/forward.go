@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
+	"github.com/iqhive/iqkvs/internal/errkind"
 )
 
 // This file forwards every operation to one of the two stores, and refuses the
@@ -81,7 +82,7 @@ func (s *Store) Append(ctx context.Context, key string, dst []byte) ([]byte, boo
 	// Each attempt starts from the slice the caller passed, so a store that
 	// appended part of a value before failing does not leave that part in front
 	// of the other store's answer.
-	given := len(dst)
+	given := dst
 	var found bool
 	err := s.read(ctx, iqkvs.OpGet, func(store iqkvs.Store) error {
 		r, ok := s.featuresOf(store).AppendReader()
@@ -89,7 +90,7 @@ func (s *Store) Append(ctx context.Context, key string, dst []byte) ([]byte, boo
 			return s.unsupported(iqkvs.OpGet)
 		}
 		var err error
-		dst, found, err = r.Append(ctx, key, dst[:given])
+		dst, found, err = r.Append(ctx, key, given)
 		return err
 	})
 	return dst, found, err
@@ -103,16 +104,19 @@ func (s *Store) View(ctx context.Context, key string, fn func([]byte) error) (bo
 	if _, ok := s.features.Viewer(); !ok {
 		return false, s.unsupported(iqkvs.OpGet)
 	}
+	if err := s.refuseClosed(ctx, iqkvs.OpGet); err != nil {
+		return false, err
+	}
 	store, _ := s.current(ctx)
 	v, ok := s.featuresOf(store).Viewer()
 	if !ok {
 		return false, s.unsupported(iqkvs.OpGet)
 	}
-	found, err := v.View(ctx, key, fn)
+	found, err := v.View(ctx, key, errkind.View(fn))
 	if err != nil && s.unwell(ctx, err) {
 		s.switched(store)
 	}
-	return found, err
+	return found, errkind.Unmark(err)
 }
 
 // SetString stores a string under key.
@@ -276,14 +280,14 @@ func (s *Store) GetMany(ctx context.Context, keys []string, dst []iqkvs.GetResul
 	if _, ok := s.features.BatchReader(); !ok {
 		return dst, s.unsupported(iqkvs.OpGetMany)
 	}
-	given := len(dst)
+	given := dst
 	err := s.read(ctx, iqkvs.OpGetMany, func(store iqkvs.Store) error {
 		br, ok := s.featuresOf(store).BatchReader()
 		if !ok {
 			return s.unsupported(iqkvs.OpGetMany)
 		}
 		var err error
-		dst, err = br.GetMany(ctx, keys, dst[:given])
+		dst, err = br.GetMany(ctx, keys, given)
 		return err
 	})
 	return dst, err
@@ -470,7 +474,8 @@ func (s *Store) NewIterator(ctx context.Context, o iqkvs.ScanOptions) (iqkvs.Ite
 // unsupported one.
 //
 // After Close the pair answers every enumeration here, one it would otherwise
-// pass on included, because Close closed both stores. Before it, an
+// pass on included, because neither store was closed and either would answer
+// it; see [Store.refuseClosed]. Before it, an
 // enumeration the pair offers is passed on without its context being looked
 // at here, and the current store says for itself whether it is nil or done.
 func (s *Store) refuseScan(ctx context.Context, o iqkvs.ScanOptions) error {

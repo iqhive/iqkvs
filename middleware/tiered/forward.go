@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/iqhive/iqkvs"
+	"github.com/iqhive/iqkvs/internal/errkind"
 )
 
 // This file routes every operation to the tier it has to run on.
@@ -295,6 +296,7 @@ func (s *Store) write(ctx context.Context, key string, w pendingWrite) error {
 		// write-around tier is one whose caller said this key is not worth
 		// caching until somebody reads it.
 		if err := s.writeL2(ctx, key, w); err != nil {
+			s.dropIfApplied(ctx, err, key)
 			return err
 		}
 		return s.dropFromL1(ctx, key)
@@ -308,6 +310,7 @@ func (s *Store) write(ctx context.Context, key string, w pendingWrite) error {
 		st := s.keys.of(key)
 		seen := st.changes.Load()
 		if err := s.writeL2(ctx, key, w); err != nil {
+			s.dropIfApplied(ctx, err, key)
 			return err
 		}
 		if w.deleted {
@@ -444,6 +447,7 @@ func (s *Store) Touch(ctx context.Context, key string, ttl time.Duration) (bool,
 	}
 	found, err := t.Touch(ctx, key, ttl)
 	if err != nil {
+		s.dropIfApplied(ctx, err, key)
 		return found, err
 	}
 	return found, s.dropUnlessWaiting(ctx, key, nil)
@@ -464,6 +468,7 @@ func (s *Store) Persist(ctx context.Context, key string) (bool, error) {
 	}
 	found, err := p.Persist(ctx, key)
 	if err != nil {
+		s.dropIfApplied(ctx, err, key)
 		return found, err
 	}
 	return found, s.dropUnlessWaiting(ctx, key, nil)
@@ -503,6 +508,7 @@ func (s *Store) GetAndTouch(ctx context.Context, key string, ttl time.Duration) 
 	s.l2Reads.Add(1)
 	value, found, err := g.GetAndTouch(ctx, key, ttl)
 	if err != nil {
+		s.dropIfApplied(ctx, err, key)
 		return value, found, err
 	}
 	var refill func()
@@ -582,6 +588,7 @@ func (s *Store) Increment(ctx context.Context, key string, delta int64, ttl time
 	}
 	next, err := c.Increment(ctx, key, delta, ttl)
 	if err != nil {
+		s.dropIfApplied(ctx, err, key)
 		return next, err
 	}
 	return next, s.dropFromL1(ctx, key)
@@ -599,6 +606,7 @@ func (s *Store) Swap(ctx context.Context, key string, value []byte, o iqkvs.Writ
 	}
 	prev, found, err := sw.Swap(ctx, key, value, o)
 	if err != nil {
+		s.dropIfApplied(ctx, err, key)
 		return prev, found, err
 	}
 	return prev, found, s.dropFromL1(ctx, key)
@@ -619,6 +627,7 @@ func (s *Store) Create(ctx context.Context, key string, value []byte, o iqkvs.Wr
 	}
 	created, err := w.Create(ctx, key, value, o)
 	if err != nil {
+		s.dropIfApplied(ctx, err, key)
 		return created, err
 	}
 	return created, s.dropFromL1(ctx, key)
@@ -636,6 +645,7 @@ func (s *Store) Replace(ctx context.Context, key string, value []byte, o iqkvs.W
 	}
 	replaced, err := w.Replace(ctx, key, value, o)
 	if err != nil {
+		s.dropIfApplied(ctx, err, key)
 		return replaced, err
 	}
 	return replaced, s.dropFromL1(ctx, key)
@@ -687,6 +697,7 @@ func (s *Store) CompareAndSwap(ctx context.Context, key string, expected iqkvs.V
 	}
 	swapped, next, err := c.CompareAndSwap(ctx, key, expected, replacement, o)
 	if err != nil {
+		s.dropIfApplied(ctx, err, key)
 		return swapped, next, err
 	}
 	return swapped, next, s.dropFromL1(ctx, key)
@@ -704,6 +715,7 @@ func (s *Store) CompareAndDelete(ctx context.Context, key string, expected iqkvs
 	}
 	deleted, err := c.CompareAndDelete(ctx, key, expected)
 	if err != nil {
+		s.dropIfApplied(ctx, err, key)
 		return deleted, err
 	}
 	return deleted, s.dropFromL1(ctx, key)
@@ -723,6 +735,7 @@ func (s *Store) CompareAndSwapValue(ctx context.Context, key string, old, replac
 	}
 	swapped, err := c.CompareAndSwapValue(ctx, key, old, replacement, o)
 	if err != nil {
+		s.dropIfApplied(ctx, err, key)
 		return swapped, err
 	}
 	return swapped, s.dropFromL1(ctx, key)
@@ -745,41 +758,53 @@ func (s *Store) GetMany(ctx context.Context, keys []string, dst []iqkvs.GetResul
 }
 
 // SetMany writes several keys, each on the terms the write policy states.
+//
+// A failure is an [iqkvs.BatchError] naming the items that failed, except
+// under [WriteBack], where it joins them; see the package documentation.
 func (s *Store) SetMany(ctx context.Context, items []iqkvs.SetItem) error {
 	_, has := s.features.BatchWriter()
 	if err := s.gate(iqkvs.OpSetMany, has); err != nil {
 		return err
 	}
 	s.countBatch(len(items))
-	var errs []error
-	for _, item := range items {
+	errs := make([]error, len(items))
+	for i, item := range items {
 		switch err := s.write(ctx, item.Key, pendingWrite{value: item.Value, ttl: item.TTL, hasTTL: item.TTL != 0}); {
 		case err != nil:
-			errs = append(errs, err)
+			errs[i] = err
 		default:
 			s.sets.Add(1)
 		}
 	}
-	return errors.Join(errs...)
+	return s.batchErr(errs)
 }
 
-// DeleteMany removes several keys.
+// DeleteMany removes several keys, and reports a failure as [Store.SetMany]
+// does.
 func (s *Store) DeleteMany(ctx context.Context, keys []string) error {
 	_, has := s.features.BatchWriter()
 	if err := s.gate(iqkvs.OpDeleteMany, has); err != nil {
 		return err
 	}
 	s.countBatch(len(keys))
-	var errs []error
-	for _, key := range keys {
+	errs := make([]error, len(keys))
+	for i, key := range keys {
 		switch err := s.write(ctx, key, pendingWrite{deleted: true}); {
 		case err != nil:
-			errs = append(errs, err)
+			errs[i] = err
 		default:
 			s.deletes.Add(1)
 		}
 	}
-	return errors.Join(errs...)
+	return s.batchErr(errs)
+}
+
+// batchErr is the error of a batch whose item i failed with errs[i].
+func (s *Store) batchErr(errs []error) error {
+	if s.opts.Write == WriteBack {
+		return errors.Join(errs...)
+	}
+	return errkind.Batch(errs, false)
 }
 
 // AtomicSetMany writes several keys as one indivisible operation on L2, and
@@ -795,6 +820,9 @@ func (s *Store) AtomicSetMany(ctx context.Context, items []iqkvs.SetItem) error 
 	}
 	s.countBatch(len(items))
 	if err := ab.AtomicSetMany(ctx, items); err != nil {
+		for _, item := range items {
+			s.dropIfApplied(ctx, err, item.Key)
+		}
 		return err
 	}
 	var errs []error
@@ -819,6 +847,7 @@ func (s *Store) AtomicDeleteMany(ctx context.Context, keys []string) error {
 	}
 	s.countBatch(len(keys))
 	if err := ab.AtomicDeleteMany(ctx, keys); err != nil {
+		s.dropIfApplied(ctx, err, keys...)
 		return err
 	}
 	var errs []error
@@ -848,12 +877,19 @@ func (s *Store) Txn(ctx context.Context, fn func(iqkvs.Tx) error) error {
 	}
 
 	var touched []string
+	var refused bool
 	err := t.Txn(ctx, func(tx iqkvs.Tx) error {
-		return fn(&recordingTx{inner: tx, touched: &touched})
+		err := fn(&recordingTx{inner: tx, touched: &touched})
+		refused = err != nil
+		return err
 	})
 	if err != nil {
-		// Nothing was committed, so nothing in L1 is out of date because of
-		// this transaction.
+		// Where fn refused, nothing was committed, so nothing in L1 is out of
+		// date because of this transaction. Where the commit failed, it may
+		// have been made all the same.
+		if !refused {
+			s.dropIfApplied(ctx, err, touched...)
+		}
 		return err
 	}
 	var errs []error
@@ -995,14 +1031,23 @@ func (s *Store) DeletePrefix(ctx context.Context, prefix string) error {
 	if s.opts.Write == WriteBack && !l1Deletes {
 		return s.deletePrefixEmptyingL1(ctx, p, prefix)
 	}
+	dropped := func(ctx context.Context) error {
+		s.keys.changedEach()
+		if l1Deletes {
+			return l1p.DeletePrefix(ctx, prefix)
+		}
+		return s.clearL1()
+	}
 	if err := p.DeletePrefix(ctx, prefix); err != nil {
+		// Not under write-back, where L1 holds writes L2 does not have.
+		if s.opts.Write != WriteBack && mayHaveAppliedPart(err) {
+			rctx, cancel := s.removalContext(ctx)
+			defer cancel()
+			_ = dropped(rctx)
+		}
 		return err
 	}
-	s.keys.changedEach()
-	if l1Deletes {
-		return l1p.DeletePrefix(ctx, prefix)
-	}
-	return s.clearL1()
+	return dropped(ctx)
 }
 
 // deletePrefixEmptyingL1 is DeletePrefix under write-back over an L1 that
@@ -1059,6 +1104,10 @@ func (s *Store) Clear(ctx context.Context) error {
 		return s.unsupported(iqkvs.OpClear)
 	}
 	if err := s.clearL2(ctx, c); err != nil {
+		// Not under write-back, where L1 holds writes L2 does not have.
+		if s.opts.Write != WriteBack && mayHaveAppliedPart(err) {
+			_ = s.emptyL1()
+		}
 		return err
 	}
 	return s.emptyL1()

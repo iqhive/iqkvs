@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -154,6 +155,9 @@ var (
 		iqkvs.ErrUnsupported)
 	errWatchNotConfigured = fmt.Errorf(
 		"%w: redis: this server's notify-keyspace-events does not publish the keyspace channel with the generic and string events, so nothing would be delivered; set notify-keyspace-events to KEA, or to Kg$xe for the events this driver reads, and open the store again",
+		iqkvs.ErrUnsupported)
+	errWatchDatabaseUnknown = fmt.Errorf(
+		"%w: redis: a watch over a borrowed client needs CLIENT INFO to say which logical database the client is on, because keyspace notifications are published on a channel that names it, and this server did not say; grant this connection permission to run CLIENT INFO, or use redis.OpenWatching, which selects the database itself",
 		iqkvs.ErrUnsupported)
 	errWatchResumeUnsupported = fmt.Errorf(
 		"%w: redis: this watch is best-effort and keeps no history, so there is no version to resume from; subscribe and then read the keys that matter, which is the resynchronisation a best-effort feed asks of a caller",
@@ -342,6 +346,10 @@ func OpenWatching(ctx context.Context, cfg Config, opts ...Option) (*WatchingSto
 // without it, because whether the server publishes notifications is a claim
 // about somebody else's configuration that this driver will not make from a
 // default. [WithProbe] asks for the diagnostics anyway.
+//
+// It also asks the server which logical database the client is on, with CLIENT
+// INFO, because a notification's channel names the database and only the server
+// can say it. A server that refuses that command refuses the watch.
 func NewWatching(ctx context.Context, client rueidis.Client, cfg Config, opts ...Option) (*WatchingStore, error) {
 	store, err := New(ctx, client, cfg, opts...)
 	if err != nil {
@@ -354,6 +362,11 @@ func NewWatching(ctx context.Context, client rueidis.Client, cfg Config, opts ..
 		_ = store.Close()
 		return nil, err
 	}
+	store.database, err = store.askDatabase(ctx)
+	if err != nil {
+		_ = store.Close()
+		return nil, err
+	}
 	return watching, nil
 }
 
@@ -362,8 +375,7 @@ func NewWatching(ctx context.Context, client rueidis.Client, cfg Config, opts ..
 func watchingStoreFor(s *Store) (*WatchingStore, error) {
 	state, classes := s.notify.answer()
 	refuse := func(err error) (*WatchingStore, error) {
-		return nil, driverutil.Wrap(iqkvs.OpOpen, driverName, err,
-			driverutil.Classification{Kind: iqkvs.KindUnsupported, Retry: iqkvs.RetryNever})
+		return nil, watchRefused(err)
 	}
 	switch state {
 	case notifyUnasked:
@@ -497,24 +509,63 @@ func (s *Store) recordNotifications(state notifyState, setting string) {
 // store's database arrives on.
 //
 // The database is in the channel name, which is why it is built from the
-// configuration rather than written down: a store on database 3 that
+// client's rather than written down: a store on database 3 that
 // subscribed to database 0's channels would subscribe successfully and receive
 // nothing at all, which is the failure a watch cannot report.
 func (s *Store) notifyChannelPrefix() string {
 	return "__keyspace@" + itoa(s.databaseNumber()) + "__:"
 }
 
-// databaseNumber is the logical database this store selected, which is always
-// zero in a cluster because a cluster has one.
+// databaseNumber is the logical database this store's client is on.
 //
 // It is unsigned because it is a number in a channel name rather than an index:
 // the configuration is validated to refuse a negative database before anything
-// dials, and a negative one here would build a channel no server publishes on.
+// dials and a server has none, and a negative one here would build a channel
+// nothing is published on.
 func (s *Store) databaseNumber() uint64 {
-	if s.cfg.Cluster || s.cfg.DB < 0 {
+	if s.database < 0 {
 		return 0
 	}
-	return uint64(s.cfg.DB)
+	return uint64(s.database)
+}
+
+// askDatabase asks the server which logical database a borrowed client is on.
+//
+// The client's owner chose it and the client library does not say what they
+// chose. A guess of zero would subscribe to channels nothing is published on
+// for this store, which looks exactly like a keyspace nobody is writing to, so
+// a server that will not answer is a watch that is refused.
+func (s *Store) askDatabase(ctx context.Context) (int, error) {
+	timeout := s.cfg.HealthTimeout
+	if timeout <= 0 {
+		timeout = driverutil.DefaultHealthTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	info, err := s.client.Do(ctx, s.client.B().ClientInfo().Build()).ToString()
+	if err != nil {
+		if _, refused := rueidis.IsRedisErr(err); !refused {
+			return 0, s.wrap(iqkvs.OpOpen, err, false, true)
+		}
+		return 0, watchRefused(fmt.Errorf("%w: %w", errWatchDatabaseUnknown, s.cfg.scrub(err)))
+	}
+	for field := range strings.FieldsSeq(info) {
+		number, named := strings.CutPrefix(field, "db=")
+		if !named {
+			continue
+		}
+		if database, err := strconv.Atoi(number); err == nil && database >= 0 {
+			return database, nil
+		}
+	}
+	return 0, watchRefused(errWatchDatabaseUnknown)
+}
+
+// watchRefused is a watch this server cannot back.
+func watchRefused(err error) error {
+	return driverutil.Wrap(iqkvs.OpOpen, driverName, err,
+		driverutil.Classification{Kind: iqkvs.KindUnsupported, Retry: iqkvs.RetryNever})
 }
 
 // keyFromChannel reads the key out of a keyspace channel name, and reports

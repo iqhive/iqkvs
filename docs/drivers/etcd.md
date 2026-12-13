@@ -209,7 +209,8 @@ for has been discarded the subscriber is given an `EventResyncRequired` carrying
 mapping document records that as a choice between two sentences of the
 design. An expiry arrives as a deletion: etcd deletes the key whose lease
 has gone and says nothing about why, so this driver does not invent the
-distinction.
+distinction. Closing the store ends its watches with `ErrClosed`, over a
+borrowed client too.
 
 ## Reads, and what consistency the descriptor publishes
 

@@ -2,11 +2,13 @@ package redis
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/iqhive/iqkvs"
+	"github.com/iqhive/iqkvs/internal/rediswire"
 )
 
 // TestTheEnvelopeIsWhatIsStored decides what candidate (a) changes about the
@@ -30,8 +32,9 @@ func TestTheEnvelopeIsWhatIsStored(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stored != "iq1|1|payload" {
-		t.Errorf("the stored value is %q, and the format both Redis drivers must write is iq1|<ver>|payload", stored)
+	payload, first := decodeEnvelope([]byte(stored))
+	if first < 1 || string(payload) != "payload" {
+		t.Fatalf("the stored value is %q, and the format both Redis drivers must write is iq1|<ver>|payload", stored)
 	}
 
 	if err := store.Set(ctx, "enveloped", []byte("second")); err != nil {
@@ -41,7 +44,7 @@ func TestTheEnvelopeIsWhatIsStored(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stored != "iq1|2|second" {
+	if stored != string(rediswire.EncodeEnvelope(first+1, []byte("second"))) {
 		t.Errorf("the second write stored %q, so the version does not move with the value", stored)
 	}
 
@@ -133,8 +136,8 @@ func TestTheSidecarKeepsItsVersionBesideTheValue(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reading the version key: %v", err)
 	}
-	if version != "1" {
-		t.Errorf("the version key holds %q after one write", version)
+	if n, err := strconv.ParseInt(version, 10, 64); err != nil || n < 1 {
+		t.Errorf("the version key holds %q after one write, which is not a version", version)
 	}
 	if slotOf("plainly") != slotOf(companionKey("plainly")) {
 		t.Error("the version key is in another hash slot, so a cluster would send the program to a node that owns one of them")
@@ -268,8 +271,8 @@ func TestTheSidecarNarrowsThePublishedKeyLimit(t *testing.T) {
 // workable.
 //
 // A version key that outlived its value would describe a key that is not there,
-// and one that died first would let the next write restart the count at one
-// under a caller still holding the old version. Every operation that sets an
+// and one that died first would leave a value whose version no caller can
+// match. Every operation that sets an
 // expiry sets both.
 func TestTheTwoExpiriesTravelTogether(t *testing.T) {
 	h := newHarness(t, configAnswers, defaultSettings())
