@@ -1,0 +1,97 @@
+{
+  "schema": 1,
+  "key": "firestore",
+  "heading": "`driver/firestore`",
+  "notes_b": "",
+  "no_target": "the conformance criteria's target has no Firestore column: the driver was proposed after the notes were written, which was written for the drivers of phases 1 to 3 and Bigtable",
+  "service": "firestore",
+  "image": "gcr.io/google.com/cloudsdktool/google-cloud-cli@sha256:3294e8a543de846703594a8a89bfe009e0e9ffbdd2e495d00133f3de14cabcc0",
+  "address_from": "IQKVS_FIRESTORE_ADDR",
+  "captured_at": "2026-12-13T07:03:08Z",
+  "dirty": false,
+  "source_commit": "97e0b72ad141f974e08dae35f9c5dbb284fd0519",
+  "descriptor": {
+    "driver": "firestore",
+    "implementation": "firestore (projects/iqkvs-matrix/databases/(default)/documents/matrix)",
+    "profile": "durable-kv",
+    "probed": true,
+    "capabilities": {
+      "atomic_batch": "native",
+      "batch": "native",
+      "binary_key": "native",
+      "bytes": "unknown",
+      "conditional": "emulated-strong",
+      "consistent_scan": "native",
+      "counter": "emulated-strong",
+      "distributed": "native",
+      "empty_key": "native",
+      "exact_len": "native",
+      "exists": "native",
+      "len": "native",
+      "ordered_scan": "emulated-strong",
+      "persistent": "native",
+      "scan": "native",
+      "swap": "emulated-strong",
+      "ttl": "emulated-strong",
+      "txn": "native",
+      "value_cas": "emulated-strong",
+      "version": "emulated-strong"
+    },
+    "counter_encoding": "decimal-ascii",
+    "txn_isolation": "serializable",
+    "retention": "no-eviction",
+    "durability": "replicated",
+    "consistency": "linearizable",
+    "atomicity": "multi-key",
+    "ordering": "bytewise",
+    "expiration": "logically-enforced",
+    "ttl": {
+      "min": "1ms",
+      "max": "unstated",
+      "resolution": "1ms"
+    },
+    "scan": {
+      "ordered": true,
+      "snapshot": true,
+      "may_duplicate": false,
+      "may_miss": false,
+      "resumable": false,
+      "server_side": true
+    },
+    "watch": {
+      "tier": "unsupported",
+      "value_bearing": false,
+      "prev_bearing": false,
+      "subject_to_compaction": false
+    },
+    "limits": {
+      "max_key_bytes": 1124,
+      "max_value_bytes": 1046997,
+      "max_batch_ops": 500,
+      "max_batch_bytes": 10190463,
+      "max_txn_ops": 500,
+      "max_entries": 0,
+      "config_dependent": false
+    },
+    "notes": [
+      "a key is a document whose ID is \"k\" and the key's sortedbase64 encoding, which keeps byte order; its value is the bytes field v, its expiry the timestamp field e, absent for a persistent key, and w a byte naming the key encoding and a nonce every write sets anew",
+      "expiry is judged against this process's clock on every read, condition, scan and count; a Firestore TTL policy on e only reclaims space, typically within a day, and is not needed for correctness",
+      "a version is the document's update time; every write carries a fresh nonce, so every write moves it, rewriting identical content included",
+      "conditional writes, compare-and-swap on a value, swaps, counters and expiry changes are a read and a commit on the update time it saw, repeated up to CASAttempts times when another writer got there first",
+      "every scan reads at the read time of its first page, so it observes one point in time, and ends with a timeout rather than outlive Firestore's one-hour read window",
+      "a non-atomic batch write may apply out of order; a key named twice is sent in a later request",
+      "Config.Emulator is the only way to reach an emulator; Open refuses when FIRESTORE_EMULATOR_HOST is set and Emulator is empty, and never connects to the address that variable holds",
+      "sequential keys become adjacent document IDs, which Firestore's guidance says to avoid under heavy write load; put a well-distributed prefix in front of them",
+      "no client retries: a failed write is reported, ambiguous where it may have been applied, and never re-sent",
+      "on a production database a write to a document an open transaction has read waits for the transaction, about twenty seconds when it was observed on one database, and then fails as a conflict, not applied, or ends at a shorter caller deadline as ambiguous; a non-atomic batch write reports such a write as a timeout, ambiguous",
+      "recommended index configuration, which this driver does not create: exempt v and w from single-field indexing, and keep e indexed if Len should be exact",
+      "a reverse scan counts its range and reads each page ascending with an offset, all at one read time; Firestore reads every document it skips, so each page costs as much as the range below it; a production database serves the native descending query once a __name__ descending index exists for the collection group, which this driver does not create",
+      "Len counts the key space and subtracts the lapsed documents, both at one read time",
+      "a collection keeps one key encoding for its life; a document written under another encoding is reported as corrupt, and Open refuses a collection whose first document shows one, or, under an encoded key, the w without an encoding byte an earlier build of this driver wrote"
+    ]
+  },
+  "optional": {
+    "append": true,
+    "get_string": false
+  }
+}

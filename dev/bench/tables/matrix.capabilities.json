@@ -31,6 +31,10 @@
       "source": "opened"
     },
     {
+      "key": "firestore",
+      "source": "captured"
+    },
+    {
       "key": "null",
       "source": "opened"
     }

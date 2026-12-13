@@ -286,6 +286,9 @@ the module when the change is not in the root.
 - `kvtest`: the driver report creates the directory `Subject.ReportPath` names. The
   reports are not committed, so in a fresh checkout a driver with no other test data had
   nowhere to write one and its report failed.
+- The capability matrix has a column for `driver/firestore`, captured against the Firestore
+  emulator the integration stack pins. The driver's acceptance test requires the column and
+  the matrix had none.
 
 ## [0.9.2] - 2026-11-06
 ### Added

@@ -127,27 +127,42 @@ a store that does not have it rather than letting the call fail later.
 <!-- benchtable:matrix:capabilities -->
 What each store performs, taken from its own descriptor. `✓` is the backend's own operation; `✓ strong` and `✓ weak` are ones this library composes, keeping the atomicity guarantee or not; `?` is a field only the server can settle that nobody has; `–` is an operation the store does not perform.
 
-| Capability | `memory.NewReadMostly` | `memory.NewBalanced` | `driver/file` | `driver/bbolt` | `driver/pebble` | `driver/bigtable` | `driver/nats` | `null` |
-|---|---|---|---|---|---|---|---|---|
-| TTL (resolution) | ✓ 1 ms, native-coarse | ✓ 1 ms, native-coarse | ✓ 1 s, native-coarse | ✓ strong 1 ms, logically-enforced | ✓ strong 1 ms, logically-enforced | – | ✓ 1 s, native-coarse | ✓ 1 ns, native-exact |
-| Exists / Batch / AtomicBatch | ✓ / ✓ / ✓ | ✓ / ✓ / ✓ | ✓ / ✓ / – | ✓ / ✓ / ✓ | ✓ / ✓ / ✓ | ✓ / ✓ / – | – / – / – | ✓ / ✓ / – |
-| Create/Replace / CAS / Version | ✓ / ✓ / ✓ | ✓ / ✓ / ✓ | ✓ / ✓ / ✓ | ✓ / ✓ / ✓ | ✓ strong / ✓ strong / ✓ strong | ✓ / ✓ / – | ✓ / ✓ strong / ✓ | – / – / – |
-| Counter (encoding) | ✓ decimal-ascii | ✓ decimal-ascii | ✓ decimal-ascii | ✓ decimal-ascii | ✓ strong decimal-ascii | ✓ native | ✓ strong decimal-ascii | – |
-| Swap | ✓ | ✓ | ✓ | ✓ | ✓ strong | – | ✓ strong | – |
-| View / Append / GetString | ✓ / ✓ / ✓ | ✓ / ✓ / ✓ | ✓ / ✓ / ✓ | ✓ / ✓ / ✓ | ✓ / ✓ / ✓ | – / ✓ / – | – / – / – | – / – / – |
-| Scan (ordered / snapshot) | ✓ (ordered –, snapshot ✓) | ✓ (ordered –, snapshot –) | ✓ (ordered –, snapshot –) | ✓ (ordered ✓, snapshot –) | ✓ (ordered ✓, snapshot ✓) | ✓ (ordered ✓, snapshot –) | ✓ (ordered –, snapshot –) | ✓ (ordered –, snapshot –) |
-| Watch tier (Prev) | complete-while-connected (✓) | complete-while-connected (✓) | – | – | – | – | revisioned (–) | – |
-| Snapshot / Image | ✓ / ✓ | – / ✓ | – / – | – / – | ✓ / – | – / – | – / – | – / – |
-| Txn | – | – | – | ✓ serializable | – | – | – | – |
-| Len / Bytes / Clear / Flush | ✓ / ✓ / ✓ / ✓ | ✓ / ✓ / ✓ / ✓ | ✓ / ✓ / ✓ / ✓ | ✓ / ✓ / ✓ / ✓ | ✓ / ✓ / ✓ / ✓ | – / – / – / – | – / – / – / – | ✓ / ✓ / ✓ / ✓ |
-| Retention / Durability | no-eviction / process-local | no-eviction / process-local | no-eviction / fsynced | no-eviction / fsynced | no-eviction / fsynced | backend-configured / replicated | no-eviction / volatile | may-evict / volatile |
-| Consistency | process-linearizable | process-linearizable | process-linearizable | process-linearizable | process-linearizable | linearizable | linearizable | process-linearizable |
-| Tier | root module | root module | root module | 2 | 2 | 2 | 2 | root module |
+| Capability | `memory.NewReadMostly` | `memory.NewBalanced` | `driver/file` | `driver/bbolt` | `driver/pebble` | `driver/bigtable` | `driver/nats` | `driver/firestore` | `null` |
+|---|---|---|---|---|---|---|---|---|---|
+| TTL (resolution) | ✓ 1 ms, native-coarse | ✓ 1 ms, native-coarse | ✓ 1 s, native-coarse | ✓ strong 1 ms, logically-enforced | ✓ strong 1 ms, logically-enforced | – | ✓ 1 s, native-coarse | ✓ strong 1 ms, logically-enforced | ✓ 1 ns, native-exact |
+| Exists / Batch / AtomicBatch | ✓ / ✓ / ✓ | ✓ / ✓ / ✓ | ✓ / ✓ / – | ✓ / ✓ / ✓ | ✓ / ✓ / ✓ | ✓ / ✓ / – | – / – / – | ✓ / ✓ / ✓ | ✓ / ✓ / – |
+| Create/Replace / CAS / Version | ✓ / ✓ / ✓ | ✓ / ✓ / ✓ | ✓ / ✓ / ✓ | ✓ / ✓ / ✓ | ✓ strong / ✓ strong / ✓ strong | ✓ / ✓ / – | ✓ / ✓ strong / ✓ | ✓ strong / ✓ strong / ✓ strong | – / – / – |
+| Counter (encoding) | ✓ decimal-ascii | ✓ decimal-ascii | ✓ decimal-ascii | ✓ decimal-ascii | ✓ strong decimal-ascii | ✓ native | ✓ strong decimal-ascii | ✓ strong decimal-ascii | – |
+| Swap | ✓ | ✓ | ✓ | ✓ | ✓ strong | – | ✓ strong | ✓ strong | – |
+| View / Append / GetString | ✓ / ✓ / ✓ | ✓ / ✓ / ✓ | ✓ / ✓ / ✓ | ✓ / ✓ / ✓ | ✓ / ✓ / ✓ | – / ✓ / – | – / – / – | – / ✓ / – | – / – / – |
+| Scan (ordered / snapshot) | ✓ (ordered –, snapshot ✓) | ✓ (ordered –, snapshot –) | ✓ (ordered –, snapshot –) | ✓ (ordered ✓, snapshot –) | ✓ (ordered ✓, snapshot ✓) | ✓ (ordered ✓, snapshot –) | ✓ (ordered –, snapshot –) | ✓ (ordered ✓, snapshot ✓) | ✓ (ordered –, snapshot –) |
+| Watch tier (Prev) | complete-while-connected (✓) | complete-while-connected (✓) | – | – | – | – | revisioned (–) | – | – |
+| Snapshot / Image | ✓ / ✓ | – / ✓ | – / – | – / – | ✓ / – | – / – | – / – | – / – | – / – |
+| Txn | – | – | – | ✓ serializable | – | – | – | ✓ serializable | – |
+| Len / Bytes / Clear / Flush | ✓ / ✓ / ✓ / ✓ | ✓ / ✓ / ✓ / ✓ | ✓ / ✓ / ✓ / ✓ | ✓ / ✓ / ✓ / ✓ | ✓ / ✓ / ✓ / ✓ | – / – / – / – | – / – / – / – | ✓ / ? approx / – / – | ✓ / ✓ / ✓ / ✓ |
+| Retention / Durability | no-eviction / process-local | no-eviction / process-local | no-eviction / fsynced | no-eviction / fsynced | no-eviction / fsynced | backend-configured / replicated | no-eviction / volatile | no-eviction / replicated | may-evict / volatile |
+| Consistency | process-linearizable | process-linearizable | process-linearizable | process-linearizable | process-linearizable | linearizable | linearizable | linearizable | process-linearizable |
+| Tier | root module | root module | root module | 2 | 2 | 2 | 2 | 2 | root module |
 
 Every cell is generated from the store's own descriptor, and `–` means the
 store does not perform the operation rather than that nobody has looked.
 
 `memory.NewReadMostly`, `memory.NewBalanced`, `driver/file`, `driver/bbolt`, `driver/pebble`, `driver/bigtable`, `driver/nats`, `null` are opened when this table is generated, so their columns are as current as the commit.
+
+The remote drivers cannot be: several of their fields are answers a server gave,
+which section 4 has a probe fill in at `Open`, and a store opened without one
+reports them as unknown. Each of these columns is therefore a descriptor
+captured against the pinned integration stack and committed. Refreshing one means
+starting `dev/integration/compose.yml`, exporting the addresses `make integration`
+sets, and running `go run ./dev/tools/cmd/benchtables --capture`:
+
+| Column | Captured | Backend |
+|---|---|---|
+| `driver/firestore` | 2026-12-13T07:03:08Z | `gcr.io/google.com/cloudsdktool/google-cloud-cli@sha256:3294e8a543de846703594a8a89bfe009e0e9ffbdd2e495d00133f3de14cabcc0` |
+
+A capture is a photograph. Between one and the next, a driver can change what it
+says about itself and no check that runs without a backend will notice, so a
+change to a driver's descriptor is a change that owes a capture.
 <!-- /benchtable -->
 
 ## A persistent store with no dependencies
