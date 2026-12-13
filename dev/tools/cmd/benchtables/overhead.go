@@ -274,9 +274,26 @@ func releaseDirs(results string) (dirs []string, machine string, err error) {
 	return dirs, machine, nil
 }
 
+// openSummary opens one artifact directory's summary, and reports a missing
+// one with an error [os.IsNotExist] recognises.
+//
+// Windows gives that same error for a path beneath a regular file, where other
+// systems say the parent is not a directory. A file standing where the
+// artifact directory belongs is a broken artifact rather than an absent one,
+// and the render would otherwise publish that nothing had been measured.
+func openSummary(dir string) (*os.File, error) {
+	f, err := os.Open(filepath.Join(dir, "summary.json"))
+	if os.IsNotExist(err) {
+		if info, serr := os.Stat(dir); serr == nil && !info.IsDir() {
+			return nil, fmt.Errorf("%s is not a results directory", dir)
+		}
+	}
+	return f, err
+}
+
 // loadSummary reads one artifact directory's summary.
 func loadSummary(dir string) (summary.Summary, error) {
-	f, err := os.Open(filepath.Join(dir, "summary.json"))
+	f, err := openSummary(dir)
 	if err != nil {
 		return summary.Summary{}, err
 	}

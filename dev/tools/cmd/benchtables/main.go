@@ -192,7 +192,7 @@ func renderResults(r markers.Region) (string, error) {
 			r.Suite, r.Cell)), nil
 	}
 
-	f, err := os.Open(filepath.Join(spec.Results, "summary.json"))
+	f, err := openSummary(spec.Results)
 	if err != nil {
 		if !os.IsNotExist(err) {
 			return "", err

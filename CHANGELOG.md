@@ -275,6 +275,9 @@ the module when the change is not in the root.
   with published advisories are raised to the versions that fix them.
   `golang.org/x/net` is v0.64.0 (GO-2026-7051), `github.com/klauspost/compress` v1.20.2
   (GO-2026-6865), and the OpenTelemetry SDK and trace modules v1.47.0 (GO-2026-6974).
+- (dev) `benchtables` reports a regular file standing where a results directory belongs as
+  an error on Windows too. Windows calls a path beneath a file missing, so the render there
+  said that nothing had been measured.
 
 ## [0.9.2] - 2026-11-06
 ### Added
