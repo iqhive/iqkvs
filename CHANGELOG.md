@@ -270,6 +270,11 @@ the module when the change is not in the root.
   runner, and the repository variables `IQKVS_RUNS_ON` and `IQKVS_RUNS_ON_WINDOWS` are no
   longer read. The default labels named runners that do not take a public repository's
   jobs, so every run on main waited until GitHub cancelled it.
+- `codec/compress`, `driver/bigtable`, `driver/firestore`, `driver/etcd`, `driver/nats`,
+  `driver/pebble`, `drivers/standard`, `cmd/iqkvsctl`, `middleware/otel`: the dependencies
+  with published advisories are raised to the versions that fix them.
+  `golang.org/x/net` is v0.64.0 (GO-2026-7051), `github.com/klauspost/compress` v1.20.2
+  (GO-2026-6865), and the OpenTelemetry SDK and trace modules v1.47.0 (GO-2026-6974).
 
 ## [0.9.2] - 2026-11-06
 ### Added
