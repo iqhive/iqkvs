@@ -183,7 +183,7 @@ func runFaulted(t *testing.T, v fakedb.Variant, inv AuditInvoker, at int, f fake
 		t.Fatalf("item 11: %s on %s did not return within 10 seconds", inv.Op, v.Name)
 	}
 	_ = st.Close()
-	r := faultRun{auditRun: auditRun{err: runErr, calls: fake.Calls(), applied: map[string]int{}}, open: x.OpenConnections()}
+	r := faultRun{err: runErr, calls: fake.Calls(), applied: map[string]int{}, open: x.OpenConnections()}
 	mu.Lock()
 	r.faulted = faulted
 	mu.Unlock()

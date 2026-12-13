@@ -226,7 +226,7 @@ func TestAWaitSamplesAgainUntilTheMachineHasTheProcessorsFree(t *testing.T) {
 func TestARunInAManagedJobIsAdmittedOnItsOwnProcessors(t *testing.T) {
 	const procs = harness.MaxProcs
 	job := func(count int, other float64) *machine.JobLoad {
-		return &machine.JobLoad{ID: "1.2.3", CPUs: "16-27,48-59", Count: count, Share: machine.Share{Busy: other, Other: other}, Measured: true}
+		return &machine.JobLoad{ID: "1.2.3", CPUs: "16-27,48-59", Count: count, Busy: other, Other: other, Measured: true}
 	}
 	busyHost := machine.Load{CPUs: 24, Average1: 61, Busy: 30, Other: 60}
 	quietJob, busyJob, narrowJob := busyHost, busyHost, busyHost

@@ -185,11 +185,11 @@ func checkFile(fset *token.FileSet, f *ast.File, rel string) []finding {
 
 // dirOf returns the directory portion of a slash-separated relative path.
 func dirOf(rel string) string {
-	i := strings.LastIndex(rel, "/")
-	if i < 0 {
+	before, _, ok := strings.CutLast(rel, "/")
+	if !ok {
 		return "."
 	}
-	return rel[:i]
+	return before
 }
 
 func unsafeAllowed(dir string) bool {

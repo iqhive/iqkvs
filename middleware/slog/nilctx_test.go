@@ -54,7 +54,7 @@ func TestANilContextIsRefusedAndLogged(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			faulty := kvtest.NewFaulty(kvtest.NewFake(kvtest.FakeOptions{}), kvtest.FaultConfig{Latency: time.Nanosecond})
-			h := &nilCounting{capturing: capturing{level: stdslog.LevelDebug}}
+			h := &nilCounting{level: stdslog.LevelDebug}
 			store := kvslog.Wrap(faulty, stdslog.New(h))
 			defer func() { _ = iqkvs.Close(store) }()
 

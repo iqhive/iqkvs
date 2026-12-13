@@ -444,8 +444,8 @@ func batchGetManyCells() []batchGetManyParams {
 				for _, n := range batchSizes() {
 					for _, arm := range batchArms() {
 						out = append(out, batchGetManyParams{
-							batchShape: batchShape{Engine: e.name, Keys: size.Keys, Shards: size.Shards},
-							Batch:      n, Hit: hit, Arm: arm,
+							Engine: e.name, Keys: size.Keys, Shards: size.Shards,
+							Batch: n, Hit: hit, Arm: arm,
 						})
 					}
 				}
@@ -1231,8 +1231,8 @@ func batchContextCells() []batchContextParams {
 		for _, ctx := range batchContexts() {
 			for _, check := range batchChecks() {
 				out = append(out, batchContextParams{
-					batchShape: batchShape{Engine: e.name, Keys: scaleKeys(batchSmallKeys), Shards: batchSmallShards},
-					Ctx:        ctx, Check: check,
+					Engine: e.name, Keys: scaleKeys(batchSmallKeys), Shards: batchSmallShards,
+					Ctx: ctx, Check: check,
 				})
 			}
 		}
@@ -1574,7 +1574,7 @@ func TestBatchExpectedHitsCountWhatTheWindowsHold(t *testing.T) {
 	e := batchEngineNamed(t, "balanced")
 	for _, hit := range batchHitRates() {
 		for _, n := range batchSizes() {
-			p := batchGetManyParams{batchShape: batchShape{Engine: e.name, Keys: 64, Shards: batchSmallShards}, Batch: n, Hit: hit, Arm: batchArmGetMany}
+			p := batchGetManyParams{Engine: e.name, Keys: 64, Shards: batchSmallShards, Batch: n, Hit: hit, Arm: batchArmGetMany}
 			ps := batchPrepareGetMany(t, e, p)
 			windows := ps.windows(n)
 			for _, runs := range []int{1, windows - 1, windows, windows + 1, 2*windows + 3} {
@@ -1617,8 +1617,8 @@ func TestBatchPopulationFitsTheSetupBudget(t *testing.T) {
 			{Keys: batchLargeKeys, Shards: batchLargeShards},
 		} {
 			p := batchGetManyParams{
-				batchShape: batchShape{Engine: e.name, Keys: size.Keys, Shards: size.Shards},
-				Batch:      batchSizes()[len(batchSizes())-1], Hit: 50, Arm: batchArmGetMany,
+				Engine: e.name, Keys: size.Keys, Shards: size.Shards,
+				Batch: batchSizes()[len(batchSizes())-1], Hit: 50, Arm: batchArmGetMany,
 			}
 			t.Run(p.prefix(), func(t *testing.T) {
 				start := time.Now()
@@ -1651,8 +1651,8 @@ func TestBatchCoalesceRowsDoWhatTheyClaim(t *testing.T) {
 					mode.Depth = depth
 				}
 				p := batchCoalesceParams{
-					batchShape: batchShape{Engine: e.name, Keys: keys, Shards: batchSmallShards},
-					Burst:      shape, N: n, batchWriterMode: mode,
+					Engine: e.name, Keys: keys, Shards: batchSmallShards,
+					Burst: shape, N: n, batchWriterMode: mode,
 				}
 				t.Run(p.Name(), func(t *testing.T) {
 					if err := p.config().Validate(memory.EngineDefault); err != nil {
@@ -1694,7 +1694,7 @@ func TestBatchContextRowsAreWhatTheyClaim(t *testing.T) {
 	for _, e := range batchEngines() {
 		for _, name := range batchContexts() {
 			for _, check := range batchChecks() {
-				p := batchContextParams{batchShape: batchShape{Engine: e.name, Keys: 16, Shards: batchSmallShards}, Ctx: name, Check: check}
+				p := batchContextParams{Engine: e.name, Keys: 16, Shards: batchSmallShards, Ctx: name, Check: check}
 				t.Run(p.Name(), func(t *testing.T) {
 					s, _ := e.new(p.config())
 					defer s.Close()

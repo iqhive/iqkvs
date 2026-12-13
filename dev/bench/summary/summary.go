@@ -224,15 +224,15 @@ func Parse(r io.Reader) ([]Cell, error) {
 
 // splitProcs removes the trailing processor count from a benchmark name.
 func splitProcs(name string) (string, int) {
-	i := strings.LastIndexByte(name, '-')
-	if i < 0 {
+	before, after, ok := strings.CutLast(name, "-")
+	if !ok {
 		return name, 0
 	}
-	n, err := strconv.Atoi(name[i+1:])
+	n, err := strconv.Atoi(after)
 	if err != nil {
 		return name, 0
 	}
-	return name[:i], n
+	return before, n
 }
 
 // topLevel returns the benchmark function's name.

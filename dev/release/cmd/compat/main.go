@@ -15,6 +15,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io/fs"
@@ -90,7 +91,7 @@ func goVersions(root string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, line := range strings.Split(string(raw), "\n") {
+	for line := range strings.SplitSeq(string(raw), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) == 2 && fields[0] == "go" {
 			parts := strings.Split(fields[1], ".")
@@ -100,7 +101,7 @@ func goVersions(root string) ([]string, error) {
 			return []string{parts[0] + "." + parts[1]}, nil
 		}
 	}
-	return nil, fmt.Errorf("go.mod has no go directive")
+	return nil, errors.New("go.mod has no go directive")
 }
 
 func build(root string) (manifest, error) {

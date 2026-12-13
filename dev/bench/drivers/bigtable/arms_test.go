@@ -114,7 +114,7 @@ type rawArm struct {
 }
 
 func (a *rawArm) Conn() harness.RemoteConn {
-	return &rawConn{handle: handle{tally: &rpcTally{}}, table: a.table}
+	return &rawConn{tally: &rpcTally{}, table: a.table}
 }
 
 func (a *rawArm) Transport() harness.RemoteTransport {
@@ -200,7 +200,7 @@ type adapterArm struct {
 }
 
 func (a *adapterArm) Conn() harness.RemoteConn {
-	return &adapterConn{handle: handle{tally: &rpcTally{}}, store: a.store}
+	return &adapterConn{tally: &rpcTally{}, store: a.store}
 }
 
 func (a *adapterArm) Transport() harness.RemoteTransport {

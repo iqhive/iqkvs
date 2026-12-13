@@ -205,7 +205,7 @@ func (s *store) shape() Store {
 	features := s.tr.features()
 	switch {
 	case features.casWrite && features.casDelete && features.exists:
-		return &metaStore{versionedStore: versionedStore{store: s}}
+		return &metaStore{store: s}
 	case features.casWrite && features.casDelete:
 		return &versionedStore{store: s}
 	default:

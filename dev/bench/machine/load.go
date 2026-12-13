@@ -270,11 +270,11 @@ func countersFrom(at time.Time, stat, self string, cpus []int) Counters {
 		c.JobTotal, c.JobBusy, c.JobProcessors = sumProcessors(stat, cpus)
 	}
 
-	closed := strings.LastIndexByte(self, ')')
-	if closed < 0 {
+	_, after, ok := strings.CutLast(self, ")")
+	if !ok {
 		return c
 	}
-	selfFields := strings.Fields(self[closed+1:])
+	selfFields := strings.Fields(after)
 	// The two after this process's own times are the same times summed over
 	// the children it has reaped.
 	if len(selfFields) < 15 {

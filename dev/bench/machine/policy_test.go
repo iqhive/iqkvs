@@ -357,7 +357,7 @@ func TestAWindowInAJobIsJudgedOnItsProcessorsOverTheRun(t *testing.T) {
 	// Where the run itself was not measured, the busier end is what the
 	// record has to go on.
 	end := func(other float64) Load {
-		return Load{CPUs: 24, Job: &JobLoad{CPUs: jobCPUs, Count: 24, Share: Share{Busy: other, Other: other}, Measured: true}}
+		return Load{CPUs: 24, Job: &JobLoad{CPUs: jobCPUs, Count: 24, Busy: other, Other: other, Measured: true}}
 	}
 	for other, want := range map[float64]bool{0.4: false, 1.2: true} {
 		if w := NewWindowAt(end(0), end(other), 16); w.During.Job != nil || w.Contended != want {
