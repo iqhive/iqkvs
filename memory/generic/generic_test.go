@@ -3,7 +3,6 @@ package generic_test
 import (
 	"errors"
 	"iter"
-	"runtime"
 	"slices"
 	"strconv"
 	"testing"
@@ -474,8 +473,13 @@ func TestExpiryRoundsUpNeverDown(t *testing.T) {
 // The promise the parent package makes and this one inherits: a store that
 // never sets an expiry starts nothing in the background, and Close leaves
 // nothing running.
+//
+// Only goroutines this package starts are counted, for the reason the parent
+// package's test of the same name gives.
 func TestNoGoroutineUntilExpiryIsUsed(t *testing.T) {
-	before := runtime.NumGoroutine()
+	settle()
+	waitFor(t, func() bool { return startedHere() == 0 },
+		"goroutines an earlier test started are still running")
 
 	s := generic.NewReadMostly[string, point](generic.Config[point]{})
 	for i := range 100 {
@@ -484,20 +488,20 @@ func TestNoGoroutineUntilExpiryIsUsed(t *testing.T) {
 		}
 		s.Get("k" + strconv.Itoa(i))
 	}
-	if after := runtime.NumGoroutine(); after > before {
-		t.Errorf("a store with no expiring entries started %d goroutine(s)", after-before)
+	if started := startedHere(); started != 0 {
+		t.Errorf("a store with no expiring entries started %d goroutine(s)", started)
 	}
 
 	if err := s.SetTTL("expiring", point{X: 1}, time.Minute); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, func() bool { return runtime.NumGoroutine() > before },
+	waitFor(t, func() bool { return startedHere() > 0 },
 		"no reclamation goroutine was started after an expiring write")
 
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, func() bool { return runtime.NumGoroutine() <= before },
+	waitFor(t, func() bool { return startedHere() == 0 },
 		"Close left a goroutine running")
 }
 

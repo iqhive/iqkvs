@@ -34,6 +34,7 @@ func startedHere() int {
 	count := 0
 	for g := range strings.SplitSeq(string(buf), "\n\n") {
 		if strings.Contains(g, "created by github.com/iqhive/iqkvs/memory.") ||
+			strings.Contains(g, "created by github.com/iqhive/iqkvs/memory/internal/") ||
 			strings.Contains(g, "created by github.com/iqhive/iqkvs/internal/clock.") {
 			count++
 		}

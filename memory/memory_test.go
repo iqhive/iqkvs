@@ -131,8 +131,14 @@ func TestEveryEngineKindConformsWhileBounded(t *testing.T) {
 
 // The promise the whole package rests on: a store that never sets an expiry
 // starts nothing in the background.
+//
+// Only goroutines this package starts are counted. The whole process's count
+// also moves when an earlier test's goroutine ends, and one that ended between
+// the first count and the expiring write hid the sweeper that write started.
 func TestNoGoroutineUntilExpiryIsUsed(t *testing.T) {
-	before := runtime.NumGoroutine()
+	if left := collectUntil(startedHere, 0, backstopWait); left != 0 {
+		t.Fatalf("%d goroutine(s) an earlier test started are still running", left)
+	}
 
 	s := memory.NewReadMostly(memory.Config{})
 	ctx := t.Context()
@@ -144,19 +150,15 @@ func TestNoGoroutineUntilExpiryIsUsed(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if after := runtime.NumGoroutine(); after > before {
-		t.Errorf("a store with no expiring entries started %d goroutine(s)", after-before)
+	if started := startedHere(); started != 0 {
+		t.Errorf("a store with no expiring entries started %d goroutine(s)", started)
 	}
 
 	// The first expiring write is what starts it.
 	if err := s.SetTTL(ctx, "expiring", []byte("v"), time.Minute); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(2 * time.Second)
-	for runtime.NumGoroutine() <= before && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
-	}
-	if runtime.NumGoroutine() <= before {
+	if startedHere() == 0 {
 		t.Error("no reclamation goroutine was started after an expiring write")
 	}
 
@@ -164,12 +166,12 @@ func TestNoGoroutineUntilExpiryIsUsed(t *testing.T) {
 		t.Fatal(err)
 	}
 	// And Close must leave nothing running.
-	deadline = time.Now().Add(2 * time.Second)
-	for runtime.NumGoroutine() > before && time.Now().Before(deadline) {
+	deadline := time.Now().Add(2 * time.Second)
+	for startedHere() > 0 && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)
 	}
-	if after := runtime.NumGoroutine(); after > before {
-		t.Errorf("Close left %d goroutine(s) running", after-before)
+	if left := startedHere(); left != 0 {
+		t.Errorf("Close left %d goroutine(s) running", left)
 	}
 }
 
