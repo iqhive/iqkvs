@@ -474,14 +474,15 @@ func needsRawClientBenchmark(s Subject, d iqkvs.Descriptor) string {
 // overheadUndecidable reports why nothing here can decide item 11 for this
 // driver, or nothing when it can.
 //
-// Two subjects reach this. A driver inside the root module has no third-party
+// Three subjects reach this. A driver inside the root module has no third-party
 // client, because the root module has no third-party dependency at all, so
 // there is no raw arm for an adapter to be priced against and a check looking
 // for one would report every driver in the root module as missing a benchmark
 // it is not owed. A driver outside this repository has its own documents and
 // its own artefacts, and this check reads neither, so it says so rather than
 // failing a driver for not keeping its figures where this repository keeps its
-// own.
+// own. A driver here whose benchmark is defined, in a tree no results have been
+// published in, has nothing to be read either; see [overheadUnpublished].
 func overheadUndecidable(s Subject) string {
 	if s.Package == "" {
 		return "the subject named no package directory, and this check reads what the repository publishes about that module"
@@ -497,7 +498,7 @@ func overheadUndecidable(s Subject) string {
 	if why := overheadDocumentMissing(s.Package); why != "" {
 		return why
 	}
-	return ""
+	return overheadUnpublished(s.Package)
 }
 
 // overheadDocumentMissing reports why the documents this check reads are not

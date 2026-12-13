@@ -343,11 +343,15 @@ func notesGTeethCases() []notesGTeethCase {
 			},
 		},
 		{
-			name: "ReportPathUnwritable", defect: "asks for its report in a directory that does not exist",
+			name: "ReportPathUnwritable", defect: "asks for its report beneath a file, where no directory can be made",
 			run:   "^Item06$/^DescriptorIsComplete$",
 			build: func(m *kvtest.Model) iqkvs.Store { return broken{m} },
 			subject: func(tb testing.TB, s *kvtest.Subject) {
-				s.ReportPath = filepath.Join(tb.TempDir(), "no-such-directory", "report.txt")
+				file := filepath.Join(tb.TempDir(), "a-file")
+				if err := os.WriteFile(file, nil, 0o600); err != nil {
+					tb.Fatal(err)
+				}
+				s.ReportPath = filepath.Join(file, "report.txt")
 			},
 			fails: []failure{{"", "writing the report to "}},
 		},

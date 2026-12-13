@@ -94,8 +94,9 @@ type OverheadPublication struct {
 // clause is left to the report's undecided list.
 //
 // A driver that publishes nothing here fails rather than being passed over. The
-// caller decides whether the question applies at all, which is what
-// [InOwnModule] is for: a driver inside the root module has no third-party
+// caller decides whether the question applies at all. [DriverReport] leaves the
+// item undecided in a tree that has published no results, and asks
+// [InOwnModule] first: a driver inside the root module has no third-party
 // client to be measured against, so it is owed no such benchmark and this would
 // report every one of them as missing.
 func CheckOverheadBenchmark(dir string, tier Tier) (OverheadPublication, []string, error) {
@@ -161,6 +162,70 @@ func CheckOverheadBenchmark(dir string, tier Tier) (OverheadPublication, []strin
 	}
 	sort.Strings(complaints)
 	return pub, complaints, nil
+}
+
+// overheadUnpublished reports that this tree defines the driver's benchmark and
+// has published no results for it, or nothing when there is something to check.
+//
+// Results can be kept out of a tree on purpose, because a run records the host
+// it was measured on. Such a tree has no figures to hold a driver to, and
+// failing every driver in it says nothing about any of them.
+//
+// Every sign of a run has to be absent: a table that names a results
+// directory, a row the document renders, or a release directory under
+// [resultsDir]. Any one of them alone is a publication that is stale or half
+// removed, which the check exists to fail. So is a benchmark that is not
+// defined, or that names no client, and so is a file that cannot be read, which
+// is left for the check to report.
+func overheadUnpublished(dir string) string {
+	layout, err := moduleLayout(dir)
+	if err != nil {
+		return ""
+	}
+	relative, err := filepath.Rel(layout.rootDir, layout.dir)
+	if err != nil {
+		return ""
+	}
+	specs, err := overheadTables(layout.rootDir)
+	if err != nil {
+		return ""
+	}
+	page, err := os.ReadFile(filepath.Join(layout.rootDir, benchmarksDocument))
+	if err != nil {
+		return ""
+	}
+	if newest, nerr := newestCampaign(layout.rootDir); nerr != nil || newest != "" {
+		return ""
+	}
+
+	module := filepath.ToSlash(relative)
+	generated := generatedRows(string(page))
+	defined := false
+	for _, spec := range specs {
+		for _, row := range spec.rows(module) {
+			if spec.Results != "" || row.Raw == "" || rendered(generated, row) {
+				return ""
+			}
+			defined = true
+		}
+	}
+	if !defined {
+		return ""
+	}
+	return "no benchmark results are published in this tree: " + tableSpecsDir + " defines the comparison for " + module +
+		" and names no run, " + resultsDir + " holds no release and " + benchmarksDocument +
+		" renders no row for it, so there are no figures to check"
+}
+
+// rendered reports whether the document has any generated row for a defined
+// one.
+func rendered(generated []publishedRow, row overheadRow) bool {
+	for _, published := range generated {
+		if strings.Contains(published.row, row.Label) {
+			return true
+		}
+	}
+	return false
 }
 
 // Describe renders what was found, for a report to print beside the item.

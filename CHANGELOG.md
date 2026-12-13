@@ -278,6 +278,14 @@ the module when the change is not in the root.
 - (dev) `benchtables` reports a regular file standing where a results directory belongs as
   an error on Windows too. Windows calls a path beneath a file missing, so the render there
   said that nothing had been measured.
+- `kvtest`: the driver report leaves item 11 undecided, and says why, in a tree that has
+  published no benchmark results. It failed every driver in a checkout without
+  `dev/bench/results`, which is not committed because a run records the host it was measured
+  on. A table that names a run, a rendered row or a release directory without the rest of
+  the publication still fails.
+- `kvtest`: the driver report creates the directory `Subject.ReportPath` names. The
+  reports are not committed, so in a fresh checkout a driver with no other test data had
+  nowhere to write one and its report failed.
 
 ## [0.9.2] - 2026-11-06
 ### Added

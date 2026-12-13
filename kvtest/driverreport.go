@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -322,7 +323,8 @@ type Subject struct {
 	Evidence []Evidence
 
 	// ReportPath, when set, is a file the rendered report is written to, so
-	// that a run keeps the report rather than leaving it in a log.
+	// that a run keeps the report rather than leaving it in a log. Its
+	// directory is created when it is not there.
 	ReportPath string
 }
 
@@ -513,7 +515,7 @@ func DriverReport(t *testing.T, s Subject) Report {
 	if s.ReportPath != "" {
 		// A report kept only in a test log is read once by whoever ran the
 		// test. One written to a file can be collected by a release gate.
-		if err := os.WriteFile(s.ReportPath, []byte(rendered), 0o600); err != nil {
+		if err := writeReport(s.ReportPath, rendered); err != nil {
 			t.Errorf("writing the report to %s: %v", s.ReportPath, err)
 		}
 	}
@@ -521,6 +523,17 @@ func DriverReport(t *testing.T, s Subject) Report {
 		t.Errorf("the driver report has a failing item, so this driver is not done")
 	}
 	return report
+}
+
+// writeReport writes the rendered report, creating the directory it goes in.
+//
+// The directory is usually a testdata holding nothing else. Where the report
+// itself is ignored by version control, a fresh checkout does not have it.
+func writeReport(path, rendered string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		return err
+	}
+	return os.WriteFile(path, []byte(rendered), 0o600)
 }
 
 // itemOutcome accumulates what happened to one item while the checks run.

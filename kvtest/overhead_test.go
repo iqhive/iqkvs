@@ -284,6 +284,84 @@ func TestTheItemIsNotDecidedWhereThereIsNoRawClient(t *testing.T) {
 	}
 }
 
+// unpublish turns the tree into one that defines its benchmark and publishes no
+// run of it, which is what a checkout without the results directory is.
+func unpublish(tb testing.TB, root string) {
+	tb.Helper()
+	if err := os.RemoveAll(filepath.Join(root, "dev", "bench", "results")); err != nil {
+		tb.Fatal(err)
+	}
+	rewrite(tb, root, "dev/bench/tables/drivers.read.json", `{
+	  "kind": "overhead",
+	  "results": "",
+	  "rows": [{"label": "`+"`driver/example`"+`", "raw": "example.test/client"}]
+	}`)
+	rewrite(tb, root, "README.md", "# Benchmarks\n\nNo run is published.\n")
+}
+
+// A tree that publishes no results leaves the item undecided and says so,
+// because there are no figures in it to hold a driver to.
+func TestATreeWithNoPublishedResultsLeavesTheItemUndecided(t *testing.T) {
+	root := overheadTree(t)
+	unpublish(t, root)
+	why := overheadUndecidable(Subject{Package: filepath.Join(root, "driver", "example")})
+	if !strings.Contains(why, "no benchmark results are published in this tree") {
+		t.Errorf("the reason should say that nothing is published, got %q", why)
+	}
+}
+
+// Each of these has some sign of a run or a benchmark that is not properly
+// defined, so the check has to run, and has to fail.
+func TestAnIncompletePublicationIsStillChecked(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		spoil func(tb testing.TB, root string)
+	}{
+		{"a table names a run that is not here", func(tb testing.TB, root string) {
+			rewrite(tb, root, "dev/bench/tables/drivers.read.json", `{
+			  "kind": "overhead",
+			  "results": "dev/bench/results/v0.3.0/refbox-amd64",
+			  "rows": [{"label": "`+"`driver/example`"+`", "raw": "example.test/client"}]
+			}`)
+		}},
+		{"the page still renders a row", func(tb testing.TB, root string) {
+			rewrite(tb, root, "README.md", benchmarksPage("| Adapter | Raw client | difference |",
+				"| `driver/example` | example.test/client | 0 |"))
+		}},
+		{"a campaign is here and no table draws from it", func(tb testing.TB, root string) {
+			campaign(tb, root, "v0.4.0")
+		}},
+		{"a release directory is here without its summary", func(tb testing.TB, root string) {
+			if err := os.MkdirAll(filepath.Join(root, "dev", "bench", "results", "v0.4.0"), 0o755); err != nil {
+				tb.Fatal(err)
+			}
+		}},
+		{"no table prices the driver", func(tb testing.TB, root string) {
+			remove(tb, root, "dev/bench/tables/drivers.read.json")
+		}},
+		{"the table names no client", func(tb testing.TB, root string) {
+			rewrite(tb, root, "dev/bench/tables/drivers.read.json",
+				`{"kind": "overhead", "results": "", "rows": [{"label": "`+"`driver/example`"+`"}]}`)
+		}},
+		{"the table does not parse", func(tb testing.TB, root string) {
+			rewrite(tb, root, "dev/bench/tables/drivers.read.json", `{"kind": "overhead",`)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := overheadTree(t)
+			unpublish(t, root)
+			tc.spoil(t, root)
+			dir := filepath.Join(root, "driver", "example")
+			if why := overheadUndecidable(Subject{Package: dir}); why != "" {
+				t.Errorf("the check should run, and it was skipped: %s", why)
+			}
+			if _, complaints, err := CheckOverheadBenchmark(dir, Tier2); err == nil && len(complaints) == 0 {
+				t.Error("the check should fail, and it found nothing wrong")
+			}
+		})
+	}
+}
+
 // A row a filter or a missing artefact kept out of the page is a row the reader
 // never sees, so the rows this check reads are the ones inside a generated
 // region and the header is the one above them.
