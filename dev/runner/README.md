@@ -70,9 +70,6 @@ repository once it is public:
   repository-level runner cannot be.
 
 `bench-release.yml` is the only workflow that asks for this runner, and it
-runs only on `workflow_dispatch`. Every other job runs on the organisation's
-self-hosted CI runners (the label set in `IQKVS_RUNS_ON`, or `self-hosted`,
-`Linux`, `X64` and `private`), and none of them runs there for a pull request
-from a fork: a fork's pull request runs a few of them on GitHub-hosted runners
-and skips the rest. The settings above are the rest of what changes when the
+runs only on `workflow_dispatch`. Every other job runs on a
+GitHub-hosted runner. The settings above are the rest of what changes when the
 repository is public.

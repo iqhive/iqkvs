@@ -30,7 +30,7 @@ env:
 jobs:
   soak:
     name: soak (${{ matrix.workload }})
-    runs-on: ${{ fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 240
     strategy:
       fail-fast: false

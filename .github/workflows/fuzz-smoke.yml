@@ -30,14 +30,12 @@ env:
 jobs:
   smoke:
     name: seed corpora and short runs
-    # A pull request from a fork runs this on a GitHub-hosted runner once the
-    # repository is public, and never on a self-hosted one; see the ci
-    # workflow's header.
+    # A pull request from a fork runs this too; see the ci workflow's header.
     if: >
       github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository ||
       github.event.repository.visibility == 'public'
-    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

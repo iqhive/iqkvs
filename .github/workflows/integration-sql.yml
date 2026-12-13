@@ -9,12 +9,11 @@ name: integration-sql
 #
 # It runs only when the SQL code, the shared conformance suite, the integration
 # stack or this file changes, and by hand: nine servers are not worth starting
-# for a change that cannot reach them. It runs on the self-hosted runners the
-# ci workflow's header describes, and never for a pull request from a fork; a
+# for a change that cannot reach them. It never runs for a pull request from a fork; a
 # maintainer who has read such a change runs this by hand on a branch holding
 # it. Both stacks get compose projects of this run and job alone and are taken
-# down with their volumes whatever happened, because the runner's docker
-# daemon outlives the job.
+# down with their volumes whatever happened, because a self-hosted runner's
+# docker daemon would outlive the job.
 
 on:
   push:
@@ -54,7 +53,7 @@ jobs:
   sql:
     name: SQL drivers against real servers
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ${{ fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
       STACK: iqkvs-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}

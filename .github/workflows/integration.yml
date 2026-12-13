@@ -5,11 +5,10 @@ name: integration
 # verification. Share the CI path filter to avoid backend work for
 # prose-only changes.
 #
-# It runs on the self-hosted runners the ci workflow's header describes, and
-# never for a pull request from a fork: a maintainer who has read the change
+# It never runs for a pull request from a fork: a maintainer who has read the change
 # runs it by hand on a branch holding it. The stack gets a compose project of
 # its own run and job, and is taken down with its volumes whatever happened,
-# because the runner and Docker daemon may outlive a job. Fixed host
+# because a self-hosted runner's Docker daemon would outlive the job. Fixed host
 # ports require an isolated runner with one active job per daemon.
 
 on:
@@ -66,7 +65,7 @@ jobs:
        (github.event.action != 'labeled' ||
         github.event.label.name == 'integration' ||
         github.event.label.name == 'ci:full'))
-    runs-on: ${{ fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
       STACK: iqkvs-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}

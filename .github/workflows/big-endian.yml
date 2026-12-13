@@ -48,7 +48,7 @@ jobs:
     name: big-endian layouts, images and encodings
     # Not for a pull request from a fork; see the ci workflow's header.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ${{ fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    runs-on: ubuntu-latest
     # Emulation can lengthen individual test binaries beyond native-run
     # limits. Bound both each binary and the overall job explicitly.
     timeout-minutes: 150

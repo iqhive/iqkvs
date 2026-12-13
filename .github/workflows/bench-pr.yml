@@ -23,10 +23,9 @@ env:
 jobs:
   ab:
     name: interleaved A/B against the base
-    # Not for a pull request from a fork, whose code would run on a
-    # self-hosted runner; see the ci workflow's header.
+    # Not for a pull request from a fork; see the ci workflow's header.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ${{ fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
       contents: read

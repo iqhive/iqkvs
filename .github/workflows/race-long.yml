@@ -30,7 +30,7 @@ env:
 jobs:
   race:
     name: race, three counts (${{ matrix.tags || 'no tags' }}, ${{ matrix.part }})
-    runs-on: ${{ fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    runs-on: ubuntu-latest
     # A GitHub-hosted job is stopped at six hours whatever this says. The root
     # module and the rest are separate jobs so that each has the six hours to
     # itself: the root module holds the memory engines, whose stress tests run

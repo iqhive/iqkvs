@@ -39,7 +39,7 @@ env:
 jobs:
   campaign:
     name: fuzzing campaign
-    runs-on: ${{ fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    runs-on: ubuntu-latest
     # Reserve time for stack startup and builds as well as fuzzing. Reject
     # plans that cannot fit within the configured job timeout.
     timeout-minutes: ${{ inputs.minutes != '' && 360 || 150 }}
@@ -47,8 +47,7 @@ jobs:
       contents: read
       issues: write
     # A compose project of this run and job alone, taken down with its volumes
-    # whatever happened: the self-hosted runner's docker daemon outlives the
-    # job.
+    # whatever happened, so that it is right on a runner that outlives the job.
     env:
       STACK: iqkvs-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
     steps:

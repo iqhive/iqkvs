@@ -33,9 +33,9 @@ and run `make generate`.
 A pull request from a fork runs lint, the race tests, the gates, the
 documentation checks, the cross-builds, a short fuzz run and govulncheck on
 GitHub-hosted runners, once a maintainer has approved the run. The suites
-against real backends, the Windows tests, coverage and the benchmarks run on
-the project's own runners, which never run code from a fork, so a maintainer
-runs those on a branch of this repository after reading your change.
+against real backends, the Windows tests, coverage and the benchmarks do not
+run for a fork, so a maintainer runs those on a branch of this repository after
+reading your change.
 
 ## Reporting bugs and requesting features
 

@@ -7,10 +7,8 @@ name: scorecard
 # the job is skipped, and dev/release/scorecard-checklist.md records each
 # check by hand with the file that satisfies it.
 #
-# It is the one job that stays on a GitHub-hosted runner whatever starts it:
-# Scorecard's API refuses results published from any other runner. While the
-# repository is private it is skipped and starts nothing, and once it is
-# public a hosted Linux minute is not billed.
+# It has to stay on a GitHub-hosted runner whatever the other workflows use:
+# Scorecard's API refuses results published from any other runner.
 
 on:
   push:

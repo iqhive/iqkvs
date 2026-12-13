@@ -266,6 +266,10 @@ the module when the change is not in the root.
   20 GiB free it then removes docker's dangling images, build cache and unused anonymous
   volumes, the Go build cache, the Go module cache and last every unused image, stopping
   as soon as there is enough.
+- (dev) Every workflow job but `bench-release.yml`'s measurement runs on a GitHub-hosted
+  runner, and the repository variables `IQKVS_RUNS_ON` and `IQKVS_RUNS_ON_WINDOWS` are no
+  longer read. The default labels named runners that do not take a public repository's
+  jobs, so every run on main waited until GitHub cancelled it.
 
 ## [0.9.2] - 2026-11-06
 ### Added

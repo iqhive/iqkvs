@@ -22,14 +22,14 @@ env:
   GOTOOLCHAIN: local
 
 jobs:
-  # Decided on one of the ordinary CI runners, before anything waits for the
+  # Decided on a GitHub-hosted runner, before anything waits for the
   # machine: a name with no profile, or a provisional machine without the
   # opt-in, is refused here in seconds. Were it decided on the machine itself, a name that no
   # runner carries as a label would leave the measuring job queued for a
   # runner that does not exist until GitHub gave up on it a day later.
   admit:
     name: the machine may be quoted
-    runs-on: ${{ fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

@@ -38,7 +38,7 @@ concurrency:
 jobs:
   dispatch:
     name: dispatch the campaigns main has moved past
-    runs-on: ${{ fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    runs-on: ubuntu-latest
     # A few API calls; no checkout, no toolchain.
     timeout-minutes: 5
     permissions:

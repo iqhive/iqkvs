@@ -1,16 +1,12 @@
 name: ci
 
-# Every job but the macOS legs, and a fork's pull request (below), runs on the
-# organisation's self-hosted runners. The Linux jobs are picked by the label
-# set in the repository variable IQKVS_RUNS_ON (a JSON array or string, as
-# runs-on takes it) or, unset, by self-hosted, Linux, X64 and private, and the
-# Windows legs by IQKVS_RUNS_ON_WINDOWS or, unset, by self-hosted, Windows, X64
-# and private. The runners labelled private are in a runner group that refuses
-# public repositories, so the day this one is made public the two variables
-# have to name runners whose group admits it, or
-# every job here waits for a runner until GitHub gives up on it. A self-hosted
-# runner's minutes are not billed, so what runs is decided by what each
-# question needs:
+# Every job runs on a GitHub-hosted runner, which is thrown away after the job.
+# The organisation's self-hosted runners that admit a public repository take
+# only the workflows its maintainers have allowlisted, and no workflow of this
+# repository is among them, so a job that asked for one would wait until GitHub
+# gave up on it. The labels are written out rather than read from a repository
+# variable, so that no setting can send a pull request's code to a runner that
+# outlives the job. What runs is decided by what each question needs:
 #
 #   - The full Linux set, on every push to main that changes code, on a
 #     manual run and on a pull request labelled ci:full: lint and the
@@ -21,25 +17,21 @@ name: ci
 #     manual run has covered main's head commit, so a run that was cancelled
 #     or skipped is still made up.
 #   - Windows, whenever the full Linux set runs: the race tests at both Go
-#     versions under the default tag set, on the self-hosted Windows runners.
+#     versions under the default tag set.
 #   - Every other pull request: lint, the race tests at the current Go and
 #     the gates, which are what a reviewer needs before a merge.
-# macOS runs only on a manual request with hosted_os set. Keep the
-# expensive hosted platform checks opt-in while Linux and Windows cover
-# the routine matrix.
 #
-# A pull request from a fork never runs on a self-hosted runner, which
-# outlives the job and would keep whatever the fork's code left on it. Once the
-# repository is public, a fork's pull request runs lint, the race tests at the
-# current Go and the gates on GitHub-hosted runners, which cost a public
-# repository nothing and are thrown away after the job. Every other job skips
-# it, and a maintainer who has read the change runs this workflow by hand on a
-# branch holding it for the rest. The expressions below send an unedited fork
-# to the hosted runners, and actionscheck refuses a job that would send it
-# anywhere else. They do not protect the runners from a fork that edits them:
-# a pull request runs the workflow files of its own head. The approval GitHub
-# asks for before it runs a fork's workflows, and the runner group's limits on
-# repositories and workflows, do that.
+# macOS runs only on a manual request with hosted_os set, while Linux and
+# Windows cover the routine matrix.
+#
+# A pull request from a fork runs lint, the race tests at the current Go and
+# the gates. Every other job skips it, and a maintainer who has read the change
+# runs this workflow by hand on a branch holding it for the rest. actionscheck
+# refuses a job that would send an unedited fork to a self-hosted runner. It
+# does not protect one from a fork that edits the workflows: a pull request
+# runs the workflow files of its own head. The approval GitHub asks for before
+# it runs a fork's workflows, and the runner group's limits on repositories and
+# workflows, do that.
 #
 # A change that touches nothing but prose does not start this workflow. The
 # docs workflow runs on every change and holds the documentation to the code
@@ -78,7 +70,7 @@ on:
   workflow_dispatch:
     inputs:
       hosted_os:
-        description: Also run the race tests on GitHub-hosted macOS runners, which are billed
+        description: Also run the race tests on macOS runners
         type: boolean
         default: false
 
@@ -99,13 +91,12 @@ env:
 jobs:
   lint:
     name: lint and repository rules
-    # A pull request from a fork runs this on a GitHub-hosted runner once the
-    # repository is public, and never on a self-hosted one; see the header.
+    # A pull request from a fork runs this too; see the header.
     if: >
       github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository ||
       github.event.repository.visibility == 'public'
-    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -162,13 +153,12 @@ jobs:
 
   test:
     name: test linux go${{ matrix.go }}
-    # A pull request from a fork runs this on a GitHub-hosted runner once the
-    # repository is public, and never on a self-hosted one; see the header.
+    # A pull request from a fork runs this too; see the header.
     if: >
       github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository ||
       github.event.repository.visibility == 'public'
-    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    runs-on: ubuntu-latest
     # Race instrumentation and memory-constrained runners can lengthen
     # the suites. Allow a bounded extended timeout without assuming a
     # particular runner inventory.
@@ -209,10 +199,8 @@ jobs:
       github.event_name != 'pull_request' ||
       (contains(github.event.pull_request.labels.*.name, 'ci:full') &&
        github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: ${{ fromJSON(vars.IQKVS_RUNS_ON_WINDOWS || '["self-hosted","Windows","X64","private"]') }}
-    # The Linux legs' limit, for the same reason: the runner is unbilled and
-    # runs fewer binaries at once than a hosted one, and a hung leg is still
-    # stopped.
+    runs-on: windows-latest
+    # The Linux legs' limit, for the same reason.
     timeout-minutes: 240
     strategy:
       fail-fast: false
@@ -303,8 +291,7 @@ jobs:
 
   hosted:
     name: test ${{ matrix.os }} go${{ matrix.go }} (GitHub-hosted)
-    # Only by hand, with hosted_os set: these are the only billed jobs the
-    # repository has, and nothing else starts them. See the header.
+    # Only by hand, with hosted_os set; nothing else starts it. See the header.
     if: github.event_name == 'workflow_dispatch' && inputs.hosted_os
     runs-on: ${{ matrix.os }}
     # Allow time for instrumented tests while retaining an upper bound on
@@ -343,13 +330,12 @@ jobs:
 
   gates:
     name: gates, examples and the published module graph
-    # A pull request from a fork runs this on a GitHub-hosted runner once the
-    # repository is public, and never on a self-hosted one; see the header.
+    # A pull request from a fork runs this too; see the header.
     if: >
       github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository ||
       github.event.repository.visibility == 'public'
-    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -416,7 +402,7 @@ jobs:
       github.event_name != 'pull_request' ||
       (contains(github.event.pull_request.labels.*.name, 'ci:full') &&
        github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: ${{ fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    runs-on: ubuntu-latest
     # Full-size coverage tests can be slower than uninstrumented tests.
     # Use an explicit timeout so resource limits do not imply a ten-minute
     # completion assumption.

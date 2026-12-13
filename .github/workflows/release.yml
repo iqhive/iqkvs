@@ -20,7 +20,7 @@ env:
 jobs:
   gate:
     name: release gates
-    runs-on: ${{ fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
     steps:
@@ -165,7 +165,7 @@ jobs:
     # the Windows legs; the macOS legs run only by hand (ci.yml's hosted_os).
     needs: gate
     if: startsWith(needs.gate.outputs.tag, 'v')
-    runs-on: ${{ fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    runs-on: ubuntu-latest
     # A few API calls; no checkout, no toolchain.
     timeout-minutes: 5
     permissions:
@@ -193,7 +193,7 @@ jobs:
 
   integration:
     name: release gate, drivers against real backends
-    runs-on: ${{ fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 90
     # A compose project of this run and job alone, taken down with its volumes
     # whatever happened, as in the integration workflow.
@@ -246,7 +246,7 @@ jobs:
   publish:
     name: publish
     needs: [gate, integration]
-    runs-on: ${{ fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    runs-on: ubuntu-latest
     permissions:
       contents: write
       id-token: write
@@ -419,7 +419,7 @@ jobs:
     name: the proxy, the checksum database and pkg.go.dev have it
     needs: [gate, publish]
     if: github.event.repository.visibility == 'public'
-    runs-on: ${{ fromJSON(vars.IQKVS_RUNS_ON || '["self-hosted","Linux","X64","private"]') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

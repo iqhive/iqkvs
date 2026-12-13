@@ -16,13 +16,14 @@ The `integration` workflow runs `make integration` against this stack on every
 push to main that changes code, on a pull request labelled `integration` or
 `ci:full`, by hand, and in the release workflow at the commit it publishes; the
 `integration-sql` workflow runs the SQL suites as described under the SQL
-servers below. Both run on the organisation's self-hosted runners, which keep
-their docker daemon from one job to the next, so each job starts its stacks
-under a compose project of its own run and job,
+servers below. Both run on GitHub-hosted runners, which are thrown away after
+the job. So that they are also right on a self-hosted runner, which keeps its
+docker daemon from one job to the next, each job starts its stacks under a
+compose project of its own run and job,
 `iqkvs-<run id>-<attempt>-<job>` (and `-sqlci` for the TLS and socket servers),
 and takes them down with their volumes whatever happened, unless the runner
-itself dies. Each runner is a virtual machine with a daemon of its own and runs
-one job at a time, so the fixed host ports below meet only the job that started
+itself dies. A self-hosted runner has to have a daemon of its own and run one
+job at a time, so the fixed host ports below meet only the job that started
 them, and a stack a dead runner left behind is removed by the next job there:
 the setup-go action's `reclaim-runner.sh` removes every `iqkvs-<run id>-…`
 project that is not the running job's, and frees disk when the runner is short
