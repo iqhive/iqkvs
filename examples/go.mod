@@ -8,7 +8,7 @@ go 1.27.0
 // consumer graph without workspace replacements before tagging.
 require (
 	cloud.google.com/go/bigtable v1.57.0
-	github.com/iqhive/banner v1.0.4
+	github.com/iqhive/banner v1.0.5
 	github.com/iqhive/iqkvs v0.9.3-dev.1
 	github.com/iqhive/iqkvs/driver/bigtable v0.9.3-dev.1
 	github.com/iqhive/iqkvs/middleware/breaker v0.9.3-dev.1

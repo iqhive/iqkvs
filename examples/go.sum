@@ -63,8 +63,8 @@ github.com/googleapis/enterprise-certificate-proxy v0.3.17 h1:73NfMHdiqo9JFU9+7a
 github.com/googleapis/enterprise-certificate-proxy v0.3.17/go.mod h1:rSEsBUemEBZEexP2y6jPp16LUmUbjmSbcPMQizR0o4k=
 github.com/googleapis/gax-go/v2 v2.23.0 h1:Tchl7qkvE7Ip3y+ztvNufYFvkfqTe7NfLTYGIdJRLuE=
 github.com/googleapis/gax-go/v2 v2.23.0/go.mod h1:rBQKOVJCdb8IFEzg+FCwlt1LP/xMDGuqUXhUG+XMXEg=
-github.com/iqhive/banner v1.0.4 h1:0hJnBCPhN6CLWTGzPYW5E3gnYZdi9Umx7uzUnpqQWxU=
-github.com/iqhive/banner v1.0.4/go.mod h1:OW6rTrDA4h088cB6HxBohb+pnn9ItNoOcTAWRmleX9s=
+github.com/iqhive/banner v1.0.5 h1:MgbKz8ExkS9LWDUn4uwGL1WY0oIH3SoS6xfdodN838s=
+github.com/iqhive/banner v1.0.5/go.mod h1:OW6rTrDA4h088cB6HxBohb+pnn9ItNoOcTAWRmleX9s=
 github.com/iqhive/iqkvs v0.9.3-dev.1 h1:yo+rAjdYQ6krw8dKCsdguhX/d8lTWPa0vOpfROZ14PM=
 github.com/iqhive/iqkvs v0.9.3-dev.1/go.mod h1:4RGGwG+O+z5Me4pvNESt/lyACAVbZnd/ApbCZkrD6Mk=
 github.com/iqhive/iqkvs/driver/bigtable v0.9.3-dev.1 h1:9XKQEHAYa//yvc4KDwrPCttrPh/1MwVJ8GgoCmI8sXs=
