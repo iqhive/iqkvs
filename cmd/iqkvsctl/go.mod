@@ -7,8 +7,8 @@ go 1.27.0
 // after the required dependency versions are available, and verify the
 // consumer graph without workspace replacements before tagging.
 require (
-	github.com/iqhive/iqkvs v0.9.3-dev.1
-	github.com/iqhive/iqkvs/drivers/standard v0.9.3-dev.1
+	github.com/iqhive/iqkvs v0.9.3
+	github.com/iqhive/iqkvs/drivers/standard v0.9.3
 )
 
 require (
@@ -18,9 +18,9 @@ require (
 	github.com/gogo/protobuf v1.3.2 // indirect
 	github.com/golang/protobuf v1.5.4 // indirect
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.30.0 // indirect
-	github.com/iqhive/iqkvs/driver/etcd v0.9.3-dev.1 // indirect
-	github.com/iqhive/iqkvs/driver/memcached v0.9.3-dev.1 // indirect
-	github.com/iqhive/iqkvs/driver/redis v0.9.3-dev.1 // indirect
+	github.com/iqhive/iqkvs/driver/etcd v0.9.3 // indirect
+	github.com/iqhive/iqkvs/driver/memcached v0.9.3 // indirect
+	github.com/iqhive/iqkvs/driver/redis v0.9.3 // indirect
 	github.com/redis/rueidis v1.0.77 // indirect
 	go.etcd.io/etcd/api/v3 v3.6.14 // indirect
 	go.etcd.io/etcd/client/pkg/v3 v3.6.14 // indirect

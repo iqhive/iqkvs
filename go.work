@@ -39,72 +39,72 @@ use (
 	./middleware/validate
 )
 
-replace github.com/iqhive/iqkvs v0.9.3-dev.1 => .
+replace github.com/iqhive/iqkvs v0.9.3 => .
 
-replace github.com/iqhive/iqkvs/cmd/iqkvsctl v0.9.3-dev.1 => ./cmd/iqkvsctl
+replace github.com/iqhive/iqkvs/cmd/iqkvsctl v0.9.3 => ./cmd/iqkvsctl
 
-replace github.com/iqhive/iqkvs/codec/aead v0.9.3-dev.1 => ./codec/aead
+replace github.com/iqhive/iqkvs/codec/aead v0.9.3 => ./codec/aead
 
-replace github.com/iqhive/iqkvs/codec/cbor v0.9.3-dev.1 => ./codec/cbor
+replace github.com/iqhive/iqkvs/codec/cbor v0.9.3 => ./codec/cbor
 
-replace github.com/iqhive/iqkvs/codec/compress v0.9.3-dev.1 => ./codec/compress
+replace github.com/iqhive/iqkvs/codec/compress v0.9.3 => ./codec/compress
 
-replace github.com/iqhive/iqkvs/codec/msgpack v0.9.3-dev.1 => ./codec/msgpack
+replace github.com/iqhive/iqkvs/codec/msgpack v0.9.3 => ./codec/msgpack
 
-replace github.com/iqhive/iqkvs/codec/proto v0.9.3-dev.1 => ./codec/proto
+replace github.com/iqhive/iqkvs/codec/proto v0.9.3 => ./codec/proto
 
-replace github.com/iqhive/iqkvs/driver/bbolt v0.9.3-dev.1 => ./driver/bbolt
+replace github.com/iqhive/iqkvs/driver/bbolt v0.9.3 => ./driver/bbolt
 
-replace github.com/iqhive/iqkvs/driver/bigtable v0.9.3-dev.1 => ./driver/bigtable
+replace github.com/iqhive/iqkvs/driver/bigtable v0.9.3 => ./driver/bigtable
 
-replace github.com/iqhive/iqkvs/driver/consul v0.9.3-dev.1 => ./driver/consul
+replace github.com/iqhive/iqkvs/driver/consul v0.9.3 => ./driver/consul
 
-replace github.com/iqhive/iqkvs/driver/dynamodb v0.9.3-dev.1 => ./driver/dynamodb
+replace github.com/iqhive/iqkvs/driver/dynamodb v0.9.3 => ./driver/dynamodb
 
-replace github.com/iqhive/iqkvs/driver/etcd v0.9.3-dev.1 => ./driver/etcd
+replace github.com/iqhive/iqkvs/driver/etcd v0.9.3 => ./driver/etcd
 
-replace github.com/iqhive/iqkvs/driver/firestore v0.9.3-dev.1 => ./driver/firestore
+replace github.com/iqhive/iqkvs/driver/firestore v0.9.3 => ./driver/firestore
 
-replace github.com/iqhive/iqkvs/driver/goredis v0.9.3-dev.1 => ./driver/goredis
+replace github.com/iqhive/iqkvs/driver/goredis v0.9.3 => ./driver/goredis
 
-replace github.com/iqhive/iqkvs/driver/memcached v0.9.3-dev.1 => ./driver/memcached
+replace github.com/iqhive/iqkvs/driver/memcached v0.9.3 => ./driver/memcached
 
-replace github.com/iqhive/iqkvs/driver/mysql v0.9.3-dev.1 => ./driver/mysql
+replace github.com/iqhive/iqkvs/driver/mysql v0.9.3 => ./driver/mysql
 
-replace github.com/iqhive/iqkvs/driver/nats v0.9.3-dev.1 => ./driver/nats
+replace github.com/iqhive/iqkvs/driver/nats v0.9.3 => ./driver/nats
 
-replace github.com/iqhive/iqkvs/driver/pebble v0.9.3-dev.1 => ./driver/pebble
+replace github.com/iqhive/iqkvs/driver/pebble v0.9.3 => ./driver/pebble
 
-replace github.com/iqhive/iqkvs/driver/postgres v0.9.3-dev.1 => ./driver/postgres
+replace github.com/iqhive/iqkvs/driver/postgres v0.9.3 => ./driver/postgres
 
-replace github.com/iqhive/iqkvs/driver/redis v0.9.3-dev.1 => ./driver/redis
+replace github.com/iqhive/iqkvs/driver/redis v0.9.3 => ./driver/redis
 
-replace github.com/iqhive/iqkvs/driver/sqlite v0.9.3-dev.1 => ./driver/sqlite
+replace github.com/iqhive/iqkvs/driver/sqlite v0.9.3 => ./driver/sqlite
 
-replace github.com/iqhive/iqkvs/drivers/standard v0.9.3-dev.1 => ./drivers/standard
+replace github.com/iqhive/iqkvs/drivers/standard v0.9.3 => ./drivers/standard
 
-replace github.com/iqhive/iqkvs/examples v0.9.3-dev.1 => ./examples
+replace github.com/iqhive/iqkvs/examples v0.9.3 => ./examples
 
-replace github.com/iqhive/iqkvs/legacy v0.9.3-dev.1 => ./legacy
+replace github.com/iqhive/iqkvs/legacy v0.9.3 => ./legacy
 
-replace github.com/iqhive/iqkvs/middleware/breaker v0.9.3-dev.1 => ./middleware/breaker
+replace github.com/iqhive/iqkvs/middleware/breaker v0.9.3 => ./middleware/breaker
 
-replace github.com/iqhive/iqkvs/middleware/failover v0.9.3-dev.1 => ./middleware/failover
+replace github.com/iqhive/iqkvs/middleware/failover v0.9.3 => ./middleware/failover
 
-replace github.com/iqhive/iqkvs/middleware/loader v0.9.3-dev.1 => ./middleware/loader
+replace github.com/iqhive/iqkvs/middleware/loader v0.9.3 => ./middleware/loader
 
-replace github.com/iqhive/iqkvs/middleware/mirror v0.9.3-dev.1 => ./middleware/mirror
+replace github.com/iqhive/iqkvs/middleware/mirror v0.9.3 => ./middleware/mirror
 
-replace github.com/iqhive/iqkvs/middleware/otel v0.9.3-dev.1 => ./middleware/otel
+replace github.com/iqhive/iqkvs/middleware/otel v0.9.3 => ./middleware/otel
 
-replace github.com/iqhive/iqkvs/middleware/prometheus v0.9.3-dev.1 => ./middleware/prometheus
+replace github.com/iqhive/iqkvs/middleware/prometheus v0.9.3 => ./middleware/prometheus
 
-replace github.com/iqhive/iqkvs/middleware/retry v0.9.3-dev.1 => ./middleware/retry
+replace github.com/iqhive/iqkvs/middleware/retry v0.9.3 => ./middleware/retry
 
-replace github.com/iqhive/iqkvs/middleware/sharded v0.9.3-dev.1 => ./middleware/sharded
+replace github.com/iqhive/iqkvs/middleware/sharded v0.9.3 => ./middleware/sharded
 
-replace github.com/iqhive/iqkvs/middleware/slog v0.9.3-dev.1 => ./middleware/slog
+replace github.com/iqhive/iqkvs/middleware/slog v0.9.3 => ./middleware/slog
 
-replace github.com/iqhive/iqkvs/middleware/tiered v0.9.3-dev.1 => ./middleware/tiered
+replace github.com/iqhive/iqkvs/middleware/tiered v0.9.3 => ./middleware/tiered
 
-replace github.com/iqhive/iqkvs/middleware/validate v0.9.3-dev.1 => ./middleware/validate
+replace github.com/iqhive/iqkvs/middleware/validate v0.9.3 => ./middleware/validate

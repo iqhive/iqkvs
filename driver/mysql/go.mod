@@ -8,7 +8,7 @@ go 1.27.0
 // consumer graph without workspace replacements before tagging.
 require (
 	github.com/go-sql-driver/mysql v1.10.2
-	github.com/iqhive/iqkvs v0.9.3-dev.1
+	github.com/iqhive/iqkvs v0.9.3
 )
 
 require filippo.io/edwards25519 v1.2.0 // indirect

@@ -7,14 +7,14 @@ go 1.27.0
 // after the required dependency versions are available, and verify the
 // consumer graph without workspace replacements before tagging.
 require (
-	github.com/iqhive/iqkvs v0.9.3-dev.1
-	github.com/iqhive/iqkvs/driver/etcd v0.9.3-dev.1
+	github.com/iqhive/iqkvs v0.9.3
+	github.com/iqhive/iqkvs/driver/etcd v0.9.3
 	// Reached only by this module's own tests, which decide which of the two Redis
 	// drivers answers redis:// by requiring the refusal when the other is registered
 	// beside it.
-	github.com/iqhive/iqkvs/driver/goredis v0.9.3-dev.1
-	github.com/iqhive/iqkvs/driver/memcached v0.9.3-dev.1
-	github.com/iqhive/iqkvs/driver/redis v0.9.3-dev.1
+	github.com/iqhive/iqkvs/driver/goredis v0.9.3
+	github.com/iqhive/iqkvs/driver/memcached v0.9.3
+	github.com/iqhive/iqkvs/driver/redis v0.9.3
 )
 
 require (

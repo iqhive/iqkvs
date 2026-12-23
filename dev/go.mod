@@ -20,33 +20,33 @@ require (
 	github.com/cockroachdb/pebble/v2 v2.1.7
 	github.com/coocood/freecache v1.2.7
 	github.com/hashicorp/consul/api v1.34.4
-	github.com/iqhive/iqkvs v0.9.3-dev.1
-	github.com/iqhive/iqkvs/codec/msgpack v0.9.3-dev.1
-	github.com/iqhive/iqkvs/codec/proto v0.9.3-dev.1
-	github.com/iqhive/iqkvs/driver/bbolt v0.9.3-dev.1
-	github.com/iqhive/iqkvs/driver/bigtable v0.9.3-dev.1
-	github.com/iqhive/iqkvs/driver/consul v0.9.3-dev.1
-	github.com/iqhive/iqkvs/driver/dynamodb v0.9.3-dev.1
-	github.com/iqhive/iqkvs/driver/etcd v0.9.3-dev.1
-	github.com/iqhive/iqkvs/driver/firestore v0.9.3-dev.1
-	github.com/iqhive/iqkvs/driver/goredis v0.9.3-dev.1
-	github.com/iqhive/iqkvs/driver/memcached v0.9.3-dev.1
-	github.com/iqhive/iqkvs/driver/nats v0.9.3-dev.1
-	github.com/iqhive/iqkvs/driver/pebble v0.9.3-dev.1
-	github.com/iqhive/iqkvs/driver/redis v0.9.3-dev.1
-	github.com/iqhive/iqkvs/driver/sqlite v0.9.3-dev.1
-	github.com/iqhive/iqkvs/legacy v0.9.3-dev.1
-	github.com/iqhive/iqkvs/middleware/breaker v0.9.3-dev.1
-	github.com/iqhive/iqkvs/middleware/failover v0.9.3-dev.1
-	github.com/iqhive/iqkvs/middleware/loader v0.9.3-dev.1
-	github.com/iqhive/iqkvs/middleware/mirror v0.9.3-dev.1
-	github.com/iqhive/iqkvs/middleware/otel v0.9.3-dev.1
-	github.com/iqhive/iqkvs/middleware/prometheus v0.9.3-dev.1
-	github.com/iqhive/iqkvs/middleware/retry v0.9.3-dev.1
-	github.com/iqhive/iqkvs/middleware/sharded v0.9.3-dev.1
-	github.com/iqhive/iqkvs/middleware/slog v0.9.3-dev.1
-	github.com/iqhive/iqkvs/middleware/tiered v0.9.3-dev.1
-	github.com/iqhive/iqkvs/middleware/validate v0.9.3-dev.1
+	github.com/iqhive/iqkvs v0.9.3
+	github.com/iqhive/iqkvs/codec/msgpack v0.9.3
+	github.com/iqhive/iqkvs/codec/proto v0.9.3
+	github.com/iqhive/iqkvs/driver/bbolt v0.9.3
+	github.com/iqhive/iqkvs/driver/bigtable v0.9.3
+	github.com/iqhive/iqkvs/driver/consul v0.9.3
+	github.com/iqhive/iqkvs/driver/dynamodb v0.9.3
+	github.com/iqhive/iqkvs/driver/etcd v0.9.3
+	github.com/iqhive/iqkvs/driver/firestore v0.9.3
+	github.com/iqhive/iqkvs/driver/goredis v0.9.3
+	github.com/iqhive/iqkvs/driver/memcached v0.9.3
+	github.com/iqhive/iqkvs/driver/nats v0.9.3
+	github.com/iqhive/iqkvs/driver/pebble v0.9.3
+	github.com/iqhive/iqkvs/driver/redis v0.9.3
+	github.com/iqhive/iqkvs/driver/sqlite v0.9.3
+	github.com/iqhive/iqkvs/legacy v0.9.3
+	github.com/iqhive/iqkvs/middleware/breaker v0.9.3
+	github.com/iqhive/iqkvs/middleware/failover v0.9.3
+	github.com/iqhive/iqkvs/middleware/loader v0.9.3
+	github.com/iqhive/iqkvs/middleware/mirror v0.9.3
+	github.com/iqhive/iqkvs/middleware/otel v0.9.3
+	github.com/iqhive/iqkvs/middleware/prometheus v0.9.3
+	github.com/iqhive/iqkvs/middleware/retry v0.9.3
+	github.com/iqhive/iqkvs/middleware/sharded v0.9.3
+	github.com/iqhive/iqkvs/middleware/slog v0.9.3
+	github.com/iqhive/iqkvs/middleware/tiered v0.9.3
+	github.com/iqhive/iqkvs/middleware/validate v0.9.3
 	github.com/jellydator/ttlcache/v3 v3.4.1
 	github.com/maypok86/otter/v2 v2.3.0
 	github.com/nats-io/nats-server/v2 v2.15.0

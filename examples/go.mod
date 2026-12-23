@@ -9,12 +9,12 @@ go 1.27.0
 require (
 	cloud.google.com/go/bigtable v1.57.0
 	github.com/iqhive/banner v1.0.5
-	github.com/iqhive/iqkvs v0.9.3-dev.1
-	github.com/iqhive/iqkvs/driver/bigtable v0.9.3-dev.1
-	github.com/iqhive/iqkvs/middleware/breaker v0.9.3-dev.1
-	github.com/iqhive/iqkvs/middleware/retry v0.9.3-dev.1
-	github.com/iqhive/iqkvs/middleware/slog v0.9.3-dev.1
-	github.com/iqhive/iqkvs/middleware/validate v0.9.3-dev.1
+	github.com/iqhive/iqkvs v0.9.3
+	github.com/iqhive/iqkvs/driver/bigtable v0.9.3
+	github.com/iqhive/iqkvs/middleware/breaker v0.9.3
+	github.com/iqhive/iqkvs/middleware/retry v0.9.3
+	github.com/iqhive/iqkvs/middleware/slog v0.9.3
+	github.com/iqhive/iqkvs/middleware/validate v0.9.3
 	github.com/iqhive/iqlog v1.0.26
 	google.golang.org/api v0.287.1
 	google.golang.org/grpc v1.83.2

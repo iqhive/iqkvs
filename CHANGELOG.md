@@ -8,6 +8,8 @@ the module when the change is not in the root.
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-24
+
 ### Changed
 
 - **Breaking:** `WatchStreamOf` takes the function that starts the watch, not a
