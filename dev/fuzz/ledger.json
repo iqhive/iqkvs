@@ -1,0 +1,1042 @@
+{
+  "schema": 2,
+  "note": "Written by dev/fuzz/cmd/fuzzledger. It starts with the first campaign run from the public repository; any fuzzing before that is not counted.",
+  "cpu_hours_total": 3.9181,
+  "crashers_found": 0,
+  "crashers_open": 0,
+  "runs": [
+    {
+      "date": "2026-12-19",
+      "machine": "github-hosted GitHub Actions 1000046817 Linux X64",
+      "kind": "campaign",
+      "revision": "4e95f60",
+      "go_version": "go1.27.5",
+      "targets": [
+        "FuzzAEADReverseNeverPanics",
+        "FuzzAEADTampering",
+        "FuzzArena",
+        "FuzzArenaImage",
+        "FuzzBalancedAgainstModel",
+        "FuzzBboltConfig",
+        "FuzzBigtableLocation",
+        "FuzzBoundedAgainstModel",
+        "FuzzBoundedEviction",
+        "FuzzBoundedUnderEviction",
+        "FuzzCBORDecodeNeverPanics",
+        "FuzzCBORRoundTrip",
+        "FuzzCLHTAgainstModel",
+        "FuzzCOWAgainstModel",
+        "FuzzCOWRCUAgainstModel",
+        "FuzzCOWSingleAgainstModel",
+        "FuzzCodecsNeverPanic",
+        "FuzzCompressBomb",
+        "FuzzCompressRoundTrip",
+        "FuzzConfig",
+        "FuzzConfigRendering",
+        "FuzzConfigRendering",
+        "FuzzConfigRendersNoSecret",
+        "FuzzConsulConfig",
+        "FuzzDSN",
+        "FuzzDSN",
+        "FuzzDeltaAgainstModel",
+        "FuzzDirMapAgainstModel",
+        "FuzzDirSwissAgainstModel",
+        "FuzzDrivers_Differential",
+        "FuzzDynamoDBConfig",
+        "FuzzEngineBatchMeetsSweep",
+        "FuzzEnvelope",
+        "FuzzErrorMapping",
+        "FuzzErrorMapping",
+        "FuzzErrorScrub",
+        "FuzzEtcd_DSN",
+        "FuzzEtcd_Differential",
+        "FuzzEtcd_LeaseBucketing",
+        "FuzzEtcd_Pagination",
+        "FuzzEtcd_WatchMapping",
+        "FuzzExpirySweeper",
+        "FuzzFakeAgainstModel",
+        "FuzzFileEnvelope",
+        "FuzzFileStore",
+        "FuzzFirestoreConfig",
+        "FuzzFirestoreKeyCodec",
+        "FuzzFirestoreRawKey",
+        "FuzzFirestoreVersionToken",
+        "FuzzFreezeAgainstModel",
+        "FuzzGlobEscape",
+        "FuzzHAMTAgainstModel",
+        "FuzzHasher",
+        "FuzzInt64RoundTrip",
+        "FuzzLegacyAdapter",
+        "FuzzLoadImage",
+        "FuzzLoadImagePayload",
+        "FuzzMemcachedBinary_Encoder",
+        "FuzzMemcachedBinary_Parser",
+        "FuzzMemcachedConfig",
+        "FuzzMemcachedDSN",
+        "FuzzMemcachedMeta_Encoder",
+        "FuzzMemcachedMeta_Parser",
+        "FuzzMemcachedTTL",
+        "FuzzMemcachedText_Encoder",
+        "FuzzMemcachedText_Parser",
+        "FuzzMemoryConnectionString",
+        "FuzzMix64",
+        "FuzzModelAgainstItself",
+        "FuzzMsgpackDecodeNeverPanics",
+        "FuzzMsgpackRoundTrip",
+        "FuzzMutexMapAgainstModel",
+        "FuzzMySQLConfig",
+        "FuzzNATSConfig",
+        "FuzzOverlayAndFrozenAgreeWithAMap",
+        "FuzzParseNeverPanics",
+        "FuzzPayloadPages",
+        "FuzzPebbleConfig",
+        "FuzzPostgresConfig",
+        "FuzzProtoDecodeNeverPanics",
+        "FuzzProtoRoundTrip",
+        "FuzzRMKAgainstModel",
+        "FuzzRMKOrderedAgainstModel",
+        "FuzzReadMostlyAgainstModel",
+        "FuzzRedisAdapter",
+        "FuzzRedisDrivers_Differential",
+        "FuzzRedisLocation",
+        "FuzzRedis_Envelope",
+        "FuzzRedis_EnvelopeDecodesAnything",
+        "FuzzRedis_SlotGrouping",
+        "FuzzRestrictedFakeAgainstModel",
+        "FuzzSQLiteConfig",
+        "FuzzSegmentTypesAgree",
+        "FuzzSeqLockAgainstModel",
+        "FuzzSharded_Differential",
+        "FuzzSingleShardAgainstModel",
+        "FuzzStripedAgainstModel",
+        "FuzzSwissLockAgainstModel",
+        "FuzzSyncMapAgainstModel",
+        "FuzzTableAgainstAMap",
+        "FuzzTableMatchesAMap",
+        "FuzzTableMatchesAMap",
+        "FuzzTableMatchesAMap",
+        "FuzzTiered_Model",
+        "FuzzTiered_ModelWritingAround",
+        "FuzzTinyLFUEstimate",
+        "FuzzTrieStructure",
+        "FuzzTyped",
+        "FuzzUnsafeutilBytes",
+        "FuzzUnsafeutilString",
+        "FuzzValidate",
+        "FuzzValidateLimits",
+        "FuzzValidatePortableKey"
+      ],
+      "results": [
+        {
+          "target": "FuzzUnsafeutilString",
+          "package": "github.com/iqhive/iqkvs/internal/unsafeutil",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzUnsafeutilBytes",
+          "package": "github.com/iqhive/iqkvs/internal/unsafeutil",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzHasher",
+          "package": "github.com/iqhive/iqkvs/internal/hash",
+          "seconds": 29,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzMix64",
+          "package": "github.com/iqhive/iqkvs/internal/hash",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzValidatePortableKey",
+          "package": "github.com/iqhive/iqkvs",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzTyped",
+          "package": "github.com/iqhive/iqkvs",
+          "seconds": 29,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzCodecsNeverPanic",
+          "package": "github.com/iqhive/iqkvs/codec",
+          "seconds": 43,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzInt64RoundTrip",
+          "package": "github.com/iqhive/iqkvs/codec",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzParseNeverPanics",
+          "package": "github.com/iqhive/iqkvs/dsn",
+          "seconds": 29,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzValidate",
+          "package": "github.com/iqhive/iqkvs/middleware/validate",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzValidateLimits",
+          "package": "github.com/iqhive/iqkvs/middleware/validate",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzFileEnvelope",
+          "package": "github.com/iqhive/iqkvs/driver/file",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzFileStore",
+          "package": "github.com/iqhive/iqkvs/driver/file",
+          "seconds": 29,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzCBORRoundTrip",
+          "package": "github.com/iqhive/iqkvs/codec/cbor",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzCBORDecodeNeverPanics",
+          "package": "github.com/iqhive/iqkvs/codec/cbor",
+          "seconds": 29,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzMsgpackRoundTrip",
+          "package": "github.com/iqhive/iqkvs/codec/msgpack",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzMsgpackDecodeNeverPanics",
+          "package": "github.com/iqhive/iqkvs/codec/msgpack",
+          "seconds": 58,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzProtoRoundTrip",
+          "package": "github.com/iqhive/iqkvs/codec/proto",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzProtoDecodeNeverPanics",
+          "package": "github.com/iqhive/iqkvs/codec/proto",
+          "seconds": 29,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzCompressRoundTrip",
+          "package": "github.com/iqhive/iqkvs/codec/compress",
+          "seconds": 29,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzCompressBomb",
+          "package": "github.com/iqhive/iqkvs/codec/compress",
+          "seconds": 58,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzAEADTampering",
+          "package": "github.com/iqhive/iqkvs/codec/aead",
+          "seconds": 43,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzAEADReverseNeverPanics",
+          "package": "github.com/iqhive/iqkvs/codec/aead",
+          "seconds": 29,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzModelAgainstItself",
+          "package": "github.com/iqhive/iqkvs/kvtest",
+          "seconds": 43,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzFakeAgainstModel",
+          "package": "github.com/iqhive/iqkvs/kvtest",
+          "seconds": 58,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzRestrictedFakeAgainstModel",
+          "package": "github.com/iqhive/iqkvs/kvtest",
+          "seconds": 43,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzReadMostlyAgainstModel",
+          "package": "github.com/iqhive/iqkvs/memory",
+          "seconds": 58,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzBalancedAgainstModel",
+          "package": "github.com/iqhive/iqkvs/memory",
+          "seconds": 58,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzSingleShardAgainstModel",
+          "package": "github.com/iqhive/iqkvs/memory",
+          "seconds": 43,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzLoadImage",
+          "package": "github.com/iqhive/iqkvs/memory",
+          "seconds": 29,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzLoadImagePayload",
+          "package": "github.com/iqhive/iqkvs/memory",
+          "seconds": 29,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzCOWAgainstModel",
+          "package": "github.com/iqhive/iqkvs/memory/internal/engine",
+          "seconds": 58,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzStripedAgainstModel",
+          "package": "github.com/iqhive/iqkvs/memory/internal/engine",
+          "seconds": 58,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzCOWSingleAgainstModel",
+          "package": "github.com/iqhive/iqkvs/memory/internal/engine",
+          "seconds": 58,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzDirSwissAgainstModel",
+          "package": "github.com/iqhive/iqkvs/memory/internal/engine",
+          "seconds": 58,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzDirMapAgainstModel",
+          "package": "github.com/iqhive/iqkvs/memory/internal/engine",
+          "seconds": 58,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzHAMTAgainstModel",
+          "package": "github.com/iqhive/iqkvs/memory/internal/engine",
+          "seconds": 58,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzFreezeAgainstModel",
+          "package": "github.com/iqhive/iqkvs/memory/internal/engine",
+          "seconds": 58,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzDeltaAgainstModel",
+          "package": "github.com/iqhive/iqkvs/memory/internal/engine",
+          "seconds": 58,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzCOWRCUAgainstModel",
+          "package": "github.com/iqhive/iqkvs/memory/internal/engine",
+          "seconds": 58,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzRMKAgainstModel",
+          "package": "github.com/iqhive/iqkvs/memory/internal/engine",
+          "seconds": 58,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzRMKOrderedAgainstModel",
+          "package": "github.com/iqhive/iqkvs/memory/internal/engine",
+          "seconds": 58,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzSyncMapAgainstModel",
+          "package": "github.com/iqhive/iqkvs/memory/internal/engine",
+          "seconds": 58,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzMutexMapAgainstModel",
+          "package": "github.com/iqhive/iqkvs/memory/internal/engine",
+          "seconds": 58,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzSwissLockAgainstModel",
+          "package": "github.com/iqhive/iqkvs/memory/internal/engine",
+          "seconds": 58,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzCLHTAgainstModel",
+          "package": "github.com/iqhive/iqkvs/memory/internal/engine",
+          "seconds": 58,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzSeqLockAgainstModel",
+          "package": "github.com/iqhive/iqkvs/memory/internal/engine",
+          "seconds": 58,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzBoundedAgainstModel",
+          "package": "github.com/iqhive/iqkvs/memory/internal/engine",
+          "seconds": 58,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzBoundedUnderEviction",
+          "package": "github.com/iqhive/iqkvs/memory/internal/engine",
+          "seconds": 58,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzEngineBatchMeetsSweep",
+          "package": "github.com/iqhive/iqkvs/memory/internal/engine",
+          "seconds": 87,
+          "workers": 1,
+          "processors": 3,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzArena",
+          "package": "github.com/iqhive/iqkvs/memory/internal/arena",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzArenaImage",
+          "package": "github.com/iqhive/iqkvs/memory/internal/arena",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzPayloadPages",
+          "package": "github.com/iqhive/iqkvs/memory/internal/pages",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzTrieStructure",
+          "package": "github.com/iqhive/iqkvs/memory/internal/hamt",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzTableAgainstAMap",
+          "package": "github.com/iqhive/iqkvs/memory/internal/rmk",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzTableMatchesAMap",
+          "package": "github.com/iqhive/iqkvs/memory/internal/delta",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzTableMatchesAMap",
+          "package": "github.com/iqhive/iqkvs/memory/internal/clht",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzTableMatchesAMap",
+          "package": "github.com/iqhive/iqkvs/memory/internal/swiss",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzSegmentTypesAgree",
+          "package": "github.com/iqhive/iqkvs/memory/internal/dir",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzOverlayAndFrozenAgreeWithAMap",
+          "package": "github.com/iqhive/iqkvs/memory/internal/freeze",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzExpirySweeper",
+          "package": "github.com/iqhive/iqkvs/memory/internal/expire",
+          "seconds": 29,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzBoundedEviction",
+          "package": "github.com/iqhive/iqkvs/memory/internal/evict",
+          "seconds": 29,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzTinyLFUEstimate",
+          "package": "github.com/iqhive/iqkvs/memory/internal/evict",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzMemcachedText_Parser",
+          "package": "github.com/iqhive/iqkvs/driver/memcached",
+          "seconds": 43,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzMemcachedMeta_Parser",
+          "package": "github.com/iqhive/iqkvs/driver/memcached",
+          "seconds": 43,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzMemcachedBinary_Parser",
+          "package": "github.com/iqhive/iqkvs/driver/memcached",
+          "seconds": 43,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzMemcachedText_Encoder",
+          "package": "github.com/iqhive/iqkvs/driver/memcached",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzMemcachedMeta_Encoder",
+          "package": "github.com/iqhive/iqkvs/driver/memcached",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzMemcachedBinary_Encoder",
+          "package": "github.com/iqhive/iqkvs/driver/memcached",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzMemcachedTTL",
+          "package": "github.com/iqhive/iqkvs/driver/memcached",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzMemcachedConfig",
+          "package": "github.com/iqhive/iqkvs/driver/memcached",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzMemcachedDSN",
+          "package": "github.com/iqhive/iqkvs/driver/memcached",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzEtcd_LeaseBucketing",
+          "package": "github.com/iqhive/iqkvs/driver/etcd",
+          "seconds": 43,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzEtcd_Pagination",
+          "package": "github.com/iqhive/iqkvs/driver/etcd",
+          "seconds": 29,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzEtcd_WatchMapping",
+          "package": "github.com/iqhive/iqkvs/driver/etcd",
+          "seconds": 29,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzEtcd_DSN",
+          "package": "github.com/iqhive/iqkvs/driver/etcd",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzConfigRendersNoSecret",
+          "package": "github.com/iqhive/iqkvs/driver/etcd",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzEtcd_Differential",
+          "package": "github.com/iqhive/iqkvs/driver/etcd",
+          "seconds": 58,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzRedis_Envelope",
+          "package": "github.com/iqhive/iqkvs/internal/rediswire",
+          "seconds": 43,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzRedis_EnvelopeDecodesAnything",
+          "package": "github.com/iqhive/iqkvs/internal/rediswire",
+          "seconds": 29,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzRedis_SlotGrouping",
+          "package": "github.com/iqhive/iqkvs/internal/rediswire",
+          "seconds": 29,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzErrorMapping",
+          "package": "github.com/iqhive/iqkvs/driver/goredis",
+          "seconds": 43,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzErrorScrub",
+          "package": "github.com/iqhive/iqkvs/driver/goredis",
+          "seconds": 29,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzDSN",
+          "package": "github.com/iqhive/iqkvs/driver/goredis",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzConfigRendering",
+          "package": "github.com/iqhive/iqkvs/driver/goredis",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzDSN",
+          "package": "github.com/iqhive/iqkvs/driver/redis",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzConfigRendering",
+          "package": "github.com/iqhive/iqkvs/driver/redis",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzGlobEscape",
+          "package": "github.com/iqhive/iqkvs/driver/redis",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzRedisDrivers_Differential",
+          "package": "github.com/iqhive/iqkvs/dev/drivers/redis",
+          "seconds": 72,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzEnvelope",
+          "package": "github.com/iqhive/iqkvs/internal/envelope",
+          "seconds": 29,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzConfig",
+          "package": "github.com/iqhive/iqkvs/internal/driverutil",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzMemoryConnectionString",
+          "package": "github.com/iqhive/iqkvs/memory",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzDrivers_Differential",
+          "package": "github.com/iqhive/iqkvs/kvtest",
+          "seconds": 43,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzErrorMapping",
+          "package": "github.com/iqhive/iqkvs/kvtest",
+          "seconds": 29,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzLegacyAdapter",
+          "package": "github.com/iqhive/iqkvs/legacy",
+          "seconds": 43,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzRedisLocation",
+          "package": "github.com/iqhive/iqkvs/legacy",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzSharded_Differential",
+          "package": "github.com/iqhive/iqkvs/middleware/sharded",
+          "seconds": 43,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzTiered_Model",
+          "package": "github.com/iqhive/iqkvs/middleware/tiered",
+          "seconds": 43,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzTiered_ModelWritingAround",
+          "package": "github.com/iqhive/iqkvs/middleware/tiered",
+          "seconds": 29,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzRedisAdapter",
+          "package": "github.com/iqhive/iqkvs/driver/redis",
+          "seconds": 43,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzBboltConfig",
+          "package": "github.com/iqhive/iqkvs/driver/bbolt",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzPebbleConfig",
+          "package": "github.com/iqhive/iqkvs/driver/pebble",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzBigtableLocation",
+          "package": "github.com/iqhive/iqkvs/driver/bigtable",
+          "seconds": 29,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzNATSConfig",
+          "package": "github.com/iqhive/iqkvs/driver/nats",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzDynamoDBConfig",
+          "package": "github.com/iqhive/iqkvs/driver/dynamodb",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzConsulConfig",
+          "package": "github.com/iqhive/iqkvs/driver/consul",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzFirestoreConfig",
+          "package": "github.com/iqhive/iqkvs/driver/firestore",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzFirestoreKeyCodec",
+          "package": "github.com/iqhive/iqkvs/driver/firestore",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzFirestoreRawKey",
+          "package": "github.com/iqhive/iqkvs/driver/firestore",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzFirestoreVersionToken",
+          "package": "github.com/iqhive/iqkvs/driver/firestore",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzSQLiteConfig",
+          "package": "github.com/iqhive/iqkvs/driver/sqlite",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzPostgresConfig",
+          "package": "github.com/iqhive/iqkvs/driver/postgres",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        },
+        {
+          "target": "FuzzMySQLConfig",
+          "package": "github.com/iqhive/iqkvs/driver/mysql",
+          "seconds": 14,
+          "workers": 4,
+          "processors": 1,
+          "status": "ok"
+        }
+      ],
+      "wall_minutes": 66.85,
+      "cpu_hours": 3.9181,
+      "crashers_found": 0,
+      "note": "fuzz-campaign workflow run https://github.com/iqhive/iqkvs/actions/runs/50430272658",
+      "targets_total": 113
+    }
+  ]
+}
