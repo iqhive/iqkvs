@@ -242,9 +242,12 @@ key an earlier release creates still starts at one, so the repeat is closed only
 once every writer is upgraded. A value already stored keeps its version and
 moves on from it.
 
-Two lives of a key could share a version again only where the server's clock was
-set back in between and the new life began on a step the old one had counted
-through, or where two random starts landed within a few writes of each other.
+Two lives of a key could share a version again in three cases: where the
+server's clock did not move between them, which takes a clock coarser than the
+few microseconds a removal and a creation take, as the one on Windows is; where
+it was set back in between and the new life began on a step the old one had
+counted through; or where two random starts landed within a few writes of each
+other.
 
 That a foreign value has no version holds for every shape but one, and the
 exception is the boundary of the cross-driver promise read in the direction the promise did not

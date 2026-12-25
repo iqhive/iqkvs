@@ -3,6 +3,7 @@ package iqkvs_test
 import (
 	"context"
 	"errors"
+	"iter"
 	"testing"
 	"time"
 
@@ -42,19 +43,41 @@ func TestTimeoutIteratorOverAStoreWithOnlyASequence(t *testing.T) {
 	}, kvtest.WithClock(clock))
 }
 
+// lateSequence is a store whose walk reads its context when it is pulled, as a
+// driver's does, and whose context has ended by then. The memory engine reads it
+// when the walk is asked for, so over that alone the test below passed only where
+// a deadline a nanosecond away is past at once. It is on Linux and it is not on
+// Windows, whose clock can stand still for fifteen milliseconds.
+type lateSequence struct{ ttlBalancedSequence }
+
+func (s lateSequence) Features() iqkvs.FeatureSet { return iqkvs.FeatureSetOf(s) }
+
+func (s lateSequence) Scan(ctx context.Context, o iqkvs.ScanOptions) iter.Seq2[iqkvs.ScanEntry, error] {
+	return func(yield func(iqkvs.ScanEntry, error) bool) {
+		<-ctx.Done()
+		s.ttlBalancedSequence.Scan(ctx, o)(yield)
+	}
+}
+
 func TestTimeoutIteratorOverASequenceExpires(t *testing.T) {
-	inner := ttlBalancedSequence{Balanced: memory.NewBalanced(memory.Config{})}
+	inner := lateSequence{ttlBalancedSequence{Balanced: memory.NewBalanced(memory.Config{})}}
 	if err := inner.Set(t.Context(), "k", []byte("v")); err != nil {
 		t.Fatal(err)
 	}
-	s := iqkvs.WithTimeout(inner, time.Nanosecond)
+	s := iqkvs.WithTimeout(inner, time.Millisecond)
 	t.Cleanup(func() { _ = s.Close() })
-	it, err := s.NewIterator(t.Context(), iqkvs.ScanOptions{Unbounded: true})
+	// A wrapper that applied no deadline would leave the walk waiting for ever.
+	// This ends it with an error that is not the one the test asks for.
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	guard := time.AfterFunc(10*time.Second, cancel)
+	defer guard.Stop()
+	it, err := s.NewIterator(ctx, iqkvs.ScanOptions{Unbounded: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = it.Close() })
-	for it.Next(t.Context()) {
+	for it.Next(ctx) {
 		t.Error("an iterator past its deadline yielded an entry")
 	}
 	if err := it.Err(); !errors.Is(err, context.DeadlineExceeded) {

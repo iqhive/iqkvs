@@ -34,6 +34,12 @@ func versionedSubjects() []casSubject {
 // destroys it. Every way a key can go and every way one can come back is here,
 // because each is a different program or a different transaction.
 func TestAKeyCreatedAgainDoesNotRepeatAVersion(t *testing.T) {
+	// The test moves the server's clock itself, by the least a server was
+	// measured to take over a removal and a creation. The clock of the machine
+	// it runs on may not move at all in that time: Windows' stands still for up
+	// to fifteen milliseconds, and the two lives then began on one tick.
+	const betweenLives = 3 * time.Microsecond
+	firstLife := time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)
 	removals := []struct {
 		name string
 		call func(context.Context, *harness, CASStore) error
@@ -76,6 +82,7 @@ func TestAKeyCreatedAgainDoesNotRepeatAVersion(t *testing.T) {
 					subject.drive(t, h)
 					store := subject.openCAS(t, h)
 					ctx := t.Context()
+					h.server.SetTime(firstLife)
 					if err := creation.call(ctx, store); err != nil {
 						t.Fatal(err)
 					}
@@ -89,6 +96,7 @@ func TestAKeyCreatedAgainDoesNotRepeatAVersion(t *testing.T) {
 					if _, found, err := store.Get(ctx, "lives"); err != nil || found {
 						t.Fatalf("the key is still there, so there is no second life: found=%v err=%v", found, err)
 					}
+					h.server.SetTime(firstLife.Add(betweenLives))
 					if err := creation.call(ctx, store); err != nil {
 						t.Fatal(err)
 					}

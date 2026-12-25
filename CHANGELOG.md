@@ -126,7 +126,9 @@ the module when the change is not in the root.
   `RetryPolicy` reports the resends of a borrowed cluster client.
 - `driver/redis`: a version is not issued again after its key is deleted or
   expires, so a stale `CompareAndSwap` no longer succeeds against a new value.
-  Keys created by stores not yet upgraded still start at one.
+  Keys created by stores not yet upgraded still start at one, and a server whose
+  clock moves in coarse steps, as the one on Windows does, can still repeat a
+  version within a step.
 - `driver/redis`: a transaction whose reply was lost is reported as ambiguous.
 - `driver/redis`, `driver/goredis`: `Increment` with an expiry no longer leaves
   a counter that never expires.
