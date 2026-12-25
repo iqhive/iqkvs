@@ -1,3 +1,5 @@
+github.com/iqhive/iqkvs v0.9.3 h1:vPYzm5iQZSoqhcZrRqIjtH4qEl0g5JzLUsYeMof4ShE=
+github.com/iqhive/iqkvs v0.9.3/go.mod h1:4RGGwG+O+z5Me4pvNESt/lyACAVbZnd/ApbCZkrD6Mk=
 github.com/klauspost/compress v1.20.2 h1:v5tiZvm1KGLyg5d5oXdXe3lsSPrbEUiKoXGia//I7Qo=
 github.com/klauspost/compress v1.20.2/go.mod h1:LUdAzn7YLVvxLpc7y3V1m40wESHTgc1422pwwBSKYuI=
 github.com/pierrec/lz4/v4 v4.1.30 h1:cchX8N2DVP668WkElI9QMwVyoNabLkq1LofDHFeIrdg=

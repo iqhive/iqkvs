@@ -8,7 +8,7 @@ the module when the change is not in the root.
 
 ## [Unreleased]
 
-## [0.9.3] - 2026-12-24
+## [0.9.3] - 2026-12-26
 
 ### Changed
 
