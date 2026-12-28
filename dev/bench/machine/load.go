@@ -36,7 +36,9 @@ type Load struct {
 
 	CPUs int `json:"cpus"`
 	// Neighbours are the other processes using a processor's worth of time,
-	// named so that a contended run says who it was contending with.
+	// named so that a contended run's log says who it was contending with. A
+	// [Window] does not carry them, because it is published and the names are of
+	// programs that have nothing to do with this repository.
 	Neighbours []Neighbour `json:"neighbours,omitempty"`
 	// Busy is how much processor time the neighbours were using, as a fraction
 	// of one processor. Its shares are taken over every processor the kernel's
@@ -557,6 +559,7 @@ func NewWindow(before, after Load) Window { return NewWindowAt(before, after, ha
 // and the record does not call such a run clean. Work elsewhere on the
 // machine is recorded and decides nothing; see [JobLoad].
 func NewWindowAt(before, after Load, procs int) Window {
+	before.Neighbours, after.Neighbours = nil, nil
 	w := Window{Before: before, After: after}
 	w.During = occupancy(before, after)
 	if before.JudgedOnJob() && after.JudgedOnJob() {

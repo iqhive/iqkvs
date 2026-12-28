@@ -491,7 +491,7 @@ func runAt(s suites.Suite, outDir, machineName string, force bool, procs int, wa
 	fmt.Fprintf(os.Stderr, "iqkvs-bench: after:  %s\n", loadAfter.Describe())
 
 	rawPath := filepath.Join(outDir, "raw", s.Name+".txt")
-	if werr := os.WriteFile(rawPath, raw, 0o644); werr != nil {
+	if werr := os.WriteFile(rawPath, withoutProcessorName(raw), 0o644); werr != nil {
 		return werr
 	}
 
@@ -642,6 +642,18 @@ func runAt(s suites.Suite, outDir, machineName string, force bool, procs int, wa
 		fmt.Printf("\n%s\n", window.Note)
 	}
 	return nil
+}
+
+// withoutProcessorName is a suite's output less the line in which go test names
+// the machine's processor, for the reason [machine.Public] gives.
+func withoutProcessorName(raw []byte) []byte {
+	kept := make([]byte, 0, len(raw))
+	for line := range bytes.Lines(raw) {
+		if !bytes.HasPrefix(line, []byte("cpu:")) {
+			kept = append(kept, line...)
+		}
+	}
+	return kept
 }
 
 // parse turns a suite's raw output into the cells the summary records.
@@ -1406,10 +1418,9 @@ func profileDigest(p machine.Profile) (string, error) {
 // environmentFor renders the machine profile with every run in the directory
 // added.
 //
-// The profile is re-encoded through a map rather than a struct so that a field
-// the capture package grows appears here without this function being edited:
-// an environment manifest that quietly dropped a field would make two runs on
-// two different machines look identical.
+// Only what [machine.Public] keeps of the profile is written. Two runs on two
+// different machines still do not look identical, because each run's digest is
+// of the whole profile.
 //
 // The fields a release gate reads stay at the top level, where it reads them,
 // and they are derived from the runs rather than taken from the last one: the
@@ -1418,7 +1429,7 @@ func profileDigest(p machine.Profile) (string, error) {
 // that was. Both are conservative in the same direction, which is the only way
 // a field a gate reads is worth reading.
 func environmentFor(p machine.Profile, runs []manifestRun, outDir string, pinned map[string]backend) ([]byte, error) {
-	raw, err := p.Marshal()
+	raw, err := machine.Public(p).Marshal()
 	if err != nil {
 		return nil, err
 	}

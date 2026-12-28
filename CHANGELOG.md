@@ -8,6 +8,12 @@ the module when the change is not in the root.
 
 ## [Unreleased]
 
+### Changed
+
+- (dev) `iqkvs-bench run` leaves the hardware, the kernel and the names of other
+  programs on the machine out of its artifacts, which the bench-release workflow
+  publishes.
+
 ## [0.9.3] - 2026-12-26
 
 ### Changed

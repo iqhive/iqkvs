@@ -36,10 +36,12 @@ type Profile struct {
 	Virtualization string `json:"virtualization,omitempty"`
 	SharedHost     bool   `json:"shared_host"`
 
-	CPU    CPU    `json:"cpu"`
-	NUMA   NUMA   `json:"numa"`
-	Cache  Cache  `json:"cache"`
-	Memory Memory `json:"memory"`
+	// Left out when nothing was captured, because an empty CPU would otherwise
+	// be written as one without simultaneous multithreading.
+	CPU    CPU    `json:"cpu,omitzero"`
+	NUMA   NUMA   `json:"numa,omitzero"`
+	Cache  Cache  `json:"cache,omitzero"`
+	Memory Memory `json:"memory,omitzero"`
 
 	Kernel   string `json:"kernel,omitempty"`
 	Governor string `json:"governor,omitempty"`
@@ -87,6 +89,25 @@ type Go struct {
 	GOARCH     string `json:"goarch"`
 	ArchLevel  string `json:"arch_level,omitempty"`
 	GOMAXPROCS int    `json:"gomaxprocs"`
+}
+
+// Public returns p without its description of the hardware and the kernel.
+//
+// The bench-release workflow uploads a run's artifacts, which from a public
+// repository publishes them, and what a machine is made of is private. The
+// fields kept are named rather than the ones dropped, so that a field Profile
+// grows is not published until somebody decides it may be.
+func Public(p Profile) Profile {
+	return Profile{
+		Name:        p.Name,
+		Role:        p.Role,
+		Provisional: p.Provisional,
+		Caveat:      p.Caveat,
+		Status:      p.Status,
+		SharedHost:  p.SharedHost,
+		Go:          p.Go,
+		Collected:   p.Collected,
+	}
 }
 
 // Capture reads what it can about the current machine. Fields it cannot

@@ -839,6 +839,42 @@ func TestThePathOfAPorcelainLineIsTakenWhole(t *testing.T) {
 	}
 }
 
+// The bench-release workflow uploads a run's directory, which from a public
+// repository publishes it, so nothing in it may describe the machine. The
+// processor's name is in go test's own output, which is the one place it would
+// be published without this program writing it.
+func TestARunPublishesNoMachineInventory(t *testing.T) {
+	dir := t.TempDir()
+	out := "goos: linux\ngoarch: amd64\ncpu: Example processor\n" + measured("BenchmarkProbe/cell=a")
+	err := runWith(probeSuite(1), dir, "example-target", true, func(suites.Suite) ([]byte, time.Duration, error) {
+		return []byte(out), time.Second, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sum, env := readDir(t, dir)
+	if len(sum.Cells) != 1 {
+		t.Errorf("the run recorded %d cell(s), want the one its output holds", len(sum.Cells))
+	}
+	for _, field := range []string{"cpu", "numa", "cache", "memory", "kernel", "governor", "turbo", "virtualization"} {
+		if v, published := env[field]; published {
+			t.Errorf("the manifest publishes the machine's %s: %v", field, v)
+		}
+	}
+	runs := manifestOf(t, dir)
+	if len(runs) != 1 || runs[0].ProfileDigest == "" {
+		t.Errorf("the manifest does not say which machine profile the run saw: %+v", runs)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "raw", probeSuite(1).Name+".txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := strings.Replace(out, "cpu: Example processor\n", "", 1); string(raw) != want {
+		t.Errorf("the raw output is %q, want %q", raw, want)
+	}
+}
+
 // Public target definitions must not grow fields containing private host details.
 func TestPublicProfileContainsNoMachineInventory(t *testing.T) {
 	raw, err := publicProfile("example-target", "benchmark target")
