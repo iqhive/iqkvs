@@ -193,7 +193,13 @@ func (c Config) clientOption() (rueidis.ClientOption, error) {
 	if c.PoolSize > 0 {
 		option.BlockingPoolSize = c.PoolSize
 	}
-	if c.PipelineConnections > 0 {
+	switch {
+	case c.PipelineConnections == 1:
+		// The exponent of one is zero, and the library takes a zero for a
+		// setting nobody made: it then opens up to four connections to a
+		// single server. It takes anything below zero for one.
+		option.PipelineMultiplex = -1
+	case c.PipelineConnections > 1:
 		option.PipelineMultiplex = log2(c.PipelineConnections)
 	}
 	if c.ReadFromReplicas {

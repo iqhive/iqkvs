@@ -3,6 +3,7 @@ package redis
 import (
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -210,6 +211,38 @@ func TestConfigStringRedactsThePassword(t *testing.T) {
 	// contents are not.
 	if strings.Contains(rendered, "not really a certificate") {
 		t.Errorf("the rendering carries key material: %s", rendered)
+	}
+}
+
+// TestAStoreOpensTheConnectionsItWasAskedFor counts them at the server.
+//
+// The client library takes the setting as an exponent and gives zero a meaning
+// of its own, so a store asked for one connection opened four, and nothing on
+// this side of the wire looked any different.
+func TestAStoreOpensTheConnectionsItWasAskedFor(t *testing.T) {
+	for _, want := range []int{1, 2, 4} {
+		t.Run(strconv.Itoa(want), func(t *testing.T) {
+			h := newHarness(t, configAnswers, defaultSettings())
+			cfg := h.config()
+			cfg.PipelineConnections = want
+			store, err := Open(t.Context(), cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = store.Close() })
+
+			// The library opens each connection when it first picks it, and it
+			// picks at random. This many reads leave one of four unopened less
+			// than once in 10^15 runs.
+			for range 128 {
+				if _, _, err := store.Get(t.Context(), "k"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := h.server.CurrentConnectionCount(); got != want {
+				t.Errorf("a store asked for %d opened %d", want, got)
+			}
+		})
 	}
 }
 

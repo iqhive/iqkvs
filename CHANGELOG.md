@@ -14,6 +14,13 @@ the module when the change is not in the root.
   programs on the machine out of its artifacts, which the bench-release workflow
   publishes.
 
+### Fixed
+
+- `driver/redis`: `PipelineConnections: 1`, or `connections=1` in a connection
+  string, opens one connection to a single server, or to the primary Sentinel
+  names. It opened up to four, because the client library reads that setting as
+  its default.
+
 ## [0.9.3] - 2026-12-26
 
 ### Changed
